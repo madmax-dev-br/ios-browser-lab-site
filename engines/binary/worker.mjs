@@ -14,8 +14,15 @@ const HOME = '/private/var/mobile/Containers/Data/Application/00000000-0000-4000
 const safeOf = (c) => [c.safeArea.top, c.safeArea.leading, c.safeArea.bottom, c.safeArea.trailing];
 const clockOf = (timeStamp, origin) => (origin + timeStamp) - performance.timeOrigin;   // the page's event time on this Worker's clock
 import { loadContainer, saveContainer, persistable, treeOf, loadKV, saveKV, kvNode } from './container-store.mjs';
+import { createFetchTransport } from './net-transport.mjs';
 let lastStderr = '', ignoredKeys = 0, phase = 'loading images';
-let app = null, run = null, device = null, environment = null, ignoredInput = 0, runtime = null, starting = false, abortStart = false;
+let app = null, run = null, device = null, environment = null, ignoredInput = 0, runtime = null, starting = false, abortStart = false, runNumber = 0;
+// the sliced launcher waits on this promise when every guest thread waits for the embedder (a network answer, an input event): any event resolves it
+let wakeResolve = null;
+const wake = () => { const r = wakeResolve; wakeResolve = null; r?.(); };
+const waitForEmbedder = () => new Promise((resolve) => { wakeResolve = resolve; });
+/** The network settings the transport reads at each request: the device's (Run) updated by setEnvironment. */
+const networkSettings = () => ({ ...(device?.network ?? {}), ...(environment?.network ?? {}) });
 
 // ---------------------------------------------------------------------------------------------------------------- features
 /** What this browser offers the translation tier (engine/translate.js: memory64, multi-memory, SIMD and resizable views of a WebAssembly memory), each probed on its own. */
@@ -113,13 +120,16 @@ const ops = {
     trace(`engine features: ${Object.entries(features).map(([k, v]) => `${k} ${v ? 'yes' : 'NO'}`).join(', ')}${disabled.length ? `; disabled for this run by ?disable=${disabled.join(',')}` : ''}`);
     // the system image: the dependency walk of the app decides what is fetched
     const base = new URL('./runtime/system-image/', import.meta.url).href;
-    const image = new rt.SystemImage(base, { onProgress: ({ path, received, size }) => send('state', { state: 'starting', text: `Fetching ${path.split('/').pop()} ${mib(received)} / ${mib(size)}` }), onEvent: trace });
+    const encodings = { br: !disabled.includes('br'), gz: !disabled.includes('gz') }, nativeDecompression = !disabled.includes('decompression');   // dev switches: the plain paths
+    const image = new rt.SystemImage(base, { encodings, nativeDecompression, onEvent: trace, onProgress: (p) => { send('download', p); send('state', { state: 'starting', text: `Downloading the system image · ${mib(p.received)} of ${mib(p.total)} (${p.done} of ${p.files} files)` }); } });
     send('state', { state: 'starting', text: 'Reading the system image manifest…' }); await image.init(deviceConfig?.swiftuiConfig === 'debug' ? 'debug' : 'release');
     const tFetch = performance.now();
     const fetched = await rt.fetchDependencies({ image, appFiles: app.files, executable: app.executable, hleNames: [rt.LIBSYSTEM], alwaysLoad: ['/usr/lib/system/libunwind.dylib', '/usr/lib/system/libsystem_blocks.dylib'] });
+    const warmed = await image.warmOnDemand();   // the on-demand files (ICU items) earlier runs read, from the Cache API only
     const fetchMs = performance.now() - tFetch;
+    send('download', { ...image.progress, finished: true, transferBytes: image.stats.transferBytes, cacheBytes: image.stats.cacheBytes });
     if (abortStart) { abortStart = false; starting = false; throw new Error('stopped before the program started'); }
-    trace(`system image: ${fetched.length} libraries needed (${mib(fetched.reduce((a, p) => a + image.files[p].size, 0))}): ${image.stats.networkFiles} from the network (${mib(image.stats.networkBytes)}), ${image.stats.cacheFiles} from the Cache API (${mib(image.stats.cacheBytes)}), ${fetchMs.toFixed(0)} ms`);
+    trace(`system image: ${fetched.length} libraries needed (${mib(fetched.reduce((a, p) => a + image.files[p].size, 0))}): ${image.stats.networkFiles} from the network (${mib(image.stats.networkBytes)}, ${mib(image.stats.transferBytes)} transferred), ${image.stats.cacheFiles} from the Cache API (${mib(image.stats.cacheBytes)}${warmed ? `, ${warmed} on-demand files read by earlier runs` : ''}), ${fetchMs.toFixed(0)} ms; decompression: brotli ${image.stats.decompression.brotli}, gzip ${image.stats.decompression.gzip}${disabled.length ? ` (?disable=${disabled.join(',')})` : ''}`);
     // the stop path: an Int32 flag on a SharedArrayBuffer only where cross-origin isolation allows it; the slices path (messages between slices) always runs
     let stopFlag = null;
     if (features.crossOriginIsolated && features.sharedArrayBuffer) { stopFlag = new Int32Array(new SharedArrayBuffer(4)); send('stopflag', stopFlag); }
@@ -133,7 +143,14 @@ const ops = {
     trace(`SwiftUI image: ${image.config}${image.config === 'release' ? ' (optimized build)' : ' (debug build)'}`);
     const carBytes = app.files.get(`${app.appDir}/Assets.car`) ?? null;
     const kv0 = deviceConfig?.keepContainer !== false && app.info?.bundleId ? await loadKV(app.info.bundleId) : {}, storage = rt.memoryStorage(kv0);   // @AppStorage's host key-value store, kept per bundle id
-    const bridge = rt.createBridge({ carBytes, storage, surface: { width: g.widthPt, height: g.heightPt, scale: g.scale, scheme: g.appearance, safe: safeOf(g) }, textMetrics, send, trace: (l) => trace(l), languages: [g.language ?? 'en'],
+    const thisRun = ++runNumber;
+    // the SwiftUI host loop renders on `frame` events and does not yet say that work done off input (a request's completion handled on the main queue) needs a
+    // frame (abi: NEEDED-FROM-ABI in lab-ui/NOTES.md); until it does, the end of a request asks for two frames, as a display link would after that work ran
+    let refreshTimers = [];
+    const refreshAfterNetwork = () => { for (const t of refreshTimers) clearTimeout(t); refreshTimers = [60, 300].map((ms) => setTimeout(() => run?.bridge?.push({ kind: 'frame', timeMs: performance.now() - t0 }), ms)); };
+    const transport = createFetchTransport({ getSettings: networkSettings, log: (entry) => { send('network', { ...entry, run: thisRun }); if (entry.done) refreshAfterNetwork(); } });
+    trace(`network: URLSession through this Worker's fetch; connectivity ${networkSettings().connectivity ?? 'online'}${networkSettings().allowAll === false ? `, only the hosts ${networkSettings().hosts || '(none)'}` : ''}${networkSettings().redirects ? `, redirect hosts: ${networkSettings().redirects.replace(/\s*\n\s*/g, '; ')}` : ''}`);
+    const bridge = rt.createBridge({ transport, onWake: wake, carBytes, storage, surface: { width: g.widthPt, height: g.heightPt, scale: g.scale, scheme: g.appearance, safe: safeOf(g) }, textMetrics, send, trace: (l) => trace(l), languages: [g.language ?? 'en'],
       steps: (p) => [...p.threads.threads.values()].reduce((a, t) => a + t.cpu.steps, 0), onPhase: (name, p) => { phase = name; const steps = [...p.threads.threads.values()].reduce((a, t) => a + t.cpu.steps, 0); trace(`boot: ${name} at ${steps} instructions, ${(performance.now() - t0).toFixed(0)} ms after Run`); send('state', { state: 'running', text: `${name} · ${(steps / 1e6).toFixed(1)} M instructions` }); } });
     // the app's data container (IndexedDB, per bundle id) and the persistent translation cache (Cache API, per executable): both are read before the launch, which is synchronous
     const bundleId = app.info?.bundleId ?? null, keep = deviceConfig?.keepContainer !== false && bundleId;
@@ -141,7 +158,9 @@ const ops = {
     const translationCache = deviceConfig?.translationCache === false ? null : await rt.openBrowserTranslationCache(app.executable);
     const args = Array.isArray(deviceConfig?.launchArgs) ? deviceConfig.launchArgs : [];
     trace(`launch arguments: ${args.length ? JSON.stringify(args) : 'none'}; container: ${keep ? (snapshot ? `restored (${Object.keys(snapshot).length} entries)` : 'empty') : 'not kept'}; translation cache: ${translationCache ? 'enabled' : 'off'}`);
-    const state = { bundleId, keep, snapshot, storage, kv0, translationCache, args, stopRequested: false, finished: false, image, features, translate, fetched, fetchMs, startedAt: t0, stopFlag, bridge: bridge, metricsKind };
+    const tolerant = deviceConfig?.tolerate === 'report';
+    trace(`engine mode: ${tolerant ? 'tolerant (a missing function answers zero/nil, a missing class is nil; each is named and counted in the report)' : 'strict (a missing function or class stops the run by name where it is first used)'}`);
+    const state = { tolerant, bundleId, keep, snapshot, storage, kv0, translationCache, args, stopRequested: false, finished: false, image, features, translate, fetched, fetchMs, startedAt: t0, stopFlag, bridge: bridge, metricsKind };
     run = state; starting = false;
     state.done = execute(state, rt, features, translate, image, stopFlag, stopPath);
     return { fetched: fetched.length, networkBytes: image.stats.networkBytes, cacheBytes: image.stats.cacheBytes };
@@ -167,7 +186,7 @@ const ops = {
   async stop() {
     if (starting) { abortStart = true; return { stopped: true }; }
     if (!run || run.finished) return { stopped: false };
-    run.stopRequested = true; if (run.stopFlag) Atomics.store(run.stopFlag, 0, 1);
+    run.stopRequested = true; if (run.stopFlag) Atomics.store(run.stopFlag, 0, 1); wake();
     await run.done; return { stopped: true };
   },
 };
@@ -197,7 +216,7 @@ async function execute(state, rt, features, translate, image, stopFlag, stopPath
   let result;
   try {
     result = await rt.launchSliced({
-      executable: app.executable, args: state.args, translationCache: state.translationCache, container: state.keep ? { load: () => state.snapshot, save: (snap) => { state.saved = persistable(snap, HOME); } } : null, env: { HOME, TMPDIR: '/tmp/', CFFIXED_USER_HOME: HOME }, vfs, isDir, translate, stopFlag, extraHle: [bridge.hle],
+      executable: app.executable, args: state.args, waitForEmbedder, tolerant: state.tolerant, translationCache: state.translationCache, container: state.keep ? { load: () => state.snapshot, save: (snap) => { state.saved = persistable(snap, HOME); } } : null, env: { HOME, TMPDIR: '/tmp/', CFFIXED_USER_HOME: HOME }, vfs, isDir, translate, stopFlag, extraHle: [bridge.hle],
       write: writeFd, osLog: (e) => logLine({ stream: 'oslog', level: e.type, subsystem: e.subsystem, category: e.category, message: e.message }),
       log: (line) => trace(line), shouldStop: () => state.stopRequested,
       onLoaded: ({ process, dyld, loadMs }) => {
@@ -225,16 +244,23 @@ async function execute(state, rt, features, translate, image, stopFlag, stopPath
   }
   // the container: written to IndexedDB once the run ended; the Container panel shows what is in it
   if (state.keep && state.saved !== undefined) { try { if (state.saved) await saveContainer(state.bundleId, state.saved); const kv = state.storage.entries(); if (JSON.stringify(kv) !== JSON.stringify(state.kv0)) await saveKV(state.bundleId, kv); send('container', [...treeOf(state.saved, HOME), ...kvNode(kv)]); extra.push(`container: ${state.saved ? Object.keys(state.saved).length : 0} entries saved for ${state.bundleId}`); } catch (e) { extra.push(`container not saved: ${e.message}`); } }
+  await image.recordOnDemand();
   const tcn = result.translationCacheRegions;
   extra.push(`translation cache: ${state.translationCache ? (tcn ? `warm (${tcn} regions imported${result.translationCacheLoadMs ? ` in ${result.translationCacheLoadMs.toFixed(0)} ms` : ''})` : 'cold (nothing to import; written back after this run)') : 'off'}`);
   if (releasedBytes) extra.push(`app files released after mapping: ${mib(releasedBytes)} (${released.size} images)`);
   const s = image.stats;
-  extra.push(`system image: ${s.networkFiles} files / ${mib(s.networkBytes)} from the network, ${s.cacheFiles} files / ${mib(s.cacheBytes)} from the Cache API${s.syncFetches.length ? `; synchronous fetches: ${s.syncFetches.map((f) => f.path).join(', ')}` : ''}${s.cacheAvailable ? '' : ' (the Cache API is not available here)'}`);
+  extra.push(`system image: ${s.networkFiles} files / ${mib(s.networkBytes)} from the network (${mib(s.transferBytes)} transferred), ${s.cacheFiles} files / ${mib(s.cacheBytes)} from the Cache API${s.syncFetches.length ? `; fetched while running: ${s.syncFetches.length} (${s.syncFetches.slice(0, 6).map((f) => f.path.split('/').pop()).join(', ')}${s.syncFetches.length > 6 ? ', …' : ''})` : ''}${s.fallbacks.length ? `; fallbacks: ${s.fallbacks.slice(0, 4).join('; ')}` : ''}${s.cacheAvailable ? '' : ' (the Cache API is not available here)'}`);
+  { const n = state.bridge.networkLog?.length ?? 0; if (n) extra.push(`network: ${n} requests (Network panel)`); }
   const timings = { fetchMs: state.fetchMs, loadMs: result.loadMs, firstOutputMs: firstOutputAt === null ? null : firstOutputAt - state.startedAt, totalMs: performance.now() - state.startedAt, runMs: result.wallMs };
   extra.push(`timings: dependencies ${state.fetchMs.toFixed(0)} ms, load ${result.loadMs.toFixed(0)} ms, first output ${timings.firstOutputMs === null ? 'none' : `${timings.firstOutputMs.toFixed(0)} ms after start`}, run ${result.wallMs.toFixed(0)} ms`);
   { const u = state.bridge.stats; extra.push(`UI bridge: surface ${u.surfaceAsked ? 'asked' : 'not asked'}, ${u.frames} frames presented${u.firstFrameMs === null ? '' : ` (first after ${u.firstFrameMs.toFixed(0)} ms)`}, events queued ${JSON.stringify(u.events)}, ${u.measureCalls} text measurements, key-value store ${u.kvGets} gets / ${u.kvSets} sets / ${u.kvRemoves} removes (${state.metricsKind}); input before the guest polled and key events are not delivered: ${ignoredInput + ignoredKeys}`); }
+  { const dg = result.diagnostics; if (dg) {
+    extra.unshift(`mode ${dg.mode}; platform ${dg.platform ? `${dg.platform.name}, minimum OS ${dg.platform.minos}, SDK ${dg.platform.sdk}` : 'unknown'}`);
+    if (dg.missingHits?.length) extra.push(`missing functions called (first ${dg.missingHits.length}, in order): ${dg.missingHits.slice(0, 20).map((h) => `${h.symbol} (${h.library}) from ${h.caller}`).join('; ')}`);
+    if (dg.tolerantStubs?.length) extra.push(`tolerant stubs that ran (${dg.tolerantStubCalls} answers, zero/nil): ${dg.tolerantStubs.slice(0, 40).map((t) => `${t.symbol} (${t.library}) x${t.count}`).join('; ')}`);
+  } }
   const text = summary(result, extra);
-  send('report', { inputPath: 'messages', swiftuiConfig: image.config, launchArgs: state.args, tcache: { enabled: !!state.translationCache, regionsImported: tcn ?? 0, warm: !!tcn, loadMs: result.translationCacheLoadMs ?? null }, container: { kept: !!state.keep, restored: !!state.snapshot }, ui: { ...state.bridge.stats, metrics: state.metricsKind, keysIgnored: ignoredKeys }, tier: report?.tier ?? null, tierReason: report?.reason ?? null, counters: report?.counters ?? null, memory: memoryReport, features, stopPath, timings, stats: { ...s, fetched: s.fetched }, instructions: result.steps, slices: result.slices, maxSliceMs: result.maxSliceMs, waits: result.waits, text });
+  send('report', { diagnostics: result.diagnostics ?? null, mode: state.tolerant ? 'tolerant' : 'strict', network: state.bridge.networkLog?.length ?? 0, inputPath: 'messages', swiftuiConfig: image.config, launchArgs: state.args, tcache: { enabled: !!state.translationCache, regionsImported: tcn ?? 0, warm: !!tcn, loadMs: result.translationCacheLoadMs ?? null }, container: { kept: !!state.keep, restored: !!state.snapshot }, ui: { ...state.bridge.stats, metrics: state.metricsKind, keysIgnored: ignoredKeys }, tier: report?.tier ?? null, tierReason: report?.reason ?? null, counters: report?.counters ?? null, memory: memoryReport, features, stopPath, timings, stats: { ...s, fetched: s.fetched }, instructions: result.steps, slices: result.slices, maxSliceMs: result.maxSliceMs, waits: result.waits, text });
   // diagnostics: the unresolved imports by library, and the stop itself
   const unsupported = result.unresolved.map((u) => ({ kind: 'symbol', name: `${u.symbols.slice(0, 8).join(' ')}${u.count > 8 ? ' …' : ''}`, library: u.library, count: u.count, where: `imported by ${u.requesters.join(', ')}` }));
   const err = result.error;
@@ -243,7 +269,7 @@ async function execute(state, rt, features, translate, image, stopFlag, stopPath
     const where = err.caller !== undefined && loaded ? loaded.process.describe(err.caller) : /\(pc ([^)]*\))\)?/.exec(err.message)?.[1] ?? (err.pc !== undefined ? `pc 0x${err.pc.toString(16)}` : undefined);
     unsupported.push({ kind: named || err.kind === 'macho-unresolved' ? 'symbol' : /unsupported|not implemented/.test(err.message) || err.kind === 'arm64-unsupported' ? 'instruction' : 'engine', name: err.symbol ?? named?.[1] ?? err.message, library: err.library ?? named?.[2], where, stop: true });
   }
-  send('diagnostics', { unsupported, tolerated: result.tolerated.map((name) => ({ kind: 'stub', name })), summary: text });
+  send('diagnostics', { unsupported, tolerated: [...result.tolerated.map((name) => ({ kind: 'stub', name })), ...(result.diagnostics?.tolerantStubs ?? []).map((t) => ({ kind: 'stub', name: t.symbol, library: t.library, count: t.count, where: `first from ${t.firstCaller}` }))], summary: text });
   state.finished = true; state.bridge.close();
   const base = { steps: result.steps, wallMs: result.wallMs, text, timings };
   if (result.stopped) send('exit', { ...base, reason: 'stopped', message: `Stopped by the user after ${result.steps} instructions (${result.stopHow === 'atomics' ? 'Atomics flag' : 'between slices'})` });

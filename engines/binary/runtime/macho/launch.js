@@ -19,8 +19,9 @@ export function setDefaultTranslationCache(provider) { defaultTranslationCache =
 export class StopRequested extends Error { constructor(how) { super('stopped by the embedder'); this.name = 'StopRequested'; this.how = how; } }
 
 /** Everything up to (not including) the call into main: the process, dyld, libSystem, the loaded images, initializers run. */
-function start({ executable, args = [], env = {}, vfs, exists = null, release = () => {}, identity = null, isDir = () => false, write = () => {}, osLog = () => {}, log = () => {}, translate = true, extraHle = [], home = null, stopFlag = null, onLoaded = null, translationCache = defaultTranslationCache, container = null }, result) {
+function start({ executable, args = [], env = {}, vfs, exists = null, release = () => {}, identity = null, isDir = () => false, write = () => {}, osLog = () => {}, log = () => {}, translate = true, extraHle = [], home = null, stopFlag = null, onLoaded = null, translationCache = defaultTranslationCache, container = null, tolerant = false }, result) {
   const process = new MachProcess({ translate, log });
+  process.tolerant = tolerant === true;   // missing functions answer zero and missing classes are nil, each named in the report (off by default: strict)
   if (stopFlag) process.cpu.progress = () => { if (Atomics.load(stopFlag, 0) !== 0) throw new StopRequested('atomics'); };   // checked every 2^20 instructions; created threads copy it
   const ctx = { env: { ...env }, vfs, isDir, write, osLog, home, container };   // container: { load(), save(snapshot) } persists the app's data container (libsystem/container.js)
   const libSystem = createLibSystem(process, ctx);
@@ -54,6 +55,32 @@ function start({ executable, args = [], env = {}, vfs, exists = null, release = 
   if (dyld.verbose) log(`dyld: calling main at ${process.describe(entry)}`);
   return { entry, mainArgs: [argv.length, argvArr, envp, apple] };
 }
+/** The diagnostics summary of a run, for a failed or partial run as much as a finished one (the page prints it; NOTES-FOR-LAB-UI.md): the mode, the main
+ *  image's platform, minimum OS and SDK, every library by state, the unresolved count per library, the first calls to missing functions in order, the
+ *  tolerant stubs that ran, and where the run stopped. Install names and bundle-relative paths only. */
+export function diagnostics(result, process, dyld, error) {
+  const b = dyld?.main?.m.build, tolerantStubs = process ? [...process.tolerantStubs.values()].sort((x, y) => y.count - x.count) : [];
+  const libraries = dyld?.main ? dyld.libraryStates() : [];
+  const by = state => libraries.filter(l => l.state.startsWith(state)).length;
+  const stop = error && !(error instanceof ProcessExit) && !(error instanceof StopRequested) ? { kind: error.details?.kind ?? error.name ?? 'error', symbol: error.details?.symbol ?? null, library: error.details?.library ?? null, message: String(error.message).slice(0, 600) } : null;
+  // Swift's runtime stops with "failed to demangle superclass of X from mangled name 'So<n>NameC'" when an Objective-C superclass cannot be found by
+  // name (a generic or resilient class made at run time): when that class is a missing import, say so
+  if (stop && process) for (const m of stop.message.matchAll(/'So(\d+)(\w+?)C'/g)) {
+    const name = m[2].slice(0, Number(m[1])), u = process.unresolved.find(x => x.name === `_OBJC_CLASS_$_${name}` && !x.derived) ?? [...process.tolerantClasses.values()].find(x => x.symbol === `_OBJC_CLASS_$_${name}`);
+    if (u) { stop.cause = `the Objective-C class ${name} is missing: _OBJC_CLASS_$_${name} from ${u.library}`; stop.symbol ??= u.name; stop.library ??= u.library; break; }
+  }
+  return {
+    mode: process?.tolerant ? 'tolerant' : 'strict',
+    platform: b ? { platform: b.platform, name: b.platformName, minos: b.minos, sdk: b.sdk } : null,
+    libraries,
+    libraryCounts: { lab: by('lab'), system: by('present'), alias: by('served by'), bundleLoaded: by('in bundle, loaded'), missingSystem: by('missing system'), bundleMissing: by('in bundle, missing'), failed: libraries.filter(l => / failed: /.test(l.state)).length, weakMissing: by('missing (weak') },
+    unresolved: (result.unresolved ?? []).map(u => ({ library: u.library, count: u.count })),
+    unresolvedTotal: (result.unresolved ?? []).reduce((a, u) => a + u.count, 0),
+    missingHits: process?.missingHits ?? [],
+    tolerantClasses: process ? [...process.tolerantClasses.values()] : [], tolerantStubs, tolerantStubCalls: tolerantStubs.reduce((a, t) => a + t.count, 0), tolerantStubsNotListed: process?.tolerantDropped ?? 0,
+    stop, exitStatus: result.status ?? null, stoppedByEmbedder: !!result.stopped,
+  };
+}
 function finish(result, error) {
   if (error instanceof ProcessExit) result.status = error.status;
   else if (error instanceof StopRequested) { result.stopped = true; result.stopHow = error.how; }
@@ -64,6 +91,7 @@ function finish(result, error) {
   if (dyld) { result.unresolved = dyld.unresolvedSummary(); result.notes = dyld.notes ?? { flat: [], weak: [] }; result.events = dyld.events; }
   else { result.unresolved = []; result.notes = { flat: [], weak: [] }; result.events = []; }
   result.tolerated = process?.tolerated ?? []; result.refused = process?.refused ?? []; result.sysctlMisses = [...(ctx?.sysctlMisses ?? [])];
+  result.diagnostics = diagnostics(result, process, dyld, error);
   try { ctx?.saveContainer?.(); } catch (error) { result.containerError = error.message; }
   if (result.saveTranslationCache) { try { result.saveTranslationCache(); } catch (error) { result.translationCacheError = error.message; } delete result.saveTranslationCache; }
   delete result.ctx; delete result.t0;

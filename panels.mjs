@@ -50,15 +50,18 @@ export function createNetwork({ root }) {
     const nodes = shown.map((e) => {
       const d = el('div', `netlog-entry cat-${cat(e)}`), line = el('div', 'netlog-line');
       let host = e.url, path = ''; try { const u = new URL(e.url); host = u.host; path = u.pathname + u.search; } catch { /* shown whole */ }
-      line.append(el('span', '', e.method), el('span', 'netlog-status', String(e.status ?? '—')), el('span', 'netlog-url', `${host}${path}`), el('span', '', e.error ?? ''), el('span', '', e.size !== undefined ? formatBytes(e.size) : ''), el('span', '', e.ms !== undefined ? `${Math.round(e.ms)} ms` : ''));
-      d.append(line); return d;
+      line.append(el('span', '', e.method), el('span', 'netlog-status', e.status ? String(e.status) : e.done ? '—' : '…'), el('span', 'netlog-url', `${host}${path}`), el('span', 'netlog-error', e.error ?? ''), el('span', '', e.size !== undefined ? formatBytes(e.size) : ''), el('span', '', e.ms !== undefined ? `${Math.round(e.ms)} ms` : ''));
+      d.append(line);
+      if (e.via || e.note) d.append(el('div', 'netlog-note', [e.via ? `sent to ${e.via} (Redirect hosts)` : '', e.note ?? ''].filter(Boolean).join(' · ')));
+      return d;
     });
-    if (!nodes.length) nodes.push(el('div', 'netlog-empty', entries.length ? 'No request matches the filter.' : 'The app\'s requests appear here. The engines that exist today report none: the app\'s URLSession is not provided yet.'));
+    if (!nodes.length) nodes.push(el('div', 'netlog-empty', entries.length ? 'No request matches the filter.' : 'The app\'s requests appear here (URLSession through the browser\'s fetch). Nothing is sent unless the app asks.'));
     rows.replaceChildren(...nodes); count.textContent = `${entries.length} request${entries.length === 1 ? '' : 's'}`;
   };
   filter.addEventListener('input', render); category.addEventListener('change', render); q('.netlog-clear').addEventListener('click', () => { entries = []; render(); });
   render();
-  return { push(entry) { entries.push(entry); render(); }, clear() { entries = []; render(); } };
+  // an entry with an id that is already listed updates it (a request is sent at its start, then again with its status, size and end)
+  return { push(entry) { const at = entry.id !== undefined ? entries.findIndex((x) => x.id === entry.id && x.run === entry.run) : -1; if (at >= 0) entries[at] = { ...entries[at], ...entry }; else entries.push(entry); render(); }, clear() { entries = []; render(); }, get entries() { return entries; } };
 }
 
 // ------------------------------------------------------------------------------------------------------------------ diagnostics
@@ -207,17 +210,22 @@ export const EXAMPLE_NAMES = Object.freeze([
   ['04-observable', 'Observable', 'An observable model and its views.'], ['05-list', 'Lists and scrolling', 'Lists, detail screens and scroll views.'], ['06-tabs', 'Tabs', 'Tab view and navigation.'],
   ['07-forms', 'Forms', 'Forms and the standard controls.'], ['08-async', 'Async', 'Tasks, async loading and state.'], ['09-assets', 'Assets and localization', 'Assets.car images and *.lproj strings.'],
   ['10-realistic', 'Realistic app', 'A multi-screen app that combines the above.'],
+  ['11-network', 'Network', 'URLSession: GET, POST, a 404 and a timeout, listed in the Network panel. Its server is a test host (api.example-lab.test): point it at your own server in Controls › Network › Redirect hosts.'],
+  ['12-persistence', 'Persistence', 'AppStorage, UserDefaults and files in the app container, kept between runs.'],
+  ['13-navigation-deep', 'Navigation', 'Navigation paths, sheets, covers, alerts and dialogs.'], ['14-gestures-animation', 'Gestures and animation', 'Drag, tap and long-press gestures with animations.'],
+  ['15-text-input', 'Text input', 'Text fields, secure fields, a text editor and validation.'], ['16-lists-advanced', 'Lists, advanced', 'Sections, search, editing, swipe actions and lazy grids.'],
+  ['17-graphics', 'Graphics', 'Shapes, paths, gradients and visual effects.'], ['18-localization-accessibility', 'Localization and accessibility', 'Languages, right-to-left layout, Dynamic Type and accessibility modifiers.'],
   // command-style programs: plain Mach-O executables packed as minimal bundles (the same programs are in cmds/ as bare files); they print to the Console and exit
   ['cmd-c-hello', 'C program', 'A C program (libSystem only): prints, computes, allocates.'], ['cmd-objc-hello', 'Objective-C program', 'Objective-C classes, messages and ARC on libobjc (no Foundation).'],
   ['cmd-swift-hello', 'Swift hello', 'Swift on the open runtime (libswiftCore): print and exit.'], ['cmd-swift-lang', 'Swift language tour', 'Generics, protocols, enums, closures, strings and collections.'],
-  ['cmd-swift-concurrency', 'Swift concurrency', 'Tasks, task groups, actors, async let and AsyncStream on libswift_Concurrency.'], ['cmd-swift-foundation-light', 'Swift with Foundation', 'Needs Foundation, which the engine does not provide yet: stops by name.'],
+  ['cmd-swift-concurrency', 'Swift concurrency', 'Tasks, task groups, actors, async let and AsyncStream on libswift_Concurrency.'], ['cmd-swift-foundation-light', 'Swift with Foundation', 'A Swift program that uses Foundation (the lab\'s open Foundation).'],
 ]);
 export function createExamples({ $, base, onOpen, onRun }) {
   const list = $('scenario-list'), count = $('catalog-count');
   async function refresh({ published = true } = {}) {
     const cards = []; let built = 0;
     // a site published without the example apps says so once instead of probing for each file
-    if (!published) { list.replaceChildren(el('p', 'catalog-loading', 'The example apps are not part of this site. Open your own developer build (.ipa or .app) above.')); count.textContent = '0'; return 0; }
+    if (!published) { list.replaceChildren(el('p', 'catalog-loading', 'This site carries no example apps. Open your own iOS developer build (an unencrypted arm64 .ipa or .app) in Open app: it stays in this browser.')); count.textContent = '0'; return 0; }   // site/tools/visit-dist.mjs waits for this '0'
     for (const [id, title, description] of EXAMPLE_NAMES) {
       const candidates = [`${id}.ipa`];
       let url = null, found = null;

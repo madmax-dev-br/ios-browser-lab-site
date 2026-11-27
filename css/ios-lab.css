@@ -65,3 +65,19 @@
 .ios-ref img{display:block;width:100%;height:auto;border:1px solid #4a4f5e;border-radius:10px}
 .ios-ref p{margin:4px 0 0}
 .scenario-ref{width:60px;height:auto;border-radius:6px;border:1px solid #4a4f5e;margin-left:auto}
+
+/* download progress of the system image in the boot overlay (the boot screen is dark in both themes) */
+.ios-boot-download{width:70%;display:flex;flex-direction:column;align-items:center;gap:10px}
+.ios-boot-track{width:100%;height:6px;border-radius:3px;background:#3A3A3C;overflow:hidden}
+.ios-boot-track i{display:block;height:100%;width:0;border-radius:3px;background:#409CFF;transition:width .15s linear}
+.ios-boot-download-text{margin:0;color:#D1D1D6;font-size:13px;text-align:center;font-variant-numeric:tabular-nums}
+/* Network panel: where a request went, and why it failed */
+.netlog-note{padding:0 10px 6px 10px;color:var(--muted);font-size:12px;overflow-wrap:anywhere}
+.netlog-error{color:var(--warn)}
+.ios-boot-download[hidden]{display:none}
+/* the diagnostics summary in Controls › Execution */
+.diag-summary-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0}
+.diag-summary{margin:6px 0 0;max-height:260px;overflow:auto;padding:8px 10px;border:1px solid var(--line);border-radius:var(--r-control);background:var(--code-bg);color:var(--code-ink);font:11px/1.5 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+/* tolerant mode next to the app's name */
+.mode-badge{margin-left:8px;padding:1px 7px;border-radius:var(--r-pill);border:1px solid var(--amber);color:var(--amber-ink);background:var(--amber-soft);font-size:11px;font-weight:600;white-space:nowrap}
+.mode-badge[hidden]{display:none}

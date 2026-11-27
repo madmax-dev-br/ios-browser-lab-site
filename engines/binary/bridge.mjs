@@ -10,6 +10,7 @@ import { createHostServices } from './runtime/host/host-services.mjs';
 import { createCarAssets } from './runtime/host/assets-car.mjs';
 import { installLibSystemAdditions } from './runtime/host/libsystem-additions.mjs';
 import { installFoundationHost } from './runtime/host/foundation-host.mjs';
+import { installNetworkHost } from './runtime/host/network-host.mjs';
 
 const IDLE_WAIT_MS = 16;
 
@@ -17,12 +18,12 @@ const IDLE_WAIT_MS = 16;
  * options: surface { width, height, scale, scheme, safe:[top,leading,bottom,trailing] }, textMetrics, send(event, data, transfer?), trace(line), languages, carBytes (the app's Assets.car or null),
  * onPhase(name, process), steps(process). Returns { hle (an extraHle entry), push(event), close(), stats }.
  */
-export function createBridge({ surface, textMetrics, send, trace, languages = ['en'], carBytes = null, storage: storage0 = undefined, onPhase = () => {}, steps = () => 0 }) {
+export function createBridge({ surface, textMetrics, send, trace, languages = ['en'], carBytes = null, storage: storage0 = undefined, onPhase = () => {}, steps = () => 0, transport = null, onWake = () => {} }) {
   const queue = [], stats = { frames: 0, events: { pointer: 0, wheel: 0, environment: 0, safeArea: 0, frame: 0, textInput: 0, wait: 0 }, surfaceAsked: false, measureCalls: 0, lastFrameBytes: 0, firstFrameMs: null, kvGets: 0, kvSets: 0, kvRemoves: 0, images: 0, assets: carBytes ? 'Assets.car' : 'none' };
   // the host key-value store (@AppStorage): counted, so the report says whether the app used it
   const storage = storage0 && { getItem: (k) => { stats.kvGets++; return storage0.getItem(k); }, setItem: (k, v) => { stats.kvSets++; return storage0.setItem(k, v); }, removeItem: (k) => { stats.kvRemoves++; return storage0.removeItem(k); }, entries: () => storage0.entries() };
-  let closed = false, deadline, t0 = performance.now(), process = null, wake = null;
-  const push = (event) => { if (!closed) { queue.push(event); stats.events[event.kind] = (stats.events[event.kind] ?? 0) + 1; } };
+  let networkCtx = null, closed = false, deadline, t0 = performance.now(), process = null, wake = null;
+  const push = (event) => { if (!closed) { queue.push(event); stats.events[event.kind] = (stats.events[event.kind] ?? 0) + 1; onWake(); } };
   let images = null; const sentBitmaps = new Set();
   if (carBytes) {
     const car = createCarAssets(carBytes, { report: (m) => trace(`assets: ${m}`) });
@@ -36,6 +37,10 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
     create(p, ctx, libSystem) {
       process = p;
       // what abi/host/roots.mjs hostAdditions() installs before the bridge: libSystem functions the open CoreFoundation / SwiftUI call (where libSystem lacks them), the foundation front's
+      // NSURLSession's transport (foundation/host-additions/network-host.mjs) over the Worker's fetch transport (net-transport.mjs); installed before installFoundationHost, which
+      // then keeps it. Each event of a request wakes the sliced launcher (a dispatch worker of the app waits for it in lab_net_next).
+      ctx.labNetworkNotify = onWake; networkCtx = ctx;
+      if (!('lab_net_start' in libSystem.lib)) Object.assign(libSystem.lib, installNetworkHost(libSystem, ctx, p, transport));
       installLibSystemAdditions(libSystem, ctx, p); installFoundationHost(libSystem, ctx, p);
       // host services: key-value store for @AppStorage (the Worker keeps it per bundle id, see container-store.mjs), open URL (listed, never followed), text input (the page owns the DOM input), the app's language
       const services = createHostServices({
@@ -66,5 +71,5 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
   };
   // the first thing the guest gets is a frame event at t = 0 (it renders on `frame`)
   push({ kind: 'frame', timeMs: 0 });
-  return { hle, push, close() { closed = true; wake?.(); }, stats, timeMs: () => (process ? process.now() : performance.now()) - t0, setWake(fn) { wake = fn; } };
+  return { hle, push, get networkLog() { return networkCtx?.labNetworkLog ?? []; }, close() { closed = true; wake?.(); onWake(); }, stats, timeMs: () => (process ? process.now() : performance.now()) - t0, setWake(fn) { wake = fn; } };
 }

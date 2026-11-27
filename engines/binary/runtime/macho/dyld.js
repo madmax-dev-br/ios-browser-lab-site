@@ -3,7 +3,7 @@
 // two-level (flat fallback recorded), runs initializers and terminators, sets up thread-local variables, and answers the dyld API (macho/dyld-api.js).
 // Libraries the lab implements itself (libSystem) are "HLE images": their exports are lab functions and data objects.
 import { APKError } from '../engine/apk-error.js';
-import { parseMachO, LazyExports, readSymbols, MH, S, EXPORT, VM_PROT } from './macho.js';
+import { parseMachO, LazyExports, readSymbols, cstr, decodeName, MH, S, EXPORT, VM_PROT } from './macho.js';
 import { chainedImports, walkChains, walkRebaseOpcodes, walkBindOpcodes, ORDINAL } from './fixups.js';
 import { PAGE } from './process.js';
 
@@ -12,6 +12,10 @@ const basename = p => p.slice(p.lastIndexOf('/') + 1);
 function normalize(path) { const out = []; for (const part of path.split('/')) { if (part === '' || part === '.') continue; if (part === '..') out.pop(); else out.push(part); } return '/' + out.join('/'); }
 const prot = p => `${p & VM_PROT.READ ? 'r' : '-'}${p & VM_PROT.WRITE ? 'w' : '-'}${p & VM_PROT.EXECUTE ? 'x' : '-'}`;
 
+/** The framework that holds a Swift overlay's symbols when an app links the old overlay install name: `/usr/lib/swift/libswiftM.dylib` -> M.framework.
+ *  Used only when the overlay file itself is absent and the framework is present (the lab's image builds Foundation's and CoreGraphics' Swift API into
+ *  their frameworks, as current iOS does); the binding stays two-level against that one image, so a symbol it does not export is unresolved by name. */
+export function overlayAlias(name) { const m = /^\/usr\/lib\/swift\/libswift(\w+)\.dylib$/.exec(name); return m ? `/System/Library/Frameworks/${m[1]}.framework/${m[1]}` : null; }
 export class Dyld {
   static linkeditInPlace = true;   // compact(): read __LINKEDIT from the guest mapping (false: the earlier copy, kept for A/B measurements)
   /**
@@ -36,7 +40,9 @@ export class Dyld {
     for (const sub of this.libSystemFiles ?? []) if (this.exists(sub)) { const img = this.loadImage(sub); this.libSystemImages.push(img); this.loadDependencies(img); }
     this.main = main;
     this.loadDependencies(main);
+    const before = this.images.filter(i => i.fixed).length;
     for (const image of this.images) if (!image.fixed) this.applyFixups(image);
+    this.deferMissingSuperclasses(this.images);
     return main;
   }
   /** dlopen: an image and its dependencies, fixed up; initializers run (returns the image). */
@@ -48,6 +54,7 @@ export class Dyld {
     const image = resolved.image ?? this.loadImage(resolved.path);
     this.loadDependencies(image);
     for (const img of this.images.slice(before)) if (!img.fixed) this.applyFixups(img);
+    this.deferMissingSuperclasses(this.images.slice(before));
     for (const img of this.images.slice(before)) this.notifyAdded(img);
     this.runInitializers(image);
     image.refs = (image.refs ?? 0) + 1;
@@ -105,7 +112,18 @@ export class Dyld {
           continue;
         }
         if (resolved.hle) { image.deps.push({ kind: d.kind, name: d.name, hle: resolved.hle }); continue; }
-        const dep = resolved.image ?? this.loadImage(resolved.path);
+        let dep = resolved.image;
+        if (!dep) {
+          // a library that is there but cannot be loaded (not a dylib, no arm64 slice, unreadable) fails lazily like a missing one: its imports are
+          // unresolved by name and the inventory says why. An encrypted library still stops the load (the lab never runs FairPlay code).
+          try { dep = this.loadImage(resolved.path); }
+          catch (error) {
+            if (!['macho-format', 'dyld-missing'].includes(error?.details?.kind ?? error?.kind)) throw error;
+            image.deps.push({ kind: d.kind, name: d.name, missing: true, absent: true, failed: error.message, path: resolved.path });
+            this.events.push(`library ${d.name} (of ${image.shortName}) was found at ${resolved.path} but cannot be loaded (${error.message}): every import from it is unresolved`);
+            continue;
+          }
+        }
         image.deps.push({ kind: d.kind, name: d.name, image: dep });
         queue.push(dep);
       }
@@ -130,6 +148,11 @@ export class Dyld {
       if (this.byPath.has(path)) return { image: this.byPath.get(path) };
       const found = this.images.find(i => i.installName === name && !name.startsWith('@')); if (found) return { image: found };
       if (this.exists(path)) return { path };
+    }
+    const alias = overlayAlias(name);
+    if (alias && this.exists(alias)) {
+      if (!(this.overlayAliases ??= new Map()).has(name)) { this.overlayAliases.set(name, alias); this.events.push(`${name} (a Swift overlay install name of SDKs before the overlays moved into their frameworks) is served by ${alias}, which holds module ${alias.split('/').pop()}'s Swift symbols in the lab's image; a symbol it lacks stays unresolved by name`); }
+      return this.byPath.has(alias) ? { image: this.byPath.get(alias) } : { path: alias };
     }
     return null;
   }
@@ -182,8 +205,56 @@ export class Dyld {
       if (hit) { this.note('flat', `${image.shortName}: ${name} expected in ${libName}, found by flat fallback in ${hit.where}`); return hit.value; }
     }
     if (weak) { this.note('weak', `${image.shortName}: weak import ${name} from ${libName} not found: NULL`); return 0; }
+    // tolerant mode: a missing Objective-C class (not its metaclass) is nil, as a weak-linked class whose library is absent is on a device (objc then ignores its subclasses and
+    // categories, and a message to it answers nil); named and counted. Strict mode, and every other data symbol in both modes: an address that faults by name.
+    if (this.process.tolerant && /^_OBJC_CLASS_\$_/.test(name)) {   // (a metaclass stays guarded: only realizing a subclass reads it, and that cannot answer nil)
+      const key = `${libName}\0${name}`, t = this.process.tolerantClasses.get(key);
+      if (t) { t.references++; if (!t.importers.includes(image.shortName)) t.importers.push(image.shortName); } else this.process.tolerantClasses.set(key, { symbol: name, library: libName, references: 1, importers: [image.shortName] });
+      return 0;
+    }
     return this.process.unresolvedAddress(name, libName, image.shortName);
   }
+  /**
+   * Classes whose superclass is a missing class (an unresolved _OBJC_CLASS_$_ import). objc reads every class's superclass when it maps an image, so a
+   * guarded superclass would stop the run there, at load, for a class the app may never use. As dyld does for a weak-linked class whose library is absent,
+   * the superclass becomes nil: objc then ignores the class (and its subclasses), as it ignores one whose weak superclass is missing. The class's own
+   * references (__objc_classrefs, __objc_superrefs, of every image) are what code uses: in strict mode they get a guarded address that names the class and
+   * its missing superclass at the first message; in tolerant mode objc remaps them to nil (a message answers nil), and each class is listed.
+   */
+  deferMissingSuperclasses(images) {
+    const p = this.process, mem = p.memory, newly = new Map();   // class address -> { name, missing: { symbol, library } }
+    const unresolvedClass = v => { const u = p.unresolvedOf?.(v); return u && /^_OBJC_CLASS_\$_/.test(u.name) ? u : null; };
+    const className = cls => { try { const bits = mem.readPtr(cls + 32), ro = Math.floor(bits / 8) * 8 % 2 ** 47, name = mem.readPtr(ro + 24); return name ? p.readString(name) : `0x${cls.toString(16)}`; } catch { return `0x${cls.toString(16)}`; } };
+    const isRoot = cls => { try { const bits = mem.readPtr(cls + 32), ro = Math.floor(bits / 8) * 8 % 2 ** 47; return (mem.readU32(ro) & 2) !== 0; } catch { return true; } };   // RO_ROOT
+    const lists = images.map(image => ({ image, classes: this.sectionPointers(image, '__objc_classlist') }));
+    for (const { image, classes } of lists) for (const cls of classes) {
+      const sup = mem.readPtr(cls + 8);
+      if (!sup && p.tolerant && !isRoot(cls)) { newly.set(cls, { name: className(cls), image: image.shortName, missing: { symbol: 'its superclass (a missing class, bound nil)', library: 'a missing library' } }); continue; }
+      const u = sup ? unresolvedClass(sup) : null; if (!u) continue;
+      mem.writePtr(cls + 8, 0); newly.set(cls, { name: className(cls), image: image.shortName, missing: { symbol: u.name, library: u.library } });
+    }
+    // their subclasses (in any image of this batch) are ignored by objc as well: their references get the same treatment, naming the missing class at the root
+    for (let grew = true; grew;) { grew = false; for (const { image, classes } of lists) for (const cls of classes) { if (newly.has(cls)) continue; const sup = mem.readPtr(cls + 8), root = newly.get(sup) ?? this.deferredClasses?.get(sup); if (root) { newly.set(cls, { name: className(cls), image: image.shortName, missing: root.missing, via: root.name }); grew = true; } } }
+    // categories on a missing class: objc reads the category's class when it attaches categories at load; nil is what it ignores (a weak-linked class
+    // that is absent). The category's methods could only ever be called through that class, whose every use stops by name (strict) or is nil (tolerant).
+    for (const image of images) for (const list of ['__objc_catlist', '__objc_catlist2', '__objc_nlcatlist']) for (const cat of this.sectionPointers(image, list)) {
+      const target = mem.readPtr(cat + 8), u = target ? unresolvedClass(target) : null; if (!u) continue;
+      mem.writePtr(cat + 8, 0); (this.deferredCategories ??= []).push({ image: image.shortName, cls: u.name, library: u.library });
+      this.events.push(`a category in ${image.shortName} extends the missing class ${u.name} from ${u.library}: objc ignores it, as a category on an absent weak-linked class`);
+    }
+    if (!newly.size) return;
+    const all = this.deferredClasses ??= new Map(); for (const [k, v] of newly) all.set(k, v);
+    for (const v of newly.values()) this.events.push(`class ${v.name} of ${v.image} has a missing superclass ${v.via ? `(through ${v.via}) ` : ''}${v.missing.symbol}${v.missing.library === 'a missing library' ? '' : ` from ${v.missing.library}`}: objc ignores it, as a class whose weak-linked superclass is absent; ${p.tolerant ? 'its references are nil (tolerant)' : 'its first use stops by name'}`);
+    if (p.tolerant) { for (const v of newly.values()) { const key = `${v.missing.library}\0_OBJC_CLASS_$_${v.name}`; p.tolerantClasses.set(key, { symbol: `_OBJC_CLASS_$_${v.name}`, library: `${v.image}, ignored by objc: its superclass is missing`, references: 0, importers: [v.image] }); } return; }
+    for (const image of this.images) for (const sect of ['__objc_classrefs', '__objc_superrefs']) {
+      const s = image.m.sections.find(x => x.name === sect); if (!s) continue;
+      for (let a = s.addr + image.slide; a < s.addr + image.slide + s.size; a += 8) {
+        const v = all.get(mem.readPtr(a)); if (!v) continue;
+        mem.writePtr(a, p.unresolvedAddress(`_OBJC_CLASS_$_${v.name} (a class of ${v.image} whose superclass ${v.via ? `${v.via}'s superclass ` : ''}${v.missing.symbol} is missing)`, v.missing.library, image.shortName, { derived: true }));
+      }
+    }
+  }
+  sectionPointers(image, name) { const s = image.m.sections.find(x => x.name === name); if (!s) return []; const mem = this.process.memory, out = []; for (let a = s.addr + image.slide; a < s.addr + image.slide + s.size; a += 8) out.push(mem.readPtr(a)); return out; }
   note(kind, text) { (this.notes ??= { flat: [], weak: [] })[kind].push(text); }
   // ---- fixups
   applyFixups(image) {
@@ -287,24 +358,77 @@ export class Dyld {
   objcInit(image) { const cb = this.objcCallbacks; if (cb?.init) cb.init(image); }
   // ---- queries
   imageAt(address) { return this.images.find(i => address >= i.start && address < i.end) ?? null; }
+  // The defined section symbols of an image, sorted by address, for naming an address (dladdr, fault reports, backtraces). Kept compact: an address and
+  // where its name is (an offset into the image's string table, or into the symbol sidecar's bytes) per symbol, in typed arrays; a name is decoded only
+  // when it is asked for. A SwiftUI image has about 250,000 of them: as { name, address } objects with decoded names they held about 30 MiB for the whole run
+  // after a single dladdr (measured in Chrome, tools/chrome-memory.mjs).
   symbols(image) {
     if (!image.sorted) {
-      const list = []; for (const s of readSymbols(image.m)) if ((s.type & 0x0e) === 0x0e && !(s.type & 0xe0) && s.name) if (typeof s.value === 'number') list.push({ name: s.name, address: s.value + image.slide });
+      const m = image.m, st = m.symtab, addr = [], ref = [];
+      if (st) {
+        const dv = new DataView(m.bytes.buffer, m.bytes.byteOffset, m.bytes.byteLength);
+        for (let i = 0; i < st.nsyms; i++) {
+          const o = st.symoff + 16 * i, type = m.bytes[o + 4], strx = dv.getUint32(o, true), hi = dv.getUint32(o + 12, true);
+          if ((type & 0x0e) !== 0x0e || (type & 0xe0) || !strx || hi >= 0x200000 || strx >= st.strsize || m.bytes[st.stroff + strx] === 0) continue;   // N_SECT, not a debugging entry, named, an exact Number
+          addr.push(hi * 4294967296 + dv.getUint32(o + 8, true) + image.slide); ref.push(st.stroff + strx);
+        }
+      }
       // a served image strips local symbols (strip -x) into a sidecar next to the file (tools/build-served-image.mjs): "<vmaddr hex> <name>" per line, read
-      // only here, when an address is named (fault reports, backtraces), never to run
-      const sidecar = image.path + '.symbols';
-      if (this.exists(sidecar)) { const bytes = this.vfs(sidecar); if (bytes) { for (const line of new TextDecoder().decode(bytes).split('\n')) { const sp = line.indexOf(' '); if (sp > 0) list.push({ name: line.slice(sp + 1), address: parseInt(line.slice(0, sp), 16) + image.slide }); } this.release(sidecar); } }
-      list.sort((a, b) => a.address - b.address); image.sorted = list;
+      // only here, when an address is named, never to run. Its bytes are kept (names are decoded from them on demand); a ref below 0 points into them.
+      const sidecar = image.path + '.symbols'; let side = null;
+      if (this.exists(sidecar)) {
+        const bytes = this.vfs(sidecar);
+        if (bytes) {
+          side = bytes.slice();   // our own copy: the vfs may drop or reuse its buffer once released
+          for (let at = 0; at < side.length;) {
+            let end = side.indexOf(10, at); if (end < 0) end = side.length;
+            const sp = side.indexOf(32, at);
+            if (sp > at && sp < end - 1) { let v = 0; for (let k = at; k < sp; k++) { const ch = side[k]; v = v * 16 + (ch <= 57 ? ch - 48 : (ch | 32) - 87); } addr.push(v + image.slide); ref.push(-(sp + 2)); }
+            at = end + 1;
+          }
+          this.release(sidecar);
+        }
+      }
+      const order = Array.from(addr.keys()).sort((a, b) => addr[a] - addr[b] || a - b);   // stable: equal addresses keep the table's order, the sidecar's after
+      const s = image.sorted = { addresses: Float64Array.from(order, i => addr[i]), refs: Int32Array.from(order, i => ref[i]), side, cache: new Map() };
+      s.at = k => {   // the k-th symbol as { name, address } (one object per symbol asked for, so dladdr's namePtr stays cached on it)
+        let sym = s.cache.get(k);
+        if (!sym) {
+          const r = s.refs[k];
+          if (r >= 0) sym = { name: cstr(m.bytes, r, st.stroff + st.strsize), address: s.addresses[k] };
+          else { const from = -r - 1; let end = s.side.indexOf(10, from); if (end < 0) end = s.side.length; sym = { name: decodeName(s.side, from, end), address: s.addresses[k] }; }
+          s.cache.set(k, sym);
+        }
+        return sym;
+      };
     }
     return image.sorted;
   }
-  symbolAt(image, address) { const list = this.symbols(image); let lo = 0, hi = list.length - 1, best = null; while (lo <= hi) { const mid = (lo + hi) >> 1; if (list[mid].address <= address) { best = list[mid]; lo = mid + 1; } else hi = mid - 1; } return best; }
+  symbolAt(image, address) { const s = this.symbols(image), a = s.addresses; let lo = 0, hi = a.length - 1, best = -1; while (lo <= hi) { const mid = (lo + hi) >> 1; if (a[mid] <= address) { best = mid; lo = mid + 1; } else hi = mid - 1; } return best < 0 ? null : s.at(best); }
   section(image, segname, sectname) { const s = image.m.sections.find(x => x.segname === segname && x.name === sectname); return s ? { address: s.addr + image.slide, size: s.size } : null; }
   imageByHeader(mh) { return this.images.find(i => i.base === mh) ?? null; }
   /** The per-library summary of imports nobody provides: [{ library, count, symbols, requesters }]. */
+  /** Every library the loaded images ask for, by state: the lab's libSystem, loaded from the system image or the app bundle, served by an overlay alias,
+   *  missing from the system or the bundle, or present but failed; with the importers and the unresolved count. Install names only, no host paths. */
+  libraryStates() {
+    const bundle = this.main ? dirname(this.main.path) : null, inBundle = p => !!bundle && (p === bundle || p.startsWith(bundle + '/'));
+    const counts = new Map(this.unresolvedSummary().map(u => [u.library, u.count])), out = new Map();
+    for (const image of this.images) for (const d of image.deps) {
+      let e = out.get(d.name);
+      if (!e) {
+        const bundled = d.image ? inBundle(d.image.path) : d.name.startsWith('@') || (d.path ? inBundle(d.path) : false);
+        const state = d.hle ? 'lab libSystem' : d.image ? (this.overlayAliases?.has(d.name) ? `served by ${this.overlayAliases.get(d.name)} (overlay alias)` : bundled ? 'in bundle, loaded' : 'present (system image)')
+          : d.failed ? `${bundled ? 'in bundle' : 'system image'}, failed: ${d.failed}` : d.kind === 'weak' ? `missing (weak: imports NULL)` : bundled ? 'in bundle, missing' : 'missing system';
+        e = { library: d.name, state, weak: d.kind === 'weak', importers: new Set(), unresolved: counts.get(d.name) ?? 0, path: d.image && inBundle(d.image.path) ? d.image.path.slice(bundle.length + 1) : null };
+        out.set(d.name, e);
+      }
+      e.importers.add(image.shortName);
+    }
+    return [...out.values()].map(e => ({ ...e, importers: [...e.importers] }));
+  }
   unresolvedSummary() {
     const by = new Map();
-    for (const u of this.process.unresolved) { const e = by.get(u.library) ?? by.set(u.library, { library: u.library, symbols: [], requesters: new Set() }).get(u.library); e.symbols.push(u.name); for (const r of u.requesters) e.requesters.add(r); }
+    for (const u of this.process.unresolved) { if (u.derived) continue; const e = by.get(u.library) ?? by.set(u.library, { library: u.library, symbols: [], requesters: new Set() }).get(u.library); e.symbols.push(u.name); for (const r of u.requesters) e.requesters.add(r); }
     return [...by.values()].map(e => ({ ...e, count: e.symbols.length, requesters: [...e.requesters] })).sort((a, b) => b.count - a.count);
   }
 }

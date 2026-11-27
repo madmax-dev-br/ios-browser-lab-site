@@ -30,7 +30,7 @@ export const TIME_ZONES = Object.freeze(['UTC', 'America/Sao_Paulo', 'America/Ne
 export const DEFAULT_SETTINGS = Object.freeze({
   device: DEFAULT_DEVICE, custom: { width: 402, height: 874, scale: 3 }, orientation: 'portrait', dynamicType: 3, dark: false, reduceMotion: false,
   locale: 'en', region: 'US', timeZone: 'UTC', hour24: false, battery: 100, charging: true, statusClock: 'fixed', statusTime: '09:41',   // full and charging, as the simulator references show it
-  network: { connectivity: 'online', allowAll: true, hosts: '', proxy: '' },
+  network: { connectivity: 'online', allowAll: true, hosts: '', proxy: '', redirects: '' },
   arm64Translate: true, engine: 'binary', memoryMiB: 0, tolerate: 'off', strictCrash: false, eventSeconds: 25,
   keepContainer: true, frameGraph: false, safeArea: false, camera: 'pattern',
   location: { enabled: false, latitude: '', longitude: '', accuracy: '' },
@@ -60,7 +60,7 @@ export function deviceConfigFor(settings) {
     model: g.name, widthPt: g.width, heightPt: g.height, scale: g.scale, safeArea: g.safeArea, cornerRadius: g.cornerRadius, orientation: settings.orientation,
     appearance: settings.dark ? 'dark' : 'light', dynamicType: dt.id, locale: `${settings.locale}_${settings.region}`, language: settings.locale, region: settings.region, timeZone: settings.timeZone, hour24: settings.hour24,
     reduceMotion: settings.reduceMotion, systemVersion: SYSTEM_VERSION, battery: { level: settings.battery, charging: settings.charging },
-    network: { connectivity: settings.network.connectivity, allowAll: settings.network.allowAll, hosts: settings.network.hosts },
+    network: { connectivity: settings.network.connectivity, allowAll: settings.network.allowAll, hosts: settings.network.hosts, redirects: settings.network.redirects },
     swiftuiConfig: settings.swiftuiConfig, launchArgs: parseArgs(settings.launchArgs), translationCache: settings.translationCache, keepContainer: settings.keepContainer, arm64Translate: settings.arm64Translate, memoryMiB: settings.memoryMiB, tolerate: settings.tolerate, strictCrash: settings.strictCrash, eventSeconds: settings.eventSeconds,
   };
 }

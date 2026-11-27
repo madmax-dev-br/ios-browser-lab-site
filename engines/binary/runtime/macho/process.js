@@ -15,6 +15,7 @@ const HOST_STUBS = 65536, STUB_BYTES = 32;
 const HEAP_LARGE = 256 * 1024, HEAP_USED = 0x4d42414c, HEAP_FREE = 0x4642414c;   // 'LABM' / 'LABF' marks in a block's header
 export const TSD_SLOTS = 768, TSD_BYTES = TSD_SLOTS * 8;
 export const ADDRESS_LIMIT = 0xFC0000000;   // objc4's isa masks keep 36 address bits: every guest address stays below 63 GiB (asserted)
+const MISSING_HITS = 64, TOLERANT_STUBS = 2000;   // the report's bounds: hits kept in order, distinct tolerant stubs (counts go on past it)
 export const UNRESOLVED_BASE = HOST_BASE + 16 * 0x40000000;   // unresolved imports: addresses with no memory, so a call or a data access stops by name
 
 export class MachProcess {
@@ -33,8 +34,12 @@ export class MachProcess {
     this.memory.cpu = this.cpu; this.memory.activeCpu = () => this.activeCpu;
     this.memory.recentCalls = () => { const out = []; for (let i = 1; i <= 8; i++) { const index = this.recentHost[(this.recentAt - i) & 7]; if (index !== null && index !== undefined) out.push(index === 'svc' ? 'svc' : this.hostNames[index]); } return out.reverse(); };
     this.memory.explainAddress = address => this.explainAddress(address);
+    this.memory.faultOverride = address => this.missingClassFault(address);
     this.hostFns = []; this.hostIndex = new Map(); this.hostNames = []; this.recentHost = new Array(8).fill(null); this.recentAt = 0;
     this.unresolved = []; this.unresolvedIndex = new Map();
+    // missing symbols: strict (the default) stops at the first call by name; tolerant (launch option `tolerant`) answers zero and names it in the report.
+    // missingHits: the first MISSING_HITS calls to missing functions in order (both modes); tolerantStubs: per symbol { symbol, library, count, firstCaller }
+    this.tolerant = false; this.missingHits = []; this.tolerantStubs = new Map(); this.tolerantDropped = 0; this.tolerantClasses = new Map();   // tolerantClasses: missing classes bound nil at load (tolerant mode)
     this.regions = []; this.nextMap = IMAGE_BASE + 0x10000000;   // regions from 256 MiB above the executable's preferred address
     this.hostLibrary = { __wallMs: wallMs };
     this.pid = 501; this.activeCpu = this.cpu;
@@ -110,15 +115,24 @@ export class MachProcess {
   }
   stubIndex(address) { const s = this.stubs; if (!s || address < s.base || address >= s.base + STUB_BYTES * HOST_STUBS) return -1; const index = Math.floor((address - s.base) / STUB_BYTES); return s.written.has(index) ? index : -1; }
   /** An import nobody provides: an address with no memory behind it. Calling it stops naming the symbol, the library and the caller; reading through it faults naming the same. */
-  unresolvedAddress(name, library, requester) {
+  unresolvedAddress(name, library, requester, { derived = false } = {}) {   // derived: a guard the loader made for a class whose superclass is missing (not an import)
     const key = `${library}\0${name}`; let index = this.unresolvedIndex.get(key);
-    if (index === undefined) { index = this.unresolved.length; this.unresolved.push({ name, library, requesters: new Set() }); this.unresolvedIndex.set(key, index); }
+    if (index === undefined) { index = this.unresolved.length; this.unresolved.push({ name, library, requesters: new Set(), derived }); this.unresolvedIndex.set(key, index); }
     this.unresolved[index].requesters.add(requester);
     return UNRESOLVED_BASE + 16 * index;
   }
+  /** The unresolved record an address stands for (an unresolved import's guarded address), or null. */
+  unresolvedOf(address) { return address >= UNRESOLVED_BASE ? this.unresolved[Math.floor((address - UNRESOLVED_BASE) / 16)] ?? null : null; }
   dispatchHost(cpu, index) {
     if (index >= (UNRESOLVED_BASE - HOST_BASE) / 16) {
       const u = this.unresolved[index - (UNRESOLVED_BASE - HOST_BASE) / 16], caller = Number(cpu.x[30]) - 4;
+      if (this.missingHits.length < MISSING_HITS) this.missingHits.push({ symbol: u.name, library: u.library, caller: this.describe(caller), mode: this.tolerant ? 'tolerant' : 'strict' });
+      if (this.tolerant) {   // the neutral answer: X0/X1 and the first vector registers zero (an integer, pointer, nil, false or 0.0 result); never a chosen value
+        const key = `${u.library}\0${u.name}`, t = this.tolerantStubs.get(key);
+        if (t) t.count++; else if (this.tolerantStubs.size < TOLERANT_STUBS) this.tolerantStubs.set(key, { symbol: u.name, library: u.library, count: 1, firstCaller: this.describe(caller) }); else this.tolerantDropped++;
+        cpu.x[0] = 0n; cpu.x[1] = 0n; for (let v = 0; v < 4; v++) cpu.setD(v, 0);
+        return;
+      }
       throw new APKError(`unresolved symbol ${u.name} from ${u.library} called at ${this.describe(caller)}${cpu.lastIndirect !== undefined ? ` (through the branch at ${this.describe(cpu.lastIndirect)})` : ''}`, { kind: 'macho-unresolved', symbol: u.name, library: u.library, caller });
     }
     this.recentHost[this.recentAt++ & 7] = index;
@@ -155,8 +169,26 @@ export class MachProcess {
       const sym = this.dyld.symbolAt(image, address); return `${image.shortName}+0x${(address - image.base).toString(16)}${sym ? ` (${sym.name}+0x${(address - sym.address).toString(16)})` : ''}`; }
     return `0x${address.toString(16)}`;
   }
+  /**
+   * A fault inside libobjc on the guarded address of a missing class or metaclass is objc realizing a class whose superclass is missing (a Swift class's
+   * metadata initialization, or an Objective-C class reached without its class references): the run stops with that, by name, instead of a segmentation
+   * fault inside libobjc. The class is the deferred class (macho/dyld.js deferMissingSuperclasses) whose class or metaclass a register holds.
+   */
+  missingClassFault(address) {
+    const u = this.unresolvedOf(address); if (!u || u.derived || !/^_OBJC_(META)?CLASS_\$_/.test(u.name)) return null;
+    const cpu = this.activeCpu, image = this.dyld?.imageAt(cpu.pc); if (!image || image.installName !== '/usr/lib/libobjc.A.dylib') return null;
+    const deferred = this.dyld.deferredClasses ?? new Map(), superName = u.name.replace('_OBJC_METACLASS_$_', '_OBJC_CLASS_$_');
+    let found = null;
+    for (let r = 0; r < 31 && !found; r++) { const v = Number(cpu.x[r]); const d = deferred.get(v) ?? [...deferred].find(([cls]) => { try { return this.memory.readPtr(cls) === v; } catch { return false; } })?.[1]; if (d && d.missing.symbol === superName) found = d; }
+    found ??= [...deferred.values()].find(d => d.missing.symbol === superName || (this.tolerant && d.missing.library === 'a missing library')) ?? null;
+    // a class objc realizes from Swift metadata (generic or resilient classes) is not in the class lists: its name is read from a register that holds it
+    let named = found ? `class ${found.name} of ${found.image}` : null;
+    for (let r = 0; r < 31 && !named; r++) { const v = Number(cpu.x[r]), img = this.dyld.imageAt(v); if (!img || img === image) continue; try { const bits = this.memory.readPtr(v + 32), ro = Math.floor(bits / 8) * 8 % 2 ** 47, np = this.memory.readPtr(ro + 24); const n = np ? this.readString(np) : ''; if (/^[\w.$]{1,200}$/.test(n)) named = `class ${n} of ${img.shortName}`; } catch { /* not a class */ } }
+    const who = named ?? 'a class';
+    return new APKError(`${who} cannot be realized: its superclass ${found?.via ? `(through ${found.via}) ` : ''}${superName} from ${u.library} is missing (objc was realizing it at ${this.describe(cpu.pc)}, called from ${this.describe(Number(cpu.x[30]))})${this.tolerant ? '; tolerant mode has no neutral answer here: the class itself is being made, and nil is not a class' : ''}`, { kind: 'objc-missing-superclass', symbol: superName, library: u.library, class: found?.name ?? null });
+  }
   explainAddress(address) {
-    if (address >= UNRESOLVED_BASE) { const u = this.unresolved[Math.floor((address - UNRESOLVED_BASE) / 16)]; if (u) return `the address is the unresolved symbol ${u.name} from ${u.library} (a data import nobody provides)`; }
+    if (address >= UNRESOLVED_BASE) { const u = this.unresolved[Math.floor((address - UNRESOLVED_BASE) / 16)]; if (u) return u.derived ? `the address stands for ${u.name} from ${u.library}: objc ignores that class, so its first use stops here` : `the address is the unresolved symbol ${u.name} from ${u.library} (a data import nobody provides)`; }
     if (address < IMAGE_BASE && address >= 0) return 'the address is in __PAGEZERO (below 4 GiB): a NULL or truncated pointer';
     return null;
   }

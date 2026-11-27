@@ -1,0 +1,91 @@
+// NSURLSession's transport in the page (the contract of foundation/host-additions/network-host.mjs: { start(request, emit), cancel(id) }), over the browser's
+// fetch from this Worker. Honest about what a browser cannot do, each case failing with the NSURLErrorDomain code a device would give and named in the Network
+// panel, never answered by the lab:
+//   - the device's connectivity (Controls › Network): "No connection" fails every request with -1009 (not connected) before anything is sent;
+//   - "Allow all hosts" off: a host not in the list fails with -1009 as on a device that cannot reach it, and is named as blocked by the setting;
+//   - a scheme other than http/https: -1002 (unsupported URL); a URL fetch cannot parse: -1000 (bad URL);
+//   - the request's timeout (seconds, the app's URLRequest.timeoutInterval): an abort, -1001;
+//   - a TypeError from fetch: the server is unreachable OR refused by CORS; the browser does not say which, so -1004 (cannot connect to host), or -1009 when
+//     navigator.onLine says the browser itself is offline, with that sentence in the panel;
+//   - headers a browser does not let a page set (Host, Cookie, Content-Length, Connection, Origin, Proxy-*, Sec-*, ...): fetch drops them; each dropped name is
+//     listed on the request's entry. No raw sockets: only what fetch carries (http and https).
+// Redirect hosts (Controls › Network): a rule "host = http://other:port" sends the app's requests for that host there instead, like an /etc/hosts entry that can
+// change port and scheme; the app still sees its own URL (response.url is reported as the URL the app asked for, rewritten back); every redirected request
+// shows where it went. The transport adds no request of its own (no retry, no prefetch) and sends cookies or credentials of this page to nobody (credentials: 'omit').
+
+// header names fetch refuses to send from a page (Fetch standard, forbidden request-header names) and the prefixes it refuses
+const FORBIDDEN = new Set(['accept-charset', 'accept-encoding', 'access-control-request-headers', 'access-control-request-method', 'connection', 'content-length', 'cookie', 'cookie2', 'date', 'dnt', 'expect', 'host', 'keep-alive', 'origin', 'referer', 'set-cookie', 'te', 'trailer', 'transfer-encoding', 'upgrade', 'via']);
+const forbidden = (name) => { const n = name.toLowerCase(); return FORBIDDEN.has(n) || n.startsWith('proxy-') || n.startsWith('sec-'); };
+
+/** Parses "host = http://127.0.0.1:8123" lines (comma or newline separated). Returns [{ from, to: URL }] and the lines it could not read. */
+export function parseRedirects(text) {
+  const rules = [], bad = [];
+  for (const line of String(text ?? '').split(/[\n,]+/).map((s) => s.trim()).filter(Boolean)) {
+    const m = /^([A-Za-z0-9.*-]+)\s*(?:=|->|→)\s*(\S+)$/.exec(line);
+    let to = null; try { to = m ? new URL(m[2].includes('://') ? m[2] : `http://${m[2]}`) : null; } catch { /* bad */ }
+    if (m && to && /^https?:$/.test(to.protocol)) rules.push({ from: m[1].toLowerCase(), to }); else bad.push(line);
+  }
+  return { rules, bad };
+}
+const hostMatches = (pattern, host) => (pattern.startsWith('*.') ? host.endsWith(pattern.slice(1)) || host === pattern.slice(2) : host === pattern);
+
+/**
+ * `getSettings()` -> { connectivity: 'online'|'metered'|'offline', allowAll, hosts (text), redirects (text) }, read at each request (a change on the page applies to
+ * the next request). `log(entry)` receives the Network panel's entry at the start and at each change: { id, method, url, status, size, ms, error, via, note, done }.
+ */
+export function createFetchTransport({ getSettings, log, now = () => performance.now() }) {
+  const live = new Map();   // id -> { controller, timer }
+  return {
+    start(request, emit) {
+      const t0 = now(), entry = { id: request.id, method: request.method, url: request.url, status: null, size: 0, done: false };
+      const update = (patch) => { Object.assign(entry, patch); log({ ...entry }); };
+      const fail = (code, message, note) => { if (entry.done) return; update({ error: `${code} ${message}`, note, done: true, ms: now() - t0 }); live.delete(request.id); emit({ kind: 'failed', code, message }); };
+      log({ ...entry });
+      const s = getSettings() ?? {};
+      let url; try { url = new URL(request.url); } catch { fail(-1000, 'bad URL', 'the URL could not be parsed'); return; }
+      if (!/^https?:$/.test(url.protocol)) { fail(-1002, 'unsupported URL', `${url.protocol} is not carried by a browser (http and https only; no raw sockets)`); return; }
+      if (s.connectivity === 'offline') { fail(-1009, 'The Internet connection appears to be offline.', 'the device has no connection (Controls › Network › Connectivity)'); return; }
+      const host = url.hostname.toLowerCase();
+      if (s.allowAll === false) { const allowed = String(s.hosts ?? '').split(/[\s,]+/).filter(Boolean).map((h) => h.toLowerCase()); if (!allowed.some((h) => hostMatches(h, host))) { fail(-1009, 'The Internet connection appears to be offline.', `${host} is not in Allowed network hosts (Controls › Network)`); return; } }
+      // Redirect hosts
+      let target = url, via = null;
+      const rule = parseRedirects(s.redirects).rules.find((r) => hostMatches(r.from, host));
+      if (rule) { target = new URL(url.pathname + url.search, rule.to); via = rule.to.origin; }
+      const headers = new Headers(), dropped = [];
+      for (const [k, v] of Object.entries(request.headers ?? {})) { if (forbidden(k)) { dropped.push(k); continue; } try { headers.set(k, String(v)); } catch { dropped.push(k); } }
+      const notes = [dropped.length ? `headers a browser does not send: ${dropped.join(', ')}` : null, s.connectivity === 'metered' ? 'constrained (cellular) network' : null].filter(Boolean);
+      update({ via, note: notes.join(' · ') || undefined });
+      const controller = new AbortController(), timeout = Number(request.timeout) > 0 ? Number(request.timeout) : 60;
+      let timedOut = false; const timer = setTimeout(() => { timedOut = true; controller.abort(); }, timeout * 1000);
+      live.set(request.id, { controller, timer });
+      const method = (request.method || 'GET').toUpperCase(), body = request.body?.length && !['GET', 'HEAD'].includes(method) ? request.body.slice() : undefined;
+      (async () => {
+        let response;
+        try { response = await fetch(target.href, { method, headers, body, signal: controller.signal, redirect: 'follow', credentials: 'omit', cache: 'no-store', mode: 'cors' }); }
+        catch (error) {
+          clearTimeout(timer);
+          if (controller.signal.aborted && !timedOut) return;   // cancelled by the app: network-host.mjs already queued -999
+          if (timedOut) { fail(-1001, 'The request timed out.', `no answer within ${timeout} s`); return; }
+          if (!(error instanceof TypeError)) { fail(-1, error.message ?? String(error)); return; }
+          if (self.navigator?.onLine === false) fail(-1009, 'The Internet connection appears to be offline.', 'the browser is offline');
+          else fail(-1004, 'Could not connect to the server.', `blocked or unreachable: the browser does not say which (no server, or the server does not allow this page by CORS)${via ? `; sent to ${via}` : ''}`);
+          return;
+        }
+        // the app sees the URL it asked for (a redirect host is the lab's routing, not the server's); a redirect the server made shows its own URL
+        let finalUrl = response.url || target.href;
+        if (rule && finalUrl.startsWith(rule.to.origin)) finalUrl = new URL(new URL(finalUrl).pathname + new URL(finalUrl).search, url.origin).href;
+        update({ status: response.status, redirected: response.redirected || undefined });
+        emit({ kind: 'response', status: response.status, url: finalUrl, headers: Object.fromEntries(response.headers) });
+        try {
+          if (response.body) { const reader = response.body.getReader(); for (;;) { const { done, value } = await reader.read(); if (done) break; entry.size += value.length; emit({ kind: 'data', bytes: value }); } }
+          clearTimeout(timer); live.delete(request.id); update({ done: true, ms: now() - t0 }); emit({ kind: 'finished' });
+        } catch (error) {
+          clearTimeout(timer);
+          if (controller.signal.aborted && !timedOut) return;
+          if (timedOut) fail(-1001, 'The request timed out.', `the body did not finish within ${timeout} s`); else fail(-1005, 'The network connection was lost.', error.message);
+        }
+      })();
+    },
+    cancel(id) { const r = live.get(id); if (!r) return; clearTimeout(r.timer); live.delete(id); r.controller.abort(); log({ id, error: '-999 cancelled', note: 'cancelled by the app', done: true }); },
+  };
+}

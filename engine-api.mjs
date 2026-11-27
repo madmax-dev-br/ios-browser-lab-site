@@ -33,9 +33,9 @@
 //   A Worker engine is a module Worker (type: 'module'); it may import anything under its own directory. It receives files as ArrayBuffers (transferred).
 
 export class EngineUnavailable extends Error {
-  constructor(engineLabel, missing) {
-    super(`${engineLabel} not available yet: ${missing.join('; ')}`);
-    this.name = 'EngineUnavailable'; this.missing = missing;
+  constructor(engineLabel, missing, unreachable = null) {
+    super(unreachable ? `could not reach ${unreachable.url}: ${unreachable.reason}` : `${engineLabel} not available yet: ${missing.join('; ')}`);
+    this.name = 'EngineUnavailable'; this.missing = missing; this.unreachable = unreachable;
   }
 }
 
@@ -52,27 +52,44 @@ export class Emitter {
  */
 export class WorkerEngine extends Emitter {
   constructor({ id, label, url, kind, missingWhenAbsent = [] }) {
-    super(); this.id = id; this.label = label; this.url = url; this.kind = kind; this.missingWhenAbsent = missingWhenAbsent;
+    super(); this.id = id; this.label = label; this.url = url; this.baseUrl = url; this.kind = kind; this.missingWhenAbsent = missingWhenAbsent;
     this.worker = null; this.pending = new Map(); this.nextId = 1;
   }
   /**
    * Reads engines/manifest.json: { "<id>": { "worker": "<path under engines/>" | null, "missing": [...] } }. An engine front sets its "worker" path when its Worker
    * module exists; until then `missing` is what Run reports. No request is made for a module that is not there (so no failed request in the console).
    */
-  async available() {
+  /**
+   * A request that gets no answer ("Failed to fetch", a timeout) is not an absent file: it is tried again with backoff (`delays`, ms); if it still fails the answer is
+   * { ok: false, unreachable: { url, reason }, missing: [] }, never a list of missing parts. Nothing is cached: the next call asks again.
+   */
+  async available({ delays = [0, 400, 1200, 3000], timeoutMs = 15000 } = {}) {
+    const manifestUrl = new URL('../manifest.json', this.baseUrl).href;
+    const ask = async (url, init) => {
+      let last = null;
+      for (const wait of delays) {
+        if (wait) await new Promise((r) => setTimeout(r, wait));
+        const controller = new AbortController(), timer = setTimeout(() => controller.abort(), timeoutMs);
+        try { return await fetch(url, { ...init, signal: controller.signal }); } catch (error) { last = controller.signal.aborted ? `no answer within ${timeoutMs / 1000} s` : error?.message ?? String(error); } finally { clearTimeout(timer); }
+      }
+      throw Object.assign(new Error(`${last} (${delays.length} attempts)`), { unreachableUrl: String(url) });
+    };
+    const rel = (url) => `engines/${new URL(url).pathname.split('/engines/').pop()}`;
     try {
-      const response = await fetch(new URL('../manifest.json', this.url), { cache: 'no-store' });
-      const manifest = await response.json(), entry = manifest[this.id];
+      const response = await ask(manifestUrl, { cache: 'no-cache' });
+      if (!response.ok) return { ok: false, unreachable: { url: 'engines/manifest.json', reason: `the server answered ${response.status}` }, missing: [] };
+      let manifest; try { manifest = await response.json(); } catch (error) { return { ok: false, unreachable: { url: 'engines/manifest.json', reason: `not readable as JSON (${error.message})` }, missing: [] }; }
+      const entry = manifest[this.id]; this.manifestEntry = entry ?? null;
       if (entry?.worker) {
         this.url = new URL(entry.worker, response.url).href;
-        // `requires`: files (under engines/) the engine cannot run without, e.g. the synced runtime; each missing one is named, nothing else is requested
+        // `requires`: files (under engines/) the engine cannot run without, e.g. the synced runtime; each one the server says is absent is named, nothing else is requested
         const absent = [];
-        for (const need of entry.requires ?? []) { try { const r = await fetch(new URL(need, response.url), { method: 'HEAD', cache: 'no-store' }); if (!r.ok) absent.push(need); } catch { absent.push(need); } }
+        for (const need of entry.requires ?? []) { const r = await ask(new URL(need, response.url), { method: 'HEAD', cache: 'no-cache' }); if (!r.ok) absent.push(need); }
         if (absent.length) return { ok: false, missing: absent.map((p) => `${p} (run lab-ui/tools/sync-binary-engine.sh)`) };
         return { ok: true, missing: [] };
       }
       return { ok: false, missing: entry?.missing?.length ? entry.missing : this.missingWhenAbsent };
-    } catch (error) { return { ok: false, missing: [...this.missingWhenAbsent, `engines/manifest.json (${error.message})`] }; }
+    } catch (error) { return { ok: false, unreachable: { url: error.unreachableUrl ? rel(error.unreachableUrl) : 'engines/manifest.json', reason: error.message }, missing: [] }; }
   }
   #spawn() {
     if (this.worker) return;

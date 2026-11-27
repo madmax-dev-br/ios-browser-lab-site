@@ -10,11 +10,13 @@ import { createModalHost } from './lib/lab-modal.js';
 import { DEVICES, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs';
 import { createDeviceView } from './device-view.mjs';
 import { createEngines, EngineUnavailable } from './engine-api.mjs';
+import { parseRedirects } from './engines/binary/net-transport.mjs';
 import { openInput, filesFromEntry, bundleFromFiles, BundleError } from './ios/bundle.mjs';
 import { analyzeBundle } from './ios/analyze.mjs';
 import { setImageAssets } from './engines/source-dev/host/image-painter.mjs';
 import { loadContainer, deleteContainer, treeOf, loadKV, kvNode } from './engines/binary/container-store.mjs';
 import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs';
+import { diagnosticsSummary } from './diagnostics-summary.mjs';
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = 'iosweb-lab', PERMS_KEY = 'iosweb-permissions';
@@ -38,6 +40,18 @@ const trace = createTrace({ $ });
 const consolePanel = createConsole({ root: $('logcat'), getName: () => state.info?.bundleId ?? 'app' });
 const network = createNetwork({ root: $('netlog') });
 const diagnostics = createDiagnostics({ $ });
+// Controls › Execution › Diagnostics summary: always there (also where the Diagnostics tab is left out), copied or downloaded as text
+function renderDiagSummary() {
+  const text = diagnosticsSummary({ info: state.info, report: state.lastReport, exit: state.lastExit, reports: state.reports, settings: state.settings, build: state.build, network: network.entries });
+  $('diag-summary').textContent = text; state.diagText = text;
+  const dg = state.lastReport?.diagnostics, stubs = dg?.tolerantStubs?.length ?? 0;
+  $('diag-summary-badge').textContent = !state.lastReport && !state.lastExit ? 'no run' : state.lastExit ? state.lastExit.reason : 'running';
+  const tolerant = state.settings.tolerate === 'report'; $('mode-badge').hidden = !tolerant; $('mode-badge').textContent = tolerant ? `tolerant${state.lastReport ? ` · ${stubs} stub${stubs === 1 ? '' : 's'} ran` : ''}` : 'tolerant';
+}
+/** Diagnostics: the tab where the site has it, else the summary in Controls › Execution. */
+function openDiagnostics() { if (!$('diagnostics').hidden) { toolDock.open('diagnostics'); return; } const g = $('cp-sec-run'); g.open = true; $('control-panel').open = true; $('cp-sub-diagsum').scrollIntoView({ block: 'nearest' }); }
+$('diag-copy').addEventListener('click', async () => { renderDiagSummary(); try { await navigator.clipboard.writeText(state.diagText); $('diag-copy-status').textContent = 'Copied.'; } catch { const r = document.createRange(); r.selectNodeContents($('diag-summary')); getSelection().removeAllRanges(); getSelection().addRange(r); $('diag-copy-status').textContent = 'The browser refused the clipboard: the text is selected, copy it with the keyboard.'; } });
+$('diag-download').addEventListener('click', () => { renderDiagSummary(); download(`ios-lab-diagnostics-${(state.info?.bundleId ?? 'run').replace(/[^A-Za-z0-9._-]+/g, '_')}.txt`, `${state.diagText}\n`); });
 const HOME = '/private/var/mobile/Containers/Data/Application/00000000-0000-4000-8000-000000000001';
 const containerPanel = createContainerPanel({ root: $('container'), onDownload: async (node) => {
   const snap = state.info?.bundleId ? await loadContainer(state.info.bundleId) : null, entry = snap?.[node.path]; if (!entry?.data) return;
@@ -45,6 +59,9 @@ const containerPanel = createContainerPanel({ root: $('container'), onDownload: 
 } });
 async function refreshContainer(info = state.info) { const id = info?.bundleId; const snap = id ? await loadContainer(id) : null; const kv = id ? await loadKV(id) : {}; containerPanel.set(snap || Object.keys(kv).length ? [...(snap ? treeOf(snap, HOME) : []), ...kvNode(kv)] : null); }
 const codePanel = createCodePanel({ root: $('code-browser'), getBundle: () => state.bundle });
+// tabs a published site may leave out (build-info.json "tabs"): hidden until build-info.json is read, so a tab the site leaves out is never shown
+const OPTIONAL_TABS = { examples: 'scenario-catalog', diagnostics: 'diagnostics' };
+for (const id of Object.values(OPTIONAL_TABS)) $(id).hidden = true;
 const toolDock = createToolDock({ root: $('tool-dock'), tools: [
   { id: 'trace', label: 'Execution log', icon: '☰', details: $('trace'), count: $('trace-count') },
   { id: 'logcat', label: 'Console', icon: '▤', details: $('logcat'), count: $('logcat').querySelector('.logcat-count') },
@@ -58,8 +75,9 @@ const toolDock = createToolDock({ root: $('tool-dock'), tools: [
 
 // -------------------------------------------------------------------------------------------------------------- status
 function setStatus(message, kind = '') { $('status-text').textContent = message; $('status-dot').className = kind; }
-function showError(title, message, detail) {
+function showError(title, message, detail, retry = null) {
   $('error-title').textContent = title; $('error-message').textContent = message; $('error-panel').hidden = false;
+  const again = $('error-retry'); again.hidden = !retry; again.onclick = retry ? () => { hideError(); retry(); } : null;
   const d = $('error-diagnostics'); d.hidden = !detail; $('error-detail').hidden = !detail; $('error-detail').textContent = detail ?? '';
 }
 $('error-close').addEventListener('click', () => { $('error-panel').hidden = true; });
@@ -108,7 +126,7 @@ const binds = [
   ['dev-network', 'value', (s, v) => { s.network.connectivity = v; }, (s) => s.network.connectivity],
   ['dev-hosts-all', 'checked', (s, v) => { s.network.allowAll = v; }, (s) => s.network.allowAll],
   ['dev-hosts', 'value', (s, v) => { s.network.hosts = v; }, (s) => s.network.hosts],
-  ['dev-proxy', 'value', (s, v) => { s.network.proxy = v; }, (s) => s.network.proxy],
+  ['dev-redirects', 'value', (s, v) => { s.network.redirects = v; }, (s) => s.network.redirects],
   ['vm-engine', 'value', (s, v) => { s.engine = v; }, (s) => s.engine],
   ['vm-memory', 'num', (s, v) => { s.memoryMiB = v; }, (s) => s.memoryMiB],
   ['tolerate-missing', 'value', (s, v) => { s.tolerate = v; }, (s) => s.tolerate],
@@ -136,6 +154,8 @@ function syncControls() {
   $('dev-font-out').textContent = DYNAMIC_TYPE[s.dynamicType].label; $('dev-battery-out').textContent = `${s.battery}%`;
   const g = geometryFor(s);
   $('dev-screen-note').textContent = `${g.name}: ${g.width} × ${g.height} pt at ${g.scale}x, safe area ${g.safeArea.top}/${g.safeArea.leading}/${g.safeArea.bottom}/${g.safeArea.trailing}. ${g.measured ? (g.landscape ? 'Portrait values measured in the iOS Simulator; landscape insets are derived by rotation, not measured.' : 'Measured in the iOS Simulator.') : 'Not measured: size and scale are the published logical resolution; insets and corner radius are estimates.'}`;
+  { const { rules, bad } = parseRedirects(s.network.redirects); $('hm-summary').textContent = `${rules.length} active`; $('hm-status').textContent = bad.length ? `Not read (write host = http://host:port): ${bad.join('; ')}` : rules.length ? rules.map((r) => `${r.from} → ${r.to.origin}`).join(' · ') : 'No rule: every request goes to the host the app names.'; }
+  { const sel = $('vm-swiftui'), debug = sel.querySelector('option[value="debug"]'); debug.disabled = debug.hidden = !!state.releaseOnly; if (state.releaseOnly) sel.value = 'release'; sel.title = state.releaseOnly ? `This site serves the release SwiftUI image only (${state.releaseOnly})${s.swiftuiConfig === 'debug' ? '; your saved choice, Debug, runs as Release here' : ''}` : ''; }
   $('dev-module').placeholder = DEFAULT_MODULE;
   $('dev-engine-box').hidden = s.engine !== 'source-dev';
   $('vm-engine-note').textContent = s.engine === 'binary' ? 'Binary engine: runs the dropped program\'s own arm64 code on the lab\'s AArch64 engine, over the open Swift runtime and Objective-C runtime. A command-line program runs to its exit; an app that needs a framework the engine does not have yet stops by name (device view and Diagnostics). No frame is ever invented.' : 'Source-built module: a SwiftUI program compiled from source (development only). It is not the app you dropped.';
@@ -158,7 +178,7 @@ for (const [id, kind, set] of binds) {
   $(id)?.addEventListener(kind === 'value' && $(id).tagName !== 'SELECT' ? 'input' : 'change', () => {
     if (kind === 'num' && $(id).type === 'range') { /* handled by input below */ }
     set(state.settings, readControl($(id), kind)); state.settings = sanitizeSettings(state.settings); applySettings();
-    if (id === 'vm-engine') updateRunButton();
+    if (id === 'vm-engine') updateRunButton(); if (id === 'tolerate-missing') renderDiagSummary();
   });
   if ($(id)?.type === 'range') $(id).addEventListener('input', () => { set(state.settings, readControl($(id), kind)); state.settings = sanitizeSettings(state.settings); applySettings(); });
 }
@@ -207,7 +227,7 @@ function environment() {
   return { appearance: c.appearance, dynamicType: c.dynamicType, locale: c.locale, region: c.region, timeZone: c.timeZone, hour24: c.hour24, reduceMotion: c.reduceMotion, battery: c.battery, network: c.network, permissions: state.perms, location: state.settings.location.enabled ? state.settings.location : null };
 }
 const pushEnvironment = () => { if (state.running) state.engine.setEnvironment(environment()); };
-for (const id of ['dev-dark', 'dev-reduce-motion', 'dev-font', 'dev-locale', 'dev-region', 'dev-tz', 'dev-hour24', 'dev-battery', 'dev-charging', 'dev-network', 'dev-hosts-all', 'dev-hosts', 'loc-enabled', 'loc-lat', 'loc-lon', 'loc-acc']) $(id).addEventListener('change', pushEnvironment);
+for (const id of ['dev-dark', 'dev-reduce-motion', 'dev-font', 'dev-locale', 'dev-region', 'dev-tz', 'dev-hour24', 'dev-battery', 'dev-charging', 'dev-network', 'dev-hosts-all', 'dev-hosts', 'dev-redirects', 'loc-enabled', 'loc-lat', 'loc-lon', 'loc-acc']) $(id).addEventListener('change', pushEnvironment);
 
 // ------------------------------------------------------------------------------------------------------- device files
 const refreshFiles = () => {
@@ -246,7 +266,7 @@ function showInfo(info) {
   renderPermissions(); diagnostics.setApp(info); codePanel.setApp(info);
   $('appdata-open').disabled = !info || !!info.notAnApp; $('clear-app-data').disabled = !info || !!info.notAnApp; $('appdata-summary').textContent = info && !info.notAnApp ? info.bundleId ?? '—' : '—';
   $('app-data-usage').textContent = info && !info.notAnApp ? 'App container: empty (the engine reports what the app writes).' : 'App container: open an app to see usage.';
-  setHomeText(); updateRunButton();
+  setHomeText(); updateRunButton(); renderDiagSummary();
 }
 $('app-info').addEventListener('click', () => {
   const dl = document.createElement('dl'); dl.className = 'app-summary-grid'; renderSummary(dl, state.info);
@@ -256,6 +276,7 @@ $('app-info').addEventListener('click', () => {
 async function openApp(input, { label = null, ref = null } = {}) {
   if (state.busy) return;
   state.busy = true; updateRunButton(); hideError(); setStatus('Reading the app…');
+  if (state.availability) await state.availability.catch(() => {});
   try { await stopEngine(); } catch { /* nothing running */ }
   clearStop();
   try {
@@ -266,7 +287,7 @@ async function openApp(input, { label = null, ref = null } = {}) {
     for (const r of info.refusals) trace.append(`REFUSED ${r.code}: ${r.message}`);
     showInfo(info); showReference(ref);
     setStatus(info.canRun ? `Opened ${info.displayName ?? bundle.name} · press Run` : `${info.displayName ?? bundle.name} cannot be run · see the report`, info.canRun ? 'ok' : 'error');
-    if (!info.canRun) { toolDock.open('diagnostics'); }
+    if (!info.canRun) { openDiagnostics(); }
     return info;
   } catch (error) {
     state.bundle = null; showInfo(null);
@@ -311,15 +332,22 @@ function bindEngine(engine) {
   on('container', (tree) => { containerPanel.set(tree); $('app-data-usage').textContent = `App container: ${tree.length} top-level entries (kept in this browser).`; });
   on('imagebitmap', (b) => { const c = document.createElement('canvas'); c.width = b.width; c.height = b.height; c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(b.rgba.buffer, b.rgba.byteOffset, b.rgba.byteLength), b.width, b.height), 0, 0); imageBitmaps.set(b.id, c); });
   on('trace', (line) => trace.append(line));
+  on('download', (d) => {   // the system image's download: bytes as transferred (compressed where the site serves compressed files)
+    const box = $('boot-download'), mibs = (n) => (n / 1048576).toFixed(1);
+    if (d.finished) { box.hidden = true; if (d.transferBytes || d.cacheBytes) trace.append(`system image ready: ${mibs(d.transferBytes)} MiB downloaded, ${mibs(d.cacheBytes)} MiB from this browser's cache`); return; }
+    box.hidden = false; $('boot-download-bar').style.width = `${d.total ? Math.min(100, (100 * d.received) / d.total) : 0}%`;
+    $('boot-download-text').textContent = `Downloading the system image: ${mibs(d.received)} of ${mibs(d.total)} MiB · ${d.done} of ${d.files} files`;
+  });
   on('state', (s) => { setStatus(s.text ?? s.state, s.state === 'running' ? 'ok' : ''); if (!$('boot-overlay').hidden && s.text) $('boot-caption').textContent = s.text; });   // the boot overlay says the phase and the instruction count while the app starts
   on('textinput', (m) => handleTextInput(m));
   on('report', (r) => {
-    state.lastReport = r;
+    state.lastReport = r; queueMicrotask(renderDiagSummary);
     const mem = r.memory, mib = (n) => `${(n / 1048576).toFixed(0)} MiB`;
     const tc = r.tcache; $('engine-report').textContent = `SwiftUI: ${r.swiftuiConfig ?? '—'}. Translation cache: ${tc ? (tc.enabled ? (tc.warm ? `warm (${tc.regionsImported} regions imported)` : 'cold') : 'off') : '—'}. Tier: ${r.tier ?? 'not started'}${r.tierReason ? ` (${r.tierReason})` : ''}${r.counters ? ` · ${r.counters.regions} regions translated, ${r.counters.executed} instructions run translated` : ''}. Stop: ${r.stopPath}. ${mem ? `Guest memory: ${mem.kind}, ${mib(mem.sizeBytes)} grown, ${mib(mem.mappedBytes)} mapped by the guest${mem.touchedBytes === null ? '' : `, ${mib(mem.touchedBytes)} touched`}, ${mib(mem.reservedBytes)} reserved.` : ''} System image: ${r.stats.networkFiles} files fetched (${mib(r.stats.networkBytes)}), ${r.stats.cacheFiles} from the cache (${mib(r.stats.cacheBytes)}).`;
     for (const line of r.text.split('\n')) trace.append(`report: ${line}`);
   });
   on('exit', (e) => {
+    state.lastExit = e; queueMicrotask(renderDiagSummary); if (e.reason !== 'stopped') trace.append(`diagnostics summary updated (Controls › Execution)`);
     state.running = false; state.exited = true; updateRunButton(); $('boot-overlay').hidden = true;
     const bad = e.reason === 'crash' || e.reason === 'error';
     const stats = e.steps !== undefined ? ` · ${e.steps.toLocaleString('en-US')} instructions · ${Math.round(e.wallMs)} ms` : '';
@@ -363,14 +391,14 @@ async function stopEngine() {
 /** Run: starts the selected engine. The binary engine says what is missing instead of pretending; the development engine is marked everywhere as not being the app. */
 async function run() {
   if (state.running || state.busy) return;
-  hideError(); imageBitmaps.clear(); state.reports = []; state.sbNoted = false; view.resetStatus(); state.exited = false; state.lastReport = null; diagnostics.setApp(state.info); consolePanel.clear(); clearStop(); codePanel.setLoaded(null);
+  hideError(); imageBitmaps.clear(); state.reports = []; state.sbNoted = false; view.resetStatus(); state.exited = false; state.lastReport = null; state.lastExit = null; trace.append(`Run: engine mode ${state.settings.tolerate === 'report' ? 'tolerant' : 'strict'}`); diagnostics.setApp(state.info); consolePanel.clear(); clearStop(); codePanel.setLoaded(null);
   $('engine-report').textContent = 'Which tier ran, how the stop works and what the browser committed are reported here after Run.';
   const choice = state.settings.engine, engine = engines[choice];
   diagnostics.setEngine(engine.label);
   state.busy = true; updateRunButton(); setStatus(`Starting the ${engine.label}…`);
   try {
     const avail = await engine.available();
-    if (!avail.ok) throw new EngineUnavailable(engine.label, avail.missing);
+    if (!avail.ok) throw new EngineUnavailable(engine.label, avail.missing, avail.unreachable);
     state.engine = engine; bindEngine(engine);
     if (choice === 'source-dev') await runSourceDev(engine); else await runBinary(engine);
     state.running = !state.exited;   // a short program may already have ended while start() was answering
@@ -379,16 +407,17 @@ async function run() {
     const unavailable = error instanceof EngineUnavailable;
     const message = unavailable ? error.message : `${engine.label}: ${error?.message ?? error}`;
     setStatus(message, 'error'); trace.append(`Run: ${message}`);
+    if (unavailable && error.unreachable) { showError('Could not reach the engine', `${message}. Nothing is missing that the page knows of: the request got no answer. Check the connection and retry.`, undefined, () => run()); return; }
     diagnostics.report({ unsupported: (error.missing ?? []).map((name) => ({ kind: 'engine', name })), tolerated: [], summary: message });
     showError(unavailable ? 'Binary engine not available yet' : 'Could not run', message, unavailable ? `Missing:\n- ${error.missing.join('\n- ')}` : undefined);
-    toolDock.open('diagnostics');
+    openDiagnostics();
   } finally { state.busy = false; updateRunButton(); }
 }
 async function runBinary(engine) {
   state.runGeom = geometryFor(state.settings);
   const files = []; for (const path of state.bundle.paths()) files.push({ path, bytes: (await state.bundle.read(path)).slice() });   // a copy: the transfer detaches it, the open bundle must stay readable for the next Run
   await engine.loadApp({ info: state.info, files }, files.map((f) => f.bytes.buffer));
-  $('boot-overlay').hidden = false; await engine.start(deviceConfigFor(state.settings)); engine.setEnvironment(environment());
+  $('boot-overlay').hidden = false; $('boot-download').hidden = true; await engine.start(deviceConfigFor(state.settings)); engine.setEnvironment(environment());
 }
 async function runSourceDev(engine) {
   const s = state.settings, args = s.devSample ? ['--sample', String(s.devSample)] : [];
@@ -435,8 +464,24 @@ state.settings.devModule ||= '';
 fetch(new URL('./ios/status-bar-metrics.json', import.meta.url)).then((r) => r.json()).then((m) => { view.setStatusMetrics(m); window.iosLab.statusMetrics = m; }).catch((e) => trace.append(`status bar metrics not loaded: ${e.message}`));
 applySettings({ pushToEngine: false });
 refreshFiles(); showInfo(null);
-// build-info.json exists only on a published site; it says when the example apps were left out
-fetch(new URL('./build-info.json', location.href), { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null).then((info) => examples.refresh({ published: info?.examples !== false }));
-engines.binary.available().then((a) => trace.append(a.ok ? 'Binary engine module found.' : `Binary engine not available yet: ${a.missing.length} pieces missing (see Run).`));
+// build-info.json exists only on a published site: "tabs": { "examples": false, "diagnostics": false } leaves those tabs out entirely (no button, no panel, no probe
+// request); locally (no build-info.json) every tab is there. "examples": false (older sites) also leaves the example list out.
+state.tabs = fetch(new URL('./build-info.json', location.href), { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null).then((info) => {
+  const tabs = { examples: info?.tabs?.examples ?? true, diagnostics: info?.tabs?.diagnostics ?? true };
+  for (const [name, id] of Object.entries(OPTIONAL_TABS)) { if (tabs[name]) $(id).hidden = false; else { $(id).hidden = true; $('tool-dock').querySelector(`[data-tool="${name}"]`)?.remove(); } }
+  state.build = info; renderDiagSummary(); state.tabsShown = tabs; document.documentElement.dataset.tabs = Object.entries(tabs).filter(([, v]) => v).map(([k]) => k).join(' ');
+  examples.refresh({ published: tabs.examples && info?.examples !== false });
+  return tabs;
+});
+// the start-up check of the engine; opening an app waits for it, so the two never compete (a large bundle read while the manifest request is in flight)
+state.availability = engines.binary.available().then((a) => { trace.append(a.ok ? 'Binary engine module found.' : a.unreachable ? `Could not reach ${a.unreachable.url}: ${a.unreachable.reason} (Run asks again)` : `Binary engine not available yet: ${a.missing.length} pieces missing (see Run).`); return a; }).finally(() => { state.availability = null; });
+// what this site serves: a system image of the release configuration only (the public site) leaves the Debug SwiftUI option out (a debug run would fetch files that are
+// not there); a development engine that is not part of the site leaves its "Run source-built sample" control out
+state.availability?.then?.((a) => (a.ok ? fetch(new URL('./engines/binary/runtime/system-image/manifest.json', location.href), { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null)) : null)).then((m) => {
+  if (!m) return;
+  const only = /release only/i.test(m.served?.configuration ?? '') ? m.served.configuration : Object.entries(m.files ?? {}).find(([, e]) => e?.notPublished) ? 'the debug variants are not published' : null;
+  if (only) { state.releaseOnly = only; syncControls(); trace.append(`SwiftUI image: this site serves the release build only (${only})`); }
+}).catch(() => {});
+engines['source-dev'].available({ delays: [0, 800] }).then((a) => { const row = $('demo-button').closest('.demo-row'); row.hidden = !a.ok; if (!a.ok && state.settings.engine === 'source-dev') { state.settings.engine = 'binary'; applySettings({ pushToEngine: false }); } });
 { const query = new URLSearchParams(location.search).get('engine-query'); if (query) engines.binary.urlSearch = `?${query}`; }   // dev switch for the binary Worker, e.g. ?engine-query=disable=memory64
-window.iosLab = { state, engines, view, toolDock, run, openApp, geometryFor, SYSTEM_VERSION, consolePanel, trace, diagnostics, codePanel };
+window.iosLab = { state, engines, view, toolDock, run, openApp, geometryFor, SYSTEM_VERSION, consolePanel, trace, diagnostics, codePanel, network };
