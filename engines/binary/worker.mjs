@@ -7,6 +7,8 @@ const send = (event, data, transfer) => postMessage({ event, data }, transfer ??
 const options = new URLSearchParams(self.location.search), disabled = (options.get('disable') ?? '').split(',').filter(Boolean);   // dev switches: disable=memory64,resizable,wasm (tests of the fallbacks)
 if (disabled.includes('memory64')) { const Memory = WebAssembly.Memory; WebAssembly.Memory = new Proxy(Memory, { construct(target, args) { if (args[0]?.address === 'i64' || args[0]?.index === 'i64') throw new TypeError('memory64 disabled by ?disable=memory64'); return Reflect.construct(target, args); } }); }
 if (disabled.includes('resizable')) delete WebAssembly.Memory.prototype.toResizableBuffer;
+if (disabled.includes('caches')) Object.defineProperty(self, 'caches', { value: undefined, configurable: true });   // the Cache API missing (the system image and the translation cache are then fetched each run)
+if (disabled.includes('indexeddb')) Object.defineProperty(self, 'indexedDB', { value: undefined, configurable: true });   // IndexedDB missing (the container is then not kept)
 if (disabled.includes('wasm')) { WebAssembly.Module = new Proxy(WebAssembly.Module, { construct() { throw new TypeError('WebAssembly.Module disabled by ?disable=wasm'); } }); }
 
 const BUNDLE_ROOT = '/private/var/containers/Bundle/Application/00000000-0000-4000-8000-000000000000';
@@ -220,7 +222,7 @@ async function execute(state, rt, features, translate, image, stopFlag, stopPath
   let result;
   try {
     result = await rt.launchSliced({
-      executable: app.executable, args: state.args, waitForEmbedder, tolerant: state.tolerant, translationCache: state.translationCache, container: state.keep ? { load: () => state.snapshot, save: (snap) => { state.saved = persistable(snap, HOME); } } : null, env: { HOME, TMPDIR: '/tmp/', CFFIXED_USER_HOME: HOME }, vfs, isDir, translate, stopFlag, extraHle: [bridge.hle],
+      executable: app.executable, args: state.args, waitForEmbedder, tolerant: state.tolerant, translationCache: state.translationCache, container: state.keep ? { load: () => state.snapshot, save: (snap) => { state.saved = persistable(snap, HOME); } } : null, env: { HOME, TMPDIR: '/tmp/', CFFIXED_USER_HOME: HOME }, vfs, isDir, translate, stopFlag, extraHle: bridge.hles ?? [bridge.hle],
       write: writeFd, osLog: (e) => logLine({ stream: 'oslog', level: e.type, subsystem: e.subsystem, category: e.category, message: e.message }),
       log: (line) => trace(line), shouldStop: () => state.stopRequested,
       onLoaded: ({ process, dyld, loadMs }) => {
@@ -274,6 +276,7 @@ async function execute(state, rt, features, translate, image, stopFlag, stopPath
     const where = err.caller !== undefined && loaded ? loaded.process.describe(err.caller) : /\(pc ([^)]*\))\)?/.exec(err.message)?.[1] ?? (err.pc !== undefined ? `pc 0x${err.pc.toString(16)}` : undefined);
     unsupported.push({ kind: named || err.kind === 'macho-unresolved' ? 'symbol' : /unsupported|not implemented/.test(err.message) || err.kind === 'arm64-unsupported' ? 'instruction' : 'engine', name: err.symbol ?? named?.[1] ?? err.message, library: err.library ?? named?.[2], where, stop: true });
   }
+  for (const e of state.bridge.uikitEvents ?? []) if (e.kind === 'unsupported') unsupported.push({ kind: 'uikit', name: e.detail?.api ?? JSON.stringify(e.detail) });
   send('diagnostics', { unsupported, tolerated: [...result.tolerated.map((name) => ({ kind: 'stub', name })), ...(result.diagnostics?.tolerantStubs ?? []).map((t) => ({ kind: 'stub', name: t.symbol, library: t.library, count: t.count, where: `first from ${t.firstCaller}` }))], summary: text });
   state.finished = true; state.bridge.close();
   const base = { steps: result.steps, wallMs: result.wallMs, text, timings };

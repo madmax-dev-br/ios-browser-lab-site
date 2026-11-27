@@ -6,6 +6,7 @@
 const DB = 'ios-lab-installed', STORE = 'apps';
 let dbp = null;
 function db() {
+  if (typeof indexedDB !== 'object' || !indexedDB) return Promise.reject(new InstallError('this browser offers no IndexedDB here (a private window, or storage turned off): apps are not installed, they run only while the page is open', 'no-indexeddb'));
   dbp ??= new Promise((resolve, reject) => {
     const r = indexedDB.open(DB, 1);
     r.onupgradeneeded = () => r.result.createObjectStore(STORE, { keyPath: 'bundleId' });
@@ -29,22 +30,32 @@ export async function install(info, source, icon = null) {
   const now = new Date().toISOString();
   const record = { bundleId, name: info.displayName ?? info.bundleDir ?? info.executableName ?? bundleId, version: info.shortVersion ?? null, build: info.buildVersion ?? null, size, installedAt: was?.installedAt ?? now, updatedAt: now, kind: folder ? 'folder' : 'file', fileName: folder ? (source[0]?.path.split('/')[0] ?? 'App.app') : source.name ?? `${bundleId}.ipa`, icon };
   if (folder) record.files = source.map((f) => ({ path: f.path, blob: f.file })); else record.blob = source;
-  try { await tx('readwrite', (s) => s.put(record)); }
-  catch (error) {
+  try {
+    try { await tx('readwrite', (s) => s.put(record)); }
+    catch (error) {
+      // a browser that cannot keep a Blob in IndexedDB (DataCloneError): the bytes are stored instead (one copy, in this call only), said in the record
+      if (error?.name !== 'DataCloneError') throw error;
+      if (folder) record.files = await Promise.all(record.files.map(async (f) => ({ path: f.path, blob: await f.blob.arrayBuffer() }))); else record.blob = await source.arrayBuffer();
+      if (record.icon) record.icon = await record.icon.arrayBuffer();
+      record.storedAs = 'bytes (this browser cannot store a Blob in IndexedDB)';
+      await tx('readwrite', (s) => s.put(record));
+    }
+  } catch (error) {
     if (error?.name === 'QuotaExceededError') throw new InstallError(`not installed: this browser refused the space for ${(size / 1048576).toFixed(1)} MiB (QuotaExceededError). Free space or remove another installed app.`, 'quota');
     throw new InstallError(`not installed: IndexedDB refused the record (${error?.name ?? 'Error'}: ${error?.message ?? error})`, 'storage');
   }
   navigator.storage?.persist?.().catch(() => {});
   return { ...meta(record), replaced: !!was };
 }
-const meta = (r) => ({ bundleId: r.bundleId, name: r.name, version: r.version, build: r.build, size: r.size, installedAt: r.installedAt, updatedAt: r.updatedAt, kind: r.kind, fileName: r.fileName, icon: r.icon ?? null });
+const asBlob = (v) => (v instanceof ArrayBuffer ? new Blob([v]) : v);
+const meta = (r) => ({ bundleId: r.bundleId, name: r.name, version: r.version, build: r.build, size: r.size, installedAt: r.installedAt, updatedAt: r.updatedAt, kind: r.kind, fileName: r.fileName, icon: r.icon ? asBlob(r.icon) : null, storedAs: r.storedAs ?? 'Blob' });
 /** Every installed app (without bytes), by name. */
 export async function list() { const all = await tx('readonly', (s) => req(s.getAll())); return (all ?? []).map(meta).sort((a, b) => a.name.localeCompare(b.name)); }
 /** One installed app: { ...meta, input } where input is what openApp takes (a File, or [{ path, file }] for a folder). */
 export async function get(bundleId, { meta: onlyMeta = false } = {}) {
   const r = await tx('readonly', (s) => req(s.get(bundleId))); if (!r) return null;
   if (onlyMeta) return meta(r);
-  const input = r.kind === 'folder' ? r.files.map((f) => ({ path: f.path, file: new File([f.blob], f.path.split('/').pop()) })) : new File([r.blob], r.fileName);
+  const input = r.kind === 'folder' ? r.files.map((f) => ({ path: f.path, file: new File([asBlob(f.blob)], f.path.split('/').pop()) })) : new File([asBlob(r.blob)], r.fileName);
   return { ...meta(r), input };
 }
 /** Removes the installed bundle (its data container is removed separately, by the caller's explicit choice). */

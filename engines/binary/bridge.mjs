@@ -11,6 +11,10 @@ import { createCarAssets } from './runtime/host/assets-car.mjs';
 import { installLibSystemAdditions } from './runtime/host/libsystem-additions.mjs';
 import { installFoundationHost } from './runtime/host/foundation-host.mjs';
 import { installNetworkHost } from './runtime/host/network-host.mjs';
+// the UIKit host (../uikit/host-additions/uikit-host.mjs, copied by tools/sync-binary-engine.sh when that front has it): a UIKit-lifecycle app's main loop
+// (UIApplicationMain) asks it for events and presents through it; a SwiftUI-lifecycle app asks swiftui-host. Both read the one queue below.
+let uikitHle = null; try { ({ uikitHle } = await import('./runtime/host/uikit-host.mjs')); } catch { /* not in this runtime: a UIKit-lifecycle app stops at its first uikit_host_* call, by name */ }
+export const UIKIT_HOST_AVAILABLE = () => !!uikitHle;
 
 const IDLE_WAIT_MS = 16;
 
@@ -23,7 +27,9 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
   // the host key-value store (@AppStorage): counted, so the report says whether the app used it
   const storage = storage0 && { getItem: (k) => { stats.kvGets++; return storage0.getItem(k); }, setItem: (k, v) => { stats.kvSets++; return storage0.setItem(k, v); }, removeItem: (k) => { stats.kvRemoves++; return storage0.removeItem(k); }, entries: () => storage0.entries() };
   let networkCtx = null, closed = false, deadline, t0 = performance.now(), process = null, wake = null;
-  const push = (event) => { if (!closed) { queue.push(event); stats.events[event.kind] = (stats.events[event.kind] ?? 0) + 1; onWake(); } };
+  // UIKit's main loop draws on `frame` events and does not ask for one after input (uikit-basic.events.json sends one after each event); for a UIKit-lifecycle app the
+  // page's input is followed by a frame event, as a display link would tick after the touch was handled. SwiftUI asks for its frames itself (nextUpdate).
+  const push = (event) => { if (!closed) { queue.push(event); stats.events[event.kind] = (stats.events[event.kind] ?? 0) + 1; if (stats.lifecycle?.startsWith('UIKit') && event.kind !== 'frame' && event.kind !== 'wait') queue.push({ kind: 'frame', timeMs: performance.now() - t0 }); onWake(); } };
   let images = null; const sentBitmaps = new Set();
   if (carBytes) {
     const car = createCarAssets(carBytes, { report: (m) => trace(`assets: ${m}`) });
@@ -32,6 +38,24 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
       color: (name, dark) => car.color(name, dark),
     };
   }
+  // the one event queue both hosts read: the page's events, frames when the graph asks for one (nextUpdate), else a short wait (the guest idles on a timer)
+  const pullEvent = ({ nextUpdate } = {}) => {
+    const e = queue.shift(); if (e) { deadline = undefined; return e; }
+    if (closed) return { kind: 'quit' };
+    const now = performance.now();
+    if (nextUpdate >= 0) { deadline ??= now + nextUpdate * 1000; if (now >= deadline) { deadline = undefined; stats.events.frame++; return { kind: 'frame', timeMs: now - t0 }; } }
+    stats.events.wait++;
+    return { kind: 'wait', ms: Math.max(1, Math.min(IDLE_WAIT_MS, nextUpdate >= 0 && deadline !== undefined ? deadline - now : IDLE_WAIT_MS)) };
+  };
+  const presentFrame = (json, timeMs, p, what) => {
+    let frame; try { frame = JSON.parse(json); } catch (error) { throw new Error(`${what}: the op stream is not JSON (${error.message}): ${json.slice(0, 80)}`); }
+    if (Array.isArray(frame)) frame = { commands: frame };
+    if (!stats.frames) { stats.firstFrameMs = performance.now() - t0; stats.firstFrameSteps = steps(p); onPhase('first frame', p); }
+    stats.frames++; stats.lastFrameBytes = json.length;
+    send('frame', { unsupported: [], nextUpdate: null, ...frame, width: surface.width, height: surface.height, frameNumber: stats.frames, renderMs: 0, timeMs });
+    return false;
+  };
+  const lifecycle = (name) => { if (!stats.lifecycle) { stats.lifecycle = name; trace(`app lifecycle: ${name} (its main loop is the first to ask for events)`); } };
   const hle = {
     name: '/lab/swiftui-host',
     create(p, ctx, libSystem) {
@@ -49,27 +73,22 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
       });
       return swiftuiHost(p, ctx, libSystem, {
         surface, textMetrics, services, images,
-        events: ({ nextUpdate } = {}) => {
-          const e = queue.shift(); if (e) { deadline = undefined; return e; }
-          if (closed) return { kind: 'quit' };
-          const now = performance.now();
-          if (nextUpdate >= 0) { deadline ??= now + nextUpdate * 1000; if (now >= deadline) { deadline = undefined; stats.events.frame++; return { kind: 'frame', timeMs: now - t0 }; } }
-          stats.events.wait++;
-          return { kind: 'wait', ms: Math.max(1, Math.min(IDLE_WAIT_MS, nextUpdate >= 0 && deadline !== undefined ? deadline - now : IDLE_WAIT_MS)) };
-        },
-        onFrame: (json, timeMs) => {
-          let frame; try { frame = JSON.parse(json); } catch (error) { throw new Error(`swiftui_host_present: the op stream is not JSON (${error.message}): ${json.slice(0, 80)}`); }
-          if (Array.isArray(frame)) frame = { commands: frame };
-          if (!stats.frames) { stats.firstFrameMs = performance.now() - t0; stats.firstFrameSteps = steps(p); onPhase('first frame', p); }
-          stats.frames++; stats.lastFrameBytes = json.length;
-          send('frame', { unsupported: [], nextUpdate: null, ...frame, width: surface.width, height: surface.height, frameNumber: stats.frames, renderMs: 0, timeMs });
-          return false;
-        },
+        events: (a) => { lifecycle('SwiftUI (App.main)'); return pullEvent(a); },
+        onFrame: (json, timeMs) => presentFrame(json, timeMs, p, 'swiftui_host_present'),
         trace: (name) => { if (name === 'surface' && !stats.surfaceAsked) { stats.surfaceAsked = true; stats.surfaceMs = performance.now() - t0; stats.surfaceSteps = steps(process); onPhase('App.main', process); } if (name === 'measure_text') stats.measureCalls++; },
       });
     },
   };
   // the first thing the guest gets is a frame event at t = 0 (it renders on `frame`)
   push({ kind: 'frame', timeMs: 0 });
-  return { hle, push, get networkLog() { return networkCtx?.labNetworkLog ?? []; }, close() { closed = true; wake?.(); onWake(); }, stats, timeMs: () => (process ? process.now() : performance.now()) - t0, setWake(fn) { wake = fn; } };
+  // a UIKit-lifecycle app's host: the same queue and frame path; what it reports (pasteboard, haptics, unsupported APIs) goes to the trace and the diagnostics
+  const uikitEvents = [];
+  const hles = [hle, ...(uikitHle ? uikitHle({
+    textMetrics, images, surface: () => ({ width: surface.width, height: surface.height, scale: surface.scale, scheme: surface.scheme, safe: surface.safe }),
+    events: (a) => { lifecycle('UIKit (UIApplicationMain)'); return pullEvent(a); },
+    onFrame: (json, timeMs, p) => presentFrame(json, timeMs, p, 'uikit_host_present'),
+    openURL: (url) => { trace(`the app asked to open ${url} (listed, not opened)`); return false; },
+    onEvent: (kind, detail) => { uikitEvents.push({ kind, detail }); trace(`uikit ${kind}: ${typeof detail === 'string' ? detail : JSON.stringify(detail).slice(0, 300)}`); },
+  }) : [])];
+  return { hle, hles, uikitEvents, push, get networkLog() { return networkCtx?.labNetworkLog ?? []; }, close() { closed = true; wake?.(); onWake(); }, stats, timeMs: () => (process ? process.now() : performance.now()) - t0, setWake(fn) { wake = fn; } };
 }

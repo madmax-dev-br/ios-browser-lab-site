@@ -101,11 +101,16 @@
                 <p id="hm-status" class="cp-note lr-status" role="status"></p>
               </section>
               <section class="cp-sub" id="cp-sub-mocks" aria-labelledby="cp-mocks-title" data-keywords="endpoint mocks stub response fake server http"><h4 class="cp-subtitle" id="cp-mocks-title">Endpoint mocks<span id="em-summary" class="cp-badge">0 active</span></h4>
-                <p class="cp-note ov-warning">Debugging tool: an app request that matches a mock in the list is <b>answered by the lab</b> with the configured response and does not go to the network. Not available yet.</p>
-                <div class="lr-foot"><button id="em-add" class="cp-button lr-add" type="button" disabled>Add mock</button></div>
+                <p class="cp-note ov-warning">Debugging tool: an app request that matches a mock in the list is <b>answered by the lab</b> with the configured response and does not go to the network. The first active mock that matches, in list order, answers, after the Blocked calls and ahead of the allowed hosts, offline mode and Redirect hosts. URL: <code>https://host/path</code> or <code>/path</code> for any host; <code>*</code> is one segment, <code>**</code> any number. Each response is marked in the Network panel, counted and cited in the diagnostics summary. Kept per app in this browser.</p>
+                <ul id="em-list" class="lr-list em-list" aria-label="Endpoint mocks, in priority order"></ul>
+                <p id="em-status" class="cp-note lr-status" role="status" aria-live="polite">No mocks.</p>
+                <div class="lr-foot"><button id="em-add" class="cp-button lr-add" type="button">Add mock</button></div>
               </section>
-              <section class="cp-sub" id="cp-sub-blocked" aria-labelledby="cp-blocked-title" data-keywords="blocked calls block requests"><h4 class="cp-subtitle" id="cp-blocked-title">Blocked calls<span id="bc-summary" class="cp-badge">0 active</span></h4>
-                <p class="cp-note">Requests the app makes that you choose not to send. Not available yet; turn “Allow all hosts” off to send only to the hosts you list.</p>
+              <section class="cp-sub" id="cp-sub-blocked" aria-labelledby="cp-blocked-title" data-keywords="blocked calls block requests ignore endpoint host"><h4 class="cp-subtitle" id="cp-blocked-title">Blocked calls<span id="bc-summary" class="cp-badge">0 active</span></h4>
+                <p class="cp-note ov-warning">Debugging tool: an app call that matches a rule here <b>is not made</b>. The lab does not fetch it and does not wait: the app gets at once the failure of a connection that cannot be made (NSURLErrorCannotConnectToHost, or NSURLErrorCannotFindHost for a host rule). It comes before the mocks, the allowed hosts, offline mode and Redirect hosts. Each call is marked "blocked by you" in the Network panel, counted and cited in the diagnostics summary. Kept per app in this browser.</p>
+                <ul id="bc-list" class="lr-list bc-list" aria-label="Blocked call rules"></ul>
+                <p id="bc-status" class="cp-note lr-status" role="status" aria-live="polite">No rules.</p>
+                <div class="lr-foot"><button id="bc-add-endpoint" class="cp-button lr-add" type="button">Block an endpoint</button><button id="bc-add-host" class="cp-button lr-add" type="button">Block a host</button></div>
               </section>
             </div></details>
             <details class="cp-group" id="cp-sec-app" data-section="app">

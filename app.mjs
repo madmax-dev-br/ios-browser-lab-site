@@ -16,10 +16,11 @@ import { analyzeBundle } from './ios/analyze.mjs';
 import { setImageAssets } from './engines/source-dev/host/image-painter.mjs';
 import { loadContainer, deleteContainer, treeOf, loadKV, kvNode } from './engines/binary/container-store.mjs';
 import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs';
-import { diagnosticsSummary } from './diagnostics-summary.mjs';
+import { diagnosticsSummary, isDataStop } from './diagnostics-summary.mjs';
 import * as installedApps from './installed-apps.mjs';
 import { readAppIcon } from './ios/app-icon.mjs';
 import { createHomeScreen } from './home-screen.mjs';
+import { createNetRulesPanel } from './net-rules-panel.mjs';
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = 'iosweb-lab', PERMS_KEY = 'iosweb-permissions';
@@ -42,10 +43,13 @@ const modalHost = createModalHost();
 const trace = createTrace({ $ });
 const consolePanel = createConsole({ root: $('logcat'), getName: () => state.info?.bundleId ?? 'app' });
 const network = createNetwork({ root: $('netlog') });
+// Endpoint mocks and Blocked calls, per app; a change reaches the running app's next request
+const netRules = createNetRulesPanel({ $, onChange: () => pushEnvironment(), getHits: (kind, name) => network.entries.filter((e) => (kind === 'mock' ? e.mockedBy : e.blockedBy) === name).length });
+const ruleHitsSeen = new Set();
 const diagnostics = createDiagnostics({ $ });
 // Controls › Execution › Diagnostics summary: always there (also where the Diagnostics tab is left out), copied or downloaded as text
 function renderDiagSummary() {
-  const text = diagnosticsSummary({ installed: state.installed, info: state.info, report: state.lastReport, exit: state.lastExit, reports: state.reports, settings: state.settings, build: state.build, network: network.entries });
+  const text = diagnosticsSummary({ rules: netRules.active(), installed: state.installed, info: state.info, report: state.lastReport, exit: state.lastExit, reports: state.reports, settings: state.settings, build: state.build, network: network.entries });
   $('diag-summary').textContent = text; state.diagText = text;
   const dg = state.lastReport?.diagnostics, stubs = dg?.tolerantStubs?.length ?? 0;
   $('diag-summary-badge').textContent = !state.lastReport && !state.lastExit ? 'no run' : state.lastExit ? state.lastExit.reason : 'running';
@@ -227,9 +231,9 @@ const savePerms = () => { if (state.info?.bundleId) store.set(permsKey(), state.
 $('perms-reset').addEventListener('click', () => { state.perms = {}; savePerms(); renderPermissions(); pushEnvironment(); });
 function environment() {
   const c = deviceConfigFor(state.settings);
-  return { appearance: c.appearance, dynamicType: c.dynamicType, locale: c.locale, region: c.region, timeZone: c.timeZone, hour24: c.hour24, reduceMotion: c.reduceMotion, battery: c.battery, network: c.network, permissions: state.perms, location: state.settings.location.enabled ? state.settings.location : null };
+  return { appearance: c.appearance, dynamicType: c.dynamicType, locale: c.locale, region: c.region, timeZone: c.timeZone, hour24: c.hour24, reduceMotion: c.reduceMotion, battery: c.battery, network: { ...c.network, mocks: netRules.rules.mocks, blocks: netRules.rules.blocks }, permissions: state.perms, location: state.settings.location.enabled ? state.settings.location : null };
 }
-const pushEnvironment = () => { if (state.running) state.engine.setEnvironment(environment()); };
+function pushEnvironment() { if (state.running) state.engine.setEnvironment(environment()); }
 for (const id of ['dev-dark', 'dev-reduce-motion', 'dev-font', 'dev-locale', 'dev-region', 'dev-tz', 'dev-hour24', 'dev-battery', 'dev-charging', 'dev-network', 'dev-hosts-all', 'dev-hosts', 'dev-redirects', 'loc-enabled', 'loc-lat', 'loc-lon', 'loc-acc']) $(id).addEventListener('change', pushEnvironment);
 
 // ------------------------------------------------------------------------------------------------------- device files
@@ -258,7 +262,7 @@ function updateRunButton() {
 }
 function showInfo(info) {
   refreshContainer(info);
-  state.info = info; renderSummary($('app-summary'), info);
+  state.info = info; renderSummary($('app-summary'), info); netRules.setApp(installedApps.installKey(info) ?? '');
   $('summary-badge').textContent = !info ? 'no app' : info.notAnApp ? 'module' : info.canRun ? 'ready' : `${info.refusals.length} refused`;
   const chip = $('app-info');
   if (info && !info.notAnApp) { chip.hidden = false; chip.querySelector('.app-info-text').textContent = `${info.displayName ?? info.bundleDir}${info.shortVersion ? ` ${info.shortVersion}` : ''} · ${info.executable?.chosen ?? '—'}`; } else chip.hidden = true;
@@ -361,7 +365,12 @@ function bindEngine(engine) {
     if (!view.setStatusFromFrame(frame) && !state.sbNoted) { state.sbNoted = true; const d = { unsupported: [{ kind: 'ui', name: 'status bar visibility (statusBarHidden) and style (statusBarStyle) are not reported by this engine: the bar is always shown and follows the device appearance' }], tolerated: [] }; state.reports.push(d); diagnostics.report(d); } if (!view.hasFrame) { view.showApp(true); $('boot-overlay').hidden = true; } view.paintFrame(frame); });
   on('log', (entry) => consolePanel.push(entry));
   on('diagnostics', (d) => { state.reports.push(d); diagnostics.report(d); for (const u of d.unsupported ?? []) trace.append(`unsupported [${u.kind}] ${u.name}${u.where ? ` (${u.where})` : ''}`); });
-  on('network', (e) => network.push(e));
+  on('network', (e) => {
+    network.push(e);
+    const hit = e.mockedBy ? `mocked by "${e.mockedBy}"` : e.blockedBy ? `blocked by you ("${e.blockedBy}")` : null;
+    if (hit && !ruleHitsSeen.has(`${e.run}:${hit}`)) { ruleHitsSeen.add(`${e.run}:${hit}`); trace.append(`network: ${e.method} ${e.url} ${hit} (Controls › Network); later hits are counted there and in the diagnostics summary`); }
+    if (hit && e.done) netRules.render();
+  });
   on('images', (images) => codePanel.setLoaded(images));
   on('container', (tree) => { containerPanel.set(tree); $('app-data-usage').textContent = `App container: ${tree.length} top-level entries (kept in this browser).`; });
   on('imagebitmap', (b) => { const c = document.createElement('canvas'); c.width = b.width; c.height = b.height; c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(b.rgba.buffer, b.rgba.byteOffset, b.rgba.byteLength), b.width, b.height), 0, 0); imageBitmaps.set(b.id, c); });
@@ -389,7 +398,7 @@ function bindEngine(engine) {
     trace.append(`exit: ${e.reason}${e.message ? ` — ${e.message}` : ''}`);
     // no frame ever came: the device view says what happened, by name (never a made-up screen)
     const named = /unresolved symbol (\S+) from (\S+)/.exec(e.message ?? '');
-    if (!view.hasFrame && e.reason !== 'stopped' && state.settings.engine === 'binary') showStop(bad ? (named ? 'Stopped at an unresolved symbol' : 'The app stopped') : 'The program exited', bad ? `${named ? `symbol  ${named[1]}\nlibrary ${named[2]}\n\n` : ''}${e.message ?? e.reason}${e.where ? `\n\nat ${e.where}` : ''}` : `exit status ${e.code ?? '?'}${stats}\n\nIt is a program without a screen; its output is in the Console.`);
+    if (!view.hasFrame && e.reason !== 'stopped' && state.settings.engine === 'binary') showStop(bad ? (named ? 'Stopped at an unresolved symbol' : 'The app stopped') : 'The program exited', bad ? `${named ? `symbol  ${named[1]}\nlibrary ${named[2]}\n\n` : ''}${e.message ?? e.reason}${e.where ? `\n\nat ${e.where}` : ''}${isDataStop({ kind: e.kind, message: e.message }) ? '\n\nA missing DATA symbol: tolerant mode cannot help with data imports (there is no neutral value to read); the library that defines it is what is missing.' : ''}` : `exit status ${e.code ?? '?'}${stats}\n\nIt is a program without a screen; its output is in the Console.`);
     if (bad && $('ios-stop').hidden) showError('The app stopped', e.message ?? e.reason, e.where);   // the device view already says it for a run that never drew a frame
   });
 }
@@ -452,7 +461,7 @@ async function runBinary(engine) {
   state.runGeom = geometryFor(state.settings);
   if (state.bundle.handOver) { const { bytes, prefix, transfer } = await state.bundle.handOver(); await engine.loadApp({ info: state.info, archive: { bytes, prefix } }, transfer); }   // the archive moves to the Worker, which reads each file from it when asked; the page reads the File again if it needs a file later
   else { const files = []; for (const path of state.bundle.paths()) files.push({ path, bytes: await state.bundle.read(path) }); await engine.loadApp({ info: state.info, files }, files.map((f) => f.bytes.buffer)); }   // read() hands a fresh copy: transferred
-  $('boot-overlay').hidden = false; $('boot-download').hidden = true; await engine.start(deviceConfigFor(state.settings)); engine.setEnvironment(environment());
+  $('boot-overlay').hidden = false; $('boot-download').hidden = true; await engine.start({ ...deviceConfigFor(state.settings), network: environment().network }); engine.setEnvironment(environment());
 }
 async function runSourceDev(engine) {
   const s = state.settings, args = s.devSample ? ['--sample', String(s.devSample)] : [];

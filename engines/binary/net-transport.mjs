@@ -13,6 +13,8 @@
 // change port and scheme; the app still sees its own URL (response.url is reported as the URL the app asked for, rewritten back); every redirected request
 // shows where it went. The transport adds no request of its own (no retry, no prefetch) and sends cookies or credentials of this page to nobody (credentials: 'omit').
 
+import { compile, matchBlock, matchMock, label } from '../../net-rules.mjs';
+
 // header names fetch refuses to send from a page (Fetch standard, forbidden request-header names) and the prefixes it refuses
 const FORBIDDEN = new Set(['accept-charset', 'accept-encoding', 'access-control-request-headers', 'access-control-request-method', 'connection', 'content-length', 'cookie', 'cookie2', 'date', 'dnt', 'expect', 'host', 'keep-alive', 'origin', 'referer', 'set-cookie', 'te', 'trailer', 'transfer-encoding', 'upgrade', 'via']);
 const forbidden = (name) => { const n = name.toLowerCase(); return FORBIDDEN.has(n) || n.startsWith('proxy-') || n.startsWith('sec-'); };
@@ -44,6 +46,27 @@ export function createFetchTransport({ getSettings, log, now = () => performance
       const s = getSettings() ?? {};
       let url; try { url = new URL(request.url); } catch { fail(-1000, 'bad URL', 'the URL could not be parsed'); return; }
       if (!/^https?:$/.test(url.protocol)) { fail(-1002, 'unsupported URL', `${url.protocol} is not carried by a browser (http and https only; no raw sockets)`); return; }
+      // Blocked calls (first), then Endpoint mocks (net-rules.mjs): the user's debugging rules, each hit marked on the entry
+      const rules = compile({ mocks: s.mocks ?? [], blocks: s.blocks ?? [] }), method0 = (request.method || 'GET').toUpperCase();
+      const block = matchBlock(rules, url, method0);
+      if (block) { update({ blockedBy: label(block) }); if (block.scope === 'host') fail(-1003, 'A server with the specified hostname could not be found.', `blocked by you (Controls › Network › Blocked calls: ${label(block)}): not sent`); else fail(-1004, 'Could not connect to the server.', `blocked by you (Controls › Network › Blocked calls: ${label(block)}): not sent`); return; }
+      const mock = matchMock(rules, url, method0, request.body?.length ? new TextDecoder().decode(request.body) : '');
+      if (mock) {
+        const timeout = Number(request.timeout) > 0 ? Number(request.timeout) : 60, delay = Math.max(0, Number(mock.delayMs) || 0);
+        update({ mockedBy: label(mock), note: `answered by the lab (Controls › Network › Endpoint mocks: ${label(mock)}): not sent` });
+        const timer = setTimeout(() => {
+          live.delete(request.id);
+          if (delay >= timeout * 1000) { fail(-1001, 'The request timed out.', `the mock's delay (${delay} ms) is longer than the request's timeout (${timeout} s)`); return; }
+          const bytes = new TextEncoder().encode(mock.body ?? ''), headers = Object.fromEntries((mock.headers ?? []).filter((h) => h.name).map((h) => [h.name, h.value ?? '']));
+          if (!Object.keys(headers).some((k) => k.toLowerCase() === 'content-length')) headers['Content-Length'] = String(bytes.length);
+          update({ status: mock.status, size: bytes.length });
+          emit({ kind: 'response', status: mock.status, url: url.href, headers });
+          if (bytes.length && method0 !== 'HEAD') emit({ kind: 'data', bytes });
+          update({ done: true, ms: now() - t0 }); emit({ kind: 'finished' });
+        }, Math.min(delay, timeout * 1000));
+        live.set(request.id, { controller: { abort() {} }, timer });
+        return;
+      }
       if (s.connectivity === 'offline') { fail(-1009, 'The Internet connection appears to be offline.', 'the device has no connection (Controls › Network › Connectivity)'); return; }
       const host = url.hostname.toLowerCase();
       if (s.allowAll === false) { const allowed = String(s.hosts ?? '').split(/[\s,]+/).filter(Boolean).map((h) => h.toLowerCase()); if (!allowed.some((h) => hostMatches(h, host))) { fail(-1009, 'The Internet connection appears to be offline.', `${host} is not in Allowed network hosts (Controls › Network)`); return; } }

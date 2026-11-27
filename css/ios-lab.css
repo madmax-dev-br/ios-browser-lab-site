@@ -103,3 +103,12 @@
 .installed-list .il-text small{display:block;color:var(--muted)}
 .installed-list button{flex:none}
 .demo-row[hidden]{display:none}
+/* Endpoint mocks and Blocked calls rows */
+.lr-list{list-style:none;margin:6px 0;padding:0;display:flex;flex-direction:column;gap:8px}
+.lr-row{display:grid;grid-template-columns:auto 1fr auto;gap:6px 8px;align-items:center;padding:8px;border:1px solid var(--line);border-radius:var(--r-control);background:var(--surface)}
+.lr-row .lr-wide{grid-column:1/-1;display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.lr-row input[type=text],.lr-row input[type=number],.lr-row textarea,.lr-row select{min-width:0;font:12px var(--mono);color:var(--ink);background:var(--surface-2);border:1px solid var(--line);border-radius:6px;padding:4px 6px}
+.lr-row textarea{width:100%;min-height:48px;resize:vertical}
+.lr-row .lr-url{flex:1}
+.lr-row .lr-error{grid-column:1/-1;color:var(--warn);font-size:12px}
+.lr-row .lr-hits{color:var(--muted);font-size:12px;white-space:nowrap}
