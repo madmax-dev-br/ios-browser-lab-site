@@ -214,8 +214,10 @@ export const EXAMPLE_NAMES = Object.freeze([
 ]);
 export function createExamples({ $, base, onOpen, onRun }) {
   const list = $('scenario-list'), count = $('catalog-count');
-  async function refresh() {
+  async function refresh({ published = true } = {}) {
     const cards = []; let built = 0;
+    // a site published without the example apps says so once instead of probing for each file
+    if (!published) { list.replaceChildren(el('p', 'catalog-loading', 'The example apps are not part of this site. Open your own developer build (.ipa or .app) above.')); count.textContent = '0'; return 0; }
     for (const [id, title, description] of EXAMPLE_NAMES) {
       const candidates = [`${id}.ipa`];
       let url = null, found = null;

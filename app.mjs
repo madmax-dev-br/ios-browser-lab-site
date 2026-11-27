@@ -434,6 +434,9 @@ initCollapsibleSections($('control-panel')); initHelpTips($('control-panel'), { 
 state.settings.devModule ||= '';
 fetch(new URL('./ios/status-bar-metrics.json', import.meta.url)).then((r) => r.json()).then((m) => { view.setStatusMetrics(m); window.iosLab.statusMetrics = m; }).catch((e) => trace.append(`status bar metrics not loaded: ${e.message}`));
 applySettings({ pushToEngine: false });
-refreshFiles(); showInfo(null); examples.refresh(); engines.binary.available().then((a) => trace.append(a.ok ? 'Binary engine module found.' : `Binary engine not available yet: ${a.missing.length} pieces missing (see Run).`));
+refreshFiles(); showInfo(null);
+// build-info.json exists only on a published site; it says when the example apps were left out
+fetch(new URL('./build-info.json', location.href), { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null).then((info) => examples.refresh({ published: info?.examples !== false }));
+engines.binary.available().then((a) => trace.append(a.ok ? 'Binary engine module found.' : `Binary engine not available yet: ${a.missing.length} pieces missing (see Run).`));
 { const query = new URLSearchParams(location.search).get('engine-query'); if (query) engines.binary.urlSearch = `?${query}`; }   // dev switch for the binary Worker, e.g. ?engine-query=disable=memory64
 window.iosLab = { state, engines, view, toolDock, run, openApp, geometryFor, SYSTEM_VERSION, consolePanel, trace, diagnostics, codePanel };

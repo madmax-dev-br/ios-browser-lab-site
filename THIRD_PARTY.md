@@ -1,7 +1,7 @@
 # Third-party components served by the iOS Browser Lab site
 
 Build a50c785df3e0. Every file the site serves that contains third-party code or data is listed here with its component. Everything else
-(the page, its engine and Workers, the CoreGraphics, QuartzCore, CFNetwork and os libraries, the example apps) is the lab's own work.
+(the page, its engine and Workers, the CoreGraphics, QuartzCore, CFNetwork and os libraries) is the lab's own work.
 No GPL or LGPL code is served. No Apple binary, font or artwork is served.
 
 The license texts are in [`third-party/licenses/`](third-party/licenses/); the Apple Public Source License components, the sources of our modifications to
