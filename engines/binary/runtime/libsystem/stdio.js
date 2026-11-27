@@ -3,7 +3,7 @@
 // so the inline __sputc / __sgetc macros always call __swbuf / __srget, which are the lab's.
 import { tolerate } from './tolerant.js';
 import { APKError } from '../engine/apk-error.js';
-import { formatC, slots, varargs, latinToBytes } from './format.js';
+import { formatC, slots, varargs, latinToBytes, EncodingError } from './format.js';
 import { scanC, stringInput, streamInput } from './scanf.js';
 import { n, s32, u32, setErrno, E } from './libc.js';
 
@@ -14,13 +14,16 @@ export function addStdio(lib, data, ctx) {
   const files = ctx.files = new Map();   // FILE* -> { fd, eof, error, ungot }
   const nextFd = ctx.nextFd = () => { let fd = 3; while (fds.has(fd)) fd++; return fd; };
   const fmtOpts = p => ({ readString: (ptr, max) => { const all = p.memory.cString(ptr); return max !== undefined && max < all.length ? all.subarray(0, max) : all; }, readWide: (ptr, max) => { const out = []; for (let a = ptr; out.length < (max ?? Infinity); a += 4) { const cp = p.memory.readU32(a); if (!cp) break; out.push(cp); } return out; }, storeCount: (at, count, size) => p.memory.write(at, BigInt(count), size) });
-  const format = (p, fmtPtr, args) => latinToBytes(formatC(p.memory.cString(fmtPtr), args, fmtOpts(p)));
+  // the formatted bytes, or null with errno EILSEQ when a wide character has no C-locale encoding (the printf functions then return -1)
+  const format = (p, fmtPtr, args) => { try { return latinToBytes(formatC(p.memory.cString(fmtPtr), args, fmtOpts(p))); } catch (error) { if (!(error instanceof EncodingError)) throw error; setErrno(p, error.errno); return null; } };
+  ctx.formatBytes = format;
   const makeFile = (p, fd) => { const f = p.malloc(152); p.memory.fill(f, 0, 152); p.memory.setInt16(f + 18, fd); files.set(f, { fd, eof: false, error: false, ungot: [] }); return f; };
   ctx.stdFiles = p => ctx.std ??= [makeFile(p, 0), makeFile(p, 1), makeFile(p, 2)];
   for (const [name, i] of [['__stdinp', 0], ['__stdoutp', 1], ['__stderrp', 2]]) data[name] = p => { const v = p.malloc(8); p.memory.writePtr(v, ctx.stdFiles(p)[i]); return v; };
+  ctx.fileState = (p, f) => files.get(Number(f)) ?? null;   // a stream's state (error, eof) for the wide-character functions (libsystem/wide.js)
   const fileOf = (p, f) => { const s = files.get(Number(f)); if (!s) throw new APKError(`stdio: FILE* 0x${Number(f).toString(16)} is not a stream the lab opened`, { kind: 'libsystem-stdio' }); return s; };
 
-  const fdWrite = (p, fd, bytes) => { const d = fds.get(fd); if (!d) return setErrno(p, E.BADF); if (d.kind === 'out') { d.write(bytes); return bytes.length; } if (d.kind === 'file' && d.writable) { if (d.append) d.pos = d.node.data.length; const cur = d.node.data, end = d.pos + bytes.length; let out = cur; if (end > cur.length) { out = new Uint8Array(end); out.set(cur); } out.set(bytes, d.pos); d.node.data = d.data = out; d.pos = end; d.node.mtime = Math.floor(Date.now() / 1000); return bytes.length; } return setErrno(p, E.BADF); };
+  const fdWrite = (p, fd, bytes) => { if (bytes === null) return -1; const d = fds.get(fd); if (!d) return setErrno(p, E.BADF); if (d.kind === 'out') { d.write(bytes); return bytes.length; } if (d.kind === 'file' && d.writable) { if (d.append) d.pos = d.node.data.length; const cur = d.node.data, end = d.pos + bytes.length; let out = cur; if (end > cur.length) { out = new Uint8Array(end); out.set(cur); } out.set(bytes, d.pos); d.node.data = d.data = out; d.pos = end; d.node.mtime = Math.floor(Date.now() / 1000); return bytes.length; } return setErrno(p, E.BADF); };
   const fdRead = (p, fd, len) => { const d = fds.get(fd); if (!d) return null; if (d.kind === 'out') return null; const out = d.data.subarray(d.pos, Math.min(d.data.length, d.pos + len)); d.pos += out.length; return out; };
   // a small writable tree for files the program creates (in memory, per process): /tmp and the app's own data container
   const scratch = ctx.scratch = new Map();
@@ -109,14 +112,14 @@ export function addStdio(lib, data, ctx) {
   lib.perror = (p, c) => { const e = p.memory.readU32(p.errnoAddress), prefix = n(c, 0) ? p.readString(n(c, 0)) + ': ' : ''; c.x[0] = BigInt(e); const text = p.readString(lib.strerror(p, c)); ctx.write(2, new TextEncoder().encode(`${prefix}${text}\n`)); };
 
   // ---- printf family: named arguments in registers, the rest in 8-byte stack slots (varargs) or behind a va_list pointer
-  const out = (p, f, bytes) => fwrite(p, f, bytes) < 0 ? -1 : bytes.length;
+  const out = (p, f, bytes) => bytes === null || fwrite(p, f, bytes) < 0 ? -1 : bytes.length;
   lib.printf = (p, c) => out(p, ctx.stdFiles(p)[1], format(p, n(c, 0), varargs(c)));
   lib.vprintf = (p, c) => out(p, ctx.stdFiles(p)[1], format(p, n(c, 0), slots(p.memory, c.x[1])));
   lib.fprintf = (p, c) => out(p, n(c, 0), format(p, n(c, 1), varargs(c)));
   lib.vfprintf = (p, c) => out(p, n(c, 0), format(p, n(c, 1), slots(p.memory, c.x[2])));
   lib.dprintf = (p, c) => fdWrite(p, s32(c, 0), format(p, n(c, 1), varargs(c)));
   lib.vdprintf = (p, c) => fdWrite(p, s32(c, 0), format(p, n(c, 1), slots(p.memory, c.x[2])));
-  const toBuffer = (p, buf, size, bytes) => { if (size > 0) { const k = Math.min(bytes.length, size - 1); if (k) p.memory.copyIn(buf, bytes.subarray(0, k)); p.memory.setByte(buf + k, 0); } return bytes.length; };
+  const toBuffer = (p, buf, size, bytes) => { if (bytes === null) return -1; if (size > 0) { const k = Math.min(bytes.length, size - 1); if (k) p.memory.copyIn(buf, bytes.subarray(0, k)); p.memory.setByte(buf + k, 0); } return bytes.length; };
   lib.sprintf = (p, c) => toBuffer(p, n(c, 0), Infinity, format(p, n(c, 1), varargs(c)));
   lib.vsprintf = (p, c) => toBuffer(p, n(c, 0), Infinity, format(p, n(c, 1), slots(p.memory, c.x[2])));
   lib.snprintf = (p, c) => toBuffer(p, n(c, 0), n(c, 1), format(p, n(c, 2), varargs(c)));
@@ -131,12 +134,12 @@ export function addStdio(lib, data, ctx) {
   lib.scanf = (p, c) => scanFile(p, ctx.stdFiles(p)[0], n(c, 0), varargs(c));
   lib.vscanf = (p, c) => scanFile(p, ctx.stdFiles(p)[0], n(c, 0), slots(p.memory, c.x[1]));
   lib.vsnprintf = (p, c) => toBuffer(p, n(c, 0), n(c, 1), format(p, n(c, 2), slots(p.memory, c.x[3])));
-  const chk = (bytes, room, what) => { if (bytes.length + 1 > room) throw new APKError(`${what}: ${bytes.length + 1} bytes into a ${room}-byte buffer (buffer overflow detected)`, { kind: 'libsystem-chk' }); return bytes; };
+  const chk = (bytes, room, what) => { if (bytes !== null && bytes.length + 1 > room) throw new APKError(`${what}: ${bytes.length + 1} bytes into a ${room}-byte buffer (buffer overflow detected)`, { kind: 'libsystem-chk' }); return bytes; };
   lib.__sprintf_chk = (p, c) => toBuffer(p, n(c, 0), Infinity, chk(format(p, n(c, 3), varargs(c)), Number(c.x[2]), '__sprintf_chk'));
   lib.__vsprintf_chk = (p, c) => toBuffer(p, n(c, 0), Infinity, chk(format(p, n(c, 3), slots(p.memory, c.x[4])), Number(c.x[2]), '__vsprintf_chk'));
   lib.__snprintf_chk = (p, c) => { if (c.x[1] > c.x[3]) throw new APKError('__snprintf_chk: maxlen exceeds the object size', { kind: 'libsystem-chk' }); return toBuffer(p, n(c, 0), n(c, 1), format(p, n(c, 4), varargs(c))); };
   lib.__vsnprintf_chk = (p, c) => { if (c.x[1] > c.x[3]) throw new APKError('__vsnprintf_chk: maxlen exceeds the object size', { kind: 'libsystem-chk' }); return toBuffer(p, n(c, 0), n(c, 1), format(p, n(c, 4), slots(p.memory, c.x[5]))); };
-  const toAlloc = (p, dest, bytes) => { const a = p.malloc(bytes.length + 1); if (bytes.length) p.memory.copyIn(a, bytes); p.memory.setByte(a + bytes.length, 0); p.memory.writePtr(dest, a); return bytes.length; };
+  const toAlloc = (p, dest, bytes) => { if (bytes === null) { p.memory.writePtr(dest, 0); return -1; } const a = p.malloc(bytes.length + 1); if (bytes.length) p.memory.copyIn(a, bytes); p.memory.setByte(a + bytes.length, 0); p.memory.writePtr(dest, a); return bytes.length; };
   lib.asprintf = (p, c) => toAlloc(p, n(c, 0), format(p, n(c, 1), varargs(c)));
   lib.vasprintf = (p, c) => toAlloc(p, n(c, 0), format(p, n(c, 1), slots(p.memory, c.x[2])));
 }

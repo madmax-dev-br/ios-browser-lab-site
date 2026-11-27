@@ -34,17 +34,24 @@ export function fixedDigits(x, prec) {
   const s = scaled(x, prec).toString().padStart(prec + 1, '0');
   return prec ? s.slice(0, -prec) + '.' + s.slice(-prec) : s;
 }
-/** Scientific notation digits of |x| with `prec` fraction digits: { digits (prec + 1 of them), exp }. */
+/** The decimal exponent of |x| exactly: the E with 10^E <= |x| < 10^(E+1), from the exact binary value (an estimate from log10 can be one off near a power of ten). */
+function exactExp(x) {
+  const { m, e } = decompose(x); let num = m, den = 1n;
+  if (e >= 0) num <<= BigInt(e); else den <<= BigInt(-e);
+  let E = Math.floor(Math.log10(Math.abs(x)));
+  const atLeast = k => k >= 0 ? num >= den * bigPow10(k) : num * bigPow10(-k) >= den;   // |x| >= 10^k
+  while (!atLeast(E)) E--;
+  while (atLeast(E + 1)) E++;
+  return E;
+}
+/** Scientific notation digits of |x| with `prec` fraction digits: { digits (prec + 1 of them), exp }. The exponent is that of the exact value; only a
+ *  rounding that carries into a new digit (9.99... rounding up to 10.0...) moves it up by one. */
 export function sciDigits(x, prec) {
   if (x === 0) return { digits: '0'.repeat(prec + 1), exp: 0 };
-  let exp = Math.floor(Math.log10(Math.abs(x)));
-  for (let tries = 0; tries < 4; tries++) {
-    const n = scaled(x, prec - exp), s = n.toString();
-    if (s.length === prec + 2) { exp++; continue; }       // rounded up to the next power of ten, or the estimate was low
-    if (s.length < prec + 1) { exp--; continue; }
-    return { digits: s, exp };
-  }
-  throw new APKError(`printf: could not place the decimal exponent of ${x}`, { kind: 'libsystem-printf' });
+  let exp = exactExp(x); const s = scaled(x, prec - exp).toString();
+  if (s.length === prec + 2) return { digits: s.slice(0, prec + 1), exp: exp + 1 };   // the carry: 10...0, one digit longer
+  if (s.length !== prec + 1) throw new APKError(`printf: could not place the decimal exponent of ${x}`, { kind: 'libsystem-printf' });
+  return { digits: s, exp };
 }
 function expPart(exp, upper) { return (upper ? 'E' : 'e') + (exp < 0 ? '-' : '+') + String(Math.abs(exp)).padStart(2, '0'); }
 function hexFloat(x, prec, upper) {
@@ -88,7 +95,11 @@ export function formatFloat(x, conv, prec, alt) {
  * Formats a C format string. `format` is the bytes of the format (Uint8Array), `args` an argument reader ({ int() -> BigInt, double() -> Number }),
  * `readString(address, max)` the bytes of a C string. Returns a Latin-1 string (one char per output byte). `%n` stores through `storeCount(address, count, size)`.
  */
-export function formatC(format, args, { readString, readWide = null, storeCount = null } = {}) {
+// a wide character the C locale's encoding cannot represent (%lc / %ls of a value above 0xff): printf fails with EILSEQ, as Apple's does in the C locale
+export class EncodingError extends Error { constructor(cp) { super(`printf: wide character U+${cp.toString(16).toUpperCase().padStart(4, '0')} has no encoding in the C locale (EILSEQ)`); this.errno = 92; } }
+// `wide`: how %lc / %ls become bytes: 'c' (the C locale's NONE encoding: one byte per character, EILSEQ above 0xff) or 'utf8' (os_log's text)
+export function formatC(format, args, { readString, readWide = null, storeCount = null, wide = 'c' } = {}) {
+  const encode = cp => { if (wide === 'utf8') return utf8Latin(cp); if (cp > 0xff) throw new EncodingError(cp); return String.fromCharCode(cp); };
   let out = '';
   for (let i = 0; i < format.length; i++) {
     const ch = format[i];
@@ -133,13 +144,13 @@ export function formatC(format, args, { readString, readWide = null, storeCount 
       }
       case 'p': { const v = BigInt.asUintN(64, args.int()); prefix = '0x'; body = v.toString(16); numeric = true; if (prec !== undefined) body = body.padStart(prec, '0'); break; }
       case 'c': case 'C': {
-        if (len === 'l' || conv === 'C') { const cp = Number(args.int() & 0xffffffffn); body = utf8Latin(cp); }
+        if (len === 'l' || conv === 'C') { const cp = Number(args.int() & 0xffffffffn); body = encode(cp); }
         else body = String.fromCharCode(Number(args.int() & 0xffn));
         break;
       }
       case 's': case 'S': {
         const ptr = Number(args.int());
-        if (len === 'l' || conv === 'S') { if (!ptr) body = '(null)'; else { let s = ''; for (const cp of readWide(ptr, prec)) s += utf8Latin(cp); body = s; } }
+        if (len === 'l' || conv === 'S') { if (!ptr) body = '(null)'; else { let s = ''; for (const cp of readWide(ptr, prec)) s += encode(cp); body = s; } }
         else if (!ptr) body = prec !== undefined ? '(null)'.slice(0, prec) : '(null)';
         else { const bytes = readString(ptr, prec); let s = ''; for (let k = 0; k < bytes.length; k++) s += String.fromCharCode(bytes[k]); body = s; }
         break;

@@ -106,7 +106,7 @@ export function addOsLog(lib, data, ctx) {
   const say = (p, level, fmtPtr, args, source) => {
     let fmt = p.memory.cString(fmtPtr).slice();
     if (fmt.includes(37)) { const t = new TextDecoder('latin1').decode(fmt.slice()); if (t.includes('%m')) fmt = new TextEncoder().encode(t.replace(/%m/g, strerror(p).replace(/%/g, '%%'))); }
-    let message; try { message = formatC(fmt, args, fmtOpts(p)); } catch (error) { message = `${new TextDecoder().decode(fmt.slice())} (arguments not formatted: ${error.message})`; }
+    let message; try { message = formatC(fmt, args, { ...fmtOpts(p), wide: 'utf8' }); } catch (error) { message = `${new TextDecoder().decode(fmt.slice())} (arguments not formatted: ${error.message})`; }
     const text = new TextDecoder().decode(Uint8Array.from(message, ch => ch.charCodeAt(0)));
     (ctx.logRecords ??= []).push({ source, level, message: text });
     ctx.osLog?.({ type: LEVEL[level & 7] ?? level, subsystem: source, category: '', message: text });

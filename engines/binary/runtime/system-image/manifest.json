@@ -4,7 +4,7 @@
  "files": {
   "/System/Library/Frameworks/CFNetwork.framework/CFNetwork": {
    "size": 115376,
-   "sha256": "e7269ad0d56976e7884ef651b8021d574e0f6e4f04cb708150062ff554d8fc60",
+   "sha256": "9f935db5f6075946fca9c09786d8e3cab507ec7e7b4b2d3fad66e3af0b9e5829",
    "installName": "/System/Library/Frameworks/CFNetwork.framework/CFNetwork",
    "gzSize": 24858
   },
@@ -13,20 +13,20 @@
    "notPublished": "the debug build of this library is not part of the public site; the release variant (manifest \"release\") is served instead"
   },
   "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation": {
-   "size": 2300296,
-   "sha256": "7051939da2637ecb45813aa5b50927cea42b02ad6207a8c6ca04385bc076b5ee",
+   "size": 2317792,
+   "sha256": "45412dfafb962d6c760e53a633421d15c83f94e765afc969b61dec0414e386d3",
    "installName": "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation",
-   "gzSize": 751684
+   "gzSize": 753814
   },
   "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics": {
    "installName": "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics",
    "notPublished": "the debug build of this library is not part of the public site; the release variant (manifest \"release\") is served instead"
   },
   "/System/Library/Frameworks/Foundation.framework/Foundation": {
-   "size": 8726232,
-   "sha256": "935b11550c5ea0fe4b0b465494a7153ddbff9be40a67ed86eb8f450348a3b230",
+   "size": 8781752,
+   "sha256": "e022f20a128a0dadf6b67b3c05c2b1384a4e504d19eee9d27d09dfb61af8ab45",
    "installName": "/System/Library/Frameworks/Foundation.framework/Foundation",
-   "gzSize": 2958104
+   "gzSize": 2976231
   },
   "/System/Library/Frameworks/QuartzCore.framework/QuartzCore": {
    "installName": "/System/Library/Frameworks/QuartzCore.framework/QuartzCore",
@@ -41,10 +41,16 @@
    "notPublished": "the debug build of this library is not part of the public site; the release variant (manifest \"release\") is served instead"
   },
   "/System/Library/Frameworks/UIKit.framework/UIKit": {
-   "size": 1220032,
-   "sha256": "b4ae1600272a3b4dc695928f142c0e6b84ffd89001f1c7a476dd2bb3dead6b43",
+   "size": 1315152,
+   "sha256": "a69012a49862dc7f9a88b6b024c6a6a66b2a64ee5397fd4d16ea50ae0bc1e9d2",
    "installName": "/System/Library/Frameworks/UIKit.framework/UIKit",
-   "gzSize": 357344
+   "gzSize": 397960
+  },
+  "/usr/lib/libbz2.1.0.dylib": {
+   "size": 101896,
+   "sha256": "c130fb5ddebbf7f487e2f1a2b1273bb6983bd2b0b0fd82db8f89d8a6948dcc72",
+   "installName": "/usr/lib/libbz2.1.0.dylib",
+   "gzSize": 27484
   },
   "/usr/lib/libc++.1.dylib": {
    "size": 1079776,
@@ -58,6 +64,12 @@
    "installName": "/usr/lib/libc++abi.dylib",
    "gzSize": 82564
   },
+  "/usr/lib/libcompression.dylib": {
+   "size": 300440,
+   "sha256": "2a2fa91b76fdfe40a0c6c2f1617014c5456d5a08849fb62065c14136c9a0abe8",
+   "installName": "/usr/lib/libcompression.dylib",
+   "gzSize": 148264
+  },
   "/usr/lib/libicucore.A.dylib": {
    "size": 18700144,
    "sha256": "65ca5e88a836b38fb42fcd4efec64ff4d9b0daba4a352f6bded0280dab06b1ba",
@@ -66,15 +78,27 @@
   },
   "/usr/lib/libobjc-trampolines.dylib": {
    "size": 33040,
-   "sha256": "29b96e7a85e532ac1b18154c1775faf9fdf4d2f452ee84482c27136e4c96c6de",
+   "sha256": "da23b31aef13a6123710b1991e26f4c7beb9f909d9833d0e2714be31110af462",
    "installName": "/usr/lib/libobjc-trampolines.dylib",
-   "gzSize": 3573
+   "gzSize": 3576
   },
   "/usr/lib/libobjc.A.dylib": {
    "size": 382944,
-   "sha256": "7c665ce958d7e1d0fa5e9ff0f34babb6c78274ed35e624c9cd5f503423e5acc5",
+   "sha256": "fd39041b78ad1d7860679ff3693b9e4aa3b93b469e4699bc1e8d6d49ec2525d9",
    "installName": "/usr/lib/libobjc.A.dylib",
    "gzSize": 134376
+  },
+  "/usr/lib/libsqlite3.dylib": {
+   "size": 1220128,
+   "sha256": "9d4f88439a5df0c84c1b32de30b268cc1d1c6e955761388cffb71256de8d43b7",
+   "installName": "/usr/lib/libsqlite3.dylib",
+   "gzSize": 644728
+  },
+  "/usr/lib/libz.1.dylib": {
+   "size": 104752,
+   "sha256": "bd1eeb830badc0b9b9ddad23661a3ff98af6e298ca3abd407a8341f8f8b263ec",
+   "installName": "/usr/lib/libz.1.dylib",
+   "gzSize": 43004
   },
   "/usr/lib/swift/libswiftCompatibilitySpan.dylib": {
    "size": 16464,
@@ -210,15 +234,15 @@
   },
   "/usr/lib/system/libsystem_blocks.dylib": {
    "size": 69240,
-   "sha256": "4d9dc40a39ddaa320272692ae214799680dab36e79cd0847e41d224cc6c04fd5",
+   "sha256": "5d84a6fba7d169cea131342eec64184c3f4d764c146f3d47f6b99b838f590d70",
    "installName": "/usr/lib/system/libsystem_blocks.dylib",
-   "gzSize": 7231
+   "gzSize": 7232
   },
   "/usr/lib/system/libunwind.dylib": {
    "size": 87896,
-   "sha256": "df0aaa8ab8901cab81ab4bd4ceacaefaef353846e9844c2c033b47b43d8e1104",
+   "sha256": "280618e82a3e7515519115b18dafc1b8ac1e7794840f9371c7371b613a4d7fce",
    "installName": "/usr/lib/system/libunwind.dylib",
-   "gzSize": 15315
+   "gzSize": 15318
   },
   "/usr/share/icu/icudt76l/af.res": {
    "size": 14432,
@@ -23030,28 +23054,28 @@
  "release": {
   "/System/Library/Frameworks/Combine.framework/Combine": {
    "size": 1282448,
-   "sha256": "f75cd65e2a144356250d58827223dbc1000352eee2b25aeae1f3d062ca636e4e",
+   "sha256": "b410103330ea37e522b42f8b9e044a9e890c16fc13d6fa1343b006a59286a32e",
    "gzSize": 453742
   },
   "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics": {
    "size": 101408,
-   "sha256": "7fde96b5e3a01e121a5e02d7eeb07511c7d64bf4540b79164accce61235d1756",
-   "gzSize": 21756
+   "sha256": "f786942cbd34913510224d6a3106e0077acd9b21510a34af6176b207027c9ed8",
+   "gzSize": 21754
   },
   "/System/Library/Frameworks/QuartzCore.framework/QuartzCore": {
    "size": 72584,
-   "sha256": "f227a38f4bad2e21ea3ac7077917a32c94ec2c98ff57d7f38b7c34d117503ce1",
+   "sha256": "6b36fdda7b8bc113d8976e28ee06397323c33bce1fd3b90a4ad5ffaff908b1d4",
    "gzSize": 9446
   },
   "/System/Library/Frameworks/SwiftUI.framework/SwiftUI": {
-   "size": 20430000,
-   "sha256": "df359d25763768fb50965b059aee1ae3291a6c9118013482030ba15b75baa2e6",
-   "gzSize": 7075708
+   "size": 20530080,
+   "sha256": "d239d6ace46942a0fbf411dbc17079641fa83b840300fdebdbb71715ce82e998",
+   "gzSize": 7108243
   },
   "/System/Library/Frameworks/SwiftUI.framework/libOpenRenderBoxShims.dylib": {
    "size": 228624,
-   "sha256": "340ad2fbfe7dd7c632cf4fbf0b7b7377b46779c5bd387facfe24e2fecb79537d",
-   "gzSize": 82212
+   "sha256": "118d157884323ee5aa08d80b43c01bf0ba66af01244a5650f7315dac26307ff3",
+   "gzSize": 82213
   }
  },
  "served": {

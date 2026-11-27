@@ -1,6 +1,6 @@
 # Third-party components served by the iOS Browser Lab site
 
-Build 989b5d01738d. Every file the site serves that contains third-party code or data is listed here with its component. Everything else
+Build a6ea16930f88. Every file the site serves that contains third-party code or data is listed here with its component. Everything else
 (the page, its engine and Workers, the CoreGraphics, QuartzCore, CFNetwork and os libraries) is the lab's own work.
 No GPL or LGPL code is served. No Apple binary, font or artwork is served.
 
@@ -27,6 +27,10 @@ them and their build are in [`third-party/apsl/`](third-party/apsl/).
 | OpenRenderBox | https://github.com/OpenSwiftUIProject/OpenRenderBox | commit f267bd792e387bff9e88940f55de0dab7c6e7ac0 | MIT | `system-image-release/System/Library/Frameworks/SwiftUI.framework/libOpenRenderBoxShims.dylib` |
 | OpenCoreGraphics (shims) | https://github.com/OpenSwiftUIProject/OpenCoreGraphics | commit 89eb70998d076c52c11ada3c5cebefce6d8b1954 | MIT | `system-image-release/System/Library/Frameworks/SwiftUI.framework/SwiftUI`<br>`system-image-release/System/Library/Frameworks/SwiftUI.framework/libOpenRenderBoxShims.dylib` |
 | OpenCombine | https://github.com/OpenSwiftUIProject/OpenCombine | 0.17.0 (fa6ba53f863bba054a1ef9a6088615d0d34528ab) | MIT | `system-image-release/System/Library/Frameworks/Combine.framework/Combine` |
+| zlib | https://github.com/madler/zlib | 1.3.1, archive SHA-256 17e88863f3600672ab49182f217281b6fc4d3c762bde361935e436a95214d05c | Zlib | `system-image/usr/lib/libz.1.dylib` |
+| SQLite | https://www.sqlite.org | 3.54.1, archive SHA-256 0a9c8e34352dad46006aa82836d5383bff9dc6bc9ce5a60553c05aa30e6ad1f9 | public domain (the blessing in sqlite3.h) | `system-image/usr/lib/libsqlite3.dylib` |
+| Compression codecs behind libcompression (LZ4, LZFSE, liblzma, zlib) | https://github.com/lz4/lz4 ; https://github.com/lzfse/lzfse ; https://github.com/tukaani-project/xz | 1.10.0, archive SHA-256 537512904744b35e232912055ccf8ec66d768639ff3abe5788d90d792ec5f48b; 1.0, archive SHA-256 cf85f373f09e9177c0b21dbfbb427efaedc02d035d2aade65eb58a3cbf9ad267; 5.8.1, archive SHA-256 507825b599356c10dca1cd720c9d0d0c9d5400b9de300af00e4d1ea150795543 | BSD-2-Clause, BSD-3-Clause, 0BSD | `system-image/usr/lib/libcompression.dylib` |
+| bzip2 | https://sourceware.org/bzip2/ | 1.0.8, archive SHA-256 ab5a03176ee106d3f0fa90e381da478ddae405918153cca248e682cd0c4a2269 | bzip2-1.0.6 | `system-image/usr/lib/libbz2.1.0.dylib` |
 | Roboto (the page's interface font) | https://github.com/googlefonts/roboto-classic | as shipped by the owner's Android lab page (css/fonts/Roboto.ttf) | OFL-1.1 | `css/fonts/Roboto.ttf` |
 
 ## How each component was built
@@ -49,6 +53,10 @@ them and their build are in [`third-party/apsl/`](third-party/apsl/).
 - **OpenRenderBox**: Built as SwiftUI.framework/libOpenRenderBoxShims.dylib. License files: [`third-party/licenses/openrenderbox/LICENSE`](third-party/licenses/openrenderbox/LICENSE).
 - **OpenCoreGraphics (shims)**: Its shim modules are compiled into SwiftUI.framework/SwiftUI and libOpenRenderBoxShims.dylib. License files: [`third-party/licenses/opencoregraphics/LICENSE`](third-party/licenses/opencoregraphics/LICENSE).
 - **OpenCombine**: Built as Combine.framework/Combine (release configuration) under Apple's ABI name. License files: [`third-party/licenses/opencombine/LICENSE`](third-party/licenses/opencombine/LICENSE).
+- **zlib**: The zlib sources compiled for arm64 iOS under the install name /usr/lib/libz.1.dylib (ios-binary/syslibs build.sh). License files: [`third-party/licenses/zlib/LICENSE`](third-party/licenses/zlib/LICENSE).
+- **SQLite**: The SQLite amalgamation with the lab's patches (ios-binary/syslibs/patches/sqlite) compiled for arm64 iOS under the install name /usr/lib/libsqlite3.dylib. License files: [`third-party/licenses/sqlite/sqlite3.h`](third-party/licenses/sqlite/sqlite3.h).
+- **Compression codecs behind libcompression (LZ4, LZFSE, liblzma, zlib)**: The compression_* API is written in this project (ios-binary/syslibs/src) over these codecs and zlib, compiled for arm64 iOS under the install name /usr/lib/libcompression.dylib. License files: [`third-party/licenses/libcompression-codecs/LICENSE`](third-party/licenses/libcompression-codecs/LICENSE), [`third-party/licenses/libcompression-codecs/LICENSE`](third-party/licenses/libcompression-codecs/LICENSE), [`third-party/licenses/libcompression-codecs/COPYING.0BSD`](third-party/licenses/libcompression-codecs/COPYING.0BSD).
+- **bzip2**: The bzip2 library sources compiled for arm64 iOS under the install name /usr/lib/libbz2.1.0.dylib. License files: [`third-party/licenses/bzip2/LICENSE`](third-party/licenses/bzip2/LICENSE).
 - **Roboto (the page's interface font)**: The page's own UI font, a local file (no font service). License files: [`third-party/licenses/roboto/OFL.txt`](third-party/licenses/roboto/OFL.txt).
 
 ## Apple Public Source License 2.0

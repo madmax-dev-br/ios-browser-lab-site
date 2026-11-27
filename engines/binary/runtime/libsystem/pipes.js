@@ -14,6 +14,14 @@ export function addPipes(lib, data, ctx) {
   const openEnds = (pipe, end) => { let k = 0; for (const d of fds.values()) if (d.kind === 'pipe' && d.pipe === pipe && d.end === end) k++; return k; };
   const readable = d => { const pipe = pipeOf(d); return !pipe || pipe.bytes.length > 0 || openEnds(pipe, 'w') === 0; };
   const hangup = d => { const pipe = pipeOf(d); return !!pipe && (d.end === 'r' ? openEnds(pipe, 'w') === 0 : openEnds(pipe, 'r') === 0); };
+  // readiness for the lab's other waiters (dispatch read/write sources and I/O): an unknown descriptor is never ready
+  ctx.fdReady = {
+    isPipe: fd => !!pipeOf(fds.get(fd)),
+    readable: fd => { const d = fds.get(fd); return !!d && !(d.kind === 'pipe' && d.end === 'w') && readable(d); },
+    writable: fd => { const d = fds.get(fd); return !!d && !(d.kind === 'pipe' && d.end === 'r') && !hangup(d); },
+    available: fd => { const d = fds.get(fd); if (!d) return 0; const pipe = pipeOf(d); if (pipe) return pipe.bytes.length; return d.data ? Math.max(0, d.data.length - (d.pos ?? 0)) : 0; },   // bytes a read would return now
+    buffered: fd => pipeOf(fds.get(fd))?.bytes.length ?? 0,
+  };
 
   lib.pipe = (p, c) => {
     const pipe = { bytes: new Uint8Array(0) }, at = n(c, 0);

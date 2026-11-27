@@ -128,6 +128,7 @@ export function addLibc(lib, data, ctx) {
   // ---- numbers from text
   const parseInt64 = (p, c, signed) => {
     const mem = p.memory, at = n(c, 0), end = n(c, 1); let base = s32(c, 2), i = at;
+    if (base < 0 || base === 1 || base > 36) { if (end) mem.writePtr(end, at); setErrno(p, E.INVAL); return 0n; }   // an invalid base: EINVAL, nothing parsed (Apple's)
     while ([32, 9, 10, 11, 12, 13].includes(mem.byte(i))) i++;
     let neg = false; if (mem.byte(i) === 45) { neg = true; i++; } else if (mem.byte(i) === 43) i++;
     if ((base === 0 || base === 16) && mem.byte(i) === 48 && (mem.byte(i + 1) | 32) === 120 && /[0-9a-f]/i.test(String.fromCharCode(mem.byte(i + 2)))) { i += 2; base = 16; }
@@ -135,6 +136,7 @@ export function addLibc(lib, data, ctx) {
     let v = 0n, any = false;
     for (;; i++) { const ch = mem.byte(i), d = ch >= 48 && ch <= 57 ? ch - 48 : (ch | 32) >= 97 && (ch | 32) <= 122 ? (ch | 32) - 87 : 99; if (d >= base) break; v = v * BigInt(base) + BigInt(d); any = true; }
     if (end) mem.writePtr(end, any ? i : at);
+    if (!any) { setErrno(p, E.INVAL); return 0n; }   // no digits: 0 with EINVAL, as Apple's (FreeBSD's) strtol family sets
     if (signed) { const max = (1n << 63n) - 1n; if (!neg && v > max) { setErrno(p, E.RANGE); return max; } if (neg && v > max + 1n) { setErrno(p, E.RANGE); return 1n << 63n; } return BigInt.asUintN(64, neg ? -v : v); }
     if (v > (1n << 64n) - 1n) { setErrno(p, E.RANGE); return (1n << 64n) - 1n; } return BigInt.asUintN(64, neg ? -v : v);
   };
