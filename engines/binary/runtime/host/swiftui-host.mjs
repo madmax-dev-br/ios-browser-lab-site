@@ -17,6 +17,7 @@ export const DYNAMIC_TYPE_SIZES = ['xSmall', 'small', 'medium', 'large', 'xLarge
  *   textMetrics   { measure(spec, text), metrics(spec) } (default: the deterministic fake metrics of the wasm route's tests)
  *   images        { image(name, scale, dark) -> [w, h, scale, ...] | null, color(name, dark) -> [r, g, b, a] | null }
  *   surface       { width, height, scale, scheme: 'light'|'dark', safe: [top, leading, bottom, trailing] }
+ *   eventBuffer   an array shared with another host (the lab UIKit's): whichever main loop asks takes the events from it
  *   events        () => event | null: the next event ({ kind: 'frame', timeMs } | { kind: 'pointer', ... } | { kind: 'quit' }),
  *                 called each time the guest asks; default: one frame at t=0, then quit
  *   onFrame       (ops: string, timeMs, process) => boolean: true to stop the process after this frame
@@ -28,7 +29,7 @@ export function swiftuiHost(process, ctx, libSystem, options = {}) {
   // Events reach the guest through one buffer. `options.events` (pull): called when the buffer is empty; an event, or null for
   // "nothing yet". `options.bindPost(post)` (push): the embedder gets `post(event)` to add events at any time (the lab-ui
   // Worker under launchSliced). With neither: one frame at t=0, then quit.
-  const buffer = [];
+  const buffer = options.eventBuffer ?? [];   // eventBuffer: one array shared with the lab UIKit's host, so either main loop (App.main or UIApplicationMain) takes the same events
   const pull = typeof options.events === 'function' ? options.events : null;
   if (!pull && !options.bindPost) buffer.push({ kind: 'frame', timeMs: 0 }, { kind: 'quit' });
   options.bindPost?.(e => { buffer.push(e); });
@@ -74,7 +75,10 @@ export function swiftuiHost(process, ctx, libSystem, options = {}) {
     case 'frame': out8(c.x[0], [e.timeMs]); return 0;
     case 'pointer': out8(c.x[0], [{ down: 0, move: 1, up: 2, cancel: 3 }[e.phase] ?? e.phase, e.x, e.y, e.timeMs]); return 1;
     case 'wheel': out8(c.x[0], [e.x, e.y, e.dx, e.dy, e.timeMs]); return 2;
-    case 'environment': out8(c.x[0], [e.scheme === 'dark' ? 1 : 0, e.scale ?? surface.scale, e.dynamicTypeSize === undefined ? -1 : DYNAMIC_TYPE_SIZES.indexOf(e.dynamicTypeSize)]); return 3;
+    case 'environment':
+      // the screen the app sees now (the lab's UIKit reads it through ctx.swiftuiSurface)
+      if (e.scheme) surface.scheme = e.scheme; if (e.scale) surface.scale = e.scale;
+      out8(c.x[0], [e.scheme === 'dark' ? 1 : 0, e.scale ?? surface.scale, e.dynamicTypeSize === undefined ? -1 : DYNAMIC_TYPE_SIZES.indexOf(e.dynamicTypeSize)]); return 3;
     case 'safeArea': out8(c.x[0], e.safe); return 4;
     case 'wait': out8(c.x[0], [e.ms ?? 16]); return 6;   // idle the main thread for e.ms milliseconds (timers, Task.sleep, other queues run)
     case 'textInput': {   // { id, input: 'text'|'submit'|'blur' (or 0/1/2), text, selectionStart, selectionEnd } (UTF-16 offsets, as the DOM)
@@ -111,6 +115,7 @@ export function swiftuiHost(process, ctx, libSystem, options = {}) {
   // (table x0, len x1, key x2, len x3, hasNumber x4, number d0, out x5, capacity x6)
   lib._swiftui_host_localized_string = (p, c) => svc.localized_string(at(c.x[0], c.x[1]), Number(c.x[1]), at(c.x[2], c.x[3]), Number(c.x[3]), Number(c.x[4]), c.getD(0), at(c.x[5], c.x[6]), Number(c.x[6]));
   ctx.swiftuiServices = services;
+  ctx.swiftuiSurface = surface;
   process.swiftuiHostCtx = ctx;
   return { name: '/lab/swiftui-host', lookup(symbol) { return typeof lib[symbol] === 'function' ? process.hostEntry('swiftui-host ' + symbol, lib[symbol]) : null; } };
 }

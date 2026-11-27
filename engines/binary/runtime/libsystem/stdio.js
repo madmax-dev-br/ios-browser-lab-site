@@ -30,7 +30,7 @@ export function addStdio(lib, data, ctx) {
     if (scratch.has(path) || (acc !== 0 && (path.startsWith('/tmp/') || path.startsWith(ctx.home ?? '\0')))) {
       let node = scratch.get(path); if (!node) { if (!(flags & O_CREAT)) return setErrno(p, E.NOENT); node = { data: new Uint8Array(0) }; scratch.set(path, node); }
       if (flags & O_TRUNC) node.data = new Uint8Array(0);
-      const fd = nextFd(); fds.set(fd, { kind: 'file', node, data: node.data, pos: flags & O_APPEND ? node.data.length : 0, writable: acc !== 0, accmode: acc, path }); return fd;
+      const fd = nextFd(); fds.set(fd, { kind: 'file', node, get data() { return this.node.data; }, set data(v) { this.node.data = v; }, pos: flags & O_APPEND ? node.data.length : 0, writable: acc !== 0, accmode: acc, path }); return fd;
     }
     const bytes = ctx.vfs(path); if (!bytes) return setErrno(p, E.NOENT);
     if (acc !== 0) return setErrno(p, E.ACCES);   // the app bundle and the system image are read-only, as on a device
@@ -67,7 +67,7 @@ export function addStdio(lib, data, ctx) {
   lib.readdir = lib['readdir$INODE64'] = (p, c) => {
     const d = dirs.get(n(c, 0)); if (!d) { setErrno(p, E.BADF); return 0; } if (d.at >= d.entries.length) return 0;
     const e = d.entries[d.at++], name = new TextEncoder().encode(e.name), mem = p.memory; mem.fill(d.ent, 0, 24);
-    mem.write64(d.ent, BigInt(d.at + 1)); mem.write64(d.ent + 8, BigInt(d.at)); mem.setUint16(d.ent + 16, 24 + name.length + 1); mem.setUint16(d.ent + 18, name.length); mem.setByte(d.ent + 20, e.kind === 'dir' ? 4 : e.kind === 'link' ? 10 : 8);
+    mem.write64(d.ent, BigInt(ctx.inodeOf ? ctx.inodeOf(e.name === '.' ? d.path : e.name === '..' ? (d.path.slice(0, d.path.lastIndexOf('/')) || '/') : `${d.path === '/' ? '' : d.path}/${e.name}`) : d.at + 1)); mem.write64(d.ent + 8, BigInt(d.at)); mem.setUint16(d.ent + 16, 24 + name.length + 1); mem.setUint16(d.ent + 18, name.length); mem.setByte(d.ent + 20, e.kind === 'dir' ? 4 : e.kind === 'link' ? 10 : 8);
     mem.copyIn(d.ent + 21, name); mem.setByte(d.ent + 21 + name.length, 0); return d.ent;
   };
   lib.closedir = (p, c) => { const d = dirs.get(n(c, 0)); if (!d) return setErrno(p, E.BADF); dirs.delete(n(c, 0)); if (d.fd !== undefined) fds.delete(d.fd); p.free(d.ent); p.free(n(c, 0)); return 0; };
@@ -84,7 +84,8 @@ export function addStdio(lib, data, ctx) {
   lib.fileno = (p, c) => fileOf(p, n(c, 0)).fd;
   const fwrite = (p, f, bytes) => { const s = fileOf(p, f), r = fdWrite(p, s.fd, bytes); if (r < 0) { s.error = true; return -1; } return r; };
   lib.fwrite = (p, c) => { const size = n(c, 1), count = n(c, 2); if (!size || !count) return 0; const r = fwrite(p, n(c, 3), p.memory.bytes(n(c, 0), size * count).slice()); return r < 0 ? 0 : Math.floor(r / size); };
-  lib.fread = (p, c) => { const size = n(c, 1), count = n(c, 2), s = fileOf(p, n(c, 3)); if (!size || !count) return 0; const out = fdRead(p, s.fd, size * count); if (!out) { s.error = true; return 0; } if (out.length) p.memory.copyIn(n(c, 0), out); if (out.length < size * count) s.eof = true; return Math.floor(out.length / size); };
+  // fread: bytes pushed back with ungetc come first
+  lib.fread = (p, c) => { const size = n(c, 1), count = n(c, 2), s = fileOf(p, n(c, 3)); if (!size || !count) return 0; const pushed = []; while (s.ungot.length && pushed.length < size * count) pushed.push(s.ungot.pop()); const rest = fdRead(p, s.fd, size * count - pushed.length); const out = pushed.length ? Uint8Array.from([...pushed, ...(rest ?? [])]) : rest; if (!out) { s.error = true; return 0; } if (out.length) p.memory.copyIn(n(c, 0), out); if (out.length < size * count) s.eof = true; return Math.floor(out.length / size); };
   lib.fputs = (p, c) => fwrite(p, n(c, 1), p.memory.cString(n(c, 0)).slice()) < 0 ? -1 : 0;
   lib.puts = (p, c) => { const s = p.memory.cString(n(c, 0)), b = new Uint8Array(s.length + 1); b.set(s); b[s.length] = 10; return fwrite(p, ctx.stdFiles(p)[1], b) < 0 ? -1 : 0; };
   lib.fputc = lib.putc = lib.putc_unlocked = lib.fputc_unlocked = (p, c) => fwrite(p, n(c, 1), Uint8Array.of(u32(c, 0) & 0xff)) < 0 ? -1 : u32(c, 0) & 0xff;

@@ -1,12 +1,14 @@
-// The virtual device's identity: ONE place for every value the lab's libSystem reports about the device and its OS (DEVICE-IDENTITY.md lists them for the
-// owner's review). The OS version is a PROPOSAL pending the owner's decision: iOS 18.0, the newest release the lab's dyld version-set table reaches
-// (AvailabilityVersions-151-patch: fall_2024 = iOS 18.0). An embedder may override fields (launch option `device`), never per app.
+// The virtual device's identity: ONE place for every value the lab's libSystem reports about the device and its OS (DEVICE-IDENTITY.md lists them).
+// The OS is iOS 27.2 (the owner's decision of 2026-11-27, root CLAUDE.md "One device identity"): the release of the SDK the libraries are built against
+// (iPhoneOS27.2.sdk, whose SystemVersion.plist says ProductVersion 27.2), of the simulator reference and of the version constants Foundation exports.
+// An embedder may override fields (launch option `device`), never per app.
 export const DEFAULT_DEVICE = Object.freeze({
   platform: 2,                     // PLATFORM_IOS (dyld_get_active_platform, LC_BUILD_VERSION numbering)
-  osVersion: '18.0.0',             // _availability_version_check, os_system_version_get_current_version, sysctl kern.osproductversion, NSProcessInfo
-  osBuild: 'LAB18A1',              // sysctl kern.osversion: a lab build label (not an Apple build number)
-  kernelRelease: '24.0.0',         // sysctl kern.osrelease: the Darwin release of iOS 18.0
-  kernelVersion: 'Darwin Kernel Version 24.0.0 (APK Web Lab virtual device)',
+  osVersion: '27.2.0',             // _availability_version_check, os_system_version_get_current_version, sysctl kern.osproductversion ("27.2"), SystemVersion.plist, NSProcessInfo
+  osBuild: '24B0LAB',              // sysctl kern.osversion, SystemVersion.plist ProductBuildVersion: Apple's form (24 = the iOS 27 train, B = its .2 release, as the SDK's
+                                   // 24B8118) with the lab's own tag in place of a build number, so it can never be taken for an Apple build
+  kernelRelease: '27.2.0',         // sysctl kern.osrelease, uname: the Darwin release of the 27.2 OS releases (DEVICE-IDENTITY.md: as macOS 27.2 reports it)
+  kernelVersion: 'Darwin Kernel Version 27.2.0 (iOS Browser Lab virtual device)',   // sysctl kern.version, uname -v: the lab's own, not an Apple kernel's
   machine: 'iPhone',               // sysctl hw.machine / hw.model: generic, no real model identifier
   hostname: 'localhost',
   cpuCount: 4, memoryBytes: 4n * 1024n * 1024n * 1024n, pageSize: 0x4000,
@@ -14,5 +16,18 @@ export const DEFAULT_DEVICE = Object.freeze({
   uid: 501, gid: 501,
   diskBytes: 64n * 1024n ** 3n, diskFreeBytes: 32n * 1024n ** 3n, diskBlockSize: 4096,   // statfs / fstatfs of the data volume (a generic 64 GiB device, half free)
   timeZone: 'UTC',                 // the C library's zone; there is no /etc/localtime
+  // the OS's logging configuration for the subsystems of the libraries the lab runs (os_log_type_enabled, os_signpost_enabled, and whether a message is
+  // recorded at all), as the 27.2 release ships it: measured on macOS 27.2 (/System/Library/Preferences/Logging/Subsystems/<subsystem>.plist, Level
+  // Enable off and Signpost-Enabled false; os_log_type_enabled answers 0 for every level there). Every other subsystem has the defaults: debug off.
+  logging: Object.freeze({
+    'com.apple.swift': { levels: false, signposts: false },
+    'com.apple.swift.concurrency': { levels: false, signposts: false, categories: { PotentialPriorityInversion: { signposts: true } } },
+  }),
 });
 export const packVersion = s => { const [a = 0, b = 0, c = 0] = String(s).split('.').map(Number); return (a << 16) | (b << 8) | c; };
+/** /System/Library/CoreServices/SystemVersion.plist of the device: the keys an app reads (ProductName, ProductVersion, ProductBuildVersion), from the identity above. */
+export function systemVersionPlist(d) {
+  const v = String(d.osVersion).replace(/\.0$/, '');
+  return new TextEncoder().encode(`<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0">\n<dict>\n\t<key>ProductBuildVersion</key>\n\t<string>${d.osBuild}</string>\n\t<key>ProductName</key>\n\t<string>iPhone OS</string>\n\t<key>ProductVersion</key>\n\t<string>${v}</string>\n</dict>\n</plist>\n`);
+}
+export const SYSTEM_VERSION_PLIST = '/System/Library/CoreServices/SystemVersion.plist';

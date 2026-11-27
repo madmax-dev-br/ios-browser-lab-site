@@ -66,9 +66,27 @@ export function uikitHost(process, ctx, options = {}) {
       out8(c.x[0], [e.scheme === 'dark' ? 1 : 0, e.scale ?? 3, -1]); return 3;
     case 'safeArea': out8(c.x[0], e.safe); return 4;
     case 'wait': out8(c.x[0], [e.ms ?? 16]); return 6;
+    case 'textInput': {   // as swiftui-host.mjs: { id, input: 'text'|'submit'|'blur' (or 0/1/2), text, selectionStart, selectionEnd }
+      const bytes = new TextEncoder().encode(e.text ?? ''); pendingText = bytes;
+      const kind = typeof e.input === 'number' ? e.input : ({ text: 0, submit: 1, blur: 2 })[e.input ?? 'text'];
+      const len = (e.text ?? '').length;
+      out8(c.x[0], [e.id, kind, e.selectionStart ?? len, e.selectionEnd ?? len, bytes.length]); return 5;
+    }
     default: report('unsupported', { api: `host event ${e.kind}` }); return 7;
     }
   };
+  // text input through the embedder's input element: the same services as SwiftUI's (host-services.mjs textInput)
+  let pendingText = new Uint8Array(0);
+  const services = options.services ?? (ctx.swiftuiServices ??= null) ?? null;
+  const textInput = options.textInput ?? services?.textInput ?? null;
+  lib._uikit_host_text_input_focus = (p, c) => {
+    const flags = Number(c.x[1]);
+    const field = { id: Number(c.x[0]), rect: { x: c.getD(0), y: c.getD(1), w: c.getD(2), h: c.getD(3) }, flags, text: str(c.x[2], c.x[3]) };
+    report('textInputFocus', field); textInput?.focus?.(field.id, field.rect, { secure: (flags & 1) !== 0, submitLabel: (flags >> 4) & 0xf, keyboardType: (flags >> 8) & 0xff, multiline: (flags & 65536) !== 0 }, field.text);
+    return 0;
+  };
+  lib._uikit_host_text_input_blur = (p, c) => { report('textInputBlur', { id: Number(c.x[0]) }); textInput?.blur?.(Number(c.x[0])); return 0; };
+  lib._uikit_host_text_input_copy = (p, c) => { const n = Math.min(Number(c.x[1]), pendingText.length); if (n) mem().copyIn(Number(c.x[0]), pendingText.subarray(0, n)); return 0; };
   lib._uikit_host_present = (p, c) => {
     const json = str(c.x[0], c.x[1]), t = c.getD(0);
     (ctx.uikitFrames ??= []).push({ timeMs: t });
@@ -83,4 +101,5 @@ export function uikitHle(options = {}) {
 }
 
 export const UIKIT_HOST_FUNCTIONS = ['_uikit_host_screen', '_uikit_host_measure_text', '_uikit_host_font_metrics', '_uikit_host_event',
-  '_uikit_host_open_url', '_uikit_host_image_info', '_uikit_host_color_info', '_uikit_host_next_event', '_uikit_host_present'];
+  '_uikit_host_open_url', '_uikit_host_image_info', '_uikit_host_color_info', '_uikit_host_next_event', '_uikit_host_present',
+  '_uikit_host_text_input_focus', '_uikit_host_text_input_blur', '_uikit_host_text_input_copy'];

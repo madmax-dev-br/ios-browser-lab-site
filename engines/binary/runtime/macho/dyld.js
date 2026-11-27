@@ -62,6 +62,38 @@ export class Dyld {
     this.deferMissingSuperclasses(this.images);
     return main;
   }
+  /**
+   * loadMain with the files brought as the loader reaches them: `fetch(path)` resolves once vfs(path) answers (the embedder fetches it then), and
+   * `fetch.prefetch?.(paths)` is told the files an image names as soon as it is parsed, so the embedder can fetch ahead. Each image's bytes are released once
+   * it is mapped and fixed up, as in loadMain, so at most the files being fetched and the one being mapped are held. Same order, same images, same result.
+   */
+  async loadMainStreaming(path, fetch) {
+    await fetch(path);
+    const main = this.loadImage(path, { main: true });
+    this.libSystemImages = [];
+    for (const sub of this.libSystemFiles ?? []) if (this.exists(sub)) { await fetch(sub); const img = this.loadImage(sub); this.libSystemImages.push(img); await this.loadDependenciesStreaming(img, fetch); }
+    this.main = main;
+    await this.loadDependenciesStreaming(main, fetch);
+    for (const image of this.images) if (!image.fixed) this.applyFixups(image);
+    this.deferMissingSuperclasses(this.images);
+    return main;
+  }
+  async loadDependenciesStreaming(root, fetch) {
+    const queue = [root];
+    while (queue.length) {
+      const image = queue.shift(); if (image.depsLoaded) continue; image.depsLoaded = true;
+      const plan = image.m.dylibs.map(d => ({ d, resolved: this.resolveInstallName(d.name, image, []) }));
+      const wanted = plan.flatMap(({ resolved }) => resolved ? [resolved.path, ...(resolved.also ?? []).map(a => a.path)].filter(Boolean) : []);
+      if (wanted.length) fetch.prefetch?.(wanted);
+      for (const { d, resolved } of plan) {
+        // a path resolved before an earlier sibling was loaded may now be that image
+        const r = resolved?.path && this.byPath.has(resolved.path) ? { ...resolved, path: undefined, image: this.byPath.get(resolved.path) } : resolved;
+        if (r?.path) await fetch(r.path);
+        for (const a of r?.also ?? []) if (a.path && !this.byPath.has(a.path)) await fetch(a.path);
+        this.addDependency(image, d, r, queue);
+      }
+    }
+  }
   /** dlopen: an image and its dependencies, fixed up; initializers run (returns the image). */
   dlopen(path, from) {
     const resolved = this.resolveInstallName(path, from ?? this.main, []);
@@ -107,6 +139,9 @@ export class Dyld {
     image.exports = m.exportsTrie ? new LazyExports(m.bytes, m.exportsTrie[0], m.exportsTrie[1]) : m.dyldInfo?.exportInfo[1] ? new LazyExports(m.bytes, m.dyldInfo.exportInfo[0], m.dyldInfo.exportInfo[1]) : null;
     if (!image.exports) image.exports = this.exportsFromSymtab(image);
     this.images.push(image); this.byPath.set(path, image);
+    // the file's bytes are not needed past this point: after mapping, the loader reads only __LINKEDIT (load commands were parsed), which is now in the guest
+    // memory unchanged until the fixups (they write data segments). Compacting here releases each file as soon as it is mapped, before the next one is loaded.
+    this.compact(image);
     this.log(`dyld: mapped ${path} at 0x${base.toString(16)} (slide 0x${slide.toString(16)}, ${segs.map(s => `${s.name} ${s.protection}`).join(', ')}; platform ${m.build?.platformName ?? '?'} ${m.build?.minos ?? ''}${m.codeSignature ? `; LC_CODE_SIGNATURE ${m.codeSignature.datasize} bytes, not verified` : ''})`);
     return image;
   }
@@ -120,32 +155,33 @@ export class Dyld {
     const queue = [root];
     while (queue.length) {
       const image = queue.shift(); if (image.depsLoaded) continue; image.depsLoaded = true;
-      for (const d of image.m.dylibs) {
-        const resolved = this.resolveInstallName(d.name, image, []);
-        if (!resolved) {
-          if (d.kind === 'weak') { image.deps.push({ kind: d.kind, name: d.name, missing: true }); this.events.push(`weak library ${d.name} (of ${image.shortName}) not found: its imports are NULL`); continue; }
-          image.deps.push({ kind: d.kind, name: d.name, missing: true, absent: true });
-          this.events.push(`library ${d.name} (of ${image.shortName}) is not in the app or the system image: every import from it is unresolved`);
-          continue;
-        }
-        if (resolved.hle) { image.deps.push({ kind: d.kind, name: d.name, hle: resolved.hle }); continue; }
-        let dep = resolved.image;
-        if (!dep) {
-          // a library that is there but cannot be loaded (not a dylib, no arm64 slice, unreadable) fails lazily like a missing one: its imports are
-          // unresolved by name and the inventory says why. An encrypted library still stops the load (the lab never runs FairPlay code).
-          try { dep = this.loadImage(resolved.path); }
-          catch (error) {
-            if (!['macho-format', 'dyld-missing'].includes(error?.details?.kind ?? error?.kind)) throw error;
-            image.deps.push({ kind: d.kind, name: d.name, missing: true, absent: true, failed: error.message, path: resolved.path });
-            this.events.push(`library ${d.name} (of ${image.shortName}) was found at ${resolved.path} but cannot be loaded (${error.message}): every import from it is unresolved`);
-            continue;
-          }
-        }
-        const also = (resolved.also ?? []).map(r => r.image ?? this.loadImage(r.path));   // an alias with several images (ALIASES): searched after the first
-        image.deps.push({ kind: d.kind, name: d.name, image: dep, ...(also.length ? { also } : {}) });
-        queue.push(dep, ...also);
+      for (const d of image.m.dylibs) this.addDependency(image, d, this.resolveInstallName(d.name, image, []), queue);
+    }
+  }
+  /** One LC_LOAD_DYLIB of `image`, resolved: recorded as missing, the lab's libSystem, or a loaded image (queued for its own dependencies). */
+  addDependency(image, d, resolved, queue) {
+    if (!resolved) {
+      if (d.kind === 'weak') { image.deps.push({ kind: d.kind, name: d.name, missing: true }); this.events.push(`weak library ${d.name} (of ${image.shortName}) not found: its imports are NULL`); return; }
+      image.deps.push({ kind: d.kind, name: d.name, missing: true, absent: true });
+      this.events.push(`library ${d.name} (of ${image.shortName}) is not in the app or the system image: every import from it is unresolved`);
+      return;
+    }
+    if (resolved.hle) { image.deps.push({ kind: d.kind, name: d.name, hle: resolved.hle }); return; }
+    let dep = resolved.image;
+    if (!dep) {
+      // a library that is there but cannot be loaded (not a dylib, no arm64 slice, unreadable) fails lazily like a missing one: its imports are
+      // unresolved by name and the inventory says why. An encrypted library still stops the load (the lab never runs FairPlay code).
+      try { dep = this.loadImage(resolved.path); }
+      catch (error) {
+        if (!['macho-format', 'dyld-missing'].includes(error?.details?.kind ?? error?.kind)) throw error;
+        image.deps.push({ kind: d.kind, name: d.name, missing: true, absent: true, failed: error.message, path: resolved.path });
+        this.events.push(`library ${d.name} (of ${image.shortName}) was found at ${resolved.path} but cannot be loaded (${error.message}): every import from it is unresolved`);
+        return;
       }
     }
+    const also = (resolved.also ?? []).map(r => r.image ?? this.loadImage(r.path));   // an alias with several images (ALIASES): searched after the first
+    image.deps.push({ kind: d.kind, name: d.name, image: dep, ...(also.length ? { also } : {}) });
+    queue.push(dep, ...also);
   }
   /** An install name -> { hle } | { path } | { image }, or null. dyld's search: @rpath through the rpaths of the loading chain, @executable_path, @loader_path, absolute paths. */
   resolveInstallName(name, loader, tried) {
@@ -275,6 +311,11 @@ export class Dyld {
     }
   }
   sectionPointers(image, name) { const s = image.m.sections.find(x => x.name === name); if (!s) return []; const mem = this.process.memory, out = []; for (let a = s.addr + image.slide; a < s.addr + image.slide + s.size; a += 8) out.push(mem.readPtr(a)); return out; }
+  /** A slot the fixups bound to 0 (a weak import nobody provides, or a class nil in tolerant mode): kept so a NULL fault can name where its zero came from. */
+  noteZeroSlot(at, image, ordinal, name, weak) {
+    const lib = ordinal > 0 ? image.deps[ordinal - 1]?.name ?? `ordinal ${ordinal}` : 'flat lookup';
+    (this.zeroSlots ??= new Map()).set(at, { symbol: name, library: lib, image: image.shortName, why: weak ? 'a weak import nobody provides, bound NULL' : 'a missing class, nil in tolerant mode' });
+  }
   note(kind, text) { (this.notes ??= { flat: [], weak: [] })[kind].push(text); }
   // ---- fixups
   applyFixups(image) {
@@ -291,6 +332,7 @@ export class Dyld {
           const imp = imports[index]; if (!imp) throw new APKError(`${image.shortName}: chained bind to import ${index} of ${imports.length}`, { kind: 'macho-fixups' });
           resolved[index] ??= value(imp.ordinal, imp.name, imp.weak);
           const target = resolved[index]; mem.write64(at, target === 0 && imp.weak ? 0n : BigInt.asUintN(64, BigInt(target) + imp.addend + addend)); binds++;
+          if (target === 0) this.noteZeroSlot(at, image, imp.ordinal, imp.name, imp.weak);
         },
       });
     } else if (m.dyldInfo) {
@@ -298,7 +340,7 @@ export class Dyld {
       const at = (s, off) => { const sg = seg(s); if (!sg) throw new APKError(`${image.shortName}: fixup in segment ${s}, which does not exist`, { kind: 'macho-fixups' }); return sg.vmaddr + image.slide + off; };
       const [ro, rs] = m.dyldInfo.rebase; walkRebaseOpcodes(m, ro, rs, (s, off) => { const a = at(s, off); mem.write64(a, BigInt.asUintN(64, mem.read64(a) + BigInt(image.slide))); rebases++; });
       image.imports = [];
-      const doBind = b => { image.imports.push({ ordinal: b.ordinal, name: b.name, weak: b.weak }); const v = value(b.ordinal, b.name, b.weak); mem.write64(at(b.seg, b.offset), v === 0 && b.weak ? 0n : BigInt.asUintN(64, BigInt(v) + b.addend)); binds++; };
+      const doBind = b => { image.imports.push({ ordinal: b.ordinal, name: b.name, weak: b.weak }); const v = value(b.ordinal, b.name, b.weak); if (v === 0) this.noteZeroSlot(at(b.seg, b.offset), image, b.ordinal, b.name, b.weak); mem.write64(at(b.seg, b.offset), v === 0 && b.weak ? 0n : BigInt.asUintN(64, BigInt(v) + b.addend)); binds++; };
       const [bo, bs] = m.dyldInfo.bind; walkBindOpcodes(m, bo, bs, doBind);
       const [lo, ls] = m.dyldInfo.lazyBind; walkBindOpcodes(m, lo, ls, doBind, { lazy: true });   // lazy binds are bound at load (the result dyld_stub_binder would reach)
       const [wo, ws] = m.dyldInfo.weakBind;
@@ -359,8 +401,11 @@ export class Dyld {
     const visit = image => {
       if (image.initialized || image.initializing) return; image.initializing = true;
       for (const d of image.deps) if (d.image && d.kind !== 'upward') visit(d.image);
-      this.objcInit(image);
-      for (const fn of this.initializerAddresses(image)) { if (this.verbose) this.log(`dyld: ${image.shortName}: initializer ${this.process.describe(fn)}`); this.process.call(fn, args); }
+      // what runs now, for a fault report (process.explainAddress): objc's +load methods of the image, then each of its initializers
+      const outer = this.running;
+      this.running = `objc's +load methods of ${image.shortName}`; this.objcInit(image);
+      for (const fn of this.initializerAddresses(image)) { if (this.verbose) this.log(`dyld: ${image.shortName}: initializer ${this.process.describe(fn)}`); this.running = `the initializer ${this.process.describe(fn)} of ${image.shortName}`; this.process.call(fn, args); }
+      this.running = outer;
       image.initialized = true; image.initializing = false;
     };
     visit(root);
@@ -445,6 +490,38 @@ export class Dyld {
       e.importers.add(image.shortName);
     }
     return [...out.values()].map(e => ({ ...e, importers: [...e.importers] }));
+  }
+  /**
+   * The unresolved imports by kind, per library, from where each one's guarded address was bound (read after the fixups): a slot a __stubs entry jumps
+   * through is a FUNCTION, a class reference (an _OBJC_CLASS_$_ name, __objc_classrefs / __objc_superrefs) a CLASS, any other slot DATA (a global, or a
+   * function whose address is taken). A data import cannot be lazy as a call is: its first access faults by name in both modes.
+   */
+  unresolvedByKind() {
+    const p = this.process, mem = p.memory, kinds = new Map();   // unresolved index -> kind
+    for (const image of this.images) {
+      const stubSlots = new Set();
+      for (const sect of image.m.sections.filter(x => x.name === '__stubs' || x.name === '__auth_stubs')) {
+        const size = sect.name === '__auth_stubs' ? 16 : 12;
+        for (let a = sect.addr + image.slide; a + 8 <= sect.addr + image.slide + sect.size; a += size) {
+          let adrp, next; try { adrp = mem.readU32(a); next = mem.readU32(a + 4); } catch { break; }
+          if (((adrp & 0x9f000000) >>> 0) !== 0x90000000) continue;
+          const imm = (((adrp >>> 29) & 3) | (((adrp >>> 5) & 0x7ffff) << 2)), page = Math.floor(a / 4096) * 4096 + ((imm << 11) >> 11) * 4096;
+          if (((next & 0xffc00000) >>> 0) === 0xf9400000) stubSlots.add(page + ((next >>> 10) & 0xfff) * 8); else if (((next & 0xff800000) >>> 0) === 0x91000000) stubSlots.add(page + ((next >>> 10) & 0xfff));
+        }
+      }
+      for (const sect of image.m.sections) {
+        if (!/^__(got|auth_got|la_symbol_ptr|objc_classrefs|objc_superrefs|data|const|objc_data)$/.test(sect.name)) continue;
+        for (let a = sect.addr + image.slide; a + 8 <= sect.addr + image.slide + sect.size; a += 8) {
+          let v; try { v = mem.readPtr(a); } catch { break; }
+          const u = p.unresolvedOf(v); if (!u || u.derived) continue;
+          const i = p.unresolved.indexOf(u), k = /^_OBJC_(META)?CLASS_\$_/.test(u.name) || /^__objc_(classrefs|superrefs|data)$/.test(sect.name) ? 'class' : stubSlots.has(a) ? 'function' : 'data';
+          const was = kinds.get(i); if (!was || (was === 'data' && k === 'function')) kinds.set(i, k);
+        }
+      }
+    }
+    const by = new Map();
+    p.unresolved.forEach((u, i) => { if (u.derived) return; const e = by.get(u.library) ?? by.set(u.library, { library: u.library, data: 0, function: 0, class: 0, dataSymbols: [] }).get(u.library); const k = kinds.get(i) ?? 'data'; e[k]++; if (k === 'data' && e.dataSymbols.length < 50) e.dataSymbols.push(u.name); });
+    return [...by.values()].sort((a, b) => b.data - a.data || (b.function + b.class) - (a.function + a.class));
   }
   unresolvedSummary() {
     const by = new Map();

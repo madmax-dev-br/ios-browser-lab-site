@@ -112,3 +112,27 @@
 .lr-row .lr-url{flex:1}
 .lr-row .lr-error{grid-column:1/-1;color:var(--warn);font-size:12px}
 .lr-row .lr-hits{color:var(--muted);font-size:12px;white-space:nowrap}
+/* the launch screen while the app starts: its icon and name (placeholder letter without an icon), the start status below; the background is the app's
+   UILaunchScreen color when it declares one (UIColorName in its Assets.car), else the system background of the appearance */
+.ios-launch{position:absolute;inset:0;z-index:4;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:40px;background:var(--launch-bg,#fff);color:var(--launch-fg,#1c1c1e);font:500 15px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+.ios-launch[hidden]{display:none}
+.ios-launch.dark{--launch-bg:#000;--launch-fg:#f2f2f7}
+.ios-launch-app{display:flex;flex-direction:column;align-items:center;gap:12px}
+.launch-icon{width:96px;height:96px;border-radius:21.5px}
+.launch-icon .sb-placeholder{font-size:42px}
+.ios-launch-name{margin:0;font-size:17px;font-weight:600}
+.ios-launch-status{width:78%;display:flex;flex-direction:column;align-items:center;gap:10px;min-height:60px}
+.ios-launch .ios-boot-caption{color:inherit;opacity:.7;font-size:13px;text-align:center}
+.ios-launch .ios-boot-download-text{color:inherit;opacity:.7}
+.ios-launch .ios-boot-track{background:rgba(127,127,127,.3)}
+/* the home indicator is the way home (click, or swipe up from it) */
+.ios-bars{pointer-events:none}
+.ios-home-indicator{pointer-events:auto;cursor:pointer;z-index:5;touch-action:none}
+.ios-status{pointer-events:none}
+/* a stopped app: its message and the two ways on */
+.ios-stop-actions{display:flex;gap:10px;margin-top:14px}
+.ios-stop-actions[hidden]{display:none}
+.ios-stop-actions button{border:0;border-radius:10px;padding:8px 14px;background:rgba(255,255,255,.18);color:#fff;font:600 14px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;cursor:pointer}
+.ios-stop-actions button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.relaunch-note{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.relaunch-note[hidden]{display:none}

@@ -39,6 +39,7 @@ export class MachProcess {
     this.unresolved = []; this.unresolvedIndex = new Map();
     // missing symbols: strict (the default) stops at the first call by name; tolerant (launch option `tolerant`) answers zero and names it in the report.
     // missingHits: the first MISSING_HITS calls to missing functions in order (both modes); tolerantStubs: per symbol { symbol, library, count, firstCaller }
+    this.hostSeq = 0; this.zeroReturns = new Array(32).fill(null); this.zeroAt = 0;   // the last 32 lab calls that returned 0 (provenance of a NULL)
     this.tolerant = false; this.missingHits = []; this.tolerantStubs = new Map(); this.tolerantDropped = 0; this.tolerantClasses = new Map();   // tolerantClasses: missing classes bound nil at load (tolerant mode)
     this.regions = []; this.nextMap = IMAGE_BASE + 0x10000000;   // regions from 256 MiB above the executable's preferred address
     this.hostLibrary = { __wallMs: wallMs };
@@ -85,13 +86,13 @@ export class MachProcess {
       }
     }
     mem.writeU32(block - 16, size % 4294967296); mem.writeU32(block - 12, Math.floor(size / 4294967296)); mem.writeU32(block - 8, HEAP_USED);
-    heap.live += size; if (heap.live > heap.peak) heap.peak = heap.live;
+    heap.live += size; heap.blocks = (heap.blocks ?? 0) + 1; if (heap.live > heap.peak) heap.peak = heap.live;
     return block;
   }
   free(ptr) {
     ptr = Number(ptr); if (!ptr) return; const heap = this.heap, mem = this.memory;
     if (!heap || !mem.contains(ptr - 16, 16) || mem.readU32(ptr - 8) !== HEAP_USED) throw new APKError(`free() of 0x${ptr.toString(16)}, which malloc did not return (or freed twice), called from ${this.describe(Number(this.activeCpu.x[30]) - 4)}`, { kind: 'macho-heap' });
-    const size = mem.readU32(ptr - 16) + mem.readU32(ptr - 12) * 4294967296; mem.writeU32(ptr - 8, HEAP_FREE); heap.live -= size;
+    const size = mem.readU32(ptr - 16) + mem.readU32(ptr - 12) * 4294967296; mem.writeU32(ptr - 8, HEAP_FREE); heap.live -= size; heap.blocks--;
     if (size < HEAP_LARGE) (heap.classes[size >> 4] ??= []).push(ptr); else (heap.large.get(size) ?? heap.large.set(size, []).get(size)).push(ptr);
   }
   usableSize(ptr) { ptr = Number(ptr); const mem = this.memory; if (!this.heap || !mem.contains(ptr - 16, 16) || mem.readU32(ptr - 8) !== HEAP_USED) return 0; return mem.readU32(ptr - 16) + mem.readU32(ptr - 12) * 4294967296; }
@@ -131,14 +132,17 @@ export class MachProcess {
         const key = `${u.library}\0${u.name}`, t = this.tolerantStubs.get(key);
         if (t) t.count++; else if (this.tolerantStubs.size < TOLERANT_STUBS) this.tolerantStubs.set(key, { symbol: u.name, library: u.library, count: 1, firstCaller: this.describe(caller) }); else this.tolerantDropped++;
         cpu.x[0] = 0n; cpu.x[1] = 0n; for (let v = 0; v < 4; v++) cpu.setD(v, 0);
+        this.hostSeq++; this.zeroReturns[this.zeroAt++ & 31] = { tolerant: u, caller, seq: this.hostSeq, thread: this.threads?.current?.tid ?? 0 };
         return;
       }
-      throw new APKError(`unresolved symbol ${u.name} from ${u.library} called at ${this.describe(caller)}${cpu.lastIndirect !== undefined ? ` (through the branch at ${this.describe(cpu.lastIndirect)})` : ''}`, { kind: 'macho-unresolved', symbol: u.name, library: u.library, caller });
+      throw new APKError(`unresolved symbol ${u.name} from ${u.library} called at ${this.describe(caller)}${cpu.lastIndirect !== undefined ? ` (through the branch at ${this.describe(cpu.lastIndirect)})` : ''}${this.dyld?.running ? `, during ${this.dyld.running} (before main)` : ''}`, { kind: 'macho-unresolved', symbol: u.name, library: u.library, caller });
     }
     this.recentHost[this.recentAt++ & 7] = index;
     const fn = this.hostFns[index]; if (!fn) throw new APKError(`native code branched to an unknown host entry ${index}`, { kind: 'macho-host' });
     const x = cpu.x, a0 = x[0], a1 = x[1], a2 = x[2], a3 = x[3], a4 = x[4], a5 = x[5], a6 = x[6], a7 = x[7];
     const result = fn(this, cpu);
+    this.hostSeq++;
+    if (result === 0 || result === 0n) { const z = this.zeroReturns; z[this.zeroAt++ & 31] = { index, caller: Number(x[30]) - 4, seq: this.hostSeq, thread: this.threads?.current?.tid ?? 0 }; }   // a lab function answered 0 / NULL: kept for a NULL fault's report (macho/provenance.js)
     if (result === BLOCKED) { x[0] = a0; x[1] = a1; x[2] = a2; x[3] = a3; x[4] = a4; x[5] = a5; x[6] = a6; x[7] = a7; return BLOCKED; }
     if (result === undefined) return;
     if (typeof result === 'object' && result !== null && 'double' in result) { cpu.setD(0, result.double); return; }
@@ -175,6 +179,8 @@ export class MachProcess {
    * fault inside libobjc. The class is the deferred class (macho/dyld.js deferMissingSuperclasses) whose class or metaclass a register holds.
    */
   missingClassFault(address) {
+    // where the thread was when it faulted, before an unwinding finally (a once block's, an initializer's) changes it: macho/provenance.js reads it
+    const t = this.threads?.current; this.faultContext = { onceBlock: t?.onceStack?.length ? t.onceStack.at(-1)() : null, initializer: this.dyld?.running ?? null, queue: this.ctx?.currentQueueLabel?.(this) ?? null, thread: t ? (t.main ? 'main thread' : `thread ${t.tid}`) : 'main thread' };
     const u = this.unresolvedOf(address); if (!u || u.derived || !/^_OBJC_(META)?CLASS_\$_/.test(u.name)) return null;
     const cpu = this.activeCpu, image = this.dyld?.imageAt(cpu.pc); if (!image || image.installName !== '/usr/lib/libobjc.A.dylib') return null;
     const deferred = this.dyld.deferredClasses ?? new Map(), superName = u.name.replace('_OBJC_METACLASS_$_', '_OBJC_CLASS_$_');
@@ -188,7 +194,7 @@ export class MachProcess {
     return new APKError(`${who} cannot be realized: its superclass ${found?.via ? `(through ${found.via}) ` : ''}${superName} from ${u.library} is missing (objc was realizing it at ${this.describe(cpu.pc)}, called from ${this.describe(Number(cpu.x[30]))})${this.tolerant ? '; tolerant mode has no neutral answer here: the class itself is being made, and nil is not a class' : ''}`, { kind: 'objc-missing-superclass', symbol: superName, library: u.library, class: found?.name ?? null });
   }
   explainAddress(address) {
-    if (address >= UNRESOLVED_BASE) { const u = this.unresolved[Math.floor((address - UNRESOLVED_BASE) / 16)]; if (u) return u.derived ? `the address stands for ${u.name} from ${u.library}: objc ignores that class, so its first use stops here` : `the address is the unresolved symbol ${u.name} from ${u.library} (a data import nobody provides)`; }
+    if (address >= UNRESOLVED_BASE) { const u = this.unresolved[Math.floor((address - UNRESOLVED_BASE) / 16)]; if (u) { const during = this.dyld?.running ? `; this happened during ${this.dyld.running}, before main` : ''; return u.derived ? `the address stands for ${u.name} from ${u.library}: objc ignores that class, so its first use stops here${during}` : `the address is the unresolved symbol ${u.name} from ${u.library} (a data import nobody provides: a data symbol cannot be bound lazily, so its first read stops the run in both modes)${during}`; } }
     if (address < IMAGE_BASE && address >= 0) return 'the address is in __PAGEZERO (below 4 GiB): a NULL or truncated pointer';
     return null;
   }

@@ -52,9 +52,7 @@ export function addExtra(lib, data, ctx) {
     return 64;
   };
   lib.kdebug_is_enabled = () => 0; lib.kdebug_trace = () => 0; lib.kdebug_signpost = lib.kdebug_signpost_start = lib.kdebug_signpost_end = () => 0;   // no kernel trace buffer
-  // ---- malloc zones and typed allocation: one heap; a created zone is the default zone, so destroying it frees nothing (recorded)
-  lib.malloc_create_zone = (p, c) => lib.malloc_default_zone(p, c);
-  lib.malloc_destroy_zone = p => { tolerate(p, 'malloc_destroy_zone'); };
+  // ---- typed allocation (zones: libsystem/malloc-zones.js)
   lib.malloc_type_malloc = (p, c) => p.malloc(n(c, 0));
   lib.malloc_type_calloc = (p, c) => { const s = n(c, 0) * n(c, 1), a = p.malloc(s); if (s) p.memory.fill(a, 0, s); return a; };
   lib.malloc_type_realloc = (p, c) => lib.realloc(p, c);
@@ -95,12 +93,13 @@ export function addExtra(lib, data, ctx) {
   // ---- the C library's time zone: UTC on the virtual device
   data.timezone = p => { const a = p.malloc(8); p.memory.write64(a, 0n); return a; };
   data.daylight = p => { const a = p.malloc(4); p.memory.writeU32(a, 0); return a; };
-  data.tzname = p => { const a = p.malloc(16), s = p.allocString('GMT'); p.memory.writePtr(a, s); p.memory.writePtr(a + 8, s); return a; };
+  // tzname: the device's zone (device.js, UTC) as tzcode names it: the standard abbreviation, and "   " (tzcode's wildabbr) for the daylight one it lacks
+  data.tzname = p => { const a = p.malloc(16); p.memory.writePtr(a, p.allocString(ctx.device?.timeZone ?? 'UTC')); p.memory.writePtr(a + 8, p.allocString('   ')); return a; };
   lib.tzset = () => {};
   const tmOf = (p, t, out) => {
     const d = new Date(Number(BigInt.asIntN(64, t)) * 1000), mem = p.memory, yday = Math.floor((Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - Date.UTC(d.getUTCFullYear(), 0, 1)) / 86400000);
     [d.getUTCSeconds(), d.getUTCMinutes(), d.getUTCHours(), d.getUTCDate(), d.getUTCMonth(), d.getUTCFullYear() - 1900, d.getUTCDay(), yday, 0].forEach((v, i) => mem.writeU32(out + 4 * i, v >>> 0));
-    mem.write64(out + 40, 0n); mem.writePtr(out + 48, ctx.tzNamePtr ??= p.allocString('GMT')); return out;
+    mem.write64(out + 40, 0n); mem.writePtr(out + 48, ctx.tzNamePtr ??= p.allocString(ctx.device?.timeZone ?? 'UTC')); return out;
   };
   lib.gmtime_r = lib.localtime_r = (p, c) => tmOf(p, p.memory.read64(n(c, 0)), n(c, 1));
   lib.gmtime = lib.localtime = (p, c) => tmOf(p, p.memory.read64(n(c, 0)), ctx.tmBuf ??= p.malloc(64));

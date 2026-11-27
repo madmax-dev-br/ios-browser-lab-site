@@ -153,6 +153,8 @@ const binds = [
   ['dev-module', 'value', (s, v) => { s.devModule = v; }, (s) => s.devModule],
   ['dev-sample', 'num', (s, v) => { s.devSample = v; }, (s) => s.devSample],
 ];
+// settings read when the app starts: changed while it runs, they offer Relaunch (the others reach the running app at once)
+const LAUNCH_SETTINGS = new Set(['vm-swiftui', 'vm-args', 'vm-tcache', 'dev-arm64-translate', 'tolerate-missing', 'keep-app-data', 'vm-memory', 'dev-locale', 'dev-region', 'dev-tz', 'vm-engine']);
 const readControl = (el, kind) => (kind === 'checked' ? el.checked : kind === 'num' ? Number(el.value) : el.value);
 function syncControls() {
   const s = state.settings;
@@ -185,7 +187,7 @@ for (const [id, kind, set] of binds) {
   $(id)?.addEventListener(kind === 'value' && $(id).tagName !== 'SELECT' ? 'input' : 'change', () => {
     if (kind === 'num' && $(id).type === 'range') { /* handled by input below */ }
     set(state.settings, readControl($(id), kind)); state.settings = sanitizeSettings(state.settings); applySettings();
-    if (id === 'vm-engine') updateRunButton(); if (id === 'tolerate-missing') renderDiagSummary();
+    if (id === 'vm-engine') updateRunButton(); if (state.running && LAUNCH_SETTINGS.has(id)) { $('relaunch-note').hidden = false; $('relaunch-text').textContent = 'Settings changed that apply at launch.'; } if (id === 'tolerate-missing') renderDiagSummary();
   });
   if ($(id)?.type === 'range') $(id).addEventListener('input', () => { set(state.settings, readControl($(id), kind)); state.settings = sanitizeSettings(state.settings); applySettings(); });
 }
@@ -252,12 +254,11 @@ $('clear-caches').addEventListener('click', async () => { let n = 0; try { for (
 
 // ------------------------------------------------------------------------------------------------------------------ app
 function setHomeText() {
-  $('ios-home-text').textContent = state.info?.notAnApp ? 'Source-built module loaded (development engine).' : state.info ? (state.info.canRun ? `${state.info.displayName ?? state.info.bundleDir} is open. Press Run.` : `${state.info.displayName ?? state.info.bundleDir} cannot be run: see the report.`) : 'Drop an .ipa here to open it';
+  $('ios-home-text').textContent = state.info?.notAnApp ? 'Source-built module loaded (development engine).' : state.info ? (state.info.canRun ? `${state.info.displayName ?? state.info.bundleDir} is installed: tap its icon to open it.` : `${state.info.displayName ?? state.info.bundleDir} cannot be run: see the report.`) : 'Drop an .ipa here to open it';
 }
 function updateRunButton() {
   const dev = state.settings.engine === 'source-dev';
-  $('run-button').disabled = state.busy || state.running || !(dev || state.info?.canRun);
-  $('stop-button').disabled = !state.running;
+  void dev; $('home-button').setAttribute('aria-disabled', String(!state.running && !state.engine && $('ios-stop').hidden));
   $('preview-name').textContent = state.info ? (state.info.displayName ?? state.info.bundleDir) : 'App preview';
 }
 function showInfo(info) {
@@ -280,7 +281,16 @@ $('app-info').addEventListener('click', () => {
   modalHost.open({ title: state.info?.displayName ?? 'App', size: 'medium', content: dl, label: 'Summary' });
 });
 
-async function openApp(input, { label = null, ref = null, fromInstalled = null } = {}) {
+/** Opening an app (drop, file, folder, a home-screen icon) installs it and launches it at once, as on a phone; `autoRun: false` only reads and summarises it. */
+async function openApp(input, options = {}) {
+  const info = await openAppOnly(input, options);
+  if (info?.canRun && !info.notAnApp && options.autoRun !== false) {
+    if (state.settings.engine !== 'binary') { state.settings.engine = 'binary'; applySettings({ pushToEngine: false }); }
+    state.launch = run(); state.launchFresh = true;   // a test's first launch() waits for this run instead of starting another
+  }
+  return info;
+}
+async function openAppOnly(input, { label = null, ref = null, fromInstalled = null } = {}) {
   if (state.busy) return;
   state.busy = true; updateRunButton(); hideError(); setStatus('Reading the app…');
   if (state.availability) await state.availability.catch(() => {});
@@ -292,17 +302,17 @@ async function openApp(input, { label = null, ref = null, fromInstalled = null }
     const info = await analyzeBundle(bundle);
     for (const w of info.warnings) trace.append(`warning: ${w}`);
     for (const r of info.refusals) trace.append(`REFUSED ${r.code}: ${r.message}`);
-    state.installed = fromInstalled; showInfo(info); showReference(ref);
+    state.installed = fromInstalled; state.appIcon = fromInstalled?.icon ?? null; state.launchStyle = await launchStyleOf(bundle).catch(() => null); showInfo(info); showReference(ref);
     // opening installs it (the bundle as given, kept in IndexedDB) unless it came from the home screen; a refused app is not installed
     if (!fromInstalled && !info.refusals.length && !info.notAnApp) {
       try {
-        const icon = await readAppIcon(bundle).catch(() => null);
+        const icon = await readAppIcon(bundle).catch(() => null); state.appIcon = icon?.blob ?? null;
         const rec = await installedApps.install(info, input, icon?.blob ?? null); state.installed = rec;
         trace.append(`${rec.replaced ? 'Reinstalled' : 'Installed'} ${rec.name} (${rec.bundleId}${rec.version ? ` ${rec.version}` : ''}, ${(rec.size / 1048576).toFixed(1)} MiB) in this browser${rec.replaced ? '; its data container is kept' : ''}; icon: ${icon ? icon.from : 'none in the bundle (the lab\'s placeholder)'}`);
         await refreshInstalled();
       } catch (error) { $('installed-status').textContent = error.message; trace.append(`Install: ${error.message}`); }
     } else if (fromInstalled) trace.append(`Opened the installed ${fromInstalled.name} (${fromInstalled.bundleId}, installed ${fromInstalled.installedAt.slice(0, 10)})`);
-    setStatus(info.canRun ? `Opened ${info.displayName ?? bundle.name} · press Run` : `${info.displayName ?? bundle.name} cannot be run · see the report`, info.canRun ? 'ok' : 'error');
+    setStatus(info.canRun ? `Opened ${info.displayName ?? bundle.name}` : `${info.displayName ?? bundle.name} cannot be run · see the report`, info.canRun ? 'ok' : 'error');
     if (!info.canRun) { openDiagnostics(); }
     return info;
   } catch (error) {
@@ -312,7 +322,7 @@ async function openApp(input, { label = null, ref = null, fromInstalled = null }
   } finally { state.busy = false; updateRunButton(); }
 }
 // ------------------------------------------------------------------------------------------------------- installed apps
-const homeScreen = createHomeScreen({ $, onLaunch: (id) => launchInstalled(id), onRemove: (id, withData) => removeInstalled(id, withData) });
+const homeScreen = createHomeScreen({ $, onLaunch: (id) => launchInstalled(id), onRemove: (id, withData) => removeInstalled(id, withData), onForceStop: (id) => { if (state.running && installedApps.installKey(state.info) === id) goHome(); else $('installed-status').textContent = `${id} is not running.`; } });
 async function refreshInstalled() { try { homeScreen.set(await installedApps.list()); } catch (error) { $('installed-status').textContent = `Installed apps could not be read (${error.message})`; } }
 /** A click on an installed app: its bundle is read back from this browser and run. */
 async function launchInstalled(bundleId) {
@@ -320,8 +330,7 @@ async function launchInstalled(bundleId) {
   const rec = await installedApps.get(bundleId); if (!rec) { await refreshInstalled(); return; }
   if (state.running) await stopEngine();
   state.settings.engine = 'binary'; applySettings({ pushToEngine: false });
-  const info = await openApp(rec.input, { fromInstalled: rec });
-  if (info?.canRun) await run();
+  await openApp(rec.input, { fromInstalled: rec });   // it launches at once
 }
 async function removeInstalled(bundleId, withData) {
   if (withData && !confirm(`Remove ${homeScreen.apps.find((a) => a.bundleId === bundleId)?.name ?? bundleId} and its data? Its container (files, UserDefaults, AppStorage) is deleted from this browser and cannot be recovered.`)) return;
@@ -333,6 +342,52 @@ async function removeInstalled(bundleId, withData) {
   if (state.info && installedApps.installKey(state.info) === bundleId) { state.installed = null; if (withData) containerPanel.set(null); }
   await refreshInstalled();
 }
+// ------------------------------------------------------------------------------------------------------- launching and home
+/** The app's UILaunchScreen background color (UIColorName from its Assets.car), or null. Storyboards are not interpreted. */
+async function launchStyleOf(bundle) {
+  const { parsePlist } = await import('./ios/plist.mjs'); const plist = parsePlist(await bundle.read('Info.plist')), ls = plist?.UILaunchScreen;
+  const name = typeof ls?.UIColorName === 'string' ? ls.UIColorName : null; if (!name || !bundle.has('Assets.car')) return null;
+  const { createCarAssets } = await import('./engines/binary/runtime/host/assets-car.mjs');
+  const c = createCarAssets(await bundle.read('Assets.car')).color(name, state.settings.dark); if (!c) return null;
+  const [r, g, b, a = 1] = c, lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return { bg: `rgba(${Math.round(r * 255)}, ${Math.round(g * 255)}, ${Math.round(b * 255)}, ${a})`, fg: lum > 0.55 ? '#1c1c1e' : '#f2f2f7', from: `UILaunchScreen UIColorName ${name}` };
+}
+let launchIconUrl = null;
+/** The launch screen while the app starts: its icon (the home screen's, or the placeholder letter) and name, the start status below; the first frame replaces it. */
+function showLaunchScreen() {
+  const box = $('boot-overlay'), icon = $('launch-icon'), name = state.info?.displayName ?? state.info?.bundleDir ?? state.info?.executableName ?? 'App';
+  if (launchIconUrl) { URL.revokeObjectURL(launchIconUrl); launchIconUrl = null; }
+  icon.replaceChildren();
+  if (state.appIcon) { const img = document.createElement('img'); launchIconUrl = img.src = URL.createObjectURL(state.appIcon); img.alt = ''; icon.append(img); }
+  else { const ph = document.createElement('span'); ph.className = 'sb-placeholder'; ph.textContent = name.trim().charAt(0).toUpperCase() || '?'; icon.append(ph); }
+  $('launch-name').textContent = name;
+  const st = state.launchStyle; box.style.setProperty('--launch-bg', st?.bg ?? ''); box.style.setProperty('--launch-fg', st?.fg ?? ''); if (!st) { box.style.removeProperty('--launch-bg'); box.style.removeProperty('--launch-fg'); }
+  box.classList.toggle('dark', !st && state.settings.dark);
+  $('boot-caption').textContent = 'Starting…'; $('boot-download').hidden = true; box.hidden = false;
+}
+/** Home: leaves the app (its run is stopped, its container is kept) and shows the home screen. */
+async function goHome() {
+  if (state.busy && !state.running) return;
+  const was = state.running; await stopEngine(); clearStop(); $('boot-overlay').hidden = true; view.showApp(false);
+  setStatus(was ? `Home · ${$('status-text').textContent} (its data is kept)` : 'Home'); if (was) trace.append('Home: the app was closed');
+}
+/** Open again: the same app, from zero (a new run with the current settings). */
+async function relaunch() { if (state.settings.engine !== 'source-dev' && !state.info?.canRun) return; $('relaunch-note').hidden = true; await stopEngine(); clearStop(); state.launchFresh = false; state.launch = run(); await state.launch; }
+/** For tests and tools: makes sure the open app is started (the run its opening started, or a new one once it ended). */
+async function launch() { if (state.launchFresh) { state.launchFresh = false; await state.launch; return; } if (state.running) return; await relaunch(); }
+$('home-button').addEventListener('click', () => goHome());
+$('relaunch-button').addEventListener('click', () => relaunch());
+$('stop-home').addEventListener('click', () => goHome());
+$('stop-reopen').addEventListener('click', () => relaunch());
+// the home indicator: a click, or a swipe up that starts on it
+{
+  const bar = $('sysbar-nav'); let start = null;
+  bar.addEventListener('pointerdown', (e) => { start = { y: e.clientY }; bar.setPointerCapture?.(e.pointerId); e.preventDefault(); e.stopPropagation(); });
+  bar.addEventListener('pointerup', (e) => { if (!start) return; const dy = e.clientY - start.y; start = null; e.stopPropagation(); if (dy <= 4) goHome(); });
+  bar.addEventListener('pointercancel', () => { start = null; });
+}
+// Alt+H goes home (outside a text field); Escape never closes the app
+document.addEventListener('keydown', (e) => { if (e.altKey && !e.ctrlKey && !e.metaKey && (e.code === 'KeyH') && !e.target?.closest?.('input,textarea,select,[contenteditable]')) { e.preventDefault(); goHome(); } });
 function showReference(url) { const ref = $('ios-ref'); ref.hidden = !url; if (url) $('ios-ref-img').src = url; }
 
 // drop zone, pickers, drag and drop (files and folders)
@@ -398,7 +453,7 @@ function bindEngine(engine) {
     trace.append(`exit: ${e.reason}${e.message ? ` — ${e.message}` : ''}`);
     // no frame ever came: the device view says what happened, by name (never a made-up screen)
     const named = /unresolved symbol (\S+) from (\S+)/.exec(e.message ?? '');
-    if (!view.hasFrame && e.reason !== 'stopped' && state.settings.engine === 'binary') showStop(bad ? (named ? 'Stopped at an unresolved symbol' : 'The app stopped') : 'The program exited', bad ? `${named ? `symbol  ${named[1]}\nlibrary ${named[2]}\n\n` : ''}${e.message ?? e.reason}${e.where ? `\n\nat ${e.where}` : ''}${isDataStop({ kind: e.kind, message: e.message }) ? '\n\nA missing DATA symbol: tolerant mode cannot help with data imports (there is no neutral value to read); the library that defines it is what is missing.' : ''}` : `exit status ${e.code ?? '?'}${stats}\n\nIt is a program without a screen; its output is in the Console.`);
+    if (e.reason !== 'stopped' && state.settings.engine === 'binary') showStop(bad ? (named ? 'Stopped at an unresolved symbol' : 'The app stopped') : view.hasFrame ? 'The app exited' : 'The program exited', bad ? `${named ? `symbol  ${named[1]}\nlibrary ${named[2]}\n\n` : ''}${e.message ?? e.reason}${e.where ? `\n\nat ${e.where}` : ''}${isDataStop({ kind: e.kind, message: e.message }) ? '\n\nA missing DATA symbol: tolerant mode cannot help with data imports (there is no neutral value to read); the library that defines it is what is missing.' : ''}` : `exit status ${e.code ?? '?'}${stats}${view.hasFrame ? '\n\nThe app ended its process (as when it calls exit()).' : '\n\nIt is a program without a screen; its output is in the Console.'}`);
     if (bad && $('ios-stop').hidden) showError('The app stopped', e.message ?? e.reason, e.where);   // the device view already says it for a run that never drew a frame
   });
 }
@@ -421,9 +476,8 @@ function handleTextInput(m) {
   el.addEventListener('blur', () => { if (textEl !== el) return; textEl = null; el.remove(); state.engine?.textInput({ id, input: 'blur' }); });
   $('ios-content').append(el); textEl = el; el.focus();
 }
-function showStop(title, detail) { $('ios-home-text').textContent = title; $('ios-stop').textContent = detail; $('ios-stop').hidden = false; view.showApp(false); homeScreen.sync(); $('ios-home-text').hidden = false; }
-function clearStop() { $('ios-stop').hidden = true; $('ios-stop').textContent = ''; setHomeText(); homeScreen.sync(); }
-$('ios-stop').addEventListener('click', () => clearStop());   // a tap on the stop message returns to the home screen
+function showStop(title, detail) { $('ios-home-text').textContent = title; $('ios-stop').textContent = detail; $('ios-stop').hidden = false; $('ios-stop-actions').hidden = false; $('stop-reopen').hidden = !state.info?.canRun; view.showApp(false); homeScreen.sync(); $('ios-home-text').hidden = false; }
+function clearStop() { $('ios-stop').hidden = true; $('ios-stop').textContent = ''; $('ios-stop-actions').hidden = true; setHomeText(); homeScreen.sync(); }
 async function stopEngine() {
   if (!state.engine) return;
   const engine = state.engine; state.running = false;
@@ -461,7 +515,7 @@ async function runBinary(engine) {
   state.runGeom = geometryFor(state.settings);
   if (state.bundle.handOver) { const { bytes, prefix, transfer } = await state.bundle.handOver(); await engine.loadApp({ info: state.info, archive: { bytes, prefix } }, transfer); }   // the archive moves to the Worker, which reads each file from it when asked; the page reads the File again if it needs a file later
   else { const files = []; for (const path of state.bundle.paths()) files.push({ path, bytes: await state.bundle.read(path) }); await engine.loadApp({ info: state.info, files }, files.map((f) => f.bytes.buffer)); }   // read() hands a fresh copy: transferred
-  $('boot-overlay').hidden = false; $('boot-download').hidden = true; await engine.start({ ...deviceConfigFor(state.settings), network: environment().network }); engine.setEnvironment(environment());
+  showLaunchScreen(); await engine.start({ ...deviceConfigFor(state.settings), network: environment().network }); engine.setEnvironment(environment());
 }
 async function runSourceDev(engine) {
   const s = state.settings, args = s.devSample ? ['--sample', String(s.devSample)] : [];
@@ -472,8 +526,6 @@ async function runSourceDev(engine) {
   const mark = document.createElement('div'); mark.id = 'ios-devmark'; mark.className = 'ios-devmark'; mark.textContent = 'source-built module · not the dropped app'; $('ios-screen').append(mark);
   await engine.start(deviceConfigFor(s)); engine.setEnvironment(environment());
 }
-$('run-button').addEventListener('click', run);
-$('stop-button').addEventListener('click', async () => { const ended = state.exited; await stopEngine(); if (!ended && !state.exited) setStatus('Stopped'); });
 $('demo-button').addEventListener('click', async () => { state.settings.engine = 'source-dev'; applySettings({ pushToEngine: false }); await run(); });
 $('dev-module-file').addEventListener('change', async () => { const f = $('dev-module-file').files[0]; if (!f) return; state.devModuleBytes = new Uint8Array(await f.arrayBuffer()); state.devModuleName = f.name; $('dev-module-note').textContent = `Using ${f.name} from this computer.`; });
 $('trace').addEventListener('toggle', () => {});
@@ -493,7 +545,7 @@ $('device-record').addEventListener('click', () => {
 });
 
 // ------------------------------------------------------------------------------------------------------------ examples
-const examples = createExamples({ $, base: EXAMPLES_BASE, onOpen: async (url, id, ref) => { await openFromUrl(url, id, ref); toolDock.close(); }, onRun: async (url, id, ref) => { await openFromUrl(url, id, ref); toolDock.close(); if (state.info?.canRun) { state.settings.engine = 'binary'; applySettings({ pushToEngine: false }); await run(); } } });
+const examples = createExamples({ $, base: EXAMPLES_BASE, onOpen: async (url, id, ref) => { await openFromUrl(url, id, ref); toolDock.close(); }, onRun: async (url, id, ref) => { await openFromUrl(url, id, ref); toolDock.close(); } });   // opening an example launches it, as any app
 // the reference states of the examples (examples/make-screenshots.sh): the launch arguments the simulator screenshots were taken with
 const EXAMPLE_ARGS = { '10-realistic': '--favorites 2,5' };
 async function openFromUrl(url, id, ref) {
@@ -530,4 +582,4 @@ refreshInstalled();
 // the development engine's control exists only where that engine is served (never on the public site): removed otherwise, label and all
 engines['source-dev'].available({ delays: [0, 800] }).then((a) => { const row = $('demo-row'); if (a.ok) row.hidden = false; else row.remove(); if (!a.ok && state.settings.engine === 'source-dev') { state.settings.engine = 'binary'; applySettings({ pushToEngine: false }); } });
 { const query = new URLSearchParams(location.search).get('engine-query'); if (query) engines.binary.urlSearch = `?${query}`; }   // dev switch for the binary Worker, e.g. ?engine-query=disable=memory64
-window.iosLab = { state, engines, view, toolDock, run, openApp, geometryFor, SYSTEM_VERSION, consolePanel, trace, diagnostics, codePanel, network, installedApps, refreshInstalled, launchInstalled, removeInstalled };
+window.iosLab = { state, engines, view, toolDock, run, openApp, launch, goHome, relaunch, geometryFor, SYSTEM_VERSION, consolePanel, trace, diagnostics, codePanel, network, installedApps, refreshInstalled, launchInstalled, removeInstalled };

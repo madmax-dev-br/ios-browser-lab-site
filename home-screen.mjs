@@ -5,7 +5,7 @@
 const el = (tag, className, text) => { const n = document.createElement(tag); if (className) n.className = className; if (text !== undefined) n.textContent = text; return n; };
 const mib = (n) => `${(n / 1048576).toFixed(1)} MiB`;
 
-export function createHomeScreen({ $, onLaunch, onRemove }) {
+export function createHomeScreen({ $, onLaunch, onRemove, onForceStop = () => {} }) {
   const board = $('ios-springboard'), list = $('installed-list'), home = $('ios-home');
   let apps = [], urls = [], menuFor = null;
   const iconNode = (app, cls) => {
@@ -38,10 +38,10 @@ export function createHomeScreen({ $, onLaunch, onRemove }) {
     list.replaceChildren(...apps.map((app) => {
       const li = el('li'); li.dataset.bundleId = app.bundleId;
       const text = el('span', 'il-text', app.name); text.append(el('small', '', `${app.bundleId}${app.version ? ` · ${app.version}` : ''} · ${mib(app.size)} · installed ${app.installedAt.slice(0, 10)}`));
-      const launch = el('button', 'cp-button', 'Launch'), rm = el('button', 'cp-button', 'Remove'), rmData = el('button', 'cp-button', 'Remove with data');
-      for (const b of [launch, rm, rmData]) b.type = 'button';
+      const launch = el('button', 'cp-button', 'Launch'), stop = el('button', 'cp-button', 'Force stop'), rm = el('button', 'cp-button', 'Remove'), rmData = el('button', 'cp-button', 'Remove with data');
+      for (const b of [launch, stop, rm, rmData]) b.type = 'button'; stop.addEventListener('click', () => onForceStop(app.bundleId));
       launch.addEventListener('click', () => onLaunch(app.bundleId)); rm.addEventListener('click', () => onRemove(app.bundleId, false)); rmData.addEventListener('click', () => onRemove(app.bundleId, true));
-      li.append(iconNode(app, 'list'), text, launch, rm, rmData); return li;
+      li.append(iconNode(app, 'list'), text, launch, stop, rm, rmData); return li;
     }));
     $('installed-summary').textContent = apps.length ? `${apps.length} app${apps.length === 1 ? '' : 's'}` : 'none';
     if (!apps.length) list.replaceChildren(el('li', 'il-empty', 'No app installed yet: open an .ipa or an .app above.'));

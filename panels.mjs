@@ -242,7 +242,7 @@ export function createExamples({ $, base, onOpen, onRun }) {
       const ref = isCmd ? null : new URL(`${id}.png`, base).href;
       if (found) { open.addEventListener('click', () => onOpen(url, id, ref)); run.addEventListener('click', () => onRun(url, id, ref)); }
       else open.title = run.title = `Not built: ${new URL(candidates[0], base).pathname.split('/').slice(-3).join('/')} does not exist yet (run tools/sync-examples.sh)`;
-      actions.append(open, run);
+      actions.append(open);   // Open installs and launches it (no separate Run)
       if (found && !isCmd) { const img = el('img', 'scenario-ref'); img.src = new URL(`${id}.png`, base).href; img.alt = `iOS reference screenshot of ${title}`; img.width = 36; img.loading = 'lazy'; actions.prepend(img); }
       card.append(top, el('h3', '', title), el('p', '', description), tags, el('div', 'scenario-filename', found ?? candidates[0]), actions);
       cards.push(card);

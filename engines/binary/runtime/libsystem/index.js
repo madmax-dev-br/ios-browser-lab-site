@@ -19,6 +19,8 @@ import { addOsObjects } from './os-objects.js';
 import { addContainer } from './container.js';
 import { addPipes } from './pipes.js';
 import { addPosixMore } from './posix-more.js';
+import { addMallocZones } from './malloc-zones.js';
+import { addWorkgroups } from './workgroups.js';
 
 export const LIBSYSTEM = '/usr/lib/libSystem.B.dylib';
 
@@ -26,7 +28,7 @@ export function createLibSystem(process, ctx) {
   const lib = Object.create(null), data = Object.create(null);
   ctx.wakeThreads = () => process.threads?.wake();
   ctx.device = Object.freeze({ ...DEFAULT_DEVICE, ...(ctx.device ?? {}) });   // libsystem/device.js: the one device identity
-  addOsObjects(lib, data, ctx); addPosixMore(lib, data, ctx); addLibc(lib, data, ctx); addStdio(lib, data, ctx); addPthread(lib, data, ctx); addMach(lib, data, ctx); addMath(lib, data, ctx); addBlocks(lib, data, ctx); addDyldApi(lib, data, ctx); addOsLog(lib, data, ctx); addLocale(lib, data, ctx); addMachPorts(lib, data, ctx); addDispatch(lib, data, ctx); addExtra(lib, data, ctx); addContainer(lib, data, ctx); addPipes(lib, data, ctx);
+  addOsObjects(lib, data, ctx); addPosixMore(lib, data, ctx); addLibc(lib, data, ctx); addStdio(lib, data, ctx); addPthread(lib, data, ctx); addMach(lib, data, ctx); addMath(lib, data, ctx); addBlocks(lib, data, ctx); addDyldApi(lib, data, ctx); addOsLog(lib, data, ctx); addLocale(lib, data, ctx); addMachPorts(lib, data, ctx); addDispatch(lib, data, ctx); addExtra(lib, data, ctx); addMallocZones(lib, data, ctx); addWorkgroups(lib, data, ctx); addContainer(lib, data, ctx); addPipes(lib, data, ctx);
   // signals: dispositions are recorded; the lab never raises a signal into the process (no SIGPIPE, no timers), so a handler never runs
   const actions = new Map();
   lib.signal = (p, c) => { const old = actions.get(s32(c, 0)) ?? 0; actions.set(s32(c, 0), n(c, 1)); return old; };

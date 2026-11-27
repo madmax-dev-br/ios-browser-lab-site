@@ -110,7 +110,7 @@ export function addPthread(lib, data, ctx) {
   lib.pthread_rwlock_unlock = (p, c) => { const l = n(c, 0), mem = p.memory; if (mem.readU32(l + 12) === T(p).current.tid) mem.writeU32(l + 12, 0); else if (mem.readU32(l + 8)) mem.writeU32(l + 8, mem.readU32(l + 8) - 1); else return E.PERM; T(p).wake(); return 0; };
   // ---- os_unfair_lock (one 32-bit word: 0, or the owner's tid)
   const unfairLock = (p, c, l) => { const mem = p.memory, me = T(p).current.tid; if (mem.readU32(l) === me) throw new APKError(`os_unfair_lock_lock: thread ${me} already owns the lock at ${p.describe(l)} (BUG IN CLIENT OF LIBPLATFORM: Trying to recursively lock an os_unfair_lock)`, { kind: 'process-abort' }); const got = T(p).wait(c, () => mem.readU32(l) === 0, { what: () => `an os_unfair_lock at ${p.describe(l)} held by thread ${mem.readU32(l)}` }); if (got === BLOCKED) return BLOCKED; mem.writeU32(l, me); };
-  lib.os_unfair_lock_lock = lib.os_unfair_lock_lock_with_options = (p, c) => unfairLock(p, c, n(c, 0));
+  lib.os_unfair_lock_lock = lib.os_unfair_lock_lock_with_options = lib.os_unfair_lock_lock_with_flags = (p, c) => unfairLock(p, c, n(c, 0));   // the options/flags (data synchronization, adaptive spin) only change how a device waits
   lib.os_unfair_lock_trylock = (p, c) => { const l = n(c, 0); if (p.memory.readU32(l)) return 0; p.memory.writeU32(l, T(p).current.tid); return 1; };
   lib.os_unfair_lock_unlock = (p, c) => { const l = n(c, 0), mem = p.memory; if (mem.readU32(l) !== T(p).current.tid) throw new APKError(`os_unfair_lock_unlock of a lock at ${p.describe(l)} this thread does not own (BUG IN CLIENT OF LIBPLATFORM: Unlock of an os_unfair_lock not owned by current thread)`, { kind: 'process-abort' }); mem.writeU32(l, 0); T(p).wake(); };
   lib.os_unfair_lock_assert_owner = (p, c) => { if (p.memory.readU32(n(c, 0)) !== T(p).current.tid) throw new APKError('os_unfair_lock_assert_owner failed', { kind: 'process-abort' }); };
@@ -133,8 +133,8 @@ export function addPthread(lib, data, ctx) {
         if (t.onceRunning?.has(what.key)) throw new APKError(`${what.text()}: the once block calls itself recursively (deadlock on a device)`, { kind: 'process-abort' });
         const got = T(p).wait(c, () => state() === 'done', { what: what.text }); if (got === BLOCKED) return BLOCKED; return 0;
       }
-      setState('running'); (t.onceRunning ??= new Set()).add(what.key);
-      try { run(); } finally { t.onceRunning.delete(what.key); }
+      setState('running'); (t.onceRunning ??= new Set()).add(what.key); (t.onceStack ??= []).push(what.text);   // onceStack: a fault report says it ran inside the block (macho/provenance.js)
+      try { run(); } finally { t.onceRunning.delete(what.key); t.onceStack.pop(); }
       setState('done'); T(p).wake(); return 0;
     }
   };

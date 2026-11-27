@@ -11,6 +11,7 @@ import { MachProcess } from './process.js';
 import { Dyld } from './dyld.js';
 import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js';
 import { ProcessExit } from '../libsystem/libc.js';
+import { provenance } from './provenance.js';
 
 /** The persistent translation cache provider for runs that do not pass one: { load(executable) -> Uint8Array | null, save(executable, Uint8Array) }. */
 let defaultTranslationCache = null;
@@ -19,11 +20,13 @@ export function setDefaultTranslationCache(provider) { defaultTranslationCache =
 export class StopRequested extends Error { constructor(how) { super('stopped by the embedder'); this.name = 'StopRequested'; this.how = how; } }
 
 /** Everything up to (not including) the call into main: the process, dyld, libSystem, the loaded images, initializers run. */
-function start({ executable, args = [], env = {}, vfs, exists = null, release = () => {}, identity = null, isDir = () => false, write = () => {}, osLog = () => {}, log = () => {}, translate = true, extraHle = [], home = null, stopFlag = null, onLoaded = null, translationCache = defaultTranslationCache, container = null, tolerant = false }, result) {
+function start(options, result) { const s = prepare(options, result); return finishStart(s, s.dyld.loadMain(options.executable), result); }
+/** The first half of start(): the process, libSystem, dyld and the program's arguments, before any image is loaded. */
+function prepare({ executable, args = [], env = {}, vfs, exists = null, release = () => {}, identity = null, isDir = () => false, write = () => {}, osLog = () => {}, osSignpost = null, log = () => {}, translate = true, extraHle = [], home = null, stopFlag = null, onLoaded = null, translationCache = defaultTranslationCache, container = null, tolerant = false }, result) {
   const process = new MachProcess({ translate, log });
   process.tolerant = tolerant === true;   // missing functions answer zero and missing classes are nil, each named in the report (off by default: strict)
   if (stopFlag) process.cpu.progress = () => { if (Atomics.load(stopFlag, 0) !== 0) throw new StopRequested('atomics'); };   // checked every 2^20 instructions; created threads copy it
-  const ctx = { env: { ...env }, vfs, isDir, write, osLog, home, container };   // container: { load(), save(snapshot) } persists the app's data container (libsystem/container.js)
+  const ctx = { env: { ...env }, vfs, isDir, write, osLog, osSignpost, home, container }; process.ctx = ctx;   // container: { load(), save(snapshot) } persists the app's data container (libsystem/container.js)
   const libSystem = createLibSystem(process, ctx);
   const hle = new Map([[LIBSYSTEM, libSystem]]);
   for (const h of extraHle) hle.set(h.name, h.create(process, ctx, libSystem));
@@ -36,7 +39,10 @@ function start({ executable, args = [], env = {}, vfs, exists = null, release = 
   const envp = ctx.environ(process), apple = process.malloc(16); mem.writePtr(apple, process.allocString(`executable_path=${executable}`)); mem.writePtr(apple + 8, 0);
   ctx.argcPtr = process.malloc(8); mem.writeU32(ctx.argcPtr, argv.length); ctx.argvPtr = process.malloc(8); mem.writePtr(ctx.argvPtr, argvArr);
   ctx.prognameStr = process.allocString(executable.slice(executable.lastIndexOf('/') + 1)); ctx.prognamePtr = process.malloc(8); mem.writePtr(ctx.prognamePtr, ctx.prognameStr);
-  const main = dyld.loadMain(executable);
+  return { process, dyld, ctx, libSystem, mem, argv, argvArr, envp, apple, executable, translationCache, onLoaded, log, t0 };
+}
+/** The second half of start(): with the main image and its dependencies loaded (dyld.loadMain, or loadMainStreaming under launchSliced), the rest up to main. */
+function finishStart({ process, dyld, ctx, libSystem, mem, argv, argvArr, envp, apple, executable, translationCache, onLoaded, log, t0 }, main, result) {
   result.loadMs = performance.now() - t0;
   const envPtr = Number(process.call(libSystem.lookup('__NSGetEnviron'), [])), programVars = process.malloc(40);
   mem.writePtr(programVars, main.base); mem.writePtr(programVars + 8, ctx.argcPtr); mem.writePtr(programVars + 16, ctx.argvPtr); mem.writePtr(programVars + 24, envPtr); mem.writePtr(programVars + 32, ctx.prognamePtr);
@@ -76,7 +82,10 @@ export function diagnostics(result, process, dyld, error) {
     libraryCounts: { lab: by('lab'), system: by('present'), alias: by('served by'), bundleLoaded: by('in bundle, loaded'), missingSystem: by('missing system'), bundleMissing: by('in bundle, missing'), failed: libraries.filter(l => / failed: /.test(l.state)).length, weakMissing: by('missing (weak') },
     unresolved: (result.unresolved ?? []).map(u => ({ library: u.library, count: u.count })),
     unresolvedTotal: (result.unresolved ?? []).reduce((a, u) => a + u.count, 0),
+    unresolvedByKind: dyld?.main ? dyld.unresolvedByKind() : [],   // per library: { library, data, function, class, dataSymbols (first 50) }
     missingHits: process?.missingHits ?? [],
+    ignoredClasses: dyld?.deferredClasses ? [...dyld.deferredClasses.values()].map(v => ({ class: v.name, image: v.image, missingSuperclass: v.missing.symbol, library: v.missing.library, via: v.via ?? null })) : [],   // objc ignores them (lookups by name answer nil)
+    ignoredCategories: dyld?.deferredCategories ?? [],
     tolerantClasses: process ? [...process.tolerantClasses.values()] : [], tolerantStubs, tolerantStubCalls: tolerantStubs.reduce((a, t) => a + t.count, 0), tolerantStubsNotListed: process?.tolerantDropped ?? 0,
     stop, exitStatus: result.status ?? null, stoppedByEmbedder: !!result.stopped,
   };
@@ -90,8 +99,13 @@ function finish(result, error) {
   if (process) result.steps = stepsOf(process);
   if (dyld) { result.unresolved = dyld.unresolvedSummary(); result.notes = dyld.notes ?? { flat: [], weak: [] }; result.events = dyld.events; }
   else { result.unresolved = []; result.notes = { flat: [], weak: [] }; result.events = []; }
+  result.signposts = ctx?.signposts ?? [];
   result.tolerated = process?.tolerated ?? []; result.refused = process?.refused ?? []; result.sysctlMisses = [...(ctx?.sysctlMisses ?? [])];
+  // a fault at a NULL (or near it): where the zero most likely came from; when it is certain, the stop message names it (macho/provenance.js)
+  let prov = null; try { prov = provenance(process, dyld, result.error, ctx); } catch (e) { prov = { error: `provenance: ${e.message}` }; }
+  if (prov?.named && result.error && !result.error.message.includes(prov.named)) result.error.message += `; ${prov.named}`;
   result.diagnostics = diagnostics(result, process, dyld, error);
+  result.diagnostics.provenance = prov;
   try { ctx?.saveContainer?.(); } catch (error) { result.containerError = error.message; }
   if (result.saveTranslationCache) { try { result.saveTranslationCache(); } catch (error) { result.translationCacheError = error.message; } delete result.saveTranslationCache; }
   delete result.ctx; delete result.t0;
@@ -129,7 +143,11 @@ export async function launchSliced(options) {
     shouldStop = () => false, onProgress = () => {}, progressMs = 400, sliceMs = 25 } = options;
   const result = { process: null, dyld: null, status: null, error: null, stopped: false, steps: 0, wallMs: 0, loadMs: 0, slices: 0, maxSliceMs: 0, waits: 0, idleMs: 0, t0: performance.now() };
   try {
-    const { entry, mainArgs } = start(options, result);
+    // fetchImage(path) -> Promise: the embedder brings one file's bytes when the loader reaches it (and fetchImage.prefetch?.(paths) hears which files come
+    // next), so it need not hold every library before the launch; the loader maps each one and releases its bytes (NOTES-FOR-LAB-UI.md)
+    const s = prepare(options, result);
+    const main = options.fetchImage ? await s.dyld.loadMainStreaming(options.executable, options.fetchImage) : s.dyld.loadMain(options.executable);
+    const { entry, mainArgs } = finishStart(s, main, result);
     const process = result.process, cpu = process.cpu, threads = process.threads, mainRecord = threads.current;
     threads.mainSuspendable = true;   // engine/threads.js: a wait of the main thread at the top of its own run returns BLOCKED (retried) instead of driving the others itself
     const saved = cpu.beginCall(entry, mainArgs, {});

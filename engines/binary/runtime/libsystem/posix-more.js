@@ -127,6 +127,21 @@ export function addPosixMore(lib, data, ctx) {
   };
   lib.backtrace_symbols_fd = (p, c) => { const arr = n(c, 0), size = s32(c, 1), fd = s32(c, 2); for (let i = 0; i < size; i++) { const b = new TextEncoder().encode(describeFrame(p, i, p.memory.readPtr(arr + 8 * i)) + '\n'); const at = p.malloc(b.length); p.memory.copyIn(at, b); c.x[0] = BigInt(fd); c.x[1] = BigInt(at); c.x[2] = BigInt(b.length); lib.write(p, c); p.free(at); } };
 
+  // ---- basename / dirname (libgen, as Darwin's libc: FreeBSD's basename_r / dirname_r into a buffer of MAXPATHLEN; the plain forms use one buffer of
+  //      the process, so a second call overwrites the first result, as on a device), and the _r forms into the caller's buffer
+  const baseOf = s => { if (!s.length) return '.'; let e = s.length - 1; while (e > 0 && s[e] === 47) e--; if (e === 0 && s[0] === 47) return '/'; let b = e; while (b > 0 && s[b - 1] !== 47) b--; return s.subarray(b, e + 1); };
+  const dirOf = s => { if (!s.length) return '.'; let e = s.length - 1; while (e > 0 && s[e] === 47) e--; while (e > 0 && s[e] !== 47) e--; if (e === 0) return s[0] === 47 ? '/' : '.'; do e--; while (e > 0 && s[e] === 47); return s.subarray(0, e + 1); };
+  const libgen = (p, fn, at, buf) => {
+    const r = fn(at ? p.memory.cString(at).slice() : new Uint8Array(0)), bytes = typeof r === 'string' ? new TextEncoder().encode(r) : r;
+    if (bytes.length >= MAXPATHLEN) { setErrno(p, 63); return 0; }
+    p.memory.copyIn(buf, bytes); p.memory.setByte(buf + bytes.length, 0); return buf;
+  };
+  const libgenBuffer = (p, key) => ctx[key] ??= p.malloc(MAXPATHLEN);
+  lib.basename = (p, c) => libgen(p, baseOf, n(c, 0), libgenBuffer(p, 'basenameBuffer'));
+  lib.dirname = (p, c) => libgen(p, dirOf, n(c, 0), libgenBuffer(p, 'dirnameBuffer'));
+  lib.basename_r = (p, c) => libgen(p, baseOf, n(c, 0), n(c, 1));
+  lib.dirname_r = (p, c) => libgen(p, dirOf, n(c, 0), n(c, 1));
+
   // ---- MB_CUR_MAX: __mb_cur_max is the current locale's maximum character length; the lab's C library runs in the C locale (setlocale accepts only "C"), where it is 1
   data.__mb_cur_max = p => { const a = p.malloc(8); p.memory.write64(a, 0n); p.memory.writeU32(a, 1); return a; };
 }

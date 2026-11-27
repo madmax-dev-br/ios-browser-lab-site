@@ -1,6 +1,7 @@
 // os_log at the symbol boundary (libsystem_trace): the compiler packs each call's arguments into a buffer { u8 summary, u8 count, items { u8 descriptor, u8 size,
-// bytes } } and calls _os_log_impl(dso, log, type, format, buffer, size). The lab decodes it, formats the message with the format string (privacy annotations
-// such as %{public}s removed) and hands it to the runner's log channel, the way a device sends it to the unified log (not to stdout).
+// bytes } } and calls _os_log_impl(dso, log, type, format, buffer, size). The lab decodes it as the unified log shows it on a device (privacy, masks, value
+// annotations: below) and hands it to the runner's log channel, the way a device sends it to the unified log (not to stdout). Signposts go to the same
+// channel, typed signpost-event / -begin / -end, with their name and id.
 import { formatC, slots, varargs } from './format.js';
 import { n, s32, u32 } from './libc.js';
 
@@ -12,16 +13,88 @@ export function addOsLog(lib, data, ctx) {
   data._os_log_default = p => newLog(p, '', '');
   data._os_log_disabled = p => { const h = newLog(p, '', ''); logs.get(h).disabled = true; return h; };
   lib.os_log_create = (p, c) => newLog(p, p.readString(n(c, 0)), p.readString(n(c, 1)));
-  lib.os_log_type_enabled = (p, c) => { const l = logs.get(n(c, 0)); if (l?.disabled) return 0; const t = u32(c, 1) & 0xff; return t === 1 || t === 2 ? 0 : 1; };   // info and debug are off by default on a device
+  // the device's logging configuration (device.js `logging`): a subsystem whose levels are off records nothing and answers 0 for every type; elsewhere
+  // debug is off and default, info, error and fault are on (as macOS answers)
+  const config = l => { const c = ctx.device?.logging?.[l?.subsystem ?? ''] ?? null; return c ? { ...c, ...(c.categories?.[l.category] ?? {}) } : null; };
+  const levelOn = (l, t) => !l?.disabled && config(l)?.levels !== false && t !== 2;
+  ctx.signpostsOn = l => !l?.disabled && config(l)?.signposts !== false;
+  lib.os_log_type_enabled = (p, c) => levelOn(logs.get(n(c, 0)), u32(c, 1) & 0xff) ? 1 : 0;
+  // ---- the message as the unified log shows it on a device without a debugger attached (macOS's `log show` is the oracle: foundation/tests/logs):
+  // the buffer's items are { descriptor = kind << 4 | flags, size, bytes }: kind 0 scalar, 1 count (a '*' width or precision, or the byte count of a 3),
+  // 2 string (a C-string pointer), 3 pointer data, 4 object (an Objective-C object), 7 mask (an 8-byte tag before the value); flags 1 private, 2 public,
+  // 4 sensitive. A private or sensitive value shows as <private>, a public one as itself; with no flag scalars and NSNumber objects are shown and strings
+  // and other objects are <private>; a value after a hash mask shows as <mask.hash: '<base64>'> (salted per process). Value annotations ({bool}, {BOOL},
+  // {darwin.errno}, {time_t}, {network:in_addr}, {uuid_t}, {bytes}, {iec-bytes}, {bitrate}) format the value as the logging system does.
+  const items = (mem, buf, size) => {
+    const out = []; if (!buf || size < 2) return out; let at = buf + 2; const count = mem.byte(buf + 1);
+    for (let i = 0; i < count && at + 2 <= buf + size; i++) { const desc = mem.byte(at), len = mem.byte(at + 1); out.push({ kind: desc >> 4, flags: desc & 0xf, bytes: mem.bytes(at + 2, len).slice() }); at += 2 + len; }
+    return out;
+  };
+  const le = b => { const x = new Uint8Array(8); x.set(b.subarray(0, 8)); return new DataView(x.buffer).getBigUint64(0, true); };
+  const salt = Math.floor(Math.random() * 2 ** 32);
+  const maskHash = bytes => { let h = 0x811c9dc5 ^ salt; const out = new Uint8Array(8); for (const b of bytes) h = Math.imul(h ^ b, 0x01000193) >>> 0; for (let i = 0; i < 8; i++) { h = Math.imul(h ^ i, 0x01000193) >>> 0; out[i] = h & 0xff; } return btoa(String.fromCharCode(...out)); };
+  const objc = p => {
+    if (ctx.oslogObjc !== undefined) return ctx.oslogObjc;
+    const img = p.dyld?.images.find(i => i.installName === '/usr/lib/libobjc.A.dylib'); if (!img) return (ctx.oslogObjc = null);
+    const fn = name => p.dyld.lookupIn(img, name), send = fn('_objc_msgSend'), sel = s => Number(p.call(fn('_sel_registerName'), [p.allocString(s)]));
+    return (ctx.oslogObjc = { send, description: sel('description'), utf8: sel('UTF8String'), isKind: sel('isKindOfClass:'), number: () => Number(p.call(fn('_objc_lookUpClass'), [p.allocString('NSNumber')])) });
+  };
+  const describeObject = (p, obj) => {
+    if (!obj) return '(null)'; const o = objc(p); if (!o) return `<object 0x${obj.toString(16)}>`;
+    const d = Number(p.call(o.send, [obj, o.description])); if (!d) return '(null)'; const s = Number(p.call(o.send, [d, o.utf8])); return s ? p.readString(s) : '(null)';
+  };
+  const isNumber = (p, obj) => { const o = objc(p); if (!o || !obj) return false; const cls = o.number(); return !!cls && Number(p.call(o.send, [obj, o.isKind, cls])) !== 0; };
+  const errnoText = (p, e) => { const t = p.memory.cString(Number(p.call(p.dyld.hle.get('/usr/lib/libSystem.B.dylib').lookup('_strerror'), [e]))); return new TextDecoder().decode(t.slice()); };
+  const annotate = (p, ann, value, item, spec) => {
+    const v = BigInt.asIntN(spec.long ? 64 : 32, le(item.bytes)), u = Number(BigInt.asUintN(32, v));
+    if (ann.has('bool')) return v ? 'true' : 'false';
+    if (ann.has('BOOL')) return v ? 'YES' : 'NO';
+    if (ann.has('darwin.errno')) return `[${v}: ${errnoText(p, Number(v))}]`;
+    if (ann.has('time_t')) { const d = new Date(Number(v) * 1000); return `${d.toISOString().slice(0, 19).replace('T', ' ')}+0000`; }   // the device's zone is UTC
+    if (ann.has('network:in_addr')) return [u & 0xff, (u >>> 8) & 0xff, (u >>> 16) & 0xff, u >>> 24].join('.');
+    if (ann.has('bytes') || ann.has('iec-bytes')) { const k = ann.has('iec-bytes') ? 1024 : 1000, names = ann.has('iec-bytes') ? ['bytes', 'KiB', 'MiB', 'GiB', 'TiB'] : ['bytes', 'KB', 'MB', 'GB', 'TB']; let x = Number(v), i = 0; while (Math.abs(x) >= k && i < names.length - 1) { x /= k; i++; } return i ? `${x.toFixed(1).replace(/\.0$/, '')} ${names[i]}` : `${x} bytes`; }
+    if (ann.has('bitrate')) { let x = Number(v), i = 0; const names = ['bps', 'kbps', 'Mbps', 'Gbps']; while (Math.abs(x) >= 1000 && i < 3) { x /= 1000; i++; } return `${x.toFixed(1).replace(/\.0$/, '')} ${names[i]}`; }
+    return value;
+  };
+  const decode = (p, fmtPtr, buf, size) => {
+    const mem = p.memory, format = mem.cString(fmtPtr).slice(), list = items(mem, buf, size); let k = 0, out = '';
+    const take = () => list[k++] ?? { kind: 0, flags: 0, bytes: new Uint8Array(8) };
+    for (let i = 0; i < format.length; i++) {
+      if (format[i] !== 37) { let j = i; while (j < format.length && format[j] !== 37) j++; out += new TextDecoder().decode(format.subarray(i, j)); i = j - 1; continue; }
+      if (format[i + 1] === 37) { out += '%'; i++; continue; }
+      // %[{annotations}][flags][width][.precision][length]conversion
+      let j = i + 1; const ann = new Set();
+      if (format[j] === 123) { const end = format.indexOf(125, j); new TextDecoder().decode(format.subarray(j + 1, end)).split(',').map(x => x.trim()).filter(Boolean).forEach(x => ann.add(x)); j = end + 1; }
+      const start = j; while (j < format.length && !/[diouxXeEfFgGaAcspPn@]/.test(String.fromCharCode(format[j]))) j++;
+      const conv = String.fromCharCode(format[j] ?? 0), body = new TextDecoder().decode(format.subarray(start, j)), spec = { long: /l|q|j|z|t/.test(body) };
+      i = j;
+      const stars = (body.match(/\*/g) ?? []).length, counts = []; for (let s = 0; s < stars; s++) counts.push(take());
+      let mask = null; if (list[k]?.kind === 7) mask = take();
+      const item = take(), flags = item.flags || ([...ann].includes('private') ? 1 : [...ann].includes('sensitive') ? 4 : [...ann].includes('public') ? 2 : 0);
+      if (mask) { out += `<mask.hash: '${maskHash(item.bytes)}'>`; continue; }
+      if (flags & 1 || flags & 4) { out += '<private>'; continue; }
+      let shown, value;
+      if (conv === '@' || item.kind === 4) { const obj = Number(le(item.bytes)); shown = flags & 2 || isNumber(p, obj); value = shown ? describeObject(p, obj) : null; }
+      else if (conv === 's' || item.kind === 2) { shown = !!(flags & 2); if (shown) { const ptr = Number(le(item.bytes)); const prec = counts.length ? Number(le(counts.at(-1).bytes)) : /\.(\d+)/.exec(body)?.[1]; const all = ptr ? mem.cString(ptr) : null; value = all ? new TextDecoder().decode((prec !== undefined ? all.subarray(0, Number(prec)) : all).slice()) : '(null)'; } }
+      else if (conv === 'P' || item.kind === 3) {
+        shown = !!(flags & 2) || ann.has('uuid_t') || ann.has('timeval') || ann.has('timespec') || ann.has('network:in6_addr') || ann.has('network:sockaddr');
+        const len = counts.length ? Number(le(counts.at(-1).bytes)) : 0, ptr = Number(le(item.bytes)), bytes = ptr && len ? mem.bytes(ptr, len).slice() : new Uint8Array(0);
+        if (ann.has('uuid_t') && bytes.length === 16) { const h = [...bytes].map(b => b.toString(16).padStart(2, '0').toUpperCase()).join(''); value = `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`; }
+        else value = [...bytes].map(b => b.toString(16).padStart(2, '0')).join('');
+      } else {   // a scalar: shown unless marked private (above)
+        shown = true;
+        const reader = { int: () => le(item.bytes), double: () => new DataView(new Uint8Array([...item.bytes, 0, 0, 0, 0, 0, 0, 0, 0].slice(0, 8)).buffer).getFloat64(0, true) };
+        try { value = formatC(new TextEncoder().encode(`%${body}${conv}`.replace(/\*/g, () => String(Number(le(counts.shift()?.bytes ?? new Uint8Array(8)))))), reader, { readString: () => new Uint8Array(0) }); } catch (e) { value = `<${e.message}>`; }
+        value = annotate(p, ann, value, item, spec);
+      }
+      out += shown ? value : '<private>';
+    }
+    return out;
+  };
   const impl = (p, c) => {
-    const log = logs.get(n(c, 1)), type = u32(c, 2) & 0xff, fmt = n(c, 3), buf = n(c, 4), size = u32(c, 5), mem = p.memory, args = [];
-    if (buf && size >= 2) { let at = buf + 2; const count = mem.byte(buf + 1); for (let i = 0; i < count && at + 2 <= buf + size; i++) { const desc = mem.byte(at), len = mem.byte(at + 1); args.push({ kind: desc >> 4, bytes: mem.bytes(at + 2, len).slice() }); at += 2 + len; } }
-    const text = mem.cString(fmt), clean = new TextDecoder().decode(text.slice()).replace(/%\{[^}]*\}/g, '%');
-    let k = 0; const next = () => args[k++] ?? { kind: 0, bytes: new Uint8Array(8) };
-    const reader = { int() { const a = next(), b = new Uint8Array(8); b.set(a.bytes.subarray(0, 8)); return new DataView(b.buffer).getBigUint64(0, true); }, double() { const a = next(), b = new Uint8Array(8); b.set(a.bytes.subarray(0, 8)); return new DataView(b.buffer).getFloat64(0, true); } };
-    let message;
-    try { message = formatC(new TextEncoder().encode(clean), reader, { readString: (ptr, max) => { const all = mem.cString(ptr); return max !== undefined ? all.subarray(0, max) : all; } }); }
-    catch (error) { message = `${clean} (arguments not formatted: ${error.message})`; }
+    const log = logs.get(n(c, 1)), type = u32(c, 2) & 0xff;
+    if (log?.disabled || config(log)?.levels === false) return;   // not recorded: OS_LOG_DISABLED, or a subsystem the device's configuration turns off
+    let message; try { message = decode(p, n(c, 3), n(c, 4), u32(c, 5)); } catch (error) { message = `${p.readString(n(c, 3))} (arguments not decoded: ${error.message})`; }
     ctx.osLog?.({ type: TYPE_NAME[type] ?? type, subsystem: log?.subsystem ?? '?', category: log?.category ?? '?', message });
   };
   lib._os_log_impl = lib._os_log_error_impl = lib._os_log_fault_impl = lib._os_log_debug_impl = impl;
@@ -52,8 +125,20 @@ export function addOsLog(lib, data, ctx) {
   lib.openlog = lib.closelog = () => {}; lib.setlogmask = (p, c) => 0xff;
   // CrashReporter's message (CRSetCrashLogMessage / the image's __crashreporter_info__): recorded, and named in the report when the process then dies
   lib.CRSetCrashLogMessage = lib.CRSetCrashLogMessage2 = (p, c) => { const m = n(c, 0) ? p.readString(n(c, 0)) : null; ctx.crashMessage = m; if (m) (ctx.logRecords ??= []).push({ source: 'crashreporter', level: 2, message: m }); };
-  lib.os_signpost_enabled = () => 0;
-  lib._os_signpost_emit_with_name_impl = () => {};
-  lib.os_signpost_id_generate = () => 1;
+  // signposts: enabled for every log but OS_LOG_DISABLED; each one goes to the log channel as type signpost-event / -begin / -end (the type argument:
+  // 0 event, 1 interval begin, 2 interval end), with its name, id and decoded message, so the console shows them as a device's Instruments would record them
+  lib.os_signpost_enabled = (p, c) => ctx.signpostsOn(logs.get(n(c, 0))) ? 1 : 0;
+  const SIGNPOST = { 0: 'signpost-event', 1: 'signpost-begin', 2: 'signpost-end' };
+  lib._os_signpost_emit_with_name_impl = (p, c) => {
+    // (dso, log, type, spid, name, format, buf, size)
+    if (!ctx.signpostsOn(logs.get(n(c, 1)))) return;
+    const log = logs.get(n(c, 1)), type = u32(c, 2) & 0xff, id = BigInt.asUintN(64, c.x[3]), name = n(c, 4) ? p.readString(n(c, 4)) : '', fmt = n(c, 5), buf = n(c, 6), size = u32(c, 7);
+    let message = ''; try { message = fmt ? decode(p, fmt, buf, size) : ''; } catch (error) { message = `(arguments not decoded: ${error.message})`; }
+    const e = { type: SIGNPOST[type] ?? `signpost-${type}`, subsystem: log?.subsystem ?? '?', category: log?.category ?? '?', name, id: `0x${id.toString(16)}`, message };
+    if ((ctx.signposts ??= []).length < 2000) ctx.signposts.push(e);   // kept for the run's record (result.signposts), the first 2000
+    ctx.osSignpost?.(e);   // the embedder's signpost channel (run.mjs prints "[os_signpost ...]"); kept apart from os_log messages, as the unified log keeps them
+  };
+  let nextSignpost = 1n;
+  lib.os_signpost_id_generate = () => nextSignpost++ * 0x10001n;   // distinct, never OS_SIGNPOST_ID_NULL (0), _INVALID (~0) or _EXCLUSIVE (0xEEEEB0B5B2B2EEEE)
   lib.os_signpost_id_make_with_pointer = (p, c) => c.x[1];
 }

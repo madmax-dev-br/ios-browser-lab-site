@@ -89,26 +89,7 @@ export function addLibc(lib, data, ctx) {
   lib.aligned_alloc = (p, c) => p.malloc(n(c, 1), Math.max(16, n(c, 0)));
   lib.posix_memalign = (p, c) => { const align = n(c, 1); if (align < 8 || (align & (align - 1))) return E.INVAL; p.memory.writePtr(n(c, 0), p.malloc(n(c, 2), Math.max(16, align))); return 0; };
   lib.malloc_size = lib.malloc_usable_size = (p, c) => p.usableSize(n(c, 0));
-  lib.malloc_good_size = (p, c) => Math.max(16, Math.ceil(n(c, 0) / 16) * 16);
-  // one zone: the default zone (malloc_zone_t is { reserved1, reserved2, size, malloc, calloc, valloc, free, realloc, destroy, zone_name, ... }; its function slots are the lab's functions)
-  const zone = p => {
-    if (ctx.zone) return ctx.zone;
-    const z = p.malloc(208); p.memory.fill(z, 0, 208);
-    const fns = [['size', (pp, cc) => pp.usableSize(n(cc, 1))], ['malloc', (pp, cc) => pp.malloc(n(cc, 1))], ['calloc', (pp, cc) => { const s = n(cc, 1) * n(cc, 2), a = pp.malloc(s); if (s) pp.memory.fill(a, 0, s); return a; }], ['valloc', (pp, cc) => pp.malloc(n(cc, 1), 0x4000)], ['free', (pp, cc) => { pp.free(n(cc, 1)); }], ['realloc', (pp, cc) => realloc(pp, n(cc, 1), n(cc, 2))], ['destroy', () => { throw new APKError('malloc_destroy_zone of the default zone', { kind: 'libsystem-malloc' }); }]];
-    fns.forEach(([name, fn], i) => p.memory.writePtr(z + 16 + 8 * i, p.hostEntry(`malloc_zone.${name}`, fn)));
-    p.memory.writePtr(z + 72, p.allocString('DefaultMallocZone')); p.memory.writeU32(z + 104, 8);   // zone_name, version
-    return (ctx.zone = z);
-  };
-  lib.malloc_default_zone = p => zone(p);
-  lib.malloc_zone_from_ptr = (p, c) => p.usableSize(n(c, 0)) ? zone(p) : 0;
-  lib.malloc_zone_malloc = (p, c) => p.malloc(n(c, 1));
-  lib.malloc_zone_calloc = (p, c) => { const s = n(c, 1) * n(c, 2), a = p.malloc(s); if (s) p.memory.fill(a, 0, s); return a; };
-  lib.malloc_zone_realloc = (p, c) => realloc(p, n(c, 1), n(c, 2));
-  lib.malloc_zone_free = (p, c) => { p.free(n(c, 1)); };
-  lib.malloc_zone_memalign = (p, c) => p.malloc(n(c, 2), Math.max(16, n(c, 1)));
-  lib.malloc_zone_valloc = (p, c) => p.malloc(n(c, 1), 0x4000);
-  lib.malloc_set_zone_name = () => {};
-  lib.malloc_zone_malloc_with_options = (p, c) => { const align = n(c, 1), size = n(c, 2), opts = Number(c.x[3]), a = p.malloc(size, Math.max(16, align || 16)); if (opts & 1) p.memory.fill(a, 0, size); return a; };   // MALLOC_ZONE_MALLOC_OPTION_CLEAR 1
+  // the zone API (malloc_default_zone, malloc_zone_*, the malloc_zone_t struct): libsystem/malloc-zones.js
 
   // ---- process control
   const atexit = ctx.atexit = [];
@@ -211,7 +192,7 @@ export function addLibc(lib, data, ctx) {
     return ch < 128 ? t : 0;
   };
   data._DefaultRuneLocale = p => {
-    const a = p.malloc(3200), mem = p.memory; mem.fill(a, 0, 3200); mem.copyIn(a, enc.encode('RuneMagi')); mem.copyIn(a + 8, enc.encode('NONE'));
+    const a = p.malloc(3200), mem = p.memory; mem.fill(a, 0, 3200); mem.copyIn(a, enc.encode('RuneMagA')); mem.copyIn(a + 8, enc.encode('NONE'));   // _RUNE_MAGIC_A, as Darwin's _DefaultRuneLocale
     mem.setInt32(a + 56, 0xfffd);
     for (let ch = 0; ch < 256; ch++) { mem.writeU32(a + 60 + 4 * ch, runetype(ch)); mem.writeU32(a + 1084 + 4 * ch, ch >= 65 && ch <= 90 ? ch + 32 : ch); mem.writeU32(a + 2108 + 4 * ch, ch >= 97 && ch <= 122 ? ch - 32 : ch); }
     return a;

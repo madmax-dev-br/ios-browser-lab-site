@@ -8,6 +8,7 @@
 import { APKError } from '../engine/apk-error.js';
 import { n, s32, u32, setErrno, E } from './libc.js';
 import { tolerate } from './tolerant.js';
+import { systemVersionPlist, SYSTEM_VERSION_PLIST } from './device.js';
 
 const O = { ACCMODE: 3, APPEND: 8, CREAT: 0x200, TRUNC: 0x400, EXCL: 0x800, DIRECTORY: 0x100000 };
 const ENOTEMPTY = 66, EPERM = 1, ELOOP = 62, EXDEV = 18;
@@ -55,7 +56,11 @@ export function addContainer(lib, data, ctx) {
   const mkdirNode = path => { if (!nodes.has(path)) nodes.set(path, { dir: true, mode: 0o40755, mtime: now() }); };
   for (const d of [home, `${home}/Documents`, `${home}/Library`, `${home}/Library/Preferences`, `${home}/Library/Caches`, `${home}/Library/Application Support`, `${home}/tmp`, '/tmp']) mkdirNode(d);
   const parentOf = path => path.slice(0, path.lastIndexOf('/')) || '/';
-  const isDir = path => nodes.get(path)?.dir === true || (!nodes.has(path) && !!ctx.isDir?.(path));
+  // the device's SystemVersion.plist, made from its identity (device.js), as a read-only file of the system (the image may carry one: the identity's wins)
+  const sysVersion = systemVersionPlist(ctx.device ?? {}), inner = ctx.vfs;
+  if (inner) { const vfs = path => path === SYSTEM_VERSION_PLIST ? sysVersion : inner(path); Object.assign(vfs, inner); vfs.exists = path => path === SYSTEM_VERSION_PLIST || !!inner.exists?.(path); vfs.list = path => { const l = inner.list?.(path) ?? null; if (path !== '/System/Library/CoreServices') return l; const out = (l ?? []).filter(e => e.name !== 'SystemVersion.plist'); out.push({ name: 'SystemVersion.plist', kind: 'file' }); return out; }; ctx.vfs = vfs; }
+  const coreServices = path => path === '/System/Library/CoreServices' || path === '/System/Library' || path === '/System';
+  const isDir = path => nodes.get(path)?.dir === true || (!nodes.has(path) && (!!ctx.isDir?.(path) || coreServices(path)));
   const exists = path => nodes.has(path) || !!ctx.vfs(path) || !!ctx.isDir?.(path);
   ctx.fsIsDir = isDir; ctx.fsExists = exists;
   ctx.fsList = path => { const out = new Map(); for (const e of ctx.vfs.list?.(path) ?? []) out.set(e.name, e.kind); const prefix = path === '/' ? '/' : path + '/'; for (const [k, v] of nodes) if (k.startsWith(prefix) && k.length > prefix.length && !k.slice(prefix.length).includes('/')) out.set(k.slice(prefix.length), v.dir ? 'dir' : v.link !== undefined ? 'link' : 'file'); return isDir(path) ? [...out].map(([name, kind]) => ({ name, kind })) : null; };
@@ -80,7 +85,7 @@ export function addContainer(lib, data, ctx) {
       nodes.set(path, { data: new Uint8Array(0), mode: 0o100000 | ((mode ?? 0o644) & 0o7777 & ~umask), mtime: now() });
     }
     const f = nodes.get(path), fd = ctx.nextFd();
-    ctx.fds.set(fd, { kind: 'file', node: f, data: f.data, pos: flags & O.APPEND ? f.data.length : 0, append: !!(flags & O.APPEND), writable: acc !== 0, accmode: acc, path }); return fd;
+    ctx.fds.set(fd, { kind: 'file', node: f, get data() { return this.node.data; }, set data(v) { this.node.data = v; }, pos: flags & O.APPEND ? f.data.length : 0, append: !!(flags & O.APPEND), writable: acc !== 0, accmode: acc, path }); return fd;
   };
   lib.open = (p, c) => ctx.openPathImpl(p, p.readString(n(c, 0)), s32(c, 1), p.memory.readU32(Number(c.x[31])));
   lib.openat = (p, c) => { const path = rel(p, s32(c, 0), n(c, 1)); return path === null ? -1 : ctx.openPathImpl(p, path, s32(c, 2), p.memory.readU32(Number(c.x[31]))); };
@@ -92,18 +97,26 @@ export function addContainer(lib, data, ctx) {
   const vfsBytes = path => { const b = ctx.vfs(path); if (!b && ctx.vfs.exists?.(path)) throw new APKError(`the system image lists ${path} but its bytes could not be read (an on-demand file of the image that was not delivered)`, { kind: 'libsystem-vfs-missing', path }); return b; };
   const vfsMode = b => { const m = b.length >= 4 ? (b[0] | b[1] << 8 | b[2] << 16 | b[3] << 24) >>> 0 : 0; return m === 0xfeedfacf || m === 0xbebafeca || m === 0xcafebabe ? 0o100755 : 0o100644; };
   const links = node => { let k = 0; for (const v of nodes.values()) if (v === node) k++; return k; };
+  // inode numbers: one per file of the device, stable for the run. A node of the data container has its own (hard links share the node, so the number; a file
+  // made again after an unlink is a new node, so a new number); a file or directory of the bundle or the system image has one per path. st_dev is the one
+  // volume's (the f_fsid statfs reports). SQLite, for one, tells files apart by (st_dev, st_ino).
+  const DEV = 0x1000004; let nextIno = 2; const nodeIno = new WeakMap(), pathIno = new Map();
+  const inoOfNode = node => { let v = nodeIno.get(node); if (v === undefined) { v = nextIno++; nodeIno.set(node, v); } return v; };
+  const inoOfPath = path => { let v = pathIno.get(path); if (v === undefined) { v = nextIno++; pathIno.set(path, v); } return v; };
+  const statOfNode = node => node.dir ? { mode: node.mode ?? 0o40755, size: 0, mtime: node.mtime ?? 0, ino: inoOfNode(node) } : node.link !== undefined ? { mode: node.mode ?? 0o120755, size: new TextEncoder().encode(node.link).length, mtime: node.mtime ?? 0, ino: inoOfNode(node) } : { mode: node.mode ?? 0o100644, size: node.data.length, mtime: node.mtime ?? 0, nlink: links(node), ino: inoOfNode(node) };
   const statOf = path => {
     if (path === LOOP) return null;
     const node = nodes.get(path);
-    if (node) return node.dir ? { mode: node.mode ?? 0o40755, size: 0, mtime: node.mtime ?? 0 } : node.link !== undefined ? { mode: node.mode ?? 0o120755, size: new TextEncoder().encode(node.link).length, mtime: node.mtime ?? 0 } : { mode: node.mode ?? 0o100644, size: node.data.length, mtime: node.mtime ?? 0, nlink: links(node) };
-    const b = vfsBytes(path); if (b) return { mode: vfsMode(b), size: b.length, mtime: 0 }; if (ctx.isDir?.(path)) return { mode: 0o40755, size: 0, mtime: 0 }; return null;
+    if (node) return statOfNode(node);
+    const b = vfsBytes(path); if (b) return { mode: vfsMode(b), size: b.length, mtime: 0, ino: inoOfPath(path) }; if (ctx.isDir?.(path)) return { mode: 0o40755, size: 0, mtime: 0, ino: inoOfPath(path) }; return null;
   };
-  const writeStat = (p, at, st) => { const mem = p.memory; mem.fill(at, 0, 144); mem.setUint16(at + 4, st.mode); mem.setUint16(at + 6, st.nlink ?? 1); mem.writeU32(at + 16, 501); mem.writeU32(at + 20, 501); for (const off of [32, 48, 64, 80]) mem.write64(at + off, BigInt(st.mtime)); mem.write64(at + 96, BigInt(st.size)); mem.write64(at + 104, BigInt(Math.ceil(st.size / 512))); mem.writeU32(at + 112, 4096); };   // struct stat (64-bit inode): st_mode 4, st_nlink 6, st_uid 16, st_gid 20, the four timespecs 32-95, st_size 96, st_blocks 104, st_blksize 112
+  ctx.inodeOf = path => { const node = nodes.get(path); return node ? inoOfNode(node) : inoOfPath(path); };   // readdir's d_ino (stdio.js), the entry itself (no link followed)
+  const writeStat = (p, at, st) => { const mem = p.memory; mem.fill(at, 0, 144); mem.writeU32(at, DEV); if (st.ino) mem.write64(at + 8, BigInt(st.ino)); mem.setUint16(at + 4, st.mode); mem.setUint16(at + 6, st.nlink ?? 1); mem.writeU32(at + 16, 501); mem.writeU32(at + 20, 501); for (const off of [32, 48, 64, 80]) mem.write64(at + off, BigInt(st.mtime)); mem.write64(at + 96, BigInt(st.size)); mem.write64(at + 104, BigInt(Math.ceil(st.size / 512))); mem.writeU32(at + 112, 4096); };   // struct stat (64-bit inode): st_mode 4, st_nlink 6, st_uid 16, st_gid 20, the four timespecs 32-95, st_size 96, st_blocks 104, st_blksize 112
   const statAt = (p, path, at) => { const st = statOf(path); if (!st) return loopOr(p, path, E.NOENT); writeStat(p, at, st); return 0; };
   lib.stat = lib['stat$INODE64'] = (p, c) => statAt(p, abs(p.readString(n(c, 0))), n(c, 1));
   lib.lstat = lib['lstat$INODE64'] = (p, c) => statAt(p, noFollow(p.readString(n(c, 0))), n(c, 1));
   lib.fstatat = lib['fstatat$INODE64'] = (p, c) => { const path = rel(p, s32(c, 0), n(c, 1)); return path === null ? -1 : statAt(p, (s32(c, 3) & 0x20 ? noFollow : abs)(path), n(c, 2)); };   // AT_SYMLINK_NOFOLLOW 0x20   // AT_SYMLINK_NOFOLLOW 0x20
-  lib.fstat = lib['fstat$INODE64'] = (p, c) => { const d = ctx.fds.get(s32(c, 0)); if (!d) return setErrno(p, E.BADF); const st = d.path ? statOf(d.path) : null; writeStat(p, n(c, 1), st ?? { mode: 0o20620, size: 0, mtime: 0 }); return 0; };
+  lib.fstat = lib['fstat$INODE64'] = (p, c) => { const d = ctx.fds.get(s32(c, 0)); if (!d) return setErrno(p, E.BADF); const st = d.node ? statOfNode(d.node) : d.path ? statOf(d.path) : null; writeStat(p, n(c, 1), st ?? { mode: 0o20620, size: 0, mtime: 0 }); return 0; };   // an open file's own node (it may be unlinked)
   // access(path, mode): F_OK 0, X_OK 1, W_OK 2, R_OK 4, against the owner bits (the app's user owns what it can see: uid 501) and the sandbox (a write outside
   // the container is EACCES whatever the mode bits say)
   const accessPath = (p, path, mode) => {

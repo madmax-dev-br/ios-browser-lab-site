@@ -164,7 +164,7 @@
             <details class="cp-group" id="cp-sec-run" data-section="run">
               <summary><h3 id="cp-run-title">Execution</h3><span id="cp-sum-run" class="cp-badge cp-sum" title="Engine, rendering and tolerant mode"></span><span class="trace-chevron" aria-hidden="true">⌄</span></summary><div class="cp-body">
               <section class="cp-sub" id="cp-sub-engine" aria-labelledby="cp-sub-engine-title"><h4 class="cp-subtitle" id="cp-sub-engine-title">Engine and memory</h4>
-                <label class="cp-field" for="vm-engine"><span>Engine<small>What runs the app; applies when Run is pressed</small></span><select id="vm-engine" aria-describedby="vm-engine-note"><option value="binary">Binary engine (the app's own arm64 code)</option><option value="source-dev">Source-built module (development only)</option></select></label>
+                <label class="cp-field" for="vm-engine"><span>Engine<small>What runs the app; applies at the next launch</small></span><select id="vm-engine" aria-describedby="vm-engine-note"><option value="binary">Binary engine (the app's own arm64 code)</option><option value="source-dev">Source-built module (development only)</option></select></label>
                 <p id="vm-engine-note" class="cp-note" role="status"></p>
                 <label class="cp-field" for="vm-swiftui"><span>SwiftUI build<small>The optimized (release) image starts faster and gives the same frames; debug is the unoptimized build</small></span><select id="vm-swiftui"><option value="release">Release (optimized)</option><option value="debug">Debug</option></select></label>
                 <label class="cp-field" for="vm-args"><span>Launch arguments<small>Passed to the app after its path (CommandLine.arguments), e.g. --favorites 2,5 or -AppleLanguages "(pt-BR)"</small></span><input id="vm-args" type="text" autocomplete="off" spellcheck="false" placeholder="none"></label>
@@ -221,21 +221,21 @@
         </section>
       </aside>
       <section class="preview" aria-label="Running app">
-        <div class="preview-bar"><div class="preview-title"><span id="preview-name">App preview</span><span id="mode-badge" class="mode-badge" hidden title="Tolerant mode: missing functions answer zero/nil, each counted in the diagnostics summary">tolerant</span></div><button id="run-button" class="back-button dm-button" type="button" title="Runs the app on the selected engine" disabled><span class="dm-glyph" aria-hidden="true">▶</span><span class="dm-label">Run</span></button><button id="stop-button" class="back-button dm-button" type="button" title="Stops the app" disabled><span class="dm-glyph" aria-hidden="true">■</span><span class="dm-label">Stop</span></button><button id="device-photo" class="back-button dm-button" type="button" title="Take a photo of the screen (saved as a PNG)"><span class="dm-glyph" aria-hidden="true">◉</span><span class="dm-label">Photo</span></button><button id="device-record" class="back-button dm-button dm-record" type="button" aria-pressed="false" title="Record the screen (saved as a WebM video)"><span class="dm-dot" aria-hidden="true"></span><span class="dm-label">Record</span></button><button id="fullscreen-button" class="back-button fullscreen-button" type="button" aria-pressed="false" title="Show the device full screen (Esc exits)">Full screen</button></div>
+        <div class="preview-bar"><div class="preview-title"><span id="preview-name">App preview</span><span id="relaunch-note" class="relaunch-note" hidden><span id="relaunch-text"></span><button id="relaunch-button" class="cp-button" type="button">Relaunch</button></span><span id="mode-badge" class="mode-badge" hidden title="Tolerant mode: missing functions answer zero/nil, each counted in the diagnostics summary">tolerant</span></div><button id="home-button" class="back-button dm-button" type="button" title="Home: leaves the app and returns to the home screen (the app is stopped; its data stays). Also: click or swipe up the home indicator at the bottom of the phone, or Alt+H"><span class="dm-glyph" aria-hidden="true">⌂</span><span class="dm-label">Home</span></button><button id="device-photo" class="back-button dm-button" type="button" title="Take a photo of the screen (saved as a PNG)"><span class="dm-glyph" aria-hidden="true">◉</span><span class="dm-label">Photo</span></button><button id="device-record" class="back-button dm-button dm-record" type="button" aria-pressed="false" title="Record the screen (saved as a WebM video)"><span class="dm-dot" aria-hidden="true"></span><span class="dm-label">Record</span></button><button id="fullscreen-button" class="back-button fullscreen-button" type="button" aria-pressed="false" title="Show the device full screen (Esc exits)">Full screen</button></div>
         <div class="preview-stage" id="preview-stage">
           <button id="fullscreen-close" class="fullscreen-close" type="button" hidden title="Exit full screen (Esc)" aria-label="Exit full screen">✕</button>
           <aside id="ios-ref" class="ios-ref" hidden aria-label="iOS reference"><img id="ios-ref-img" alt="iOS Simulator reference screenshot" width="120"><p>iOS reference<br><small>Apple's SwiftUI in the iOS Simulator</small></p></aside>
-          <div id="boot-overlay" class="boot-overlay" hidden role="status" aria-live="polite"><div class="boot-screen"><p id="boot-caption" class="ios-boot-caption">Starting…</p><div id="boot-download" class="ios-boot-download" hidden><div class="ios-boot-track"><i id="boot-download-bar"></i></div><p id="boot-download-text" class="ios-boot-download-text"></p></div></div></div>
-          <div id="ios-device" class="ios-device" hidden>
+                    <div id="ios-device" class="ios-device" hidden>
             <div id="ios-screen" class="ios-screen">
               <div id="ios-content" class="ios-content"><canvas id="ios-canvas" class="ios-canvas" aria-label="The app's screen"></canvas></div>
-              <div id="ios-home" class="ios-home"><div id="ios-springboard" class="ios-springboard" role="list" aria-label="Installed apps" hidden></div><p id="ios-home-text">Drop an .ipa here to open it</p><pre id="ios-stop" class="ios-stop" role="alert" hidden></pre></div>
+              <div id="ios-home" class="ios-home"><div id="ios-springboard" class="ios-springboard" role="list" aria-label="Installed apps" hidden></div><p id="ios-home-text">Drop an .ipa here to open it</p><pre id="ios-stop" class="ios-stop" role="alert" hidden></pre><div id="ios-stop-actions" class="ios-stop-actions" hidden><button id="stop-home" type="button">Back to home</button><button id="stop-reopen" type="button">Open again</button></div></div>
+              <div id="boot-overlay" class="ios-launch" hidden role="status" aria-live="polite"><div class="ios-launch-app"><span id="launch-icon" class="sb-icon launch-icon"></span><p id="launch-name" class="ios-launch-name"></p></div><div class="ios-launch-status"><p id="boot-caption" class="ios-boot-caption">Starting…</p><div id="boot-download" class="ios-boot-download" hidden><div class="ios-boot-track"><i id="boot-download-bar"></i></div><p id="boot-download-text" class="ios-boot-download-text"></p></div></div></div>
               <div id="ios-safe-overlay" class="ios-safe-overlay" aria-hidden="true" hidden></div>
               <div id="ios-fps" class="ios-fps" aria-hidden="true" hidden></div>
               <canvas id="ios-statusbar" class="ios-statusbar" aria-hidden="true" title="The status bar: system chrome drawn by the page from measured geometry"></canvas>
-              <div class="system-bars ios-bars" aria-hidden="true">
+              <div class="system-bars ios-bars">
                 <div id="sysbar-status" class="ios-status"><span class="ios-island"></span></div>
-                <div id="sysbar-nav" class="ios-home-indicator"><span class="ios-home-bar"></span></div>
+                <div id="sysbar-nav" class="ios-home-indicator" title="Home: click or swipe up"><span class="ios-home-bar"></span></div>
               </div>
             </div>
           </div>
@@ -264,7 +264,7 @@
         <details id="scenario-catalog" class="scenario-catalog">
           <summary><h2>Examples</h2><span id="catalog-count" class="catalog-count"></span><span class="catalog-toggle trace-chevron" aria-hidden="true">⌄</span></summary>
           <div class="catalog-body">
-            <p class="catalog-intro">Synthetic test apps built for this lab (never a third-party app). Open reads the bundle and fills the App summary; Run starts it on the engine selected in Controls. An example that is not built yet is listed disabled.</p>
+            <p class="catalog-intro">Synthetic test apps built for this lab (never a third-party app). Open installs the app and launches it, as a phone does. An example that is not built yet is listed disabled.</p>
             <div class="catalog-head" aria-hidden="true"><span>Example</span><span>File</span><span>State</span><span></span></div>
             <div id="scenario-list" class="scenario-list" aria-live="polite"><p class="catalog-loading">Loading examples…</p></div>
           </div>

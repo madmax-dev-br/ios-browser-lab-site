@@ -27,6 +27,7 @@ export function addDispatch(lib, data, ctx) {
   lib.dispatch_queue_attr_make_with_qos_class = lib.dispatch_queue_attr_make_initially_inactive = lib.dispatch_queue_attr_make_with_autorelease_frequency = (p, c) => c.x[0];
   lib.dispatch_queue_get_label = (p, c) => { const Q = c.x[0] ? queueOf(p, c.x[0]) : current(p); if (!Q) return 0; Q.labelPtr ??= p.allocString(Q.label); return Q.labelPtr; };
   const current = p => p.threads.current.dispatchQueue ?? (p.threads.current.main && p.threads.current.inMainQueue ? queues.get(mainQueue(p)) : null);
+  ctx.currentQueueLabel = p => current(p)?.label ?? null;   // a fault report names the queue a dispatch block ran on (macho/provenance.js)
   lib.dispatch_get_current_queue = p => current(p)?.addr ?? lib.dispatch_get_global_queue(p, { x: [0n] });
   lib['dispatch_assert_queue$V2'] = lib.dispatch_assert_queue = (p, c) => { const want = queueOf(p, c.x[0]), cur = current(p); if (cur !== want && !(want.main && p.threads.current.main)) throw new APKError(`dispatch_assert_queue: BUG IN CLIENT OF LIBDISPATCH: Block was expected to execute on queue [${want.label}] (it runs on ${cur ? `[${cur.label}]` : 'no queue'}), from ${p.describe(Number(c.x[30]) - 4)}`, { kind: 'process-abort' }); };
   lib['dispatch_assert_queue_not$V2'] = lib.dispatch_assert_queue_not = (p, c) => { if (current(p) === queueOf(p, c.x[0])) throw new APKError('dispatch_assert_queue_not: BUG IN CLIENT OF LIBDISPATCH: Block was expected not to execute on this queue', { kind: 'process-abort' }); };
@@ -136,6 +137,37 @@ export function addDispatch(lib, data, ctx) {
   };
   const syncContinue = (p, c) => { const t = p.threads.current; finishItem(p, t); c.jumpTo = t.syncs.pop(); };
   lib.dispatch_sync_f = (p, c) => { const fn = n(c, 2), arg = n(c, 1); return sync(p, c, c.x[0], () => callFn(p, fn, arg)); };
+  // ---- dispatch blocks (dispatch_block_create ...: DispatchWorkItem): a block object of the lab whose invoke runs the caller's block (unless it was
+  // cancelled first), then marks it done the first time, wakes dispatch_block_wait and submits the dispatch_block_notify blocks. It is a global block (Block_copy and
+  // Block_release keep it as it is): it lives as long as the process, as the lab's dispatch objects do (TOLERANT-ANSWERS.md, dispatch lifetimes).
+  const dblocks = new Map();   // wrapper -> { inner, done, started, canceled, notify: [[queue, block]] }
+  const BLOCK_IS_GLOBAL = 1 << 28;
+  const dblockInvoke = (p, c) => {
+    const b = dblocks.get(n(c, 0)); if (!b) throw new APKError(`dispatch block invoke of an unknown block 0x${n(c, 0).toString(16)} (known ${[...dblocks.keys()].map(k => k.toString(16)).join(' ')})`, { kind: 'libsystem-dispatch' });
+    if (!b.canceled) p.call(p.memory.readPtr(b.inner + 16), [b.inner]);   // each invocation runs it (perform twice runs twice); wait and notify see the first
+    const first = !b.done; b.done = true; if (!first) return; p.threads.wake();
+    for (const [q, nb] of b.notify.splice(0)) enqueue(p, q, blockRun(p, nb));
+  };
+  const dblockCreate = (p, inner) => {
+    const mem = p.memory, w = p.malloc(40), desc = p.malloc(16); mem.fill(w, 0, 40); mem.fill(desc, 0, 16); mem.write64(desc + 8, 40n);
+    mem.writePtr(w, p.dyld.lookupIn({ hle: p.dyld.hle.get('/usr/lib/libSystem.B.dylib') }, '__NSConcreteGlobalBlock')); mem.writeU32(w + 8, BLOCK_IS_GLOBAL);   // the class libSystem exports (libsystem_blocks' when the image has it)
+    mem.writePtr(w + 16, p.hostEntry('dispatch_block.invoke', dblockInvoke)); mem.writePtr(w + 24, desc); mem.writePtr(w + 32, inner);
+    dblocks.set(w, { inner: blockCopy(p, inner), done: false, canceled: false, notify: [] }); return w;
+  };
+  const dblock = (p, b) => { const r = dblocks.get(b); if (!r) throw new APKError(`dispatch block function on 0x${b.toString(16)}, which dispatch_block_create did not make (an undefined behavior on a device)`, { kind: 'libsystem-dispatch' }); return r; };
+  lib.dispatch_block_create = (p, c) => dblockCreate(p, n(c, 1));   // (flags, block): the flags only change QoS and voucher propagation, which the lab does not have
+  lib.dispatch_block_create_with_qos_class = (p, c) => dblockCreate(p, n(c, 3));   // (flags, qos, relative priority, block)
+  lib.dispatch_block_perform = (p, c) => { const b = n(c, 1); p.call(p.memory.readPtr(b + 16), [b]); };
+  lib.dispatch_block_cancel = (p, c) => { dblock(p, n(c, 0)).canceled = true; };
+  lib.dispatch_block_testcancel = (p, c) => dblock(p, n(c, 0)).canceled ? 1 : 0;
+  lib.dispatch_block_notify = (p, c) => { const b = dblock(p, n(c, 0)); if (b.done) enqueue(p, c.x[1], blockRun(p, n(c, 2))); else b.notify.push([c.x[1], n(c, 2)]); };
+  // dispatch_block_wait(block, timeout): 0 once it has run (or was cancelled and its turn came), non-zero at the deadline
+  lib.dispatch_block_wait = (p, c) => {
+    const b = dblock(p, n(c, 0)), t = p.threads.current, dl = t.blockDeadline ??= deadlineMs(p, c.x[1]);
+    const got = p.threads.wait(c, () => b.done || p.now() >= dl, { what: () => `dispatch_block_wait at ${p.describe(n(c, 0))}`, deadline: dl, wakeAt: nextTimer, external: true });
+    if (got === BLOCKED) return BLOCKED; t.blockDeadline = undefined; return b.done ? 0 : 1;
+  };
+  lib.dispatch_async_and_wait = (p, c) => lib.dispatch_sync(p, c);   // runs the block on the queue's behalf and returns when it has run, as dispatch_sync does here
   lib.dispatch_sync = (p, c) => { const b = n(c, 1); return sync(p, c, c.x[0], () => ({ fn: p.memory.readPtr(b + 16), args: [b] })); };
   // ---- sources: timers only
   const sources = new Map();

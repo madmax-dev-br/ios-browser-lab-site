@@ -120,5 +120,5 @@ export class Arm64Memory {
     this.after(at, length);
   }
   fill(address, value, length) { const at = this.check(address, length, 'write'); if (this.decodeCache !== undefined) this.decodeCache.writtenAt(at, length); this.u8.fill(value, at, at + length); this.after(at, length); }
-  cString(address, limit = 1 << 20) { const at = this.check(address, 1, 'read'); let end = at; while (this.u8[end] !== 0) { end++; if (end - at > limit || end >= this.size) this.fault(address, end - at, 'unterminated string read'); } return this.u8.subarray(at, end); }
+  cString(address, limit = 1 << 20) { const at = this.check(address, 1, 'read'), stop = Math.min(this.size, at + limit + 1), k = this.u8.subarray(at, stop).indexOf(0); if (k < 0) this.fault(address, stop - at, 'unterminated string read'); return this.u8.subarray(at, at + k); }   // macho adaptation: indexOf (native) instead of a byte loop: objc's and dyld's name lookups call it constantly
 }

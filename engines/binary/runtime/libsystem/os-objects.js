@@ -8,7 +8,12 @@ export function addOsObjects(lib, data, ctx) {
   const pending = [];   // [address, className]
   const classes = new Map();
   ctx.osObject = (p, address, className) => { const cls = classes.get(className); if (cls) p.memory.writePtr(address, cls); else pending.push([address, className]); return address; };
-  const HIERARCHY = { OS_object: 'NSObject', OS_os_log: 'OS_object', OS_dispatch_object: 'OS_object', OS_dispatch_queue: 'OS_dispatch_object', OS_dispatch_queue_serial_executor: 'OS_dispatch_queue', OS_dispatch_queue_serial: 'OS_dispatch_queue_serial_executor', OS_dispatch_queue_concurrent: 'OS_dispatch_queue', OS_dispatch_queue_main: 'OS_dispatch_queue_serial', OS_dispatch_queue_global: 'OS_dispatch_queue', OS_dispatch_source: 'OS_dispatch_object', OS_dispatch_group: 'OS_dispatch_object', OS_dispatch_semaphore: 'OS_dispatch_object' };
+  const HIERARCHY = { OS_object: 'NSObject', OS_os_log: 'OS_object', OS_dispatch_object: 'OS_object', OS_dispatch_queue: 'OS_dispatch_object', OS_dispatch_queue_serial_executor: 'OS_dispatch_queue', OS_dispatch_queue_serial: 'OS_dispatch_queue_serial_executor', OS_dispatch_queue_concurrent: 'OS_dispatch_queue', OS_dispatch_queue_main: 'OS_dispatch_queue_serial', OS_dispatch_queue_global: 'OS_dispatch_queue', OS_dispatch_source: 'OS_dispatch_object', OS_dispatch_group: 'OS_dispatch_object', OS_dispatch_semaphore: 'OS_dispatch_object', OS_dispatch_data: 'OS_dispatch_object', OS_dispatch_io: 'OS_dispatch_object', OS_dispatch_workloop: 'OS_dispatch_queue', OS_os_workgroup: 'OS_object', OS_os_workgroup_interval: 'OS_os_workgroup', OS_os_workgroup_parallel: 'OS_os_workgroup' };
+  // the classes as data symbols (_OBJC_CLASS_$_OS_os_log, its metaclass, ...): code binds their address at load, before libobjc runs, so the lab reserves
+  // the class and metaclass memory then and has objc lay the classes out in it (objc_initializeClassPair) when it is ready, as for a class an image defines
+  const reserved = new Map();   // class name -> { cls, meta }
+  const reserve = (p, name) => { let r = reserved.get(name); if (!r) { const cls = p.malloc(64), meta = p.malloc(64); p.memory.fill(cls, 0, 64); p.memory.fill(meta, 0, 64); r = { cls, meta }; reserved.set(name, r); } return r; };
+  for (const name of Object.keys(HIERARCHY)) { data[`OBJC_CLASS_$_${name}`] = p => reserve(p, name).cls; data[`OBJC_METACLASS_$_${name}`] = p => reserve(p, name).meta; }
   (ctx.objcReady ??= []).push(p => {
     const dy = p.dyld, objc = dy.images.find(i => i.installName === '/usr/lib/libobjc.A.dylib'); if (!objc) return;
     const fn = name => { const a = dy.lookupIn(objc, name); if (a === null) throw new Error(`libobjc does not export ${name}`); return a; };
@@ -22,7 +27,8 @@ export function addOsObjects(lib, data, ctx) {
       let cls = call('_objc_lookUpClass', [str(name)]);
       if (!cls) {
         const sup = HIERARCHY[name] === 'NSObject' ? call('_objc_lookUpClass', [str('NSObject')]) : make(HIERARCHY[name]);
-        cls = call('_objc_allocateClassPair', [sup, str(name), 0]);
+        const r = reserved.get(name);
+        cls = r ? call('_objc_initializeClassPair', [sup, str(name), r.cls, r.meta]) : call('_objc_allocateClassPair', [sup, str(name), 0]);
         if (name === 'OS_object') for (const [sel, types, body] of immortal) call('_class_addMethod', [cls, call('_sel_registerName', [str(sel)]), imp(sel, body), str(types)]);
         call('_objc_registerClassPair', [cls]);
       }
