@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark light">
+  <script>try { document.documentElement.dataset.theme = localStorage.getItem('iosweb-theme') === 'light' ? 'light' : 'dark'; } catch { document.documentElement.dataset.theme = 'dark'; }</script>
+  <title>iOS Browser Lab</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='9' y='3' width='14' height='26' rx='4' fill='none' stroke='%238a83ff' stroke-width='2.4'/%3E%3Crect x='13' y='25' width='6' height='1.6' rx='.8' fill='%238a83ff'/%3E%3C/svg%3E">
+  <style>@import url("./css/styles.css") layer(legacy);</style>
+  <link rel="stylesheet" href="./css/lab-tokens.css">
+  <link rel="stylesheet" href="./css/lab-theme.css">
+  <link rel="stylesheet" href="./css/ios-lab.css">
+</head>
+<body>
+  <header class="topbar">
+    <a href="./" class="brand" aria-label="iOS Browser Lab"><span class="brand-icon" aria-hidden="true">i<span>›</span></span><span>iOS <b>Browser Lab</b></span></a><span class="beta">Experimental</span>
+    <nav class="topnav" aria-label="Site pages"><a class="site-link" href="./about.html">Architecture</a><a class="site-link" href="./about.html#engines">Engines</a></nav><button type="button" id="theme-toggle" class="theme-toggle" aria-label="Toggle light/dark theme"><span aria-hidden="true">◐</span></button>
+  </header>
+  <main>
+    <div class="workspace">
+      <aside class="controls-column">
+        <section id="apk-panel" class="controls apk-panel">
+          <div class="apk-open">
+          <h2 class="rail-title">Open app</h2>
+          <label id="drop-zone" class="drop-zone" for="app-file">
+            <strong>Drop an .ipa here</strong><span>or <u>choose a file</u></span><small>Accepts an .ipa, a zipped .app, an .app folder (drop the folder, or use “choose a folder”) or a bare command-line Mach-O program. Only developer builds for arm64 can run: App Store and TestFlight binaries are encrypted and are refused. The file never leaves this browser.</small>
+          </label>
+          <input id="app-file" type="file" accept=".ipa,.zip,application/octet-stream" class="visually-hidden">
+          <input id="app-folder" type="file" webkitdirectory class="visually-hidden">
+          <div class="demo-row"><span>An .app folder?</span><button id="folder-button" type="button">Choose a folder</button></div>
+          <div class="demo-row"><span>No app at hand?</span><button id="demo-button" type="button" title="Loads a SwiftUI sample built from source (development engine). It is not an iOS app bundle.">Run source-built sample</button></div>
+          </div>
+          <div id="unsupported-notice" class="unsupported-notice" role="status" hidden><strong>This app cannot be run</strong><p id="unsupported-lead">The report names what prevents the attempt. A partial inspection does not prove compatibility.</p><ul id="unsupported-list"></ul></div>
+        </section>
+        <section class="controls controls-card" aria-label="Controls">
+          <details id="control-panel" class="device-panel control-panel" open>
+            <summary><h2 class="rail-title">Controls</h2><span id="device-summary" class="quiet-badge" title="Screen and orientation of the virtual device">402 × 874 · portrait</span><span class="trace-chevron" aria-hidden="true">⌄</span></summary>
+            <div class="cp-filter" role="search">
+              <label for="cp-filter" class="visually-hidden">Find a control</label>
+              <input id="cp-filter" type="search" spellcheck="false" autocomplete="off" placeholder="Find a control (appearance, location, memory…)" aria-describedby="cp-filter-status" aria-controls="control-panel">
+              <p id="cp-filter-status" class="cp-filter-status" role="status" aria-live="polite"></p>
+            </div>
+            <div class="cp-config" role="group" aria-label="Configuration of the controls">
+              <span class="cp-config-title">Configuration</span>
+              <button id="cfg-export" class="cp-button" type="button" title="Saves the device settings and what the Controls keep for the open app (permissions, location) in one file">Export</button>
+              <button id="cfg-import" class="cp-button" type="button" title="Sets everything in a file saved with Export, as if you had set it by hand; a file with anything wrong changes nothing">Import</button>
+              <input id="cfg-import-file" type="file" accept="application/json,.json" hidden>
+              <p id="cfg-status" class="cp-note cp-config-status" role="status" aria-live="polite"></p>
+            </div>
+            <details class="cp-group" id="cp-sec-device" data-section="device">
+              <summary><h3 id="cp-device-title">Device</h3><span id="cp-sum-device" class="cp-badge cp-sum" title="Screen, orientation and the device options that are on"></span><span class="trace-chevron" aria-hidden="true">⌄</span></summary><div class="cp-body">
+              <section class="cp-sub" id="cp-sub-screen" aria-labelledby="cp-sub-screen-title"><h4 class="cp-subtitle" id="cp-sub-screen-title">Screen</h4>
+                <div class="cp-item"><label for="dev-screen">Screen</label><select id="dev-screen"></select></div>
+                <p id="dev-screen-note" class="cp-note" role="status"></p>
+                <div class="cp-item" data-keywords="rotate landscape portrait"><label for="dev-orientation">Orientation</label><select id="dev-orientation"><option value="portrait">Portrait</option><option value="landscape">Landscape</option></select><p id="dev-orientation-lock" class="cp-note cp-orientation-lock" role="status" hidden></p></div>
+                <div class="cp-item" data-keywords="text size accessibility dynamic type content size category"><label for="dev-font">Dynamic Type <output id="dev-font-out">Large</output></label><input id="dev-font" type="range" min="0" max="11" step="1" value="3"></div>
+                <div class="cp-item" data-keywords="night mode dark appearance interface style"><label for="dev-dark">Dark appearance</label><input id="dev-dark" type="checkbox" role="switch"></div>
+                <details class="cp-advanced"><summary>Advanced</summary>
+                  <div class="cp-item" data-keywords="accessibility animation motion"><label for="dev-reduce-motion">Reduce Motion</label><input id="dev-reduce-motion" type="checkbox" role="switch"></div>
+                </details>
+              </section>
+              <section class="cp-sub" id="cp-sub-locale" aria-labelledby="cp-sub-locale-title"><h4 class="cp-subtitle" id="cp-sub-locale-title">Language and time</h4>
+                <div class="cp-item" data-keywords="locale"><label for="dev-locale">Language</label><select id="dev-locale"></select></div>
+                <div class="cp-item" data-keywords="country locale"><label for="dev-region">Region</label><select id="dev-region" title="The country of the device locale (Locale.current): dates, numbers and currency"></select></div>
+                <div class="cp-item" data-keywords="timezone clock"><label for="dev-tz">Time zone</label><select id="dev-tz"></select></div>
+                <div class="cp-item" data-keywords="clock"><label for="dev-hour24">24-hour clock</label><input id="dev-hour24" type="checkbox" role="switch"></div>
+                <div class="cp-item" data-keywords="clock status bar time fixed"><label for="dev-clock-mode">Status bar time</label><select id="dev-clock-mode" aria-describedby="dev-clock-note"><option value="fixed">Fixed</option><option value="real">Real time</option></select></div>
+                <div class="cp-item" data-keywords="clock status bar time fixed"><label for="dev-clock-fixed">Fixed time</label><input id="dev-clock-fixed" type="text" inputmode="numeric" maxlength="5" placeholder="09:41" pattern="[0-9]{1,2}:[0-9]{2}" size="6"></div>
+                <p id="dev-clock-note" class="cp-note">The status bar shows the fixed time (default 09:41, as in screenshots, so captures are deterministic) or the real time in the device time zone. The time uses this browser's system font: San Francisco on Apple devices, another face elsewhere.</p>
+              </section>
+              <section class="cp-sub" id="cp-sub-battery" aria-labelledby="cp-sub-battery-title"><h4 class="cp-subtitle" id="cp-sub-battery-title">Battery</h4>
+                <div class="cp-item"><label for="dev-battery">Battery level <output id="dev-battery-out">80%</output></label><input id="dev-battery" type="range" min="0" max="100" step="1"></div>
+                <div class="cp-item" data-keywords="power"><label for="dev-charging">Charging</label><input id="dev-charging" type="checkbox" role="switch"></div>
+              </section>
+              <section class="cp-sub" id="cp-sub-hardware" aria-labelledby="cp-sub-hardware-title"><h4 class="cp-subtitle" id="cp-sub-hardware-title">CPU and graphics</h4>
+                <p class="cp-note">The binary engine runs the app's own arm64 code in the lab's AArch64 interpreter, instruction by instruction, with the libSystem and Objective-C runtime services the lab provides; the frame is painted on a 2D canvas on the CPU. Neither choice needs a GPU.</p>
+                <details class="cp-advanced"><summary>Advanced</summary>
+                  <div class="cp-item" data-keywords="arm64 jit wasm"><label for="dev-arm64-translate">Translate hot ARM64 code</label><input id="dev-arm64-translate" type="checkbox" role="switch" checked aria-describedby="dev-arm64-translate-note"></div>
+                  <p id="dev-arm64-translate-note" class="cp-note">Translate hot ARM64 code (on by default): code that runs often is compiled to WebAssembly and runs faster; it does exactly what the interpreter does, and what it does not translate the interpreter runs. Off: every instruction is interpreted. Read when the app is opened.</p>
+                </details>
+              </section>
+              <section class="cp-sub" id="cp-sub-identity" aria-labelledby="cp-sub-identity-title"><h4 class="cp-subtitle" id="cp-sub-identity-title">Identity</h4>
+                <p id="dev-identity" class="cp-note" role="status">Identity (fixed, the same for every app): iOS 27.0, iPhone, arm64. It is never chosen per app or changed in response to what an app checks.</p>
+              </section>
+            </div></details>
+            <details class="cp-group" id="cp-sec-network" data-section="network">
+              <summary><h3 id="cp-network-title">Network</h3><span id="cp-sum-network" class="cp-badge cp-sum" title="Connectivity, proxy or relay, redirects and mocks in effect"></span><span class="trace-chevron" aria-hidden="true">⌄</span></summary><div class="cp-body">
+              <section class="cp-sub" id="cp-sub-connection" aria-labelledby="cp-sub-connection-title"><h4 class="cp-subtitle" id="cp-sub-connection-title">Connection</h4>
+                <div class="cp-item" data-keywords="internet wifi wi-fi cellular mobile data metered offline airplane"><label for="dev-network">Connectivity</label><select id="dev-network"><option value="online">Wi‑Fi</option><option value="metered">Cellular (constrained)</option><option value="offline">No connection</option></select></div>
+                <div class="cp-item" data-keywords="allowlist whitelist domains"><label for="dev-hosts-all">Allow all hosts</label><input id="dev-hosts-all" type="checkbox" role="switch" checked aria-describedby="dev-hosts-note"></div>
+                <div class="cp-item cp-stack" data-keywords="allowlist whitelist domains"><label for="dev-hosts">Allowed network hosts</label><input id="dev-hosts" type="text" spellcheck="false" autocomplete="off" placeholder="api.example.com, *.cdn.example.com" aria-describedby="dev-hosts-note"></div>
+                <p id="dev-hosts-note" class="cp-note">With "Allow all hosts" on (default) any name can be reached, still subject to CORS on the server (or to a proxy of your own). Off, only the hosts in the list are reachable and, with no hosts in the list, every name fails as on a phone in airplane mode.</p>
+              </section>
+              <section class="cp-sub" id="cp-sub-proxy" aria-labelledby="cp-sub-proxy-title"><h4 class="cp-subtitle" id="cp-sub-proxy-title">Proxy and relay</h4>
+                <div class="cp-item cp-stack" data-keywords="relay cors http"><label for="dev-proxy">Proxy (optional)</label><input id="dev-proxy" type="text" spellcheck="false" autocomplete="off" placeholder="empty: the lab relay, found by itself" aria-describedby="dev-proxy-note"><p id="dev-proxy-note" class="cp-note" role="status"></p></div>
+              </section>
+              <section class="cp-sub" id="cp-sub-hostmap" aria-labelledby="cp-hostmap-title" data-keywords="redirect hosts etc hosts rewrite port localhost"><h4 class="cp-subtitle" id="cp-hostmap-title">Redirect hosts<span id="hm-summary" class="cp-badge">0 active</span></h4>
+                <p class="cp-note">Each rule sends the app's requests for one host to another destination, like an /etc/hosts entry that can also change the port and scheme. It applies to the requests the app's URLSession makes, which the binary engine does not provide yet.</p>
+                <p id="hm-status" class="cp-note lr-status" role="status">Not available yet: no URLSession in the engine.</p>
+                <div class="lr-foot"><button id="hm-add" class="cp-button lr-add" type="button" disabled>Add redirect</button></div>
+              </section>
+              <section class="cp-sub" id="cp-sub-mocks" aria-labelledby="cp-mocks-title" data-keywords="endpoint mocks stub response fake server http"><h4 class="cp-subtitle" id="cp-mocks-title">Endpoint mocks<span id="em-summary" class="cp-badge">0 active</span></h4>
+                <p class="cp-note ov-warning">Debugging tool: an app request that matches a mock in the list is <b>answered by the lab</b> with the configured response and does not go to the network. Not available yet: it needs the app's URLSession.</p>
+                <div class="lr-foot"><button id="em-add" class="cp-button lr-add" type="button" disabled>Add mock</button></div>
+              </section>
+              <section class="cp-sub" id="cp-sub-blocked" aria-labelledby="cp-blocked-title" data-keywords="blocked calls block requests"><h4 class="cp-subtitle" id="cp-blocked-title">Blocked calls<span id="bc-summary" class="cp-badge">0 active</span></h4>
+                <p class="cp-note">Requests the app makes that you choose not to send. Not available yet: it needs the app's URLSession.</p>
+              </section>
+            </div></details>
+            <details class="cp-group" id="cp-sec-app" data-section="app">
+              <summary><h3 id="cp-app-title">App</h3><span id="cp-sum-app" class="cp-badge cp-sum" title="Privacy permissions and what the cameras see"></span><span class="trace-chevron" aria-hidden="true">⌄</span></summary><div class="cp-body">
+              <section class="cp-sub" id="cp-sub-summary" aria-labelledby="cp-summary-title" data-keywords="bundle id version architecture encryption libraries summary info plist mach-o"><h4 class="cp-subtitle" id="cp-summary-title">Summary<span id="summary-badge" class="cp-badge">no app</span></h4>
+                <dl id="app-summary" class="app-summary-grid"><dt>App</dt><dd>No app is open.</dd></dl>
+              </section>
+              <section class="cp-sub" id="cp-sub-perms" aria-labelledby="cp-perms-title" data-keywords="permissions privacy tcc usage description grant deny"><h4 class="cp-subtitle" id="cp-perms-title">Permissions<span id="perms-summary" class="cp-badge">no app</span></h4>
+                <p id="perms-empty" class="cp-note">Open an app to see the privacy permissions it declares in Info.plist (the NS…UsageDescription keys).</p>
+                <div id="perms-list" class="perms-list"></div>
+                <p id="perms-note" class="cp-note" role="status" aria-live="polite">"Ask" is iOS's default: the permission is undetermined and the system alert is shown over the phone when the app requests it. The choices are kept for the app's bundle id and sent to the engine.</p>
+                <button id="perms-reset" class="cp-button" type="button" disabled>Reset this app's permissions</button>
+              </section>
+              <section class="cp-sub" id="cp-sub-location" aria-labelledby="cp-sub-location-title" data-keywords="gps location latitude longitude corelocation"><h4 class="cp-subtitle" id="cp-sub-location-title">Simulated location</h4>
+                <div class="cp-item" data-keywords="gps"><label for="loc-enabled">Location Services on</label><input id="loc-enabled" type="checkbox" role="switch"></div>
+                <div class="cp-coords">
+                  <label class="cp-field" for="loc-lat"><span>Latitude</span><input id="loc-lat" type="text" inputmode="decimal" spellcheck="false" autocomplete="off" placeholder="-23.5505"></label>
+                  <label class="cp-field" for="loc-lon"><span>Longitude</span><input id="loc-lon" type="text" inputmode="decimal" spellcheck="false" autocomplete="off" placeholder="-46.6333"></label>
+                  <label class="cp-field" for="loc-acc"><span>Accuracy (m)</span><input id="loc-acc" type="text" inputmode="decimal" spellcheck="false" autocomplete="off" placeholder="10"></label>
+                </div>
+                <p id="loc-note" class="cp-note" role="status" aria-live="polite">With the permission granted and Location Services on, CLLocationManager delivers this position. The engine reads it through setEnvironment.</p>
+              </section>
+              <section class="cp-sub" id="cp-sub-camera" aria-labelledby="cp-camera-title" data-keywords="camera webcam photo video avfoundation"><h4 class="cp-subtitle" id="cp-camera-title">Camera<span id="cam-summary" class="cp-badge">test pattern</span></h4>
+                <label class="cp-field" for="cam-source"><span>What the cameras see<small>Applies to the back and front cameras</small></span><select id="cam-source" aria-describedby="cam-note"><option value="pattern">Generated test pattern</option><option value="webcam">Computer webcam</option><option value="image">Image from computer…</option></select></label>
+                <p id="cam-note" class="cp-note">The webcam is only requested from the browser when you choose it here. Frames stay in the browser. The app still needs the camera permission (App › Permissions). The engine does not provide AVCaptureSession yet, so this setting is only recorded.</p>
+              </section>
+            </div></details>
+            <details class="cp-group" id="cp-sec-data" data-section="data">
+              <summary><h3 id="cp-data-title">Files and data</h3><span id="cp-sum-data" class="cp-badge cp-sum" title="Files on the device and the app's stored data"></span><span class="trace-chevron" aria-hidden="true">⌄</span></summary><div class="cp-body">
+              <section class="cp-sub" id="cp-sub-files" aria-labelledby="cp-files-title" data-keywords="files photos documents storage upload"><h4 class="cp-subtitle" id="cp-files-title">Device files<span id="files-summary" class="cp-badge">none</span></h4>
+                <div id="files-drop" class="files-drop"><p>Drag photos, videos and documents here</p><button id="files-add" class="cp-button" type="button">Add files…</button><input id="files-input" type="file" multiple hidden></div>
+                <ul id="files-list" class="files-list" aria-labelledby="cp-files-title" hidden></ul>
+                <p id="files-note" class="cp-note" role="status" aria-live="polite"></p>
+                <button id="files-clear" class="cp-button" type="button" disabled>Remove all</button>
+              </section>
+              <section class="cp-sub" id="cp-sub-appdata" aria-labelledby="cp-appdata-title" data-keywords="userdefaults documents library tmp container sqlite storage cache"><h4 class="cp-subtitle" id="cp-appdata-title">App container<span id="appdata-summary" class="cp-badge">—</span></h4>
+                <p id="appdata-note" class="cp-note" role="status" aria-live="polite">Open and start an app to see the data it stored (Documents, Library, tmp and UserDefaults).</p>
+                <button id="appdata-open" class="cp-button primary" type="button" disabled>Open app container</button>
+                <div id="app-data-row" class="app-data-row">
+                  <label class="cp-check" for="keep-app-data"><input id="keep-app-data" type="checkbox" role="switch" checked><span>Keep app container between reloads<small>The app's Documents, Library, tmp and UserDefaults, per bundle id</small></span></label>
+                  <p id="app-data-usage" class="cp-note" role="status" aria-live="polite">App container: open an app to see usage.</p>
+                  <button id="clear-app-data" class="cp-button" type="button" disabled>Clear app container</button>
+                </div>
+              </section>
+            </div></details>
+            <details class="cp-group" id="cp-sec-run" data-section="run">
+              <summary><h3 id="cp-run-title">Execution</h3><span id="cp-sum-run" class="cp-badge cp-sum" title="Engine, rendering and tolerant mode"></span><span class="trace-chevron" aria-hidden="true">⌄</span></summary><div class="cp-body">
+              <section class="cp-sub" id="cp-sub-engine" aria-labelledby="cp-sub-engine-title"><h4 class="cp-subtitle" id="cp-sub-engine-title">Engine and memory</h4>
+                <label class="cp-field" for="vm-engine"><span>Engine<small>What runs the app; applies when Run is pressed</small></span><select id="vm-engine" aria-describedby="vm-engine-note"><option value="binary">Binary engine (the app's own arm64 code)</option><option value="source-dev">Source-built module (development only)</option></select></label>
+                <p id="vm-engine-note" class="cp-note" role="status"></p>
+                <label class="cp-field" for="vm-swiftui"><span>SwiftUI build<small>The optimized (release) image starts faster and gives the same frames; debug is the unoptimized build</small></span><select id="vm-swiftui"><option value="release">Release (optimized)</option><option value="debug">Debug</option></select></label>
+                <label class="cp-field" for="vm-args"><span>Launch arguments<small>Passed to the app after its path (CommandLine.arguments), e.g. --favorites 2,5 or -AppleLanguages "(pt-BR)"</small></span><input id="vm-args" type="text" autocomplete="off" spellcheck="false" placeholder="none"></label>
+                <label class="cp-check" for="vm-tcache"><input id="vm-tcache" type="checkbox" role="switch" checked><span>Persistent translation cache<small>Translated code is kept in this browser (Cache API) and reused by the next run of the same app: warm starts are faster</small></span></label>
+                <div class="cp-item"><button id="clear-caches" class="cp-button" type="button" title="Deletes the downloaded system image and the translation cache from this browser">Clear caches</button><span id="cache-status" class="cp-note" role="status" aria-live="polite"></span></div>
+                <p id="engine-report" class="cp-note" role="status">Which tier ran, how the stop works and what the browser committed are reported here after Run.</p>
+                <div id="dev-engine-box" class="cp-item cp-stack" hidden>
+                  <label for="dev-module">Module (.wasm)</label><input id="dev-module" type="text" spellcheck="false" autocomplete="off" aria-describedby="dev-module-note">
+                  <label for="dev-sample">Gallery sample (<code>--sample N</code>)</label><input id="dev-sample" type="number" min="0" max="40" step="1" value="0">
+                  <label class="cp-field" for="dev-module-file"><span>Or a .wasm from this computer</span><input id="dev-module-file" type="file" accept=".wasm"></label>
+                  <p id="dev-module-note" class="cp-note ov-warning">Development only: this engine runs a SwiftUI program compiled from source by the existing source route. It is <b>not</b> the app you dropped: the dropped bundle is not executed by it.</p>
+                </div>
+                <fieldset class="cp-core" id="vm-core" data-keywords="memory address space">
+                  <legend>Memory <em id="vm-core-hint" class="vm-memory-hint" role="status" hidden>reopen the app to apply</em></legend>
+                  <label class="cp-field cp-core-mode" for="vm-memory"><span>Address space<small>how much memory the emulated 64-bit address space may back</small></span><select id="vm-memory"><option value="0">Dynamic (default)</option><option value="512">512 MiB</option><option value="1024">1 GiB</option><option value="2048">2 GiB</option><option value="4096">4 GiB</option></select></label>
+                </fieldset>
+              </section>
+              <section class="cp-sub" id="cp-sub-rendering" aria-labelledby="cp-sub-rendering-title"><h4 class="cp-subtitle" id="cp-sub-rendering-title">Rendering</h4>
+                <p class="cp-note">The engine returns a list of paint operations per frame; the page paints them on a 2D canvas on the CPU. There is no GPU path, so there is nothing to choose: the trace says which path ran.</p>
+              </section>
+              <section class="cp-sub" id="cp-sub-errors" aria-labelledby="cp-sub-errors-title"><h4 class="cp-subtitle" id="cp-sub-errors-title">Errors and limits</h4>
+                <label class="cp-field" for="tolerate-missing"><span>Tolerant mode<small>An unresolved symbol is bound to a stub that reports it, instead of stopping the app. Every stub is listed in the diagnostics</small></span><select id="tolerate-missing"><option value="off">Off (strict)</option><option value="report">Report and continue</option></select></label>
+                <label class="cp-check" for="strict-crash"><input id="strict-crash" type="checkbox" role="switch"><span>Strict crash mode<small>A fatal signal in any thread ends the app (as on iOS). Off, it is recorded in the diagnostics and only that thread stops</small></span></label>
+                <label class="cp-field" for="vm-event-time"><span>Maximum time per event<small>How long the engine runs one event before ending it with the report; applies immediately</small></span><select id="vm-event-time"><option value="25">25 s (default)</option><option value="60">60 s</option><option value="120">2 min</option><option value="300">5 min</option></select></label>
+              </section>
+              <div class="cp-reset" id="cp-reset">
+                <p id="device-status" class="cp-note" role="status" aria-live="polite">Changes reach the app as on iOS: the trait collection and scene size change and the views are laid out again.</p>
+                <div class="cp-item" data-keywords="reset"><button id="device-reset" class="cp-button" type="button">Restore defaults</button></div>
+              </div>
+            </div></details>
+            <details class="cp-group" id="cp-sec-debug" data-section="debug">
+              <summary><h3 id="cp-debug-title">Debugging</h3><span id="cp-sum-debug" class="cp-badge cp-sum" title="Developer options in effect"></span><span class="trace-chevron" aria-hidden="true">⌄</span></summary><div class="cp-body">
+              <section class="cp-sub" id="cp-sub-devopts" aria-labelledby="cp-sub-devopts-title"><h4 class="cp-subtitle" id="cp-sub-devopts-title">Developer options</h4>
+                <div class="cp-item" data-keywords="fps profile frames jank performance"><label for="dev-frame-graph" title="Shows the frames per second and the time of each frame on the screen">Show frame rate</label><input id="dev-frame-graph" type="checkbox" role="switch"></div>
+                <div class="cp-item" data-keywords="safe area insets overlay"><label for="dev-safe-area" title="Draws the safe area insets of the device over the screen">Show safe area</label><input id="dev-safe-area" type="checkbox" role="switch"></div>
+                <p class="cp-note">Breakpoints, symbol changes and view-bounds overlays arrive with the binary engine; none of them exists yet.</p>
+              </section>
+            </div></details>
+            <details class="cp-group" id="cp-sec-ext" data-section="ext">
+              <summary><h3 id="cp-ext-title">Extensions</h3><span id="cp-sum-ext" class="cp-badge cp-sum" title="Plugins running and the agent bridge (MCP)"></span><span class="trace-chevron" aria-hidden="true">⌄</span></summary><div class="cp-body">
+              <section class="cp-sub" id="cp-sub-plugins" aria-labelledby="cp-plugins-title" data-keywords="plugins scripts javascript"><h4 class="cp-subtitle" id="cp-plugins-title">Plugins<span id="pl-summary" class="cp-badge">0 running</span></h4>
+                <p class="cp-note">Plugins (your own JavaScript snippets that observe the screen, the log and the network) are not built for the iOS lab yet.</p>
+              </section>
+              <section class="cp-sub" id="cp-sub-mcp" aria-labelledby="cp-mcp-title" data-keywords="mcp agent bridge"><h4 class="cp-subtitle" id="cp-mcp-title">MCP<span id="mcp-summary" class="cp-badge">off</span></h4>
+                <p class="cp-note">The agent bridge is not built for the iOS lab yet.</p>
+              </section>
+            </div></details>
+          </details>
+        </section>
+      </aside>
+      <section class="preview" aria-label="Running app">
+        <div class="preview-bar"><div class="preview-title"><span id="preview-name">App preview</span></div><button id="run-button" class="back-button dm-button" type="button" title="Runs the app on the selected engine" disabled><span class="dm-glyph" aria-hidden="true">▶</span><span class="dm-label">Run</span></button><button id="stop-button" class="back-button dm-button" type="button" title="Stops the app" disabled><span class="dm-glyph" aria-hidden="true">■</span><span class="dm-label">Stop</span></button><button id="device-photo" class="back-button dm-button" type="button" title="Take a photo of the screen (saved as a PNG)"><span class="dm-glyph" aria-hidden="true">◉</span><span class="dm-label">Photo</span></button><button id="device-record" class="back-button dm-button dm-record" type="button" aria-pressed="false" title="Record the screen (saved as a WebM video)"><span class="dm-dot" aria-hidden="true"></span><span class="dm-label">Record</span></button><button id="fullscreen-button" class="back-button fullscreen-button" type="button" aria-pressed="false" title="Show the device full screen (Esc exits)">Full screen</button></div>
+        <div class="preview-stage" id="preview-stage">
+          <button id="fullscreen-close" class="fullscreen-close" type="button" hidden title="Exit full screen (Esc)" aria-label="Exit full screen">✕</button>
+          <aside id="ios-ref" class="ios-ref" hidden aria-label="iOS reference"><img id="ios-ref-img" alt="iOS Simulator reference screenshot" width="120"><p>iOS reference<br><small>Apple's SwiftUI in the iOS Simulator</small></p></aside>
+          <div id="boot-overlay" class="boot-overlay" hidden role="status" aria-live="polite"><div class="boot-screen"><p id="boot-caption" class="ios-boot-caption">Starting…</p></div></div>
+          <div id="ios-device" class="ios-device" hidden>
+            <div id="ios-screen" class="ios-screen">
+              <div id="ios-content" class="ios-content"><canvas id="ios-canvas" class="ios-canvas" aria-label="The app's screen"></canvas></div>
+              <div id="ios-home" class="ios-home"><p id="ios-home-text">Drop an .ipa here to open it</p><pre id="ios-stop" class="ios-stop" role="alert" hidden></pre></div>
+              <div id="ios-safe-overlay" class="ios-safe-overlay" aria-hidden="true" hidden></div>
+              <div id="ios-fps" class="ios-fps" aria-hidden="true" hidden></div>
+              <canvas id="ios-statusbar" class="ios-statusbar" aria-hidden="true" title="The status bar: system chrome drawn by the page from measured geometry"></canvas>
+              <div class="system-bars ios-bars" aria-hidden="true">
+                <div id="sysbar-status" class="ios-status"><span class="ios-island"></span></div>
+                <div id="sysbar-nav" class="ios-home-indicator"><span class="ios-home-bar"></span></div>
+              </div>
+            </div>
+          </div>
+          <div id="error-panel" class="error-panel" role="alert" hidden><span class="error-icon">!</span><h2 id="error-title">Could not run</h2><p id="error-message"></p><details id="error-diagnostics" hidden><summary>Technical details of the run</summary><pre id="error-detail" hidden></pre></details><button id="error-close" type="button" title="Closes this window">Close</button></div>
+        </div>
+        <div class="status-bar"><span class="status-message"><i id="status-dot"></i><span id="status-text" role="status" aria-live="polite">Waiting for an app</span></span><button id="app-info" class="app-info" type="button" aria-describedby="app-info-detail" aria-expanded="false" hidden><span class="app-info-text"></span></button><div id="app-info-detail" class="memory-detail app-info-detail" role="tooltip" hidden></div><span id="screen-size" class="status-size">402 × 874 pt · @3x</span></div>
+      </section>
+    </div>
+  </main>
+  <div id="tool-dock" class="tool-dock" role="region" aria-label="Tools">
+    <div class="tool-dock-panel" hidden>
+      <div class="tool-dock-handle" role="separator" aria-orientation="horizontal" aria-label="Tools panel height (arrow keys to adjust)" aria-valuemin="140" tabindex="0"></div>
+      <button class="tool-dock-hide" type="button" aria-label="Hide the panel" title="Hide (Esc)">▾</button>
+      <div class="tool-dock-slot">
+        <details id="trace" class="trace"><summary><span>Execution log</span><span id="trace-count">0 events</span><span class="trace-actions"><button id="trace-copy" type="button" title="Copies the log">Copy</button><button id="trace-clear" type="button" title="Clears the log">Clear</button></span><span class="trace-chevron">⌄</span></summary><pre id="trace-output">The log of the lab (what it read from the app, what the engine reported) appears here.</pre></details>
+        <details id="logcat" class="trace logcat"><summary><span>Console</span><span class="logcat-count">0 lines</span><span class="trace-chevron">⌄</span></summary>
+          <div class="logcat-bar"><input class="logcat-filter" type="search" placeholder="Filter by subsystem or text" aria-label="Filter the console by subsystem or text"><select class="logcat-level" aria-label="Minimum level"><option value="V">All output</option><option value="D">Debug</option><option value="I">Info</option><option value="N">Default</option><option value="E">Error</option><option value="A">Fault</option></select><label class="logcat-auto"><input class="logcat-autoscroll" type="checkbox" checked> Scroll</label><button class="logcat-clear" type="button">Clear</button><button class="logcat-save" type="button">Save</button></div>
+          <div class="logcat-lines" role="log" aria-live="off"></div></details>
+        <details id="netlog" class="trace logcat netlog"><summary><span>Network</span><span class="netlog-count">0 requests</span><span class="trace-chevron">⌄</span></summary>
+          <div class="logcat-bar"><input class="netlog-filter" type="search" placeholder="Filter by host, path or method" aria-label="Filter requests by host, path or method"><select class="netlog-category" aria-label="Filter by result"><option value="all">All</option><option value="ok">2xx</option><option value="redirect">3xx</option><option value="fail">4xx / 5xx</option><option value="error">Errors</option></select><button class="netlog-clear" type="button">Clear</button></div>
+          <div class="netlog-rows" role="log" aria-live="off"></div></details>
+        <details id="diagnostics" class="trace logcat diagnostics"><summary><span>Diagnostics</span><span class="dg-count">no app</span><span class="trace-actions"><button id="dg-copy" type="button" title="Copies the diagnostics summary">Copy</button></span><span class="trace-chevron">⌄</span></summary>
+          <pre id="dg-output" class="dg-output">The summary (what the app needs that the engine lacks, by name) appears here once an app is open.</pre></details>
+        <details id="container" class="trace logcat container-panel"><summary><span>Container</span><span class="ct-count">no app</span><span class="trace-chevron">⌄</span></summary>
+          <div class="ct-body"><p class="cp-note">The app's sandbox: Documents, Library, tmp and UserDefaults. The engine reports what the app wrote; nothing is here before the app runs.</p><div id="ct-tree" class="ct-tree"></div></div></details>
+        <details id="scenario-catalog" class="scenario-catalog">
+          <summary><h2>Examples</h2><span id="catalog-count" class="catalog-count"></span><span class="catalog-toggle trace-chevron" aria-hidden="true">⌄</span></summary>
+          <div class="catalog-body">
+            <p class="catalog-intro">Synthetic test apps built for this lab (never a third-party app). Open reads the bundle and fills the App summary; Run starts it on the engine selected in Controls. An example that is not built yet is listed disabled.</p>
+            <div class="catalog-head" aria-hidden="true"><span>Example</span><span>File</span><span>State</span><span></span></div>
+            <div id="scenario-list" class="scenario-list" aria-live="polite"><p class="catalog-loading">Loading examples…</p></div>
+          </div>
+        </details>
+        <details id="compose-inspector" class="trace logcat compose-inspector"><summary><span>Layout</span><span class="ci-count">closed</span><span class="trace-chevron">⌄</span></summary>
+          <div class="ci-body" aria-live="polite"><p class="cp-note">The view hierarchy of the screen. The engines that exist today return a paint list, not a view tree, so there is nothing to show: it needs the UIKit/SwiftUI runtime of the binary engine.</p></div></details>
+        <details id="code-browser" class="trace logcat code-browser"><summary><span>Code</span><span class="cb-count">no app</span><span class="trace-chevron">⌄</span></summary>
+          <div class="logcat-bar"><button class="cb-tab" data-tab="images" type="button" aria-pressed="true">Images</button><button class="cb-tab" data-tab="symbols" type="button" aria-pressed="false">Symbols</button><input class="cb-filter" type="search" placeholder="Filter by name" aria-label="Filter by name"><select class="cb-symkind" aria-label="Which symbols" hidden><option value="undefined">Undefined (imports)</option><option value="defined">Defined</option><option value="all">All</option></select></div>
+          <div class="cb-body"></div></details>
+      </div>
+    </div>
+    <div class="tool-dock-bar" role="toolbar" aria-label="Diagnostic tools"></div>
+  </div>
+  <script type="module" src="./app.mjs"></script>
+</body>
+</html>

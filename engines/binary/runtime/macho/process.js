@@ -1,0 +1,163 @@
+// One emulated arm64 Darwin user process: the address space (engine/memory.js), the interpreter (engine/cpu.js) with its translation tier, native threads
+// (engine/threads.js), lab functions ("host entries") reached through real code stubs, the heap, and the dynamic loader (macho/dyld.js).
+// Layout: the window starts 1 MiB below 0x100000000 (so everything below 4 GiB, __PAGEZERO, faults as on a device), images and regions are placed upward from
+// 0x100000000 (the main executable lands at its preferred address), the per-thread TSD block (what TPIDRRO_EL0 points at) sits above each thread's stack.
+// No process.* (Node) here: the module runs in a browser Worker too.
+import { APKError } from '../engine/apk-error.js';
+import { Arm64Cpu, HOST_BASE, BLOCKED } from '../engine/cpu.js';
+import { Arm64Memory } from '../engine/memory.js';
+import { NativeThreads } from '../engine/threads.js';
+
+export const WINDOW_BASE = 0x100000000 - 0x100000;
+export const IMAGE_BASE = 0x100000000;
+export const PAGE = 0x4000;   // arm64 iOS pages are 16 KiB
+const HOST_STUBS = 65536, STUB_BYTES = 32;
+const HEAP_LARGE = 256 * 1024, HEAP_USED = 0x4d42414c, HEAP_FREE = 0x4642414c;   // 'LABM' / 'LABF' marks in a block's header
+export const TSD_SLOTS = 768, TSD_BYTES = TSD_SLOTS * 8;
+export const ADDRESS_LIMIT = 0xFC0000000;   // objc4's isa masks keep 36 address bits: every guest address stays below 63 GiB (asserted)
+export const UNRESOLVED_BASE = HOST_BASE + 16 * 0x40000000;   // unresolved imports: addresses with no memory, so a call or a data access stops by name
+
+export class MachProcess {
+  constructor({ translate = true, log = () => {}, maxSteps = 5e10, stdout = () => {}, stderr = () => {}, now = () => performance.now(), wallMs = () => Date.now() } = {}) {
+    this.memory = new Arm64Memory(64 * 1024 * 1024, { base: WINDOW_BASE, translate });
+    // lab functions the translated code may call directly (engine/translate.js emitHostCall): they never call back into guest code, jump, end a thread or exit
+    this.fastHost = new Set(['malloc', 'calloc', 'realloc', 'reallocf', 'free', 'malloc_size', 'malloc_usable_size', 'malloc_good_size', 'posix_memalign', 'aligned_alloc', 'malloc_zone_malloc', 'malloc_zone_calloc', 'malloc_zone_free', 'malloc_zone_realloc', 'malloc_type_malloc', 'malloc_type_calloc', 'malloc_type_free', 'malloc_type_realloc',
+      'memcpy', 'memmove', '__memcpy_chk', '__memmove_chk', 'memset', '__memset_chk', 'bzero', '__bzero', 'memcmp', 'bcmp', 'memchr', 'strlen', 'strnlen', 'strcmp', 'strncmp', 'strchr', 'strrchr', 'strcpy', 'strncpy', 'strlcpy', 'strdup',
+      'pthread_getspecific', 'pthread_setspecific', 'pthread_self', 'os_unfair_lock_lock', 'os_unfair_lock_unlock', 'os_unfair_lock_lock_with_options', 'os_unfair_lock_trylock', 'pthread_mutex_lock', 'pthread_mutex_unlock', 'pthread_mutex_trylock',
+      'os_unfair_recursive_lock_lock_with_options', 'os_unfair_recursive_lock_unlock', 'os_unfair_recursive_lock_tryunlock4objc', 'mach_absolute_time', '__error', 'arc4random', 'arc4random_buf', 'clock_gettime', 'clock_gettime_nsec_np', 'mach_continuous_time', 'tlv_get_addr', 'pthread_main_np']);
+    this.fastIndex = [];
+    this.memory.hostFast = { hostBase: HOST_BASE, stubsBase: 0, BLOCKED, safe: index => this.fastIndex[index] === true, dispatch: (cpu, index) => this.dispatchHost(cpu, index) };
+    this.cpu = new Arm64Cpu(this.memory, { host: (cpu, index) => this.dispatchHost(cpu, index), maxSteps });
+    this.translate = translate; this.log = log; this.stdout = stdout; this.stderr = stderr; this.now = now; this.wallMs = wallMs;
+    this.cpu.describe = address => this.describe(address);
+    this.memory.cpu = this.cpu; this.memory.activeCpu = () => this.activeCpu;
+    this.memory.recentCalls = () => { const out = []; for (let i = 1; i <= 8; i++) { const index = this.recentHost[(this.recentAt - i) & 7]; if (index !== null && index !== undefined) out.push(index === 'svc' ? 'svc' : this.hostNames[index]); } return out.reverse(); };
+    this.memory.explainAddress = address => this.explainAddress(address);
+    this.hostFns = []; this.hostIndex = new Map(); this.hostNames = []; this.recentHost = new Array(8).fill(null); this.recentAt = 0;
+    this.unresolved = []; this.unresolvedIndex = new Map();
+    this.regions = []; this.nextMap = IMAGE_BASE + 0x10000000;   // regions from 256 MiB above the executable's preferred address
+    this.hostLibrary = { __wallMs: wallMs };
+    this.pid = 501; this.activeCpu = this.cpu;
+    this.tolerated = [];   // tolerant stubs that ran: listed in the report (libsystem/tolerant.js)
+    this.refused = [];   // calls refused by name at the call (libsystem/tolerant.js): listed in the report
+    // the main thread: 8 MiB stack, its TSD block above
+    const stackSize = 8 * 1024 * 1024, stack = this.mapRegion(stackSize + 0x10000, 0x10000, 'stack (main thread)');
+    this.mainStack = { base: stack, size: stackSize };
+    this.cpu.sp = stack + stackSize; this.tp = stack + stackSize + 0x100; this.errnoAddressMain = this.tp - 0xf0;
+    this.initThreadTls(this.tp); this.cpu.tpidr = BigInt(this.tp); this.cpu.tpidrro = BigInt(this.tp);
+    this.threads = new NativeThreads(this, { log, now });
+    const main = this.threads.threads.get(this.pid); this.memory.writePtr(this.tp, this.threads.selfOf(main));   // tsd[0]: pthread_self
+  }
+  get errnoAddress() { return this.threads?.current.errno ?? this.errnoAddressMain; }
+  /** A thread's TSD block at `tp` (engine/threads.js calls it for every new thread): zeroed; slot 0 (pthread_self) is written once the pthread_t exists. */
+  initThreadTls(tp) { this.memory.fill(tp - 0x100, 0, 0x100 + TSD_BYTES); }
+  // ---- address space
+  mapRegion(size, align = PAGE, name = '', prot = 3) {
+    const at = Math.ceil(this.nextMap / align) * align, end = at + Math.ceil(size / PAGE) * PAGE;
+    if (end > ADDRESS_LIMIT) throw new APKError(`the process address space is full: a ${size}-byte mapping would end at 0x${end.toString(16)}, above 0x${ADDRESS_LIMIT.toString(16)} (the 36-bit range objc4's isa masks allow)`, { kind: 'macho-out-of-memory' });
+    this.memory.ensure(end + 0x10000); this.nextMap = end;
+    this.regions.push({ start: at, end, name, prot });
+    return at;
+  }
+  /** Reserve [address, address+size) exactly (an image at its preferred address); false when it is not free. */
+  mapFixed(address, size, name, prot = 3) {
+    const end = address + Math.ceil(size / PAGE) * PAGE;
+    if (address < IMAGE_BASE || end > ADDRESS_LIMIT || this.regions.some(r => r.start < end && r.end > address)) return false;
+    this.memory.ensure(end + 0x10000); if (end > this.nextMap) this.nextMap = end; this.regions.push({ start: address, end, name, prot }); return true;
+  }
+  regionAt(address) { return this.regions.find(r => address >= r.start && address < r.end) ?? null; }
+  // ---- heap: 16-byte size classes carved from 1 MiB arenas, large blocks in their own regions; 16-byte alignment as Darwin's malloc. Each block has a 16-byte
+  // header below it in guest memory (its size and an allocated/free mark), so malloc, free and malloc_size touch no JavaScript map.
+  malloc(size, align = 16) {
+    size = Math.max(16, Math.ceil(Number(size) / 16) * 16); const heap = this.heap ??= { classes: [], large: new Map(), arena: 0, arenaEnd: 0, live: 0, peak: 0 }, mem = this.memory;
+    let block;
+    if (align <= 16) block = size < HEAP_LARGE ? heap.classes[size >> 4]?.pop() : heap.large.get(size)?.pop();
+    if (block === undefined) {
+      if (size >= HEAP_LARGE || align > 16) { const region = this.mapRegion(size + align + 32, Math.max(PAGE, align), 'malloc (large)'); block = Math.ceil((region + 16) / align) * align; }
+      else {
+        if (heap.arena + size + 16 > heap.arenaEnd) { heap.arena = this.mapRegion(1 << 20, PAGE, 'malloc (arena)'); heap.arenaEnd = heap.arena + (1 << 20); }
+        block = heap.arena + 16; heap.arena += size + 16;
+      }
+    }
+    mem.writeU32(block - 16, size % 4294967296); mem.writeU32(block - 12, Math.floor(size / 4294967296)); mem.writeU32(block - 8, HEAP_USED);
+    heap.live += size; if (heap.live > heap.peak) heap.peak = heap.live;
+    return block;
+  }
+  free(ptr) {
+    ptr = Number(ptr); if (!ptr) return; const heap = this.heap, mem = this.memory;
+    if (!heap || !mem.contains(ptr - 16, 16) || mem.readU32(ptr - 8) !== HEAP_USED) throw new APKError(`free() of 0x${ptr.toString(16)}, which malloc did not return (or freed twice), called from ${this.describe(Number(this.activeCpu.x[30]) - 4)}`, { kind: 'macho-heap' });
+    const size = mem.readU32(ptr - 16) + mem.readU32(ptr - 12) * 4294967296; mem.writeU32(ptr - 8, HEAP_FREE); heap.live -= size;
+    if (size < HEAP_LARGE) (heap.classes[size >> 4] ??= []).push(ptr); else (heap.large.get(size) ?? heap.large.set(size, []).get(size)).push(ptr);
+  }
+  usableSize(ptr) { ptr = Number(ptr); const mem = this.memory; if (!this.heap || !mem.contains(ptr - 16, 16) || mem.readU32(ptr - 8) !== HEAP_USED) return 0; return mem.readU32(ptr - 16) + mem.readU32(ptr - 12) * 4294967296; }
+  allocString(text) { const bytes = new TextEncoder().encode(text), ptr = this.malloc(bytes.length + 1); this.memory.copyIn(ptr, bytes); this.memory.setByte(ptr + bytes.length, 0); return ptr; }
+  readString(address) { return new TextDecoder().decode(this.memory.cString(Number(address)).slice()); }
+  // ---- host entries: a lab function's address is a 32-byte stub of real code, MOVZ/MOVK X16 (the address of the host entry); BR X16; NOPs
+  hostEntry(name, fn) {
+    if (this.hostIndex.has(name)) return this.hostStub(this.hostIndex.get(name));
+    const index = this.hostFns.length; this.hostFns.push(fn); this.hostIndex.set(name, index); this.hostNames.push(name); if (this.fastHost.has(name)) this.fastIndex[index] = true;
+    return this.hostStub(index);
+  }
+  hostStub(index) {
+    if (index >= HOST_STUBS) return HOST_BASE + 16 * index;
+    if (!this.stubs) { this.stubs = { base: this.mapRegion(STUB_BYTES * HOST_STUBS, PAGE, 'libSystem (lab functions)', 5), written: new Set() }; this.memory.hostFast.stubsBase = this.stubs.base; }
+    const at = this.stubs.base + STUB_BYTES * index, target = HOST_BASE + 16 * index, half = k => Math.floor(target / 2 ** (16 * k)) & 0xffff;
+    if (!this.stubs.written.has(index)) {
+      this.stubs.written.add(index);
+      [0xd2800010 | (half(0) << 5), 0xf2a00010 | (half(1) << 5), 0xf2c00010 | (half(2) << 5), 0xd61f0200, 0xd503201f, 0xd503201f, 0xd503201f, 0xd503201f].forEach((word, i) => this.memory.writeU32(at + 4 * i, word >>> 0));
+    }
+    return at;
+  }
+  stubIndex(address) { const s = this.stubs; if (!s || address < s.base || address >= s.base + STUB_BYTES * HOST_STUBS) return -1; const index = Math.floor((address - s.base) / STUB_BYTES); return s.written.has(index) ? index : -1; }
+  /** An import nobody provides: an address with no memory behind it. Calling it stops naming the symbol, the library and the caller; reading through it faults naming the same. */
+  unresolvedAddress(name, library, requester) {
+    const key = `${library}\0${name}`; let index = this.unresolvedIndex.get(key);
+    if (index === undefined) { index = this.unresolved.length; this.unresolved.push({ name, library, requesters: new Set() }); this.unresolvedIndex.set(key, index); }
+    this.unresolved[index].requesters.add(requester);
+    return UNRESOLVED_BASE + 16 * index;
+  }
+  dispatchHost(cpu, index) {
+    if (index >= (UNRESOLVED_BASE - HOST_BASE) / 16) {
+      const u = this.unresolved[index - (UNRESOLVED_BASE - HOST_BASE) / 16], caller = Number(cpu.x[30]) - 4;
+      throw new APKError(`unresolved symbol ${u.name} from ${u.library} called at ${this.describe(caller)}${cpu.lastIndirect !== undefined ? ` (through the branch at ${this.describe(cpu.lastIndirect)})` : ''}`, { kind: 'macho-unresolved', symbol: u.name, library: u.library, caller });
+    }
+    this.recentHost[this.recentAt++ & 7] = index;
+    const fn = this.hostFns[index]; if (!fn) throw new APKError(`native code branched to an unknown host entry ${index}`, { kind: 'macho-host' });
+    const x = cpu.x, a0 = x[0], a1 = x[1], a2 = x[2], a3 = x[3], a4 = x[4], a5 = x[5], a6 = x[6], a7 = x[7];
+    const result = fn(this, cpu);
+    if (result === BLOCKED) { x[0] = a0; x[1] = a1; x[2] = a2; x[3] = a3; x[4] = a4; x[5] = a5; x[6] = a6; x[7] = a7; return BLOCKED; }
+    if (result === undefined) return;
+    if (typeof result === 'object' && result !== null && 'double' in result) { cpu.setD(0, result.double); return; }
+    if (typeof result === 'object' && result !== null && 'float' in result) { cpu.setS(0, result.float); return; }
+    if (typeof result === 'object' && result !== null && 'pair' in result) { cpu.x[0] = BigInt.asUintN(64, BigInt(result.pair[0])); cpu.x[1] = BigInt.asUintN(64, BigInt(result.pair[1])); return; }
+    cpu.x[0] = BigInt.asUintN(64, BigInt(result));
+  }
+  call(address, args = [], options) { return this.activeCpu.call(address, args, options); }
+  /**
+   * The one host-side wait for embedder events (docs: NOTES-FOR-LAB-UI.md, NOTES-FOR-BRINGUP.md): blocks the calling guest thread until `ready()` holds or
+   * `deadline` (ms on process.now()) passes. A lab function returns its answer: true (ready: go on), false (the deadline passed) or BLOCKED (return BLOCKED: the
+   * call is made again when the thread runs; under launchSliced the main thread's wait returns to the embedder, which posts events and resumes the same guest
+   * stack). Under launch() (one synchronous call) only events already queued, or another guest thread, can satisfy it.
+   */
+  waitForEmbedder(cpu, ready, { what = 'an embedder event', deadline = Infinity } = {}) {
+    const r = this.threads.wait(cpu, ready, { what, deadline, wakeAt: () => deadline, external: true });
+    if (r === BLOCKED) this.threads.current.embedderWait = true;   // any guest thread: launchSliced hands the turn to the embedder when every thread waits (macho/launch.js)
+    return r;
+  }
+  futex(cpu, address, op, value, timeoutPtr = 0) { return this.threads.futex(cpu, address, op, value, timeoutPtr); }
+  // ---- naming addresses (fault reports)
+  describe(address) {
+    if (address >= UNRESOLVED_BASE) { const u = this.unresolved[(address - UNRESOLVED_BASE) / 16 | 0]; return u ? `unresolved ${u.name} (${u.library})` : `0x${address.toString(16)}`; }
+    if (address >= HOST_BASE) { const name = this.hostNames[Math.floor((address - HOST_BASE) / 16)]; return name ? `libSystem (lab) ${name}` : `0x${address.toString(16)}`; }
+    const stub = this.stubIndex(address); if (stub >= 0) return `libSystem (lab) ${this.hostNames[stub]}`;
+    const image = this.dyld?.imageAt(address);
+    if (image) { const sect = image.m.sections.find(x => address >= x.addr + image.slide && address < x.addr + image.slide + x.size); if (sect && /stubs$/.test(sect.name)) return `${image.shortName}+0x${(address - image.base).toString(16)} (a stub in ${sect.segname},${sect.name})`;
+      const sym = this.dyld.symbolAt(image, address); return `${image.shortName}+0x${(address - image.base).toString(16)}${sym ? ` (${sym.name}+0x${(address - sym.address).toString(16)})` : ''}`; }
+    return `0x${address.toString(16)}`;
+  }
+  explainAddress(address) {
+    if (address >= UNRESOLVED_BASE) { const u = this.unresolved[Math.floor((address - UNRESOLVED_BASE) / 16)]; if (u) return `the address is the unresolved symbol ${u.name} from ${u.library} (a data import nobody provides)`; }
+    if (address < IMAGE_BASE && address >= 0) return 'the address is in __PAGEZERO (below 4 GiB): a NULL or truncated pointer';
+    return null;
+  }
+}

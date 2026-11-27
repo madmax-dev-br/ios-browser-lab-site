@@ -1,0 +1,70 @@
+// The SwiftUI host bridge in the Worker: the bring-up front's host functions (runtime/host/swiftui-host.mjs: swiftui_host_surface, next_event, present, measure_text, font_metrics,
+// image_info, color_info, text input, key-value store) wired to the page. A guest that presents a frame makes the Worker send the page a `frame` event; the page's pointer, wheel,
+// environment, safe-area and text-input events go into the queue the guest polls with swiftui_host_next_event; text metrics are the page's real canvas metrics (OffscreenCanvas in the Worker;
+// the deterministic estimate when the Worker has none, said in the report); the app's Assets.car answers image_info / color_info (runtime/host/assets-car.mjs), the decoded bitmaps go to the page
+// as `imagebitmap` events before the frame that names them.
+// Waiting for input needs no SharedArrayBuffer: with an empty queue `events` answers `{ kind: 'wait', ms }`, the guest's main thread idles on a timer (a resumable work item), the sliced launcher
+// returns to the Worker's message loop, and the page's messages fill the queue meanwhile. The frame timer the graph asks for (`nextUpdate` seconds) is a `frame` event once it is due.
+import { swiftuiHost } from './runtime/host/swiftui-host.mjs';
+import { createHostServices } from './runtime/host/host-services.mjs';
+import { createCarAssets } from './runtime/host/assets-car.mjs';
+import { installLibSystemAdditions } from './runtime/host/libsystem-additions.mjs';
+import { installFoundationHost } from './runtime/host/foundation-host.mjs';
+
+const IDLE_WAIT_MS = 16;
+
+/**
+ * options: surface { width, height, scale, scheme, safe:[top,leading,bottom,trailing] }, textMetrics, send(event, data, transfer?), trace(line), languages, carBytes (the app's Assets.car or null),
+ * onPhase(name, process), steps(process). Returns { hle (an extraHle entry), push(event), close(), stats }.
+ */
+export function createBridge({ surface, textMetrics, send, trace, languages = ['en'], carBytes = null, storage: storage0 = undefined, onPhase = () => {}, steps = () => 0 }) {
+  const queue = [], stats = { frames: 0, events: { pointer: 0, wheel: 0, environment: 0, safeArea: 0, frame: 0, textInput: 0, wait: 0 }, surfaceAsked: false, measureCalls: 0, lastFrameBytes: 0, firstFrameMs: null, kvGets: 0, kvSets: 0, kvRemoves: 0, images: 0, assets: carBytes ? 'Assets.car' : 'none' };
+  // the host key-value store (@AppStorage): counted, so the report says whether the app used it
+  const storage = storage0 && { getItem: (k) => { stats.kvGets++; return storage0.getItem(k); }, setItem: (k, v) => { stats.kvSets++; return storage0.setItem(k, v); }, removeItem: (k) => { stats.kvRemoves++; return storage0.removeItem(k); }, entries: () => storage0.entries() };
+  let closed = false, deadline, t0 = performance.now(), process = null, wake = null;
+  const push = (event) => { if (!closed) { queue.push(event); stats.events[event.kind] = (stats.events[event.kind] ?? 0) + 1; } };
+  let images = null; const sentBitmaps = new Set();
+  if (carBytes) {
+    const car = createCarAssets(carBytes, { report: (m) => trace(`assets: ${m}`) });
+    images = {
+      image(name, scale, dark) { const r = car.image(name, scale, dark); if (r && !sentBitmaps.has(r[0])) { sentBitmaps.add(r[0]); const bm = car.bitmap(r[0]); if (bm) { stats.images++; send('imagebitmap', { id: r[0], width: bm.width, height: bm.height, rgba: bm.rgba }, [bm.rgba.buffer]); } } return r; },
+      color: (name, dark) => car.color(name, dark),
+    };
+  }
+  const hle = {
+    name: '/lab/swiftui-host',
+    create(p, ctx, libSystem) {
+      process = p;
+      // what abi/host/roots.mjs hostAdditions() installs before the bridge: libSystem functions the open CoreFoundation / SwiftUI call (where libSystem lacks them), the foundation front's
+      installLibSystemAdditions(libSystem, ctx, p); installFoundationHost(libSystem, ctx, p);
+      // host services: key-value store for @AppStorage (the Worker keeps it per bundle id, see container-store.mjs), open URL (listed, never followed), text input (the page owns the DOM input), the app's language
+      const services = createHostServices({
+        storage, languages, onOpenURL: (url) => { trace(`the app asked to open ${url} (listed, not opened)`); return true; },
+        textInput: { focus: (id, rect, options, text) => send('textinput', { op: 'focus', id, rect, options, text }), blur: (id) => send('textinput', { op: 'blur', id }) },
+      });
+      return swiftuiHost(p, ctx, libSystem, {
+        surface, textMetrics, services, images,
+        events: ({ nextUpdate } = {}) => {
+          const e = queue.shift(); if (e) { deadline = undefined; return e; }
+          if (closed) return { kind: 'quit' };
+          const now = performance.now();
+          if (nextUpdate >= 0) { deadline ??= now + nextUpdate * 1000; if (now >= deadline) { deadline = undefined; stats.events.frame++; return { kind: 'frame', timeMs: now - t0 }; } }
+          stats.events.wait++;
+          return { kind: 'wait', ms: Math.max(1, Math.min(IDLE_WAIT_MS, nextUpdate >= 0 && deadline !== undefined ? deadline - now : IDLE_WAIT_MS)) };
+        },
+        onFrame: (json, timeMs) => {
+          let frame; try { frame = JSON.parse(json); } catch (error) { throw new Error(`swiftui_host_present: the op stream is not JSON (${error.message}): ${json.slice(0, 80)}`); }
+          if (Array.isArray(frame)) frame = { commands: frame };
+          if (!stats.frames) { stats.firstFrameMs = performance.now() - t0; stats.firstFrameSteps = steps(p); onPhase('first frame', p); }
+          stats.frames++; stats.lastFrameBytes = json.length;
+          send('frame', { unsupported: [], nextUpdate: null, ...frame, width: surface.width, height: surface.height, frameNumber: stats.frames, renderMs: 0, timeMs });
+          return false;
+        },
+        trace: (name) => { if (name === 'surface' && !stats.surfaceAsked) { stats.surfaceAsked = true; stats.surfaceMs = performance.now() - t0; stats.surfaceSteps = steps(process); onPhase('App.main', process); } if (name === 'measure_text') stats.measureCalls++; },
+      });
+    },
+  };
+  // the first thing the guest gets is a frame event at t = 0 (it renders on `frame`)
+  push({ kind: 'frame', timeMs: 0 });
+  return { hle, push, close() { closed = true; wake?.(); }, stats, timeMs: () => (process ? process.now() : performance.now()) - t0, setWake(fn) { wake = fn; } };
+}

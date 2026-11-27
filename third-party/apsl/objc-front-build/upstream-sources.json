@@ -1,0 +1,86 @@
+{
+  "comment": "Open sources cloned by fetch-sources.sh into .work/src/<name> at a pinned commit (shallow; sparse where listed); patches/<name>/*.patch are applied in name order. Compiled: objc4 (libobjc.A, libobjc-trampolines, libswiftObjectiveC), libclosure (libsystem_blocks), llvm-project (libunwind, libc++abi). dyld, libpthread, libplatform, Libc, xnu, libmalloc only provide private headers (stage-headers.sh lists each one taken).",
+  "sources": [
+    {
+      "name": "objc4",
+      "url": "https://github.com/apple-oss-distributions/objc4",
+      "tag": "objc4-951.7",
+      "sha": "ebfe77e64331034c867285a95d3ac205203291d5",
+      "license": "APSL-2.0"
+    },
+    {
+      "name": "libclosure",
+      "url": "https://github.com/apple-oss-distributions/libclosure",
+      "tag": "libclosure-96",
+      "sha": "3668b0837f47be3cc1c404fb5e360f4ff178ca13",
+      "license": "APSL-2.0"
+    },
+    {
+      "name": "dyld",
+      "url": "https://github.com/apple-oss-distributions/dyld",
+      "tag": "dyld-1378",
+      "sha": "fd8d0c4d52320ebf64db34f3cb280310d905c5ae",
+      "license": "APSL-2.0"
+    },
+    {
+      "name": "libpthread",
+      "url": "https://github.com/apple-oss-distributions/libpthread",
+      "tag": "libpthread-539.100.4",
+      "sha": "1f4f5265b319111142f1bf3a27d4484ef5a98314",
+      "license": "APSL-2.0"
+    },
+    {
+      "name": "libplatform",
+      "url": "https://github.com/apple-oss-distributions/libplatform",
+      "tag": "libplatform-375.120.2",
+      "sha": "b7ed7cf5cf7dd12b98672435db2225a860f199d8",
+      "license": "APSL-2.0"
+    },
+    {
+      "name": "Libc",
+      "url": "https://github.com/apple-oss-distributions/Libc",
+      "tag": "Libc-1752.120.2",
+      "sha": "4e34d0559e3a1b081afeb8604d9e204a1f31321d",
+      "license": "APSL-2.0"
+    },
+    {
+      "name": "xnu",
+      "url": "https://github.com/apple-oss-distributions/xnu",
+      "tag": "xnu-12377.121.6",
+      "sha": "ac9718fb1af618d5ce8678d0dc6e8a58f252216f",
+      "license": "APSL-2.0",
+      "sparse": [
+        "bsd/sys",
+        "osfmk/kern",
+        "osfmk/mach",
+        "osfmk/machine",
+        "osfmk/arm",
+        "osfmk/i386",
+        "libkern/os",
+        "libsyscall/os"
+      ],
+      "comment": "sparse, partial clone: only the user-space headers stage-headers.sh takes"
+    },
+    {
+      "name": "libmalloc",
+      "url": "https://github.com/apple-oss-distributions/libmalloc",
+      "tag": "libmalloc-812.100.31",
+      "sha": "c49dafa25f1efe8607701ae6014a663ad2ee437f",
+      "license": "APSL-2.0"
+    },
+    {
+      "name": "llvm-project",
+      "url": "https://github.com/llvm/llvm-project",
+      "tag": "llvmorg-19.1.7",
+      "sha": "cd708029e0b2869e80abe31ddb175f7c35361f90",
+      "sparse": [
+        "libcxxabi",
+        "libunwind",
+        "libcxx/include",
+        "libcxx/src/include"
+      ],
+      "license": "Apache-2.0 WITH LLVM-exception",
+      "comment": "sparse, partial clone; only libunwind + libc++abi are built (build-cxxabi.sh), for @try/@catch"
+    }
+  ]
+}

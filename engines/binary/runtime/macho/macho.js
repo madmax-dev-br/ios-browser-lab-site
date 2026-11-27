@@ -1,0 +1,173 @@
+// Mach-O reader (arm64): fat/thin headers and the load commands the loader uses (<mach-o/loader.h>, <mach-o/fat.h>, <mach-o/fixup-chains.h>).
+// Pure data: no memory, no process. Everything not understood is recorded, never skipped silently.
+import { APKError } from '../engine/apk-error.js';
+
+export const MH_MAGIC_64 = 0xfeedfacf, FAT_MAGIC = 0xcafebabe, FAT_MAGIC_64 = 0xcafebabf;
+export const CPU_TYPE_ARM64 = 0x0100000c, CPU_SUBTYPE_ARM64E = 2;
+export const MH = { EXECUTE: 2, DYLIB: 6, BUNDLE: 8, TWOLEVEL: 0x80, PIE: 0x200000, HAS_TLV_DESCRIPTORS: 0x800000 };
+export const LC = {
+  SEGMENT_64: 0x19, SYMTAB: 0x2, DYSYMTAB: 0xb, LOAD_DYLIB: 0xc, ID_DYLIB: 0xd, LOAD_DYLINKER: 0xe, ID_DYLINKER: 0xf, UNIXTHREAD: 0x5,
+  LOAD_WEAK_DYLIB: 0x80000018, UUID: 0x1b, RPATH: 0x8000001c, CODE_SIGNATURE: 0x1d, SEGMENT_SPLIT_INFO: 0x1e, REEXPORT_DYLIB: 0x8000001f,
+  LAZY_LOAD_DYLIB: 0x20, ENCRYPTION_INFO: 0x21, DYLD_INFO: 0x22, DYLD_INFO_ONLY: 0x80000022, LOAD_UPWARD_DYLIB: 0x80000023, VERSION_MIN_MACOSX: 0x24,
+  VERSION_MIN_IPHONEOS: 0x25, FUNCTION_STARTS: 0x26, DYLD_ENVIRONMENT: 0x27, MAIN: 0x80000028, DATA_IN_CODE: 0x29, SOURCE_VERSION: 0x2a,
+  DYLIB_CODE_SIGN_DRS: 0x2b, ENCRYPTION_INFO_64: 0x2c, LINKER_OPTION: 0x2d, LINKER_OPTIMIZATION_HINT: 0x2e, BUILD_VERSION: 0x32,
+  DYLD_EXPORTS_TRIE: 0x80000033, DYLD_CHAINED_FIXUPS: 0x80000034, FILESET_ENTRY: 0x80000035, ATOM_INFO: 0x36,
+};
+const LC_NAME = Object.fromEntries(Object.entries(LC).map(([k, v]) => [v, 'LC_' + k]));
+export const PLATFORM = { 1: 'macOS', 2: 'iOS', 3: 'tvOS', 4: 'watchOS', 5: 'bridgeOS', 6: 'macCatalyst', 7: 'iOS Simulator', 8: 'tvOS Simulator', 9: 'watchOS Simulator', 10: 'DriverKit', 11: 'visionOS', 12: 'visionOS Simulator' };
+export const S = { ZEROFILL: 0x1, MOD_INIT_FUNC_POINTERS: 0x9, MOD_TERM_FUNC_POINTERS: 0xa, GB_ZEROFILL: 0xc, THREAD_LOCAL_REGULAR: 0x11, THREAD_LOCAL_ZEROFILL: 0x12, THREAD_LOCAL_VARIABLES: 0x13, THREAD_LOCAL_VARIABLE_POINTERS: 0x14, THREAD_LOCAL_INIT_FUNCTION_POINTERS: 0x15, INIT_FUNC_OFFSETS: 0x16 };
+export const VM_PROT = { READ: 1, WRITE: 2, EXECUTE: 4 };
+
+import { utf8 as utf8text } from '../engine/text.js';
+const utf8 = new TextEncoder();
+// Names are decoded without handing a view to TextDecoder: after fixups __LINKEDIT is read in place from the guest memory, a resizable buffer, and browsers'
+// TextDecoder rejects views of one (engine/text.js). ASCII (every symbol name in practice) is decoded by hand, which measured slightly faster than copying
+// (tools/decode-names-cost.mjs: 700,944 SwiftUI names, 108 ms against 128 ms); anything else goes through engine/text.js, which copies the view.
+export function decodeName(bytes, at, end) { let s = ''; for (let i = at; i < end; i++) { const b = bytes[i]; if (b >= 0x80) return utf8text.decode(bytes.subarray(at, end)); s += String.fromCharCode(b); } return s; }
+export function cstr(bytes, at, end = bytes.length) { let e = at; while (e < end && bytes[e] !== 0) e++; return decodeName(bytes, at, e); }
+const version = v => `${v >>> 16}.${(v >>> 8) & 0xff}.${v & 0xff}`;
+
+/** The arm64 slice of a fat file (or the thin file itself): { bytes, offset } or an error naming what the file holds. */
+export function selectArm64(bytes) {
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), magic = dv.getUint32(0, false);
+  if (magic === FAT_MAGIC || magic === FAT_MAGIC_64) {
+    const n = dv.getUint32(4, false), wide = magic === FAT_MAGIC_64, archs = [];
+    for (let i = 0; i < n; i++) {
+      const o = 8 + i * (wide ? 32 : 20), cputype = dv.getUint32(o, false), sub = dv.getUint32(o + 4, false) & 0x00ffffff;
+      const offset = wide ? Number(dv.getBigUint64(o + 8, false)) : dv.getUint32(o + 8, false), size = wide ? Number(dv.getBigUint64(o + 16, false)) : dv.getUint32(o + 12, false);
+      archs.push({ cputype, sub, offset, size });
+    }
+    const arm64 = archs.find(a => a.cputype === CPU_TYPE_ARM64 && a.sub !== CPU_SUBTYPE_ARM64E);
+    if (!arm64) {
+      const names = archs.map(a => a.cputype === CPU_TYPE_ARM64 ? (a.sub === CPU_SUBTYPE_ARM64E ? 'arm64e' : `arm64/${a.sub}`) : `cputype 0x${a.cputype.toString(16)}`);
+      throw new APKError(`Mach-O: the fat file has no plain arm64 slice (it has ${names.join(', ')}); arm64e (pointer authentication) slices are not run`, { kind: 'macho-arch' });
+    }
+    return { bytes: bytes.subarray(arm64.offset, arm64.offset + arm64.size), fatOffset: arm64.offset, slices: archs.length };
+  }
+  return { bytes, fatOffset: 0, slices: 1 };
+}
+
+/** Parses a thin arm64 Mach-O image. */
+export function parseMachO(fileBytes, path = '?') {
+  const { bytes, fatOffset } = selectArm64(fileBytes);
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const u32 = o => dv.getUint32(o, true), u64 = o => Number(dv.getBigUint64(o, true));
+  if (u32(0) !== MH_MAGIC_64) throw new APKError(`Mach-O: ${path} is not a 64-bit Mach-O (magic 0x${u32(0).toString(16)})`, { kind: 'macho-format' });
+  const cputype = u32(4), cpusubtype = u32(8) & 0x00ffffff;
+  if (cputype !== CPU_TYPE_ARM64) throw new APKError(`Mach-O: ${path} is for cputype 0x${cputype.toString(16)}, not arm64`, { kind: 'macho-arch' });
+  if (cpusubtype === CPU_SUBTYPE_ARM64E) throw new APKError(`Mach-O: ${path} is arm64e (pointer authentication); only arm64 is run`, { kind: 'macho-arch' });
+  const m = { path, bytes, fatOffset, filetype: u32(12), flags: u32(24), segments: [], sections: [], dylibs: [], rpaths: [], commands: [], unknownCommands: [] };
+  const ncmds = u32(16); let o = 32;
+  for (let i = 0; i < ncmds; i++) {
+    const cmd = u32(o), size = u32(o + 4);
+    m.commands.push(LC_NAME[cmd] ?? `0x${cmd.toString(16)}`);
+    switch (cmd) {
+      case LC.SEGMENT_64: {
+        const seg = { headerOffset: o, name: cstr(bytes, o + 8, o + 24), vmaddr: u64(o + 24), vmsize: u64(o + 32), fileoff: u64(o + 40), filesize: u64(o + 48), maxprot: u32(o + 56), initprot: u32(o + 60), flags: u32(o + 68), sections: [], index: m.segments.length };
+        const nsects = u32(o + 64);
+        for (let s = 0; s < nsects; s++) {
+          const so = o + 72 + s * 80;
+          const sect = { name: cstr(bytes, so, so + 16), segname: cstr(bytes, so + 16, so + 32), addr: u64(so + 32), size: u64(so + 40), offset: u32(so + 48), align: u32(so + 52), flags: u32(so + 64), reserved1: u32(so + 68), reserved2: u32(so + 72), segment: seg };
+          sect.type = sect.flags & 0xff; sect.headerOffset = so; seg.sections.push(sect); m.sections.push(sect);
+        }
+        m.segments.push(seg); break;
+      }
+      case LC.LOAD_DYLIB: case LC.LOAD_WEAK_DYLIB: case LC.REEXPORT_DYLIB: case LC.LAZY_LOAD_DYLIB: case LC.LOAD_UPWARD_DYLIB: {
+        const kind = { [LC.LOAD_DYLIB]: 'load', [LC.LOAD_WEAK_DYLIB]: 'weak', [LC.REEXPORT_DYLIB]: 'reexport', [LC.LAZY_LOAD_DYLIB]: 'lazy', [LC.LOAD_UPWARD_DYLIB]: 'upward' }[cmd];
+        m.dylibs.push({ name: cstr(bytes, o + u32(o + 8), o + size), kind, current: version(u32(o + 16)), compatibility: version(u32(o + 20)) }); break;
+      }
+      case LC.ID_DYLIB: m.installName = cstr(bytes, o + u32(o + 8), o + size); m.currentVersion = version(u32(o + 16)); break;
+      case LC.RPATH: m.rpaths.push(cstr(bytes, o + u32(o + 8), o + size)); break;
+      case LC.LOAD_DYLINKER: m.dylinker = cstr(bytes, o + u32(o + 8), o + size); break;
+      case LC.MAIN: m.entryoff = u64(o + 8); m.stacksize = u64(o + 16); break;
+      case LC.UNIXTHREAD: m.unixThread = true; break;
+      case LC.SYMTAB: m.symtab = { symoff: u32(o + 8), nsyms: u32(o + 12), stroff: u32(o + 16), strsize: u32(o + 20) }; break;
+      case LC.DYSYMTAB: m.dysymtab = { ilocalsym: u32(o + 8), nlocalsym: u32(o + 12), iextdefsym: u32(o + 16), nextdefsym: u32(o + 20), iundefsym: u32(o + 24), nundefsym: u32(o + 28), indirectsymoff: u32(o + 56), nindirectsyms: u32(o + 60) }; break;
+      case LC.DYLD_INFO: case LC.DYLD_INFO_ONLY: m.dyldInfo = { rebase: [u32(o + 8), u32(o + 12)], bind: [u32(o + 16), u32(o + 20)], weakBind: [u32(o + 24), u32(o + 28)], lazyBind: [u32(o + 32), u32(o + 36)], exportInfo: [u32(o + 40), u32(o + 44)] }; break;
+      case LC.DYLD_CHAINED_FIXUPS: m.chainedFixups = [u32(o + 8), u32(o + 12)]; break;
+      case LC.DYLD_EXPORTS_TRIE: m.exportsTrie = [u32(o + 8), u32(o + 12)]; break;
+      case LC.ENCRYPTION_INFO_64: case LC.ENCRYPTION_INFO: m.encryption = { cryptoff: u32(o + 8), cryptsize: u32(o + 12), cryptid: u32(o + 16) }; break;
+      case LC.BUILD_VERSION: { const platform = u32(o + 8); m.build = { platform, platformName: PLATFORM[platform] ?? `platform ${platform}`, minos: version(u32(o + 12)), sdk: version(u32(o + 16)) }; break; }
+      case LC.VERSION_MIN_IPHONEOS: m.build ??= { platform: 2, platformName: 'iOS', minos: version(u32(o + 8)), sdk: version(u32(o + 12)), legacy: true }; break;
+      case LC.CODE_SIGNATURE: m.codeSignature = { dataoff: u32(o + 8), datasize: u32(o + 12) }; break;
+      case LC.UUID: m.uuid = [...bytes.subarray(o + 8, o + 24)].map(b => b.toString(16).padStart(2, '0')).join(''); break;
+      case LC.FUNCTION_STARTS: m.functionStarts = [u32(o + 8), u32(o + 12)]; break;
+      case LC.SOURCE_VERSION: case LC.DATA_IN_CODE: case LC.DYLIB_CODE_SIGN_DRS: case LC.LINKER_OPTION: case LC.LINKER_OPTIMIZATION_HINT: case LC.SEGMENT_SPLIT_INFO: case LC.ATOM_INFO: break;
+      case LC.DYLD_ENVIRONMENT: (m.dyldEnvironment ??= []).push(cstr(bytes, o + u32(o + 8), o + size)); break;
+      default: m.unknownCommands.push(`0x${cmd.toString(16)}`);
+    }
+    o += size;
+  }
+  return m;
+}
+
+/** ULEB128 as a Number: exact below 2^53 (counts, sizes, offsets inside a file); a larger value throws by name, so it never rounds silently. */
+export function uleb(bytes, at) { let result = 0, shift = 0, b; do { b = bytes[at++]; result += (b & 0x7f) * 2 ** shift; shift += 7; } while (b & 0x80); if (result > Number.MAX_SAFE_INTEGER) throw new Error(`ULEB128 value at byte ${at} is above 2^53: read it with ulebBig`); return [result, at]; }
+/** ULEB128 as a BigInt, exact to 64 bits and beyond. */
+export function ulebBig(bytes, at) { let result = 0n, shift = 0n, b; do { b = bytes[at++]; result |= BigInt(b & 0x7f) << shift; shift += 7n; } while (b & 0x80); return [result, at]; }
+/** An export's value: a Number when exact, else a BigInt (ABSOLUTE exports such as __swiftImmortalRefCount = 0x80000004ffffffff). */
+const exportValue = (bytes, at) => { const [v, next] = ulebBig(bytes, at); return [v <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(v) : v, next]; };
+export function sleb(bytes, at) { let result = 0n, shift = 0n, b; do { b = bytes[at++]; result |= BigInt(b & 0x7f) << shift; shift += 7n; } while (b & 0x80); if (b & 0x40) result -= 1n << shift; return [result, at]; }
+
+/** The export trie (LC_DYLD_EXPORTS_TRIE or the dyld info's export area): name -> { flags, offset } | { flags, reexport: { ordinal, name } } | { flags, offset, resolver }. */
+export const EXPORT = { KIND_MASK: 3, REGULAR: 0, THREAD_LOCAL: 1, ABSOLUTE: 2, WEAK_DEFINITION: 4, REEXPORT: 8, STUB_AND_RESOLVER: 0x10, STATIC_RESOLVER: 0x20 };
+export function parseExportsTrie(bytes, start, size) {
+  const out = new Map(); if (!size) return out;
+  const end = start + size, stack = [[start, '']];
+  while (stack.length) {
+    const [node, prefix] = stack.pop(); let p = node;
+    let terminal; [terminal, p] = uleb(bytes, p);
+    if (terminal) {
+      let q = p, flags; [flags, q] = uleb(bytes, q);
+      if (flags & EXPORT.REEXPORT) { let ordinal; [ordinal, q] = uleb(bytes, q); const name = cstr(bytes, q, end); out.set(prefix, { flags, reexport: { ordinal, name: name || prefix } }); }
+      else { let offset; [offset, q] = exportValue(bytes, q); const entry = { flags, offset }; if (flags & EXPORT.STUB_AND_RESOLVER) { let r; [r, q] = uleb(bytes, q); entry.resolver = r; } out.set(prefix, entry); }
+    }
+    p += terminal;
+    const children = bytes[p++];
+    for (let i = 0; i < children; i++) {
+      let e = p; while (bytes[e] !== 0) e++;
+      const label = decodeName(bytes, p, e); p = e + 1;
+      let child; [child, p] = uleb(bytes, p);
+      stack.push([start + child, prefix + label]);
+    }
+  }
+  return out;
+}
+
+/** One name in an export trie, walked from the root without parsing the rest (what dyld does): the same entry shape as parseExportsTrie, or undefined. */
+export function trieLookup(bytes, start, size, name) {
+  if (!size) return undefined;
+  const end = start + size, key = utf8.encode(name); let node = start, i = 0;
+  for (;;) {
+    let p = node, terminal; [terminal, p] = uleb(bytes, p);
+    if (i === key.length) {
+      if (!terminal) return undefined;
+      let q = p, flags; [flags, q] = uleb(bytes, q);
+      if (flags & EXPORT.REEXPORT) { let ordinal; [ordinal, q] = uleb(bytes, q); const other = cstr(bytes, q, end); return { flags, reexport: { ordinal, name: other || name } }; }
+      let offset; [offset, q] = exportValue(bytes, q); const entry = { flags, offset }; if (flags & EXPORT.STUB_AND_RESOLVER) { let r; [r, q] = uleb(bytes, q); entry.resolver = r; } return entry;
+    }
+    p += terminal;
+    const children = bytes[p++]; let next = -1;
+    for (let c = 0; c < children && next < 0; c++) {
+      let k = 0, matched = true;   // the edge label against the name's UTF-8 bytes at i
+      while (bytes[p] !== 0) { if (matched && (i + k >= key.length || key[i + k] !== bytes[p])) matched = false; p++; k++; }
+      p++; let child; [child, p] = uleb(bytes, p);
+      if (matched) { next = start + child; i += k; }
+    }
+    if (next < 0) return undefined;
+    node = next;
+  }
+}
+/** A Map-like view of an export trie that walks it per name and caches the answers. */
+export class LazyExports { constructor(bytes, start, size) { this.bytes = bytes; this.start = start; this.size = size; this.cache = new Map(); } get(name) { if (!this.cache.has(name)) this.cache.set(name, trieLookup(this.bytes, this.start, this.size, name)); return this.cache.get(name); } has(name) { return this.get(name) !== undefined; } }
+
+/** nlist_64 entries: { name, type, sect, desc, value }. */
+export function readSymbols(m) {
+  if (!m.symtab) return [];
+  const { symoff, nsyms, stroff, strsize } = m.symtab, dv = new DataView(m.bytes.buffer, m.bytes.byteOffset, m.bytes.byteLength), out = new Array(nsyms);
+  for (let i = 0; i < nsyms; i++) {
+    const o = symoff + 16 * i, strx = dv.getUint32(o, true);
+    out[i] = { name: strx ? cstr(m.bytes, stroff + strx, stroff + strsize) : '', type: m.bytes[o + 4], sect: m.bytes[o + 5], desc: dv.getUint16(o + 6, true), value: (v => v <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(v) : v)(dv.getBigUint64(o + 8, true)) };   // exact: an N_ABS value may be above 2^53
+  }
+  return out;
+}

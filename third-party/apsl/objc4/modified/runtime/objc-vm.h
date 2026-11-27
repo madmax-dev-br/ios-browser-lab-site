@@ -1,0 +1,65 @@
+/* Modified by the iOS Browser Lab project. Changes: patches/0001-lab.patch. Last change: 2026-11-27. The original file is part of objc4-951.7 (https://github.com/apple-oss-distributions/objc4, commit ebfe77e64331034c867285a95d3ac205203291d5), covered by the Apple Public Source License 2.0 (third-party/apsl/APPLE_LICENSE). */
+/*
+ * Copyright (c) 2022 Apple Inc.  All Rights Reserved.
+ * 
+ * @APPLE_LICENSE_HEADER_START@
+ * 
+ * This file contains Original Code and/or Modifications of Original Code
+ * as defined in and that are subject to the Apple Public Source License
+ * Version 2.0 (the 'License'). You may not use this file except in
+ * compliance with the License. Please obtain a copy of the License at
+ * http://www.opensource.apple.com/apsl/ and read it before using this
+ * file.
+ * 
+ * The Original Code and all software distributed under the License are
+ * distributed on an 'AS IS' basis, WITHOUT WARRANTY OF ANY KIND, EITHER
+ * EXPRESS OR IMPLIED, AND APPLE HEREBY DISCLAIMS ALL SUCH WARRANTIES,
+ * INCLUDING WITHOUT LIMITATION, ANY WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE, QUIET ENJOYMENT OR NON-INFRINGEMENT.
+ * Please see the License for the specific language governing rights and
+ * limitations under the License.
+ * 
+ * @APPLE_LICENSE_HEADER_END@
+ */
+
+#ifndef _OBJC_VM_H
+#define _OBJC_VM_H
+
+/* 
+ * WARNING  DANGER  HAZARD  BEWARE  EEK
+ * 
+ * Everything in this file is for Apple Internal use only.
+ * These will change in arbitrary OS updates and in unpredictable ways.
+ * When your program breaks, you get to keep both pieces.
+ */
+
+/*
+ * objc-vm.h: defines PAGE_SIZE, PAGE_MIN/MAX_SIZE and PAGE_MAX_SHIFT
+ */
+
+// N.B. This file must be usable FROM ASSEMBLY SOURCE FILES
+
+#include <TargetConditionals.h>
+
+#if OBJC_LAB && __arm64__ && __LP64__ && TARGET_OS_IPHONE && !TARGET_OS_SIMULATOR
+// OBJC_LAB: built with the public iOS 27 SDK, whose MACH_VM_MAX_ADDRESS (8 TiB) is
+// larger than the 64 GiB the arm64 iOS isa/class-data masks of this objc4 hold. Use the
+// iPhoneOS user address limit of the matching open xnu (xnu-12377, osfmk/mach/arm/vm_param.h):
+// the lab's loader keeps every guest address below it.
+#  include <mach/vm_param.h>
+#  define OBJC_VM_MAX_ADDRESS    0x0000000FC0000000ULL
+#elif __has_include(<mach/vm_param.h>)
+#  include <mach/vm_param.h>
+
+#  define OBJC_VM_MAX_ADDRESS    MACH_VM_MAX_ADDRESS
+#elif __arm64__
+#  define PAGE_SIZE       16384
+#  define PAGE_MIN_SIZE   16384
+#  define PAGE_MAX_SIZE   16384
+#  define PAGE_MAX_SHIFT  14
+#  define OBJC_VM_MAX_ADDRESS  0x00007ffffffffff8ULL
+#else
+#  error Unknown platform - please define PAGE_SIZE et al.
+#endif
+
+#endif // _OBJC_VM_H

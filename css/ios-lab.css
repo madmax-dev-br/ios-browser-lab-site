@@ -1,0 +1,67 @@
+/* The iOS lab's own CSS: the iPhone frame and what sits inside it. Everything outside the device is the Android lab's CSS (styles.css, lab-tokens.css, lab-theme.css),
+   copied as is (lab-theme.css with the device ids renamed, see ORIGIN.md). The frame follows how the Android page frames its device: a dark bezel, the whole device
+   scaled with a CSS transform to fit the stage (--scale), the screen in CSS points. */
+.ios-device{--screen-w:402;--screen-h:874;--scale:.7;--bezel:6;--radius:55;--sb-fg:#000;--status-h:54;
+  width:calc(var(--screen-w)*1px + var(--bezel)*2px);height:calc(var(--screen-h)*1px + var(--bezel)*2px);display:block;padding:calc(var(--bezel)*1px);box-sizing:border-box;
+  transform:scale(var(--scale));transform-origin:center center;
+  margin:calc((var(--screen-h)*1px + var(--bezel)*2px)*(var(--scale) - 1)/2) calc((var(--screen-w)*1px + var(--bezel)*2px)*(var(--scale) - 1)/2);
+  flex-shrink:0;background:#262934;border-radius:calc((var(--radius) + var(--bezel))*1px);box-shadow:0 0 0 1px #4a4f5e inset,0 18px 50px #0007}
+.ios-device[hidden]{display:none}
+.ios-screen{position:relative;width:calc(var(--screen-w)*1px);height:calc(var(--screen-h)*1px);overflow:hidden;background:#fff;border-radius:calc(var(--radius)*1px);cursor:default;touch-action:none;-webkit-user-select:none;user-select:none}
+.ios-screen[data-appearance=dark]{background:#000}
+.ios-content{position:absolute;inset:0;overflow:hidden}
+.ios-canvas{display:block;position:absolute;left:0;top:0;touch-action:none;background:#fff}
+.ios-screen[data-appearance=dark] .ios-canvas{background:#000}
+.ios-canvas[hidden]{display:none}
+/* the screen with no app: the lab's own wallpaper and one line, as the Android page's phone says "Drop an APK here to install" */
+.ios-home{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:0 40px;color:#fff;font:500 15px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:radial-gradient(120% 70% at 85% 25%,#6a45e0 0,transparent 55%),radial-gradient(90% 60% at 10% 5%,#3563e9 0,transparent 60%),linear-gradient(180deg,#1b1b3d,#0d0d24)}
+.ios-home[hidden]{display:none}
+.ios-home{flex-direction:column}
+.ios-home p{margin:0;opacity:.92}
+.ios-stop{margin:14px 0 0;max-width:100%;max-height:60%;overflow:auto;text-align:left;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:#fff;background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.28);border-radius:10px;padding:10px 12px}
+.ios-stop[hidden]{display:none}
+.ios-safe-overlay{position:absolute;inset:0;pointer-events:none;box-sizing:border-box;border:0 solid rgba(255,64,64,.18);border-top-width:calc(var(--safe-top,0)*1px);border-bottom-width:calc(var(--safe-bottom,0)*1px);border-left-width:calc(var(--safe-leading,0)*1px);border-right-width:calc(var(--safe-trailing,0)*1px)}
+.ios-fps{position:absolute;left:8px;top:calc(var(--status-h)*1px + 6px);padding:2px 6px;border-radius:4px;background:#000a;color:#8ff;font:600 11px/1.3 ui-monospace,Menlo,monospace;pointer-events:none}
+/* the system bars: drawn by the page, as the Android page draws the status and navigation bars (they are the OS, not the app) */
+.ios-bars{position:absolute;inset:0;pointer-events:none}
+.ios-status{position:absolute;left:0;right:0;top:0;height:calc(var(--status-h)*1px);color:var(--sb-fg);display:flex;align-items:center;justify-content:space-between;padding:6px 34px 0 48px;box-sizing:border-box;font:600 17px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+.ios-status[hidden]{display:none}
+.ios-statusbar{position:absolute;left:0;top:0;pointer-events:none}
+.ios-statusbar[hidden]{display:none}
+.ios-island{position:absolute;left:50%;top:11px;width:126px;height:37px;margin-left:-63px;border-radius:19px;background:#000}
+.ios-status-icons{display:flex;gap:6px;align-items:center}
+.ios-status-icons svg[hidden]{display:none}
+.ios-battery{position:relative;width:25px;height:12px;border:1.2px solid currentColor;border-radius:4px;opacity:.9;box-sizing:content-box}
+.ios-battery::after{content:"";position:absolute;right:-4px;top:3.5px;width:2px;height:5px;border-radius:0 1px 1px 0;background:currentColor}
+.ios-battery-level{position:absolute;left:1px;top:1px;bottom:1px;width:calc(var(--battery,80)*1% - 2px);border-radius:2.5px;background:currentColor}
+.ios-battery.charging .ios-battery-level{background:#30d158}
+.ios-home-indicator{position:absolute;left:0;right:0;bottom:0;height:34px;color:var(--sb-fg)}
+.ios-home-indicator[hidden]{display:none}
+.ios-home-bar{position:absolute;left:50%;bottom:8px;width:139px;height:5px;margin-left:-69px;border-radius:3px;background:currentColor}
+.ios-device[data-island=false] .ios-island{display:none}
+.ios-device[data-island=false] .ios-status{padding:0 12px;font-size:15px}
+#preview-stage.ios-dragging .ios-screen{outline:3px solid #7c93ff;outline-offset:3px}
+.ios-boot-caption{margin:0;color:#d5d9e6;font-size:15px}
+/* the "development engine" mark: on the device and in the page, so a source-built module is never mistaken for the dropped app */
+.ios-devmark{position:absolute;left:50%;bottom:48px;transform:translateX(-50%);padding:3px 9px;border-radius:10px;background:#7a3fb0e6;color:#fff;font:600 11px/1.3 -apple-system,BlinkMacSystemFont,sans-serif;pointer-events:none;white-space:nowrap;z-index:5}
+.ios-devmark[hidden]{display:none}
+.dg-output,.ct-body{margin:0;padding:12px 16px;overflow:auto;font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap}
+.ct-tree{font:12px/1.6 ui-monospace,Menlo,Consolas,monospace}
+.cb-body{padding:8px 16px;overflow:auto;font:12px/1.5 ui-monospace,Menlo,Consolas,monospace}
+.cb-table{width:100%;border-collapse:collapse}
+.cb-table th,.cb-table td{text-align:left;padding:2px 10px 2px 0;white-space:nowrap;vertical-align:top}
+.cb-table td.wrap{white-space:normal;word-break:break-all}
+.cb-tab[aria-pressed=true]{font-weight:700;text-decoration:underline}
+.app-summary-grid{display:grid;grid-template-columns:max-content 1fr;gap:3px 14px;margin:0;font-size:12px;line-height:1.45}
+.app-summary-grid dt{color:#8d93a3}
+.app-summary-grid dd{margin:0;word-break:break-word}
+.app-summary-grid dd.bad{color:#e05a52}
+.app-summary-grid dd.warn{color:#d1a02c}
+.cp-select-row{display:flex;gap:8px}
+.perm-row{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;padding:3px 0}
+.perm-row small{display:block;color:#8d93a3}
+.stage-note{position:absolute;left:12px;bottom:10px;max-width:60%;font-size:11px;color:#8d93a3;pointer-events:none}
+.ios-ref{position:absolute;left:14px;top:14px;z-index:4;width:130px;font-size:11px;color:#8d93a3}
+.ios-ref img{display:block;width:100%;height:auto;border:1px solid #4a4f5e;border-radius:10px}
+.ios-ref p{margin:4px 0 0}
+.scenario-ref{width:60px;height:auto;border-radius:6px;border:1px solid #4a4f5e;margin-left:auto}

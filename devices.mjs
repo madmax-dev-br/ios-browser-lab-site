@@ -1,0 +1,88 @@
+// The virtual device's screens, Dynamic Type sizes and defaults. Only what was measured is stated as measured.
+//
+// iPhone 17: 402 x 874 pt at 3x, safe area 62 / 0 / 34 / 0 (top, leading, bottom, trailing), measured in the iOS Simulator
+// (ios-swiftui/ios-reference/device-metrics.json: screenPoints, displayScale, geometrySafeAreaInsets; systemVersion "27.0").
+// Every other entry is marked `measured: false`: the size and scale are Apple's published logical resolutions, the insets and corner radius are estimates
+// until they are measured the same way. The page shows that mark next to the name.
+
+export const SYSTEM_VERSION = '27.0';   // measured (UIDevice.systemVersion of the simulator); the virtual device's fixed identity
+
+export const DEVICES = Object.freeze([
+  { id: 'iphone-17', name: 'iPhone 17', width: 402, height: 874, scale: 3, safeArea: { top: 62, leading: 0, bottom: 34, trailing: 0 }, cornerRadius: 55, island: true, measured: true },
+  { id: 'iphone-17-pro-max', name: 'iPhone 17 Pro Max', width: 440, height: 956, scale: 3, safeArea: { top: 62, leading: 0, bottom: 34, trailing: 0 }, cornerRadius: 55, island: true, measured: false },
+  { id: 'iphone-se', name: 'iPhone SE (3rd generation)', width: 375, height: 667, scale: 2, safeArea: { top: 20, leading: 0, bottom: 0, trailing: 0 }, cornerRadius: 0, island: false, home: false, measured: false },
+]);
+
+export const DEFAULT_DEVICE = 'iphone-17';
+
+/** The size categories of Dynamic Type, smallest first; index 3 (Large) is the default. */
+export const DYNAMIC_TYPE = Object.freeze([
+  { id: 'xSmall', label: 'Extra small' }, { id: 'small', label: 'Small' }, { id: 'medium', label: 'Medium' }, { id: 'large', label: 'Large' },
+  { id: 'xLarge', label: 'Extra large' }, { id: 'xxLarge', label: 'Extra extra large' }, { id: 'xxxLarge', label: 'Extra extra extra large' },
+  { id: 'accessibility1', label: 'Accessibility 1' }, { id: 'accessibility2', label: 'Accessibility 2' }, { id: 'accessibility3', label: 'Accessibility 3' },
+  { id: 'accessibility4', label: 'Accessibility 4' }, { id: 'accessibility5', label: 'Accessibility 5' },
+]);
+
+export const LANGUAGES = Object.freeze([['en', 'English'], ['pt', 'Português'], ['es', 'Español'], ['fr', 'Français'], ['de', 'Deutsch'], ['it', 'Italiano'], ['ja', '日本語'], ['zh-Hans', '简体中文'], ['ar', 'العربية'], ['he', 'עברית']]);
+export const REGIONS = Object.freeze([['US', 'United States (US)'], ['BR', 'Brazil (BR)'], ['GB', 'United Kingdom (GB)'], ['PT', 'Portugal (PT)'], ['ES', 'Spain (ES)'], ['FR', 'France (FR)'], ['DE', 'Germany (DE)'], ['IT', 'Italy (IT)'], ['JP', 'Japan (JP)'], ['CN', 'China (CN)'], ['IN', 'India (IN)'], ['SA', 'Saudi Arabia (SA)'], ['IL', 'Israel (IL)']]);
+export const TIME_ZONES = Object.freeze(['UTC', 'America/Sao_Paulo', 'America/New_York', 'America/Los_Angeles', 'Europe/London', 'Europe/Lisbon', 'Europe/Berlin', 'Asia/Tokyo', 'Asia/Kolkata', 'Australia/Sydney']);
+
+export const DEFAULT_SETTINGS = Object.freeze({
+  device: DEFAULT_DEVICE, custom: { width: 402, height: 874, scale: 3 }, orientation: 'portrait', dynamicType: 3, dark: false, reduceMotion: false,
+  locale: 'en', region: 'US', timeZone: 'UTC', hour24: false, battery: 100, charging: true, statusClock: 'fixed', statusTime: '09:41',   // full and charging, as the simulator references show it
+  network: { connectivity: 'online', allowAll: true, hosts: '', proxy: '' },
+  arm64Translate: true, engine: 'binary', memoryMiB: 0, tolerate: 'off', strictCrash: false, eventSeconds: 25,
+  keepContainer: true, frameGraph: false, safeArea: false, camera: 'pattern',
+  location: { enabled: false, latitude: '', longitude: '', accuracy: '' },
+  devModule: '', devSample: 0,
+  swiftuiConfig: 'release', launchArgs: '', translationCache: true,   // the optimized SwiftUI image by default; launch arguments (the guest's argv after the executable); the persistent translation cache
+});
+
+export const deviceById = (id) => DEVICES.find((d) => d.id === id) ?? DEVICES[0];
+
+/** The geometry of the device in the orientation chosen: size in points, scale, safe area insets rotated with the device (landscape insets are not measured). */
+export function geometryFor(settings) {
+  const base = settings.device === 'custom' ? { id: 'custom', name: 'Custom', width: settings.custom.width, height: settings.custom.height, scale: settings.custom.scale, safeArea: { top: 0, leading: 0, bottom: 0, trailing: 0 }, cornerRadius: 0, island: false, measured: false } : deviceById(settings.device);
+  const landscape = settings.orientation === 'landscape';
+  const s = base.safeArea;
+  // In landscape the home indicator keeps its bottom inset (21), the island side takes the leading inset and the top is free. Not measured: derived by rotation, marked on the page.
+  const safeArea = landscape ? { top: 0, leading: s.top ? s.top : 0, bottom: s.bottom ? 21 : 0, trailing: s.top ? s.top : 0 } : { ...s };
+  return { id: base.id, name: base.name, width: landscape ? base.height : base.width, height: landscape ? base.width : base.height, scale: base.scale, safeArea, cornerRadius: base.cornerRadius, island: base.island, home: base.home !== false && base.safeArea.bottom > 0, measured: base.measured, landscape, landscapeMeasured: false };
+}
+
+/** Launch arguments as typed: whitespace separated, "double quotes" and (parentheses) keep spaces together (-AppleLanguages "(pt-BR)"). */
+export function parseArgs(text) { const out = []; for (const m of String(text ?? '').matchAll(/"([^"]*)"|(\S+)/g)) out.push(m[1] ?? m[2]); return out; }
+
+/** The deviceConfig the engines receive (see engine-api.mjs). */
+export function deviceConfigFor(settings) {
+  const g = geometryFor(settings), dt = DYNAMIC_TYPE[settings.dynamicType] ?? DYNAMIC_TYPE[3];
+  return {
+    model: g.name, widthPt: g.width, heightPt: g.height, scale: g.scale, safeArea: g.safeArea, cornerRadius: g.cornerRadius, orientation: settings.orientation,
+    appearance: settings.dark ? 'dark' : 'light', dynamicType: dt.id, locale: `${settings.locale}_${settings.region}`, language: settings.locale, region: settings.region, timeZone: settings.timeZone, hour24: settings.hour24,
+    reduceMotion: settings.reduceMotion, systemVersion: SYSTEM_VERSION, battery: { level: settings.battery, charging: settings.charging },
+    network: { connectivity: settings.network.connectivity, allowAll: settings.network.allowAll, hosts: settings.network.hosts },
+    swiftuiConfig: settings.swiftuiConfig, launchArgs: parseArgs(settings.launchArgs), translationCache: settings.translationCache, keepContainer: settings.keepContainer, arm64Translate: settings.arm64Translate, memoryMiB: settings.memoryMiB, tolerate: settings.tolerate, strictCrash: settings.strictCrash, eventSeconds: settings.eventSeconds,
+  };
+}
+
+/** Merges stored settings over the defaults, keeping only keys and types the defaults have (a damaged store changes nothing else). */
+export function sanitizeSettings(raw) {
+  const out = structuredClone(DEFAULT_SETTINGS);
+  const walk = (target, source) => {
+    if (!source || typeof source !== 'object') return;
+    for (const key of Object.keys(target)) {
+      if (!(key in source)) continue;
+      const want = target[key], got = source[key];
+      if (want && typeof want === 'object') walk(want, got);
+      else if (typeof want === typeof got && (typeof got !== 'number' || Number.isFinite(got))) target[key] = got;
+    }
+  };
+  walk(out, raw);
+  if (out.device !== 'custom' && !DEVICES.some((d) => d.id === out.device)) out.device = DEFAULT_DEVICE;
+  out.dynamicType = Math.min(DYNAMIC_TYPE.length - 1, Math.max(0, Math.round(out.dynamicType)));
+  out.battery = Math.min(100, Math.max(0, Math.round(out.battery)));
+  if (!['portrait', 'landscape'].includes(out.orientation)) out.orientation = 'portrait';
+  for (const k of ['width', 'height']) out.custom[k] = Math.min(4096, Math.max(100, Math.round(out.custom[k])));
+  out.custom.scale = [1, 2, 3].includes(out.custom.scale) ? out.custom.scale : 3;
+  return out;
+}

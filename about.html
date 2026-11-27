@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark light">
+  <script>try { document.documentElement.dataset.theme = localStorage.getItem('iosweb-theme') === 'light' ? 'light' : 'dark'; } catch { document.documentElement.dataset.theme = 'dark'; }</script>
+  <title>iOS Browser Lab architecture</title>
+  <style>@import url("./css/styles.css") layer(legacy);</style>
+  <link rel="stylesheet" href="./css/lab-tokens.css">
+  <link rel="stylesheet" href="./css/lab-theme.css">
+  <style>main{max-width:760px;margin:0 auto;padding:32px 20px;line-height:1.55}h1,h2{margin:1.2em 0 .4em}code{font-size:.92em}</style>
+</head>
+<body>
+  <header class="topbar"><a href="./" class="brand"><span class="brand-icon" aria-hidden="true"></span><span>iOS <b>Browser Lab</b></span></a><span class="beta">Experimental</span></header>
+  <main>
+    <h1>How the iOS lab is built</h1>
+    <p>The page opens an .ipa, a zipped .app or an .app folder entirely in this browser: ZIP, <code>Info.plist</code> (binary and XML), the Mach-O executable (fat or thin), embedded frameworks and the debug-dylib layout are read locally and summarised. Nothing leaves the browser.</p>
+    <h2 id="engines">Engines</h2>
+    <p>The page talks to an engine through one small interface (<code>engine-api.mjs</code>) and the engine runs in a Worker.</p>
+    <ul>
+      <li><b>Binary engine</b>: runs the app's own arm64 code. Not built yet; pressing Run says exactly what is missing and runs nothing.</li>
+      <li><b>Source-built module</b> (development only): a SwiftUI program compiled from source by the source route, so the device view, input and panels can be exercised. It is never the dropped app, and the page marks it as such.</li>
+    </ul>
+    <h2>What is refused, by name</h2>
+    <p>FairPlay-encrypted binaries (App Store and TestFlight builds), arm64e-only and x86_64-only binaries, apps built for another platform, bundles without an executable.</p>
+  </main>
+</body>
+</html>

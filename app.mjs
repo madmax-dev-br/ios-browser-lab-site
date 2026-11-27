@@ -1,0 +1,439 @@
+// The iOS Browser Lab page: wires the controls, the device view, the dock panels, input of an .ipa / .app / folder, and the engines (engine-api.mjs).
+// Structure and behaviour follow the Android lab's src/app.js; everything runs in this browser and the page makes no request beyond its own origin.
+import { initCollapsibleSections } from './lib/panel-sections.js';
+import { initHelpTips } from './lib/help-tips.js';
+import { initControlPanelUI } from './lib/control-panel-ui.js';
+import { createToolDock } from './lib/tool-dock.js';
+import { createDeviceZoom } from './lib/device-zoom.js';
+import { createDeviceFullscreen } from './lib/device-fullscreen.js';
+import { createModalHost } from './lib/lab-modal.js';
+import { DEVICES, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs';
+import { createDeviceView } from './device-view.mjs';
+import { createEngines, EngineUnavailable } from './engine-api.mjs';
+import { openInput, filesFromEntry, bundleFromFiles, BundleError } from './ios/bundle.mjs';
+import { analyzeBundle } from './ios/analyze.mjs';
+import { setImageAssets } from './engines/source-dev/host/image-painter.mjs';
+import { loadContainer, deleteContainer, treeOf, loadKV, kvNode } from './engines/binary/container-store.mjs';
+import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs';
+
+const $ = (id) => document.getElementById(id);
+const SETTINGS_KEY = 'iosweb-lab', PERMS_KEY = 'iosweb-permissions';
+const store = {
+  get(key) { try { return JSON.parse(localStorage.getItem(key) ?? 'null'); } catch { return null; } },
+  set(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* storage unavailable: the choice lasts for this page */ } },
+};
+
+const state = { settings: sanitizeSettings(store.get(SETTINGS_KEY)), bundle: null, info: null, engine: null, running: false, busy: false, reports: [], files: [], perms: {}, devModuleBytes: null, devModuleName: null, example: null };
+const engines = createEngines();
+const EXAMPLES_BASE = new URL(new URLSearchParams(location.search).get('examples') ?? './examples/', location.href);
+const DEFAULT_MODULE = new URLSearchParams(location.search).get('module') ?? '../../../ios-swiftui/web/gallery.wasm';   // relative to this page; configurable here, in Controls › Execution, or with ?module=
+
+// ------------------------------------------------------------------------------------------------------------------ theme
+const theme = () => document.documentElement.dataset.theme;
+$('theme-toggle').addEventListener('click', () => { const next = theme() === 'light' ? 'dark' : 'light'; document.documentElement.dataset.theme = next; try { localStorage.setItem('iosweb-theme', next); } catch { /* ignore */ } });
+
+// ---------------------------------------------------------------------------------------------------------------- panels
+const modalHost = createModalHost();
+const trace = createTrace({ $ });
+const consolePanel = createConsole({ root: $('logcat'), getName: () => state.info?.bundleId ?? 'app' });
+const network = createNetwork({ root: $('netlog') });
+const diagnostics = createDiagnostics({ $ });
+const HOME = '/private/var/mobile/Containers/Data/Application/00000000-0000-4000-8000-000000000001';
+const containerPanel = createContainerPanel({ root: $('container'), onDownload: async (node) => {
+  const snap = state.info?.bundleId ? await loadContainer(state.info.bundleId) : null, entry = snap?.[node.path]; if (!entry?.data) return;
+  const url = URL.createObjectURL(new Blob([entry.data])), a = document.createElement('a'); a.href = url; a.download = node.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+} });
+async function refreshContainer(info = state.info) { const id = info?.bundleId; const snap = id ? await loadContainer(id) : null; const kv = id ? await loadKV(id) : {}; containerPanel.set(snap || Object.keys(kv).length ? [...(snap ? treeOf(snap, HOME) : []), ...kvNode(kv)] : null); }
+const codePanel = createCodePanel({ root: $('code-browser'), getBundle: () => state.bundle });
+const toolDock = createToolDock({ root: $('tool-dock'), tools: [
+  { id: 'trace', label: 'Execution log', icon: '☰', details: $('trace'), count: $('trace-count') },
+  { id: 'logcat', label: 'Console', icon: '▤', details: $('logcat'), count: $('logcat').querySelector('.logcat-count') },
+  { id: 'netlog', label: 'Network', icon: '⇅', details: $('netlog'), count: $('netlog').querySelector('.netlog-count') },
+  { id: 'diagnostics', label: 'Diagnostics', icon: '⚑', details: $('diagnostics'), count: $('diagnostics').querySelector('.dg-count') },
+  { id: 'container', label: 'Container', icon: '▦', details: $('container'), count: $('container').querySelector('.ct-count') },
+  { id: 'examples', label: 'Examples', icon: '▤', details: $('scenario-catalog'), count: $('catalog-count') },
+  { id: 'compose', label: 'Layout', icon: '◫', details: $('compose-inspector'), count: $('compose-inspector').querySelector('.ci-count') },
+  { id: 'code', label: 'Code', icon: '{}', details: $('code-browser'), count: $('code-browser').querySelector('.cb-count') },
+] });
+
+// -------------------------------------------------------------------------------------------------------------- status
+function setStatus(message, kind = '') { $('status-text').textContent = message; $('status-dot').className = kind; }
+function showError(title, message, detail) {
+  $('error-title').textContent = title; $('error-message').textContent = message; $('error-panel').hidden = false;
+  const d = $('error-diagnostics'); d.hidden = !detail; $('error-detail').hidden = !detail; $('error-detail').textContent = detail ?? '';
+}
+$('error-close').addEventListener('click', () => { $('error-panel').hidden = true; });
+const hideError = () => { $('error-panel').hidden = true; };
+
+// ----------------------------------------------------------------------------------------------------------- device view
+const deviceState = { zoom: null };
+const view = createDeviceView({ $, deviceState, input: {
+  pointer: (kind, x, y, t) => state.running && state.engine?.pointer(kind, x, y, t),
+  wheel: (x, y, dx, dy, t) => state.running && state.engine?.wheel(x, y, dx, dy, t),
+  key: (kind, key, code, mods, text) => state.running && state.engine?.key(kind, key, code, mods, text),
+} });
+$('ios-device').hidden = false;
+createDeviceZoom({ stage: $('preview-stage'), deviceState, refit: () => view.fitDevice(), shownScale: () => Number($('ios-device').style.getPropertyValue('--scale')) || 0.7 });
+createDeviceFullscreen({ stage: $('preview-stage'), openButton: $('fullscreen-button'), closeButton: $('fullscreen-close'), deviceState, refit: () => view.fitDevice() });
+
+// ------------------------------------------------------------------------------------------------------------- settings
+const fill = (select, options, valueKey = 0, textKey = 1) => { select.replaceChildren(...options.map((o) => { const op = document.createElement('option'); op.value = Array.isArray(o) ? o[valueKey] : o; op.textContent = Array.isArray(o) ? o[textKey] : o; return op; })); };
+fill($('dev-screen'), [...DEVICES.map((d) => [d.id, `${d.name} · ${d.width} × ${d.height} pt${d.measured ? '' : ' (not measured)'}`]), ['custom', 'Custom size…']]);
+fill($('dev-locale'), LANGUAGES); fill($('dev-region'), REGIONS); fill($('dev-tz'), TIME_ZONES);
+// Custom size fields are added next to the screen select (same pattern as the Android page's custom screen)
+{
+  const box = document.createElement('div'); box.id = 'dev-custom-screen'; box.className = 'cp-custom-screen'; box.hidden = true;
+  box.innerHTML = '<div class="cp-custom-row"><label for="dev-custom-w">Width</label><input id="dev-custom-w" type="number" min="100" max="4096" step="1" inputmode="numeric"><span aria-hidden="true">×</span><label for="dev-custom-h">Height</label><input id="dev-custom-h" type="number" min="100" max="4096" step="1" inputmode="numeric"><select id="dev-custom-scale" aria-label="Scale"><option value="1">@1x</option><option value="2">@2x</option><option value="3">@3x</option></select></div>';
+  $('dev-screen').closest('.cp-item').after(box);
+}
+
+const binds = [
+  ['dev-screen', 'value', (s, v) => { s.device = v; }, (s) => s.device],
+  ['dev-orientation', 'value', (s, v) => { s.orientation = v; }, (s) => s.orientation],
+  ['dev-font', 'num', (s, v) => { s.dynamicType = v; }, (s) => s.dynamicType],
+  ['dev-dark', 'checked', (s, v) => { s.dark = v; }, (s) => s.dark],
+  ['dev-reduce-motion', 'checked', (s, v) => { s.reduceMotion = v; }, (s) => s.reduceMotion],
+  ['dev-locale', 'value', (s, v) => { s.locale = v; }, (s) => s.locale],
+  ['dev-region', 'value', (s, v) => { s.region = v; }, (s) => s.region],
+  ['dev-tz', 'value', (s, v) => { s.timeZone = v; }, (s) => s.timeZone],
+  ['vm-swiftui', 'value', (s, v) => { s.swiftuiConfig = v; }, (s) => s.swiftuiConfig],
+  ['vm-args', 'value', (s, v) => { s.launchArgs = v; }, (s) => s.launchArgs],
+  ['vm-tcache', 'checked', (s, v) => { s.translationCache = v; }, (s) => s.translationCache],
+  ['dev-hour24', 'checked', (s, v) => { s.hour24 = v; }, (s) => s.hour24],
+  ['dev-clock-mode', 'value', (s, v) => { s.statusClock = v; }, (s) => s.statusClock],
+  ['dev-clock-fixed', 'value', (s, v) => { s.statusTime = v; }, (s) => s.statusTime],
+  ['dev-battery', 'num', (s, v) => { s.battery = v; }, (s) => s.battery],
+  ['dev-charging', 'checked', (s, v) => { s.charging = v; }, (s) => s.charging],
+  ['dev-arm64-translate', 'checked', (s, v) => { s.arm64Translate = v; }, (s) => s.arm64Translate],
+  ['dev-network', 'value', (s, v) => { s.network.connectivity = v; }, (s) => s.network.connectivity],
+  ['dev-hosts-all', 'checked', (s, v) => { s.network.allowAll = v; }, (s) => s.network.allowAll],
+  ['dev-hosts', 'value', (s, v) => { s.network.hosts = v; }, (s) => s.network.hosts],
+  ['dev-proxy', 'value', (s, v) => { s.network.proxy = v; }, (s) => s.network.proxy],
+  ['vm-engine', 'value', (s, v) => { s.engine = v; }, (s) => s.engine],
+  ['vm-memory', 'num', (s, v) => { s.memoryMiB = v; }, (s) => s.memoryMiB],
+  ['tolerate-missing', 'value', (s, v) => { s.tolerate = v; }, (s) => s.tolerate],
+  ['strict-crash', 'checked', (s, v) => { s.strictCrash = v; }, (s) => s.strictCrash],
+  ['vm-event-time', 'num', (s, v) => { s.eventSeconds = v; }, (s) => s.eventSeconds],
+  ['keep-app-data', 'checked', (s, v) => { s.keepContainer = v; }, (s) => s.keepContainer],
+  ['dev-frame-graph', 'checked', (s, v) => { s.frameGraph = v; }, (s) => s.frameGraph],
+  ['dev-safe-area', 'checked', (s, v) => { s.safeArea = v; }, (s) => s.safeArea],
+  ['cam-source', 'value', (s, v) => { s.camera = v; }, (s) => s.camera],
+  ['loc-enabled', 'checked', (s, v) => { s.location.enabled = v; }, (s) => s.location.enabled],
+  ['loc-lat', 'value', (s, v) => { s.location.latitude = v; }, (s) => s.location.latitude],
+  ['loc-lon', 'value', (s, v) => { s.location.longitude = v; }, (s) => s.location.longitude],
+  ['loc-acc', 'value', (s, v) => { s.location.accuracy = v; }, (s) => s.location.accuracy],
+  ['dev-custom-w', 'num', (s, v) => { s.custom.width = v; }, (s) => s.custom.width],
+  ['dev-custom-h', 'num', (s, v) => { s.custom.height = v; }, (s) => s.custom.height],
+  ['dev-custom-scale', 'num', (s, v) => { s.custom.scale = v; }, (s) => s.custom.scale],
+  ['dev-module', 'value', (s, v) => { s.devModule = v; }, (s) => s.devModule],
+  ['dev-sample', 'num', (s, v) => { s.devSample = v; }, (s) => s.devSample],
+];
+const readControl = (el, kind) => (kind === 'checked' ? el.checked : kind === 'num' ? Number(el.value) : el.value);
+function syncControls() {
+  const s = state.settings;
+  for (const [id, kind, , get] of binds) { const el = $(id); if (!el) continue; const v = get(s); if (kind === 'checked') el.checked = !!v; else el.value = String(v); }
+  $('dev-custom-screen').hidden = s.device !== 'custom';
+  $('dev-font-out').textContent = DYNAMIC_TYPE[s.dynamicType].label; $('dev-battery-out').textContent = `${s.battery}%`;
+  const g = geometryFor(s);
+  $('dev-screen-note').textContent = `${g.name}: ${g.width} × ${g.height} pt at ${g.scale}x, safe area ${g.safeArea.top}/${g.safeArea.leading}/${g.safeArea.bottom}/${g.safeArea.trailing}. ${g.measured ? (g.landscape ? 'Portrait values measured in the iOS Simulator; landscape insets are derived by rotation, not measured.' : 'Measured in the iOS Simulator.') : 'Not measured: size and scale are the published logical resolution; insets and corner radius are estimates.'}`;
+  $('dev-module').placeholder = DEFAULT_MODULE;
+  $('dev-engine-box').hidden = s.engine !== 'source-dev';
+  $('vm-engine-note').textContent = s.engine === 'binary' ? 'Binary engine: runs the dropped program\'s own arm64 code on the lab\'s AArch64 engine, over the open Swift runtime and Objective-C runtime. A command-line program runs to its exit; an app that needs a framework the engine does not have yet stops by name (device view and Diagnostics). No frame is ever invented.' : 'Source-built module: a SwiftUI program compiled from source (development only). It is not the app you dropped.';
+}
+function applySettings({ pushToEngine = true } = {}) {
+  store.set(SETTINGS_KEY, state.settings);
+  view.apply(state.settings); syncControls();
+  if (pushToEngine && state.running) {
+    state.engine.setDevice(deviceConfigFor(state.settings));
+    // the guest reads the surface size once (swiftui_host_surface); a different screen size starts the app again with the new surface
+    const g = geometryFor(state.settings);
+    if (state.settings.engine === 'binary' && state.runGeom && (g.width !== state.runGeom.width || g.height !== state.runGeom.height) && !state.restarting) {
+      state.restarting = true; trace.append(`device size changed to ${g.width} × ${g.height}: restarting the app with the new surface`);
+      stopEngine().then(() => run()).finally(() => { state.restarting = false; });
+    }
+  }
+  setHomeText();
+}
+for (const [id, kind, set] of binds) {
+  $(id)?.addEventListener(kind === 'value' && $(id).tagName !== 'SELECT' ? 'input' : 'change', () => {
+    if (kind === 'num' && $(id).type === 'range') { /* handled by input below */ }
+    set(state.settings, readControl($(id), kind)); state.settings = sanitizeSettings(state.settings); applySettings();
+    if (id === 'vm-engine') updateRunButton();
+  });
+  if ($(id)?.type === 'range') $(id).addEventListener('input', () => { set(state.settings, readControl($(id), kind)); state.settings = sanitizeSettings(state.settings); applySettings(); });
+}
+$('device-reset').addEventListener('click', () => { state.settings = sanitizeSettings(DEFAULT_SETTINGS); applySettings(); $('device-status').textContent = 'Defaults restored.'; });
+
+// configuration export / import: the device settings and what the Controls keep for the open app
+$('cfg-export').addEventListener('click', () => { download('ios-lab-config.json', JSON.stringify({ format: 'ios-lab-config', version: 1, settings: state.settings, permissions: state.perms }, null, 2), 'application/json'); $('cfg-status').textContent = 'Configuration exported.'; });
+$('cfg-import').addEventListener('click', () => $('cfg-import-file').click());
+$('cfg-import-file').addEventListener('change', async () => {
+  const file = $('cfg-import-file').files[0]; $('cfg-import-file').value = ''; if (!file) return;
+  try {
+    const doc = JSON.parse(await file.text());
+    if (doc?.format !== 'ios-lab-config' || doc.version !== 1 || typeof doc.settings !== 'object') throw new Error('not a file saved with Export (format ios-lab-config, version 1)');
+    const next = sanitizeSettings(doc.settings);
+    state.settings = next; if (doc.permissions && typeof doc.permissions === 'object') state.perms = Object.fromEntries(Object.entries(doc.permissions).filter(([, v]) => ['ask', 'allow', 'deny'].includes(v)));
+    applySettings(); renderPermissions(); $('cfg-status').textContent = 'Configuration imported.';
+  } catch (error) { $('cfg-status').textContent = `Nothing changed: ${error.message}`; }
+});
+
+// ---------------------------------------------------------------------------------------------------------- permissions
+const PERMISSION_NAMES = { NSCameraUsageDescription: 'Camera', NSMicrophoneUsageDescription: 'Microphone', NSPhotoLibraryUsageDescription: 'Photos', NSPhotoLibraryAddUsageDescription: 'Photos (add only)', NSLocationWhenInUseUsageDescription: 'Location (when in use)', NSLocationAlwaysAndWhenInUseUsageDescription: 'Location (always)', NSContactsUsageDescription: 'Contacts', NSCalendarsUsageDescription: 'Calendars', NSRemindersUsageDescription: 'Reminders', NSBluetoothAlwaysUsageDescription: 'Bluetooth', NSFaceIDUsageDescription: 'Face ID', NSUserTrackingUsageDescription: 'Tracking', NSMotionUsageDescription: 'Motion', NSSpeechRecognitionUsageDescription: 'Speech recognition', NSLocalNetworkUsageDescription: 'Local network' };
+function renderPermissions() {
+  const list = $('perms-list'), info = state.info;
+  const keys = info && !info.notAnApp ? info.privacyUsage ?? [] : [];
+  list.replaceChildren();
+  $('perms-empty').hidden = !!info && !info.notAnApp;
+  $('perms-summary').textContent = !info || info.notAnApp ? 'no app' : `${keys.length} declared`;
+  $('perms-reset').disabled = !keys.length;
+  if (info && !info.notAnApp && !keys.length) { const p = document.createElement('p'); p.className = 'cp-note'; p.textContent = 'The app declares no privacy usage descriptions.'; list.append(p); }
+  for (const key of keys) {
+    const row = document.createElement('div'); row.className = 'perm-row';
+    const label = document.createElement('label'); label.htmlFor = `perm-${key}`; label.innerHTML = ''; label.append(PERMISSION_NAMES[key] ?? key.replace(/^NS|UsageDescription$/g, ''));
+    const small = document.createElement('small'); small.textContent = key; label.append(small);
+    const select = document.createElement('select'); select.id = `perm-${key}`;
+    for (const [v, t] of [['ask', 'Ask'], ['allow', 'Allow'], ['deny', "Don't allow"]]) { const o = document.createElement('option'); o.value = v; o.textContent = t; select.append(o); }
+    select.value = state.perms[key] ?? 'ask';
+    select.addEventListener('change', () => { state.perms[key] = select.value; savePerms(); pushEnvironment(); });
+    row.append(label, select); list.append(row);
+  }
+}
+const permsKey = () => `${PERMS_KEY}:${state.info?.bundleId ?? ''}`;
+const savePerms = () => { if (state.info?.bundleId) store.set(permsKey(), state.perms); };
+$('perms-reset').addEventListener('click', () => { state.perms = {}; savePerms(); renderPermissions(); pushEnvironment(); });
+function environment() {
+  const c = deviceConfigFor(state.settings);
+  return { appearance: c.appearance, dynamicType: c.dynamicType, locale: c.locale, region: c.region, timeZone: c.timeZone, hour24: c.hour24, reduceMotion: c.reduceMotion, battery: c.battery, network: c.network, permissions: state.perms, location: state.settings.location.enabled ? state.settings.location : null };
+}
+const pushEnvironment = () => { if (state.running) state.engine.setEnvironment(environment()); };
+for (const id of ['dev-dark', 'dev-reduce-motion', 'dev-font', 'dev-locale', 'dev-region', 'dev-tz', 'dev-hour24', 'dev-battery', 'dev-charging', 'dev-network', 'dev-hosts-all', 'dev-hosts', 'loc-enabled', 'loc-lat', 'loc-lon', 'loc-acc']) $(id).addEventListener('change', pushEnvironment);
+
+// ------------------------------------------------------------------------------------------------------- device files
+const refreshFiles = () => {
+  const list = $('files-list'); list.hidden = !state.files.length;
+  list.replaceChildren(...state.files.map((f) => { const li = document.createElement('li'); li.textContent = `${f.name} · ${(f.size / 1024).toFixed(1)} KiB`; return li; }));
+  $('files-summary').textContent = state.files.length ? `${state.files.length} · ${(state.files.reduce((a, f) => a + f.size, 0) / 1024).toFixed(0)} KiB` : 'none'; $('files-clear').disabled = !state.files.length;
+  $('files-note').textContent = state.files.length ? 'These files are kept in this page. The engine does not provide the Photos library or the Files app yet, so the app cannot see them.' : '';
+};
+$('files-add').addEventListener('click', () => $('files-input').click());
+$('files-input').addEventListener('change', () => { state.files.push(...$('files-input').files); $('files-input').value = ''; refreshFiles(); });
+$('files-clear').addEventListener('click', () => { state.files = []; refreshFiles(); });
+$('appdata-open').addEventListener('click', () => toolDock.open('container'));
+$('clear-app-data').addEventListener('click', async () => { const id = state.info?.bundleId; if (id) await deleteContainer(id); containerPanel.set(null); $('app-data-usage').textContent = 'App container: empty.'; trace.append(`App container of ${id ?? 'the app'} cleared (IndexedDB).`); });
+$('clear-caches').addEventListener('click', async () => { let n = 0; try { for (const name of await caches.keys()) if (/^(ios-lab|lab-translation)/.test(name)) { await caches.delete(name); n++; } } catch (e) { $('cache-status').textContent = `Could not clear: ${e.message}`; return; } $('cache-status').textContent = `Cleared ${n} cache${n === 1 ? '' : 's'}: the next run downloads the system image again and translates cold.`; trace.append($('cache-status').textContent); });
+
+// ------------------------------------------------------------------------------------------------------------------ app
+function setHomeText() {
+  $('ios-home-text').textContent = state.info?.notAnApp ? 'Source-built module loaded (development engine).' : state.info ? (state.info.canRun ? `${state.info.displayName ?? state.info.bundleDir} is open. Press Run.` : `${state.info.displayName ?? state.info.bundleDir} cannot be run: see the report.`) : 'Drop an .ipa here to open it';
+}
+function updateRunButton() {
+  const dev = state.settings.engine === 'source-dev';
+  $('run-button').disabled = state.busy || state.running || !(dev || state.info?.canRun);
+  $('stop-button').disabled = !state.running;
+  $('preview-name').textContent = state.info ? (state.info.displayName ?? state.info.bundleDir) : 'App preview';
+}
+function showInfo(info) {
+  refreshContainer(info);
+  state.info = info; renderSummary($('app-summary'), info);
+  $('summary-badge').textContent = !info ? 'no app' : info.notAnApp ? 'module' : info.canRun ? 'ready' : `${info.refusals.length} refused`;
+  const chip = $('app-info');
+  if (info && !info.notAnApp) { chip.hidden = false; chip.querySelector('.app-info-text').textContent = `${info.displayName ?? info.bundleDir}${info.shortVersion ? ` ${info.shortVersion}` : ''} · ${info.executable?.chosen ?? '—'}`; } else chip.hidden = true;
+  const notice = $('unsupported-notice'), list = $('unsupported-list');
+  notice.hidden = !info || !info.refusals?.length; list.replaceChildren(...(info?.refusals ?? []).map((r) => { const li = document.createElement('li'); li.dataset.code = r.code; const b = document.createElement('b'); b.textContent = `${r.title}. `; li.append(b, r.message); return li; }));
+  $('unsupported-lead').textContent = info?.refusals?.length ? 'The report names what prevents the attempt. A partial inspection does not prove compatibility.' : '';
+  if (info?.bundleId) state.perms = store.get(permsKey()) ?? {}; else state.perms = {};
+  renderPermissions(); diagnostics.setApp(info); codePanel.setApp(info);
+  $('appdata-open').disabled = !info || !!info.notAnApp; $('clear-app-data').disabled = !info || !!info.notAnApp; $('appdata-summary').textContent = info && !info.notAnApp ? info.bundleId ?? '—' : '—';
+  $('app-data-usage').textContent = info && !info.notAnApp ? 'App container: empty (the engine reports what the app writes).' : 'App container: open an app to see usage.';
+  setHomeText(); updateRunButton();
+}
+$('app-info').addEventListener('click', () => {
+  const dl = document.createElement('dl'); dl.className = 'app-summary-grid'; renderSummary(dl, state.info);
+  modalHost.open({ title: state.info?.displayName ?? 'App', size: 'medium', content: dl, label: 'Summary' });
+});
+
+async function openApp(input, { label = null, ref = null } = {}) {
+  if (state.busy) return;
+  state.busy = true; updateRunButton(); hideError(); setStatus('Reading the app…');
+  try { await stopEngine(); } catch { /* nothing running */ }
+  clearStop();
+  try {
+    const bundle = await openInput(input); state.bundle = bundle;
+    trace.append(`Opened ${bundle.source.name} (${bundle.kind}): ${bundle.name}, ${bundle.entries.size} files`);
+    const info = await analyzeBundle(bundle);
+    for (const w of info.warnings) trace.append(`warning: ${w}`);
+    for (const r of info.refusals) trace.append(`REFUSED ${r.code}: ${r.message}`);
+    showInfo(info); showReference(ref);
+    setStatus(info.canRun ? `Opened ${info.displayName ?? bundle.name} · press Run` : `${info.displayName ?? bundle.name} cannot be run · see the report`, info.canRun ? 'ok' : 'error');
+    if (!info.canRun) { toolDock.open('diagnostics'); }
+    return info;
+  } catch (error) {
+    state.bundle = null; showInfo(null);
+    const detail = error instanceof BundleError ? error.message : `${error?.name ?? 'Error'}: ${error?.message ?? error}`;
+    setStatus('Could not open the file', 'error'); showError('Could not open the file', detail); trace.append(`Could not open the file: ${detail}`);
+  } finally { state.busy = false; updateRunButton(); }
+}
+function showReference(url) { const ref = $('ios-ref'); ref.hidden = !url; if (url) $('ios-ref-img').src = url; }
+
+// drop zone, pickers, drag and drop (files and folders)
+$('app-file').addEventListener('change', () => { const f = $('app-file').files[0]; $('app-file').value = ''; if (f) openApp(f); });
+$('app-folder').addEventListener('change', () => {
+  const files = [...$('app-folder').files].map((file) => ({ path: file.webkitRelativePath || file.name, file })); $('app-folder').value = '';
+  if (files.length) openApp(files);
+});
+$('folder-button').addEventListener('click', () => $('app-folder').click());
+async function onDrop(event) {
+  event.preventDefault(); $('preview-stage').classList.remove('ios-dragging'); $('drop-zone').classList.remove('dragging');
+  const items = [...(event.dataTransfer?.items ?? [])];
+  const entry = items.map((i) => i.webkitGetAsEntry?.()).find((e) => e?.isDirectory);
+  if (entry) { try { openApp(await filesFromEntry(entry)); } catch (error) { setStatus('Could not read the dropped folder', 'error'); showError('Could not read the dropped folder', error.message); } return; }
+  const file = event.dataTransfer?.files?.[0]; if (file) openApp(file);
+}
+for (const target of [$('drop-zone'), $('preview-stage')]) {
+  target.addEventListener('dragover', (e) => { e.preventDefault(); $('preview-stage').classList.add('ios-dragging'); $('drop-zone').classList.add('dragging'); });
+  target.addEventListener('dragleave', () => { $('preview-stage').classList.remove('ios-dragging'); $('drop-zone').classList.remove('dragging'); });
+  target.addEventListener('drop', onDrop);
+}
+
+// ---------------------------------------------------------------------------------------------------------------- engines
+let offEvents = []; const imageBitmaps = new Map();
+setImageAssets({ variantFor: (id) => (imageBitmaps.has(id) ? { file: id } : null), bitmap: (file) => imageBitmaps.get(file) ?? null });   // the binary engine's decoded Assets.car bitmaps
+function bindEngine(engine) {
+  for (const off of offEvents) off(); offEvents = [];
+  const on = (name, fn) => offEvents.push(engine.on(name, fn));
+  on('frame', (frame) => {
+    if (!view.setStatusFromFrame(frame) && !state.sbNoted) { state.sbNoted = true; const d = { unsupported: [{ kind: 'ui', name: 'status bar visibility (statusBarHidden) and style (statusBarStyle) are not reported by this engine: the bar is always shown and follows the device appearance' }], tolerated: [] }; state.reports.push(d); diagnostics.report(d); } if (!view.hasFrame) { view.showApp(true); $('boot-overlay').hidden = true; } view.paintFrame(frame); });
+  on('log', (entry) => consolePanel.push(entry));
+  on('diagnostics', (d) => { state.reports.push(d); diagnostics.report(d); for (const u of d.unsupported ?? []) trace.append(`unsupported [${u.kind}] ${u.name}${u.where ? ` (${u.where})` : ''}`); });
+  on('network', (e) => network.push(e));
+  on('images', (images) => codePanel.setLoaded(images));
+  on('container', (tree) => { containerPanel.set(tree); $('app-data-usage').textContent = `App container: ${tree.length} top-level entries (kept in this browser).`; });
+  on('imagebitmap', (b) => { const c = document.createElement('canvas'); c.width = b.width; c.height = b.height; c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(b.rgba.buffer, b.rgba.byteOffset, b.rgba.byteLength), b.width, b.height), 0, 0); imageBitmaps.set(b.id, c); });
+  on('trace', (line) => trace.append(line));
+  on('state', (s) => { setStatus(s.text ?? s.state, s.state === 'running' ? 'ok' : ''); if (!$('boot-overlay').hidden && s.text) $('boot-caption').textContent = s.text; });   // the boot overlay says the phase and the instruction count while the app starts
+  on('textinput', (m) => handleTextInput(m));
+  on('report', (r) => {
+    state.lastReport = r;
+    const mem = r.memory, mib = (n) => `${(n / 1048576).toFixed(0)} MiB`;
+    const tc = r.tcache; $('engine-report').textContent = `SwiftUI: ${r.swiftuiConfig ?? '—'}. Translation cache: ${tc ? (tc.enabled ? (tc.warm ? `warm (${tc.regionsImported} regions imported)` : 'cold') : 'off') : '—'}. Tier: ${r.tier ?? 'not started'}${r.tierReason ? ` (${r.tierReason})` : ''}${r.counters ? ` · ${r.counters.regions} regions translated, ${r.counters.executed} instructions run translated` : ''}. Stop: ${r.stopPath}. ${mem ? `Guest memory: ${mem.kind}, ${mib(mem.sizeBytes)} grown, ${mib(mem.mappedBytes)} mapped by the guest${mem.touchedBytes === null ? '' : `, ${mib(mem.touchedBytes)} touched`}, ${mib(mem.reservedBytes)} reserved.` : ''} System image: ${r.stats.networkFiles} files fetched (${mib(r.stats.networkBytes)}), ${r.stats.cacheFiles} from the cache (${mib(r.stats.cacheBytes)}).`;
+    for (const line of r.text.split('\n')) trace.append(`report: ${line}`);
+  });
+  on('exit', (e) => {
+    state.running = false; state.exited = true; updateRunButton(); $('boot-overlay').hidden = true;
+    const bad = e.reason === 'crash' || e.reason === 'error';
+    const stats = e.steps !== undefined ? ` · ${e.steps.toLocaleString('en-US')} instructions · ${Math.round(e.wallMs)} ms` : '';
+    setStatus(bad ? `The app stopped: ${e.message ?? e.reason}` : e.reason === 'stopped' ? `Stopped${stats}` : `The app exited${e.code !== undefined ? ` with status ${e.code}` : ''}${stats}`, bad ? 'error' : '');
+    trace.append(`exit: ${e.reason}${e.message ? ` — ${e.message}` : ''}`);
+    // no frame ever came: the device view says what happened, by name (never a made-up screen)
+    const named = /unresolved symbol (\S+) from (\S+)/.exec(e.message ?? '');
+    if (!view.hasFrame && e.reason !== 'stopped' && state.settings.engine === 'binary') showStop(bad ? (named ? 'Stopped at an unresolved symbol' : 'The app stopped') : 'The program exited', bad ? `${named ? `symbol  ${named[1]}\nlibrary ${named[2]}\n\n` : ''}${e.message ?? e.reason}${e.where ? `\n\nat ${e.where}` : ''}` : `exit status ${e.code ?? '?'}${stats}\n\nIt is a program without a screen; its output is in the Console.`);
+    if (bad && $('ios-stop').hidden) showError('The app stopped', e.message ?? e.reason, e.where);   // the device view already says it for a run that never drew a frame
+  });
+}
+// The text field the guest asks the embedder for (swiftui_host_text_input_focus): a real DOM input over the field, its text transparent (the canvas draws the field), so that the keyboard,
+// IME, paste and selection go to the browser; what it holds goes back to the guest as textInput events (same wiring as the source route's index.html).
+let textEl = null;
+function handleTextInput(m) {
+  if (m.op === 'blur') { const el = textEl; textEl = null; el?.remove(); return; }
+  textEl?.remove();
+  const { id, rect, options, text } = m, el = document.createElement(options.multiline ? 'textarea' : 'input');
+  el.id = 'ios-text-input'; if (!options.multiline) el.type = options.secure ? 'password' : 'text';
+  el.inputMode = { numberPad: 'numeric', asciiCapableNumberPad: 'numeric', decimalPad: 'decimal', phonePad: 'tel', emailAddress: 'email', URL: 'url', webSearch: 'search' }[options.keyboardType] ?? 'text';
+  el.enterKeyHint = { done: 'done', go: 'go', send: 'send', search: 'search', next: 'next', return: 'enter' }[options.submitLabel] ?? 'enter'; el.autocomplete = 'off';
+  Object.assign(el.style, { position: 'absolute', margin: '0', padding: '0', border: '0', outline: 'none', background: 'transparent', color: 'transparent', caretColor: 'transparent', font: '17px system-ui', resize: 'none', overflow: 'hidden',
+    left: `${rect.x}px`, top: `${rect.y}px`, width: `${rect.w}px`, height: `${rect.h}px` });
+  el.value = text;
+  const send = () => state.engine?.textInput({ id, input: 'text', text: el.value, selectionStart: el.selectionStart ?? el.value.length, selectionEnd: el.selectionEnd ?? el.value.length });
+  el.addEventListener('input', send); el.addEventListener('select', send);
+  el.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter' && !options.multiline) { e.preventDefault(); state.engine?.textInput({ id, input: 'submit' }); } });
+  el.addEventListener('blur', () => { if (textEl !== el) return; textEl = null; el.remove(); state.engine?.textInput({ id, input: 'blur' }); });
+  $('ios-content').append(el); textEl = el; el.focus();
+}
+function showStop(title, detail) { $('ios-home-text').textContent = title; $('ios-stop').textContent = detail; $('ios-stop').hidden = false; view.showApp(false); }
+function clearStop() { $('ios-stop').hidden = true; $('ios-stop').textContent = ''; setHomeText(); }
+async function stopEngine() {
+  if (!state.engine) return;
+  const engine = state.engine; state.running = false;
+  try { await engine.stop(); } catch { /* already gone */ }   // events of the final report arrive before the answer: handlers stay bound until then
+  state.engine = null; for (const off of offEvents) off(); offEvents = []; textEl?.remove(); textEl = null;
+  $('ios-devmark')?.remove(); view.clearCanvas(); view.showApp(false); updateRunButton();
+}
+
+/** Run: starts the selected engine. The binary engine says what is missing instead of pretending; the development engine is marked everywhere as not being the app. */
+async function run() {
+  if (state.running || state.busy) return;
+  hideError(); imageBitmaps.clear(); state.reports = []; state.sbNoted = false; view.resetStatus(); state.exited = false; state.lastReport = null; diagnostics.setApp(state.info); consolePanel.clear(); clearStop(); codePanel.setLoaded(null);
+  $('engine-report').textContent = 'Which tier ran, how the stop works and what the browser committed are reported here after Run.';
+  const choice = state.settings.engine, engine = engines[choice];
+  diagnostics.setEngine(engine.label);
+  state.busy = true; updateRunButton(); setStatus(`Starting the ${engine.label}…`);
+  try {
+    const avail = await engine.available();
+    if (!avail.ok) throw new EngineUnavailable(engine.label, avail.missing);
+    state.engine = engine; bindEngine(engine);
+    if (choice === 'source-dev') await runSourceDev(engine); else await runBinary(engine);
+    state.running = !state.exited;   // a short program may already have ended while start() was answering
+  } catch (error) {
+    state.engine = null; for (const off of offEvents) off(); offEvents = [];
+    const unavailable = error instanceof EngineUnavailable;
+    const message = unavailable ? error.message : `${engine.label}: ${error?.message ?? error}`;
+    setStatus(message, 'error'); trace.append(`Run: ${message}`);
+    diagnostics.report({ unsupported: (error.missing ?? []).map((name) => ({ kind: 'engine', name })), tolerated: [], summary: message });
+    showError(unavailable ? 'Binary engine not available yet' : 'Could not run', message, unavailable ? `Missing:\n- ${error.missing.join('\n- ')}` : undefined);
+    toolDock.open('diagnostics');
+  } finally { state.busy = false; updateRunButton(); }
+}
+async function runBinary(engine) {
+  state.runGeom = geometryFor(state.settings);
+  const files = []; for (const path of state.bundle.paths()) files.push({ path, bytes: (await state.bundle.read(path)).slice() });   // a copy: the transfer detaches it, the open bundle must stay readable for the next Run
+  await engine.loadApp({ info: state.info, files }, files.map((f) => f.bytes.buffer));
+  $('boot-overlay').hidden = false; await engine.start(deviceConfigFor(state.settings)); engine.setEnvironment(environment());
+}
+async function runSourceDev(engine) {
+  const s = state.settings, args = s.devSample ? ['--sample', String(s.devSample)] : [];
+  const input = state.devModuleBytes ? { bytes: state.devModuleBytes, name: state.devModuleName, args } : { url: new URL(s.devModule || DEFAULT_MODULE, location.href).href, name: (s.devModule || DEFAULT_MODULE).split('/').pop(), args };
+  const info = await engine.loadApp(input);
+  if (!state.info) showInfo(info);
+  trace.append(`Source-built module loaded: ${info.name}`);
+  const mark = document.createElement('div'); mark.id = 'ios-devmark'; mark.className = 'ios-devmark'; mark.textContent = 'source-built module · not the dropped app'; $('ios-screen').append(mark);
+  await engine.start(deviceConfigFor(s)); engine.setEnvironment(environment());
+}
+$('run-button').addEventListener('click', run);
+$('stop-button').addEventListener('click', async () => { const ended = state.exited; await stopEngine(); if (!ended && !state.exited) setStatus('Stopped'); });
+$('demo-button').addEventListener('click', async () => { state.settings.engine = 'source-dev'; applySettings({ pushToEngine: false }); await run(); });
+$('dev-module-file').addEventListener('change', async () => { const f = $('dev-module-file').files[0]; if (!f) return; state.devModuleBytes = new Uint8Array(await f.arrayBuffer()); state.devModuleName = f.name; $('dev-module-note').textContent = `Using ${f.name} from this computer.`; });
+$('trace').addEventListener('toggle', () => {});
+
+// ----------------------------------------------------------------------------------------------------------- photo, record
+$('device-photo').addEventListener('click', () => view.compositeCanvas().toBlob((blob) => { if (!blob) return; const url = URL.createObjectURL(blob), a = document.createElement('a'); a.href = url; a.download = `ios-screen-${Date.now()}.png`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }, 'image/png'));
+let recorder = null;
+$('device-record').addEventListener('click', () => {
+  const button = $('device-record');
+  if (recorder) { recorder.stop(); return; }
+  if (typeof MediaRecorder !== 'function' || !view.canvas.captureStream) { setStatus('This browser cannot record the screen', 'error'); return; }
+  const chunks = []; const composite = view.compositeCanvas(), redraw = setInterval(() => view.compositeCanvas(), 33); recorder = new MediaRecorder(composite.captureStream(30), { mimeType: 'video/webm' });   // the app's canvas with the status bar over it
+  recorder.addEventListener('stop', () => clearInterval(redraw));
+  recorder.ondataavailable = (e) => chunks.push(e.data);
+  recorder.onstop = () => { const url = URL.createObjectURL(new Blob(chunks, { type: 'video/webm' })), a = document.createElement('a'); a.href = url; a.download = `ios-screen-${Date.now()}.webm`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); recorder = null; button.setAttribute('aria-pressed', 'false'); button.querySelector('.dm-label').textContent = 'Record'; };
+  recorder.start(); button.setAttribute('aria-pressed', 'true'); button.querySelector('.dm-label').textContent = 'Stop recording';
+});
+
+// ------------------------------------------------------------------------------------------------------------ examples
+const examples = createExamples({ $, base: EXAMPLES_BASE, onOpen: async (url, id, ref) => { await openFromUrl(url, id, ref); toolDock.close(); }, onRun: async (url, id, ref) => { await openFromUrl(url, id, ref); toolDock.close(); if (state.info?.canRun) { state.settings.engine = 'binary'; applySettings({ pushToEngine: false }); await run(); } } });
+// the reference states of the examples (examples/make-screenshots.sh): the launch arguments the simulator screenshots were taken with
+const EXAMPLE_ARGS = { '10-realistic': '--favorites 2,5' };
+async function openFromUrl(url, id, ref) {
+  state.settings.launchArgs = EXAMPLE_ARGS[id] ?? ''; applySettings({ pushToEngine: false });
+  const response = await fetch(url); const bytes = await response.arrayBuffer();
+  const file = new File([bytes], `${id}.ipa`); state.example = id; await openApp(file, { ref });
+}
+
+// -------------------------------------------------------------------------------------------------------------------- go
+initCollapsibleSections($('control-panel')); initHelpTips($('control-panel'), { modalHost }); initControlPanelUI($('control-panel'));
+state.settings.devModule ||= '';
+fetch(new URL('./ios/status-bar-metrics.json', import.meta.url)).then((r) => r.json()).then((m) => { view.setStatusMetrics(m); window.iosLab.statusMetrics = m; }).catch((e) => trace.append(`status bar metrics not loaded: ${e.message}`));
+applySettings({ pushToEngine: false });
+refreshFiles(); showInfo(null); examples.refresh(); engines.binary.available().then((a) => trace.append(a.ok ? 'Binary engine module found.' : `Binary engine not available yet: ${a.missing.length} pieces missing (see Run).`));
+{ const query = new URLSearchParams(location.search).get('engine-query'); if (query) engines.binary.urlSearch = `?${query}`; }   // dev switch for the binary Worker, e.g. ?engine-query=disable=memory64
+window.iosLab = { state, engines, view, toolDock, run, openApp, geometryFor, SYSTEM_VERSION, consolePanel, trace, diagnostics, codePanel };

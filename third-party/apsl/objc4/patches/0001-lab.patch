@@ -1,0 +1,119 @@
+diff --git a/runtime/objc-config.h b/runtime/objc-config.h
+index bd072e8..edf57b6 100644
+--- a/runtime/objc-config.h
++++ b/runtime/objc-config.h
+@@ -55,7 +55,13 @@
+ #endif
+ 
+ // Define SUPPORT_PREOPT=1 to enable dyld shared cache optimizations
++// OBJC_LAB: the lab's virtual device has no dyld shared cache, so the runtime
++// is built without its preoptimizations (the code path objc4 keeps for that).
++#if OBJC_LAB
++#   define SUPPORT_PREOPT 0
++#else
+ #   define SUPPORT_PREOPT 1
++#endif
+ 
+ // Define SUPPORT_TAGGED_POINTERS=1 to enable tagged pointer objects
+ // Be sure to edit tagged pointer SPI in objc-internal.h as well.
+@@ -293,7 +299,10 @@
+ // Be sure to edit the equivalent define in objc-internal.h as well.
+ // Be sure to not enable CONFIG_USE_PREOPT_CACHES if CACHE_MASK_STORAGE != CACHE_MASK_STORAGE_HIGH_16
+ #ifndef CONFIG_USE_PREOPT_CACHES
+-#if   TARGET_OS_OSX || TARGET_OS_MACCATALYST
++#if   OBJC_LAB
++// OBJC_LAB: preoptimized method caches live in the dyld shared cache, which the lab lacks.
++#define CONFIG_USE_PREOPT_CACHES 0
++#elif TARGET_OS_OSX || TARGET_OS_MACCATALYST
+ #define CONFIG_USE_PREOPT_CACHES 0
+ #define CONFIG_USE_PREOPT_CACHES_BUILD_ONLY 1
+ #elif TARGET_OS_SIMULATOR
+@@ -367,7 +376,8 @@
+ // Whether to use Rosetta APIs. macOS and iOS use it, but not simulators or
+ // other platforms. visionOS sets TARGET_OS_IOS in the internal SDK so we need
+ // to explicitly exclude that
+-#if   (TARGET_OS_OSX || TARGET_OS_IOS) && !TARGET_OS_VISION && !TARGET_OS_SIMULATOR
++// OBJC_LAB: no Rosetta (x86_64 translation) on the lab's arm64 device.
++#if   (TARGET_OS_OSX || TARGET_OS_IOS) && !TARGET_OS_VISION && !TARGET_OS_SIMULATOR && !OBJC_LAB
+ #define OBJC_USE_ROSETTA 1
+ #else
+ #define OBJC_USE_ROSETTA 0
+diff --git a/runtime/objc-errors.mm b/runtime/objc-errors.mm
+index 8bb6471..eda61bd 100644
+--- a/runtime/objc-errors.mm
++++ b/runtime/objc-errors.mm
+@@ -118,11 +118,16 @@ static void _objc_syslog(const char *message)
+ {
+     bool do_stderr = true;
+ 
++#if !OBJC_LAB
++    // OBJC_LAB: the lab's virtual device has no syslog/ASL daemon; messages go to stderr.
+     if (sandbox_check(getpid(), "network-outbound",
+                       SANDBOX_FILTER_PATH, "/private/var/run/syslog")) {
+         _simple_asl_log(ASL_LEVEL_ERR, nil, message);
+         do_stderr = also_do_stderr();
+     }
++#else
++    (void)also_do_stderr;
++#endif
+ 
+     if (do_stderr) {
+         write(STDERR_FILENO, message, strlen(message));
+diff --git a/runtime/objc-opt.mm b/runtime/objc-opt.mm
+index 53b76de..98cb281 100644
+--- a/runtime/objc-opt.mm
++++ b/runtime/objc-opt.mm
+@@ -197,6 +197,19 @@ bool noMissingWeakSuperclasses(void)
+     return nil;
+ }
+ 
++// OBJC_LAB: the !SUPPORT_PREOPT branch lacked these two (used by
++// objc-runtime-new.mm and header_info::dyldInfo()); without a shared cache
++// there is no preoptimized protocol and no shared-cache header info.
++Protocol *getSharedCachePreoptimizedProtocol(const char *name)
++{
++    return nil;
++}
++
++bool hasSharedCacheDyldInfo()
++{
++    return false;
++}
++
+ unsigned int getPreoptimizedClassUnreasonableCount()
+ {
+     return 0;
+diff --git a/runtime/objc-runtime-new.mm b/runtime/objc-runtime-new.mm
+index bac79cc..dacfbf0 100644
+--- a/runtime/objc-runtime-new.mm
++++ b/runtime/objc-runtime-new.mm
+@@ -3526,7 +3526,8 @@ void _objc_flush_caches(Class cls)
+ bool
+ is_root_ramdisk()
+ {
+-#if TARGET_OS_IPHONE && !TARGET_OS_SIMULATOR
++// OBJC_LAB: the lab's virtual device has no boot-args and never boots from a ramdisk.
++#if TARGET_OS_IPHONE && !TARGET_OS_SIMULATOR && !OBJC_LAB
+     char value[32];
+     if (os_parse_boot_arg_string("rd", value, sizeof(value))
+         || os_parse_boot_arg_string("rootdev", value, sizeof(value))) {
+diff --git a/runtime/objc-vm.h b/runtime/objc-vm.h
+index fcceb5a..4d393db 100644
+--- a/runtime/objc-vm.h
++++ b/runtime/objc-vm.h
+@@ -40,7 +40,14 @@
+ 
+ #include <TargetConditionals.h>
+ 
+-#if __has_include(<mach/vm_param.h>)
++#if OBJC_LAB && __arm64__ && __LP64__ && TARGET_OS_IPHONE && !TARGET_OS_SIMULATOR
++// OBJC_LAB: built with the public iOS 27 SDK, whose MACH_VM_MAX_ADDRESS (8 TiB) is
++// larger than the 64 GiB the arm64 iOS isa/class-data masks of this objc4 hold. Use the
++// iPhoneOS user address limit of the matching open xnu (xnu-12377, osfmk/mach/arm/vm_param.h):
++// the lab's loader keeps every guest address below it.
++#  include <mach/vm_param.h>
++#  define OBJC_VM_MAX_ADDRESS    0x0000000FC0000000ULL
++#elif __has_include(<mach/vm_param.h>)
+ #  include <mach/vm_param.h>
+ 
+ #  define OBJC_VM_MAX_ADDRESS    MACH_VM_MAX_ADDRESS

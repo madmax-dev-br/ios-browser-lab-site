@@ -1,0 +1,150 @@
+// The dyld API libobjc, the Swift runtime and apps call (libdyld, re-exported by libSystem), answered from the loader's real image list (macho/dyld.js).
+// There is no shared cache: every image is mapped from its own file. What is not answered here fails by name.
+import { APKError } from '../engine/apk-error.js';
+import { n, s32, u32 } from '../libsystem/libc.js';
+
+const RTLD_NEXT = -1n, RTLD_DEFAULT = -2n, RTLD_SELF = -3n, RTLD_MAIN_ONLY = -5n;
+import { VERSION_SETS } from '../libsystem/version-sets.js';   // dyld's version sets -> iOS versions (AvailabilityVersions DSL, generated)
+const parseVersion = s => { const [a = 0, b = 0, c = 0] = String(s).split('.').map(Number); return (a << 16) | (b << 8) | c; };
+
+export function addDyldApi(lib, data, ctx) {
+  const d = p => p.dyld;
+  const nameOf = (p, image) => { image.namePtr ??= p.allocString(image.path); return image.namePtr; };
+  lib._dyld_image_count = p => d(p).images.length;
+  lib._dyld_get_image_header = (p, c) => d(p).images[u32(c, 0)]?.base ?? 0;
+  lib._dyld_get_image_vmaddr_slide = (p, c) => BigInt.asUintN(64, BigInt(d(p).images[u32(c, 0)]?.slide ?? 0));
+  lib._dyld_get_image_name = (p, c) => { const img = d(p).images[u32(c, 0)]; return img ? nameOf(p, img) : 0; };
+  lib._dyld_get_image_slide = (p, c) => BigInt.asUintN(64, BigInt(d(p).imageByHeader(n(c, 0))?.slide ?? 0));
+  lib._dyld_get_prog_image_header = p => d(p).main.base;
+  lib._dyld_get_image_uuid = (p, c) => { const img = d(p).imageByHeader(n(c, 0)); if (!img?.m.uuid) return 0; const b = new Uint8Array(16); for (let i = 0; i < 16; i++) b[i] = parseInt(img.m.uuid.slice(2 * i, 2 * i + 2), 16); p.memory.copyIn(n(c, 1), b); return 1; };
+  lib._dyld_register_func_for_add_image = (p, c) => { const fn = n(c, 0); d(p).addImageCallbacks.push(fn); for (const img of [...d(p).images]) p.call(fn, [img.base, img.slide]); };
+  lib._dyld_register_func_for_remove_image = (p, c) => { d(p).removeImageCallbacks.push(n(c, 0)); };
+  lib.dyld_image_header_containing_address = (p, c) => d(p).imageAt(n(c, 0))?.base ?? 0;
+  lib.dyld_image_path_containing_address = (p, c) => { const img = d(p).imageAt(n(c, 0)); return img ? nameOf(p, img) : 0; };
+  lib._dyld_is_memory_immutable = (p, c) => { const at = n(c, 0), len = n(c, 1), img = d(p).imageAt(at); if (!img) return 0; const seg = img.segments.find(s => at >= s.address && at + len <= s.address + s.vmsize); return seg && !(seg.initprot & 2) ? 1 : 0; };
+  lib._dyld_get_shared_cache_range = (p, c) => { if (n(c, 0)) p.memory.write64(n(c, 0), 0n); return 0; };   // there is no shared cache
+  lib._dyld_get_shared_cache_uuid = () => 0;
+  lib._dyld_shared_cache_contains_path = () => 0;
+  lib.dyld_shared_cache_some_image_overridden = () => 0;
+  lib._dyld_find_unwind_sections = (p, c) => {
+    const img = d(p).imageAt(n(c, 0)), out = n(c, 1); if (!img) return 0;
+    const eh = d(p).section(img, '__TEXT', '__eh_frame'), cu = d(p).section(img, '__TEXT', '__unwind_info'), mem = p.memory;
+    mem.writePtr(out, img.base); mem.writePtr(out + 8, eh?.address ?? 0); mem.writePtr(out + 16, eh?.size ?? 0); mem.writePtr(out + 24, cu?.address ?? 0); mem.writePtr(out + 32, cu?.size ?? 0);
+    return 1;
+  };
+  // ---- sections (getsect.h): the section_64 records are in the mapped header (the load commands are part of __TEXT)
+  const sectRecord = (p, mh, seg, sect) => { const img = d(p).imageByHeader(mh); if (!img) return null; const s = img.m.sections.find(x => x.segname === seg && x.name === sect); return s ? { img, s } : null; };
+  lib.getsectiondata = (p, c) => { const r = sectRecord(p, n(c, 0), p.readString(n(c, 1)), p.readString(n(c, 2))); if (!r) { p.memory.writePtr(n(c, 3), 0); return 0; } p.memory.writePtr(n(c, 3), r.s.size); return r.s.addr + r.img.slide; };
+  lib.getsectbynamefromheader_64 = lib.getsectbynamefromheaderwithswap_64 = (p, c) => { const r = sectRecord(p, n(c, 0), p.readString(n(c, 1)), p.readString(n(c, 2))); return r ? r.img.base + r.s.headerOffset : 0; };
+  lib.getsegmentdata = (p, c) => { const img = d(p).imageByHeader(n(c, 0)), name = p.readString(n(c, 1)), seg = img?.m.segments.find(s => s.name === name); if (!seg) { p.memory.writePtr(n(c, 2), 0); return 0; } p.memory.writePtr(n(c, 2), seg.vmsize); return seg.vmaddr + img.slide; };
+  lib.getsegbynamefromheader_64 = (p, c) => { const img = d(p).imageByHeader(n(c, 0)), name = p.readString(n(c, 1)), seg = img?.m.segments.find(s => s.name === name); return seg ? img.base + seg.headerOffset : 0; };
+  lib.getsectdatafromheader_64 = (p, c) => { const r = sectRecord(p, n(c, 0), p.readString(n(c, 1)), p.readString(n(c, 2))); if (!r) { p.memory.writePtr(n(c, 3), 0); return 0; } p.memory.writePtr(n(c, 3), r.s.size); return r.s.addr; };   // unslid, as the original
+  // ---- dladdr / dlopen / dlsym
+  const handles = ctx.dlHandles = new Map(); let dlError = null;
+  const handleOf = (p, image) => { for (const [h, img] of handles) if (img === image) return h; const h = p.malloc(16); handles.set(h, image); return h; };
+  lib.dladdr = (p, c) => {
+    const at = n(c, 0), info = n(c, 1), mem = p.memory, img = d(p).imageAt(at); if (!img) return 0;
+    const sym = d(p).symbolAt(img, at);
+    mem.writePtr(info, nameOf(p, img)); mem.writePtr(info + 8, img.base);
+    if (sym) { sym.namePtr ??= p.allocString(sym.name.startsWith('_') ? sym.name.slice(1) : sym.name); mem.writePtr(info + 16, sym.namePtr); mem.writePtr(info + 24, sym.address); } else { mem.writePtr(info + 16, 0); mem.writePtr(info + 24, 0); }
+    return 1;
+  };
+  lib.dlopen = (p, c) => {
+    if (!n(c, 0)) return handleOf(p, d(p).main);
+    const path = p.readString(n(c, 0)), caller = d(p).imageAt(Number(c.x[30])) ?? d(p).main;
+    try { const img = d(p).dlopen(path, caller); if (!img) { dlError = `dlopen(${path}, ${s32(c, 1)}): image not found`; return 0; } if (img.lookup) { ctx.hleHandles ??= new Map(); if (!ctx.hleHandles.has(img)) ctx.hleHandles.set(img, p.malloc(16)); handles.set(ctx.hleHandles.get(img), img); return ctx.hleHandles.get(img); } return handleOf(p, img); }
+    catch (error) { if (error.details?.kind?.startsWith?.('macho') || error.details?.kind?.startsWith?.('dyld')) { dlError = `dlopen(${path}): ${error.message}`; return 0; } throw error; }
+  };
+  lib.dlopen_preflight = (p, c) => d(p).resolveInstallName(p.readString(n(c, 0)), d(p).main, []) ? 1 : 0;
+  lib.dlclose = () => 0;   // images stay mapped (dyld never unloads an image with Objective-C or Swift metadata either)
+  lib.dlerror = p => { if (!dlError) return 0; const s = p.allocString(dlError); dlError = null; return s; };
+  lib.dlsym = (p, c) => {
+    const h = BigInt.asIntN(64, c.x[0]), name = '_' + p.readString(n(c, 1)), dy = d(p);
+    let v = null;
+    if (h === RTLD_DEFAULT) v = dy.flatLookup(name)?.value ?? null;
+    else if (h === RTLD_MAIN_ONLY) v = dy.lookupIn(dy.main, name);
+    else if (h === RTLD_SELF || h === RTLD_NEXT) { const caller = dy.imageAt(Number(c.x[30])); if (h === RTLD_SELF) v = caller ? dy.lookupIn(caller, name) : null; if (v === null) { const after = caller ? dy.images.slice(dy.images.indexOf(caller) + 1) : dy.images; for (const img of after) { v = dy.lookupIn(img, name); if (v !== null) break; } } }
+    else { const img = handles.get(Number(c.x[0])); if (!img) throw new APKError(`dlsym with handle 0x${c.x[0].toString(16)}, which dlopen did not return`, { kind: 'dyld-dlsym' }); v = img.lookup ? img.lookup(name) : dy.lookupIn(img, name); if (v === null && !img.lookup) for (const dep of img.deps) { v = dy.lookupIn(dep, name); if (v !== null) break; } }
+    if (v === null) { dlError = `dlsym(${h}, ${name.slice(1)}): symbol not found`; return 0; }
+    return v;
+  };
+  lib.dyld_stub_binder = (p, c) => { throw new APKError(`dyld_stub_binder reached from ${p.describe(Number(c.x[30]) - 4)}: the loader binds every lazy pointer at load, so a stub helper ran with a pointer it did not bind`, { kind: 'dyld-lazy' }); };
+  // ---- platform and versions (from the main executable's LC_BUILD_VERSION)
+  const build = p => d(p).main.m.build ?? { platform: 2, minos: '0', sdk: '0' };
+  lib.dyld_get_active_platform = p => build(p).platform;
+  lib.dyld_get_base_platform = (p, c) => ({ 7: 2, 8: 3, 9: 4, 6: 2, 12: 11 }[u32(c, 0)] ?? u32(c, 0));
+  lib.dyld_is_simulator_platform = (p, c) => [7, 8, 9, 12].includes(u32(c, 0)) ? 1 : 0;
+  lib.dyld_get_program_sdk_version = p => parseVersion(build(p).sdk);
+  lib.dyld_get_program_min_os_version = p => parseVersion(build(p).minos);
+  lib.dyld_get_sdk_version = (p, c) => parseVersion(d(p).imageByHeader(n(c, 0))?.m.build?.sdk ?? 0);
+  lib.dyld_get_min_os_version = (p, c) => parseVersion(d(p).imageByHeader(n(c, 0))?.m.build?.minos ?? 0);
+  const atLeast = (p, packed, image, field) => {
+    const platform = Number(packed & 0xffffffffn), version = Number((packed >> 32n) & 0xffffffffn), b = image.m.build ?? { platform: 2, sdk: '0', minos: '0' };
+    let want;
+    if (platform === 0xffffffff) {
+      want = VERSION_SETS.get(version);
+      if (want === undefined) throw new APKError(`dyld version set 0x${version.toString(16).padStart(8, '0')} is not in the lab's table (AvailabilityVersions-151-patch: sets up to 2024_SU_G)`, { kind: 'dyld-version' });
+    } else { if (platform !== b.platform && platform !== { 7: 2 }[b.platform]) return 0; want = version; }
+    return parseVersion(b[field]) >= want ? 1 : 0;
+  };
+  lib.dyld_program_sdk_at_least = (p, c) => atLeast(p, c.x[0], d(p).main, 'sdk');
+  lib.dyld_program_minos_at_least = (p, c) => atLeast(p, c.x[0], d(p).main, 'minos');
+  lib.dyld_sdk_at_least = (p, c) => atLeast(p, c.x[1], d(p).imageByHeader(n(c, 0)) ?? d(p).main, 'sdk');
+  lib.dyld_minos_at_least = (p, c) => atLeast(p, c.x[1], d(p).imageByHeader(n(c, 0)) ?? d(p).main, 'minos');
+  lib.dyld_get_program_sdk_watch_os_version = lib.dyld_get_program_min_watch_os_version = () => 0;
+  lib._dyld_launch_mode = () => 0;
+  lib._dyld_has_fix_for_radar = () => 0;
+  // ---- Objective-C runtime registration (libobjc's _objc_init): dyld_priv.h's callbacks. "mapped" gets the images that have an objc image info section
+  // (__objc_imageinfo), at registration and on each later load; "init" runs for such an image when its initializers would. v1 passes paths and headers;
+  // v2-v4 pass _dyld_objc_notify_mapped_info { mh, path, sectionLocationMetadata (NULL: the lab has no precomputed locations), flags } (32 bytes); v3/v4 add
+  // a "mark image mutable" block (a global block whose invoke does nothing: the lab does not write-protect __DATA_CONST).
+  const hasObjc = img => img.m.sections.some(s => s.name === '__objc_imageinfo');
+  const infoOf = (p, img) => { if (img.objcInfo) return img.objcInfo; const i = p.malloc(32); p.memory.fill(i, 0, 32); p.memory.writePtr(i, img.base); p.memory.writePtr(i + 8, nameOf(p, img)); return (img.objcInfo = i); };
+  const markMutableBlock = p => {
+    if (ctx.markMutable) return ctx.markMutable;
+    const b = p.malloc(32), desc = p.malloc(16), mem = p.memory;
+    mem.writePtr(b, p.dyld.hle.get('/usr/lib/libSystem.B.dylib').lookup('__NSConcreteGlobalBlock')); mem.writeU32(b + 8, 1 << 28); mem.writeU32(b + 12, 0);
+    mem.writePtr(b + 16, p.hostEntry('dyld:mark_image_mutable', () => {})); mem.write64(desc, 0n); mem.write64(desc + 8, 32n); mem.writePtr(b + 24, desc);
+    return (ctx.markMutable = b);
+  };
+  const objc = (p, version, mapped, init, unmapped) => {
+    const dy = d(p);
+    dy.objcCallbacks = {
+      version, unmapped,
+      mapped: images => {
+        images = images.filter(hasObjc); if (!images.length) return;
+        const count = images.length;
+        if (version <= 1) { const paths = p.malloc(8 * count), mhs = p.malloc(8 * count); images.forEach((img, i) => { p.memory.writePtr(paths + 8 * i, nameOf(p, img)); p.memory.writePtr(mhs + 8 * i, img.base); }); p.call(mapped, [count, paths, mhs]); return; }
+        const infos = p.malloc(32 * count); images.forEach((img, i) => p.memory.copyIn(infos + 32 * i, p.memory.bytes(infoOf(p, img), 32).slice()));
+        p.call(mapped, version >= 3 ? [count, infos, markMutableBlock(p)] : [count, infos]);
+      },
+      init: img => { if (!init || img.objcInitialized || !hasObjc(img)) return; img.objcInitialized = true; p.call(init, version <= 1 ? [nameOf(p, img), img.base] : [infoOf(p, img)]); },
+    };
+    dy.objcCallbacks.mapped([...dy.images]);
+    for (const img of dy.images) if (img.initialized || img.initializing) dy.objcCallbacks.init(img);
+  };
+  lib._dyld_objc_notify_register = (p, c) => objc(p, 1, n(c, 0), n(c, 1), n(c, 2));
+  lib._dyld_objc_register_callbacks = (p, c) => {
+    const cb = n(c, 0), mem = p.memory, version = Number(mem.read64(cb));
+    if (version < 1 || version > 4) throw new APKError(`_dyld_objc_register_callbacks version ${version} is not known (the lab implements 1-4 of dyld_priv.h)`, { kind: 'dyld-objc' });
+    objc(p, version, mem.readPtr(cb + 8), mem.readPtr(cb + 16), mem.readPtr(cb + 24));
+  };
+  // _dyld_lookup_section_info(mh, locationInfo, kind): the section of that kind in the image, { buffer, size } in X0:X1; { NULL, 0 } when the image lacks it; { NULL, -1 } for an unknown kind
+  const KINDS = ['__TEXT,__swift5_protos', '__TEXT,__swift5_proto', '__TEXT,__swift5_types', '__TEXT,__swift5_replace', '__TEXT,__swift5_replac2', '__TEXT,__swift5_acfuncs',
+    'D,__objc_imageinfo', 'D,__objc_selrefs', 'D,__objc_msgrefs', 'D,__objc_classrefs', 'D,__objc_superrefs', 'D,__objc_protorefs', 'D,__objc_classlist', 'D,__objc_nlclslist', 'D,__objc_stublist', 'D,__objc_catlist', 'D,__objc_catlist2', 'D,__objc_nlcatlist', 'D,__objc_protolist', 'D,__objc_fork_ok', 'D,__objc_rawisa'];
+  lib._dyld_lookup_section_info = (p, c) => {
+    const img = d(p).imageByHeader(n(c, 0)), kind = KINDS[u32(c, 2)];
+    if (!kind) return { pair: [0, BigInt.asUintN(64, -1n)] };
+    const [seg, sect] = kind.split(','), s = img?.m.sections.find(x => x.name === sect && (seg === 'D' ? /^__DATA/.test(x.segname) || x.segname === '__OBJC_RO' || x.segname === '__AUTH_CONST' || x.segname === '__AUTH' : x.segname === seg));
+    return s ? { pair: [s.addr + img.slide, s.size] } : { pair: [0, 0] };
+  };
+  lib._dyld_get_dlopen_image_header = (p, c) => { const h = BigInt.asIntN(64, c.x[0]); const img = ctx.dlHandles.get(Number(c.x[0])); return img && !img.lookup ? img.base : h === RTLD_MAIN_ONLY ? d(p).main.base : 0; };
+  // ---- crt: the program's arguments and its executable
+  lib._NSGetArgc = () => ctx.argcPtr; lib._NSGetArgv = () => ctx.argvPtr; lib._NSGetEnviron = p => { ctx.environPtr ??= (() => { const v = p.malloc(8); p.memory.writePtr(v, ctx.environ(p)); return v; })(); return ctx.environPtr; };
+  lib._NSGetProgname = () => ctx.prognamePtr;
+  lib._NSGetMachExecuteHeader = p => d(p).main.base;
+  lib._NSGetExecutablePath = (p, c) => { const path = new TextEncoder().encode(d(p).main.path), room = p.memory.readU32(n(c, 1)); if (room < path.length + 1) { p.memory.writeU32(n(c, 1), path.length + 1); return BigInt.asUintN(64, -1n); } p.memory.copyIn(n(c, 0), path); p.memory.setByte(n(c, 0) + path.length, 0); return 0; };
+  lib.getprogname = () => ctx.prognameStr;
+  lib.setprogname = () => {};
+  data.__progname = p => { const v = p.malloc(8); p.memory.writePtr(v, ctx.prognameStr); return v; };
+}

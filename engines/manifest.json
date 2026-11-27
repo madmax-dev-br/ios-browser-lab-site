@@ -1,0 +1,18 @@
+{
+  "binary": {
+    "worker": "binary/worker.mjs",
+    "requires": [
+      "binary/runtime/engine/cpu.js",
+      "binary/runtime/system-image/manifest.json"
+    ],
+    "missing": [],
+    "stops": {},
+    "measuredBy": "lab-ui/tools/measure-binary.mjs --write-manifest"
+  },
+  "source-dev": {
+    "worker": null,
+    "missing": [
+      "the source-built development engine is not part of the public site (its .wasm modules are 43 MB each and run the lab's own sample sources, not your app)"
+    ]
+  }
+}

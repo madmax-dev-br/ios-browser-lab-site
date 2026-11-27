@@ -1,0 +1,164 @@
+// Starting a program the way dyld does on a device: map the executable and its dependency graph, apply fixups, run initializers bottom-up (with argc, argv, envp,
+// apple, ProgramVars), call the LC_MAIN entry, then exit(status) through the atexit handlers and terminators. Runs in Node and in a browser Worker alike:
+// files come from `vfs(path)`, output goes to `write(fd, bytes)`.
+//   launch(options)          one synchronous call into main (Node runner, tests): a wait of the main thread drives the other threads itself.
+//   launchSliced(options)    async: main runs in slices of instructions with the embedder's turn between them (a browser Worker handles messages there); the
+//                            main thread is suspendable, so its waits (dispatch_main, a mutex, a join) return to the embedder, which runs the other threads
+//                            and sleeps (a timer, not a spin) until the wait can end. Same start-up code, same result record.
+import { APKError } from '../engine/apk-error.js';
+import { RETURN_SENTINEL } from '../engine/cpu.js';
+import { MachProcess } from './process.js';
+import { Dyld } from './dyld.js';
+import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js';
+import { ProcessExit } from '../libsystem/libc.js';
+
+/** The persistent translation cache provider for runs that do not pass one: { load(executable) -> Uint8Array | null, save(executable, Uint8Array) }. */
+let defaultTranslationCache = null;
+export function setDefaultTranslationCache(provider) { defaultTranslationCache = provider; }
+
+export class StopRequested extends Error { constructor(how) { super('stopped by the embedder'); this.name = 'StopRequested'; this.how = how; } }
+
+/** Everything up to (not including) the call into main: the process, dyld, libSystem, the loaded images, initializers run. */
+function start({ executable, args = [], env = {}, vfs, exists = null, release = () => {}, identity = null, isDir = () => false, write = () => {}, osLog = () => {}, log = () => {}, translate = true, extraHle = [], home = null, stopFlag = null, onLoaded = null, translationCache = defaultTranslationCache, container = null }, result) {
+  const process = new MachProcess({ translate, log });
+  if (stopFlag) process.cpu.progress = () => { if (Atomics.load(stopFlag, 0) !== 0) throw new StopRequested('atomics'); };   // checked every 2^20 instructions; created threads copy it
+  const ctx = { env: { ...env }, vfs, isDir, write, osLog, home, container };   // container: { load(), save(snapshot) } persists the app's data container (libsystem/container.js)
+  const libSystem = createLibSystem(process, ctx);
+  const hle = new Map([[LIBSYSTEM, libSystem]]);
+  for (const h of extraHle) hle.set(h.name, h.create(process, ctx, libSystem));
+  const dyld = new Dyld(process, { vfs, hle, log, exists: exists ?? vfs.exists ?? null, release: vfs.release ?? release, identity: identity ?? vfs.identity ?? null });
+  Object.assign(result, { process, dyld, ctx });
+  const t0 = result.t0;
+  // argv, envp, apple[], ProgramVars
+  const mem = process.memory, argv = [executable, ...args], argvArr = process.malloc(8 * (argv.length + 1));
+  argv.forEach((a, i) => mem.writePtr(argvArr + 8 * i, process.allocString(a))); mem.writePtr(argvArr + 8 * argv.length, 0);
+  const envp = ctx.environ(process), apple = process.malloc(16); mem.writePtr(apple, process.allocString(`executable_path=${executable}`)); mem.writePtr(apple + 8, 0);
+  ctx.argcPtr = process.malloc(8); mem.writeU32(ctx.argcPtr, argv.length); ctx.argvPtr = process.malloc(8); mem.writePtr(ctx.argvPtr, argvArr);
+  ctx.prognameStr = process.allocString(executable.slice(executable.lastIndexOf('/') + 1)); ctx.prognamePtr = process.malloc(8); mem.writePtr(ctx.prognamePtr, ctx.prognameStr);
+  const main = dyld.loadMain(executable);
+  result.loadMs = performance.now() - t0;
+  const envPtr = Number(process.call(libSystem.lookup('__NSGetEnviron'), [])), programVars = process.malloc(40);
+  mem.writePtr(programVars, main.base); mem.writePtr(programVars + 8, ctx.argcPtr); mem.writePtr(programVars + 16, ctx.argvPtr); mem.writePtr(programVars + 24, envPtr); mem.writePtr(programVars + 32, ctx.prognamePtr);
+  dyld.initArgs = [argv.length, argvArr, envp, apple, programVars];
+  if (main.m.entryoff === undefined) throw new APKError(`${executable} has no LC_MAIN (LC_UNIXTHREAD executables are not supported)`, { kind: 'macho-format' });
+  const tier = process.memory.tier;   // the persistent translation cache (engine/translate.js): offered once the images and the lab-function stubs are in place
+  if (tier && translationCache) { tier.keepBytes = true; const t1 = performance.now(), blob = translationCache.load(executable); if (blob) result.translationCacheRegions = tier.importCache(blob); result.translationCacheLoadMs = performance.now() - t1; result.saveTranslationCache = () => translationCache.save(executable, tier.exportCache()); }
+  onLoaded?.({ process, dyld, loadMs: result.loadMs });
+  for (const img of dyld.libSystemImages) dyld.runInitializers(img);
+  // libSystem's initializer runs before every other image's (dyld forces it); on a device its libdispatch_init calls _objc_init (_os_object_init), which
+  // registers libobjc with dyld. The lab's libSystem does the same when libobjc is in the process.
+  const objc = dyld.images.find(i => i.installName === '/usr/lib/libobjc.A.dylib');
+  if (objc) { const init = dyld.lookupIn(objc, '__objc_init'); if (init === null) throw new APKError('libobjc.A.dylib does not export _objc_init', { kind: 'dyld-objc' }); if (dyld.verbose) log(`libSystem initializer: _objc_init at ${process.describe(init)}`); process.call(init, []); for (const ready of ctx.objcReady ?? []) ready(process); }   // OS objects get their classes (libsystem/os-objects.js)
+  dyld.runInitializers(main);
+  const entry = main.base + main.m.entryoff;
+  if (dyld.verbose) log(`dyld: calling main at ${process.describe(entry)}`);
+  return { entry, mainArgs: [argv.length, argvArr, envp, apple] };
+}
+function finish(result, error) {
+  if (error instanceof ProcessExit) result.status = error.status;
+  else if (error instanceof StopRequested) { result.stopped = true; result.stopHow = error.how; }
+  else if (error) result.error = error;
+  const { process, dyld, ctx } = result;
+  result.wallMs = performance.now() - result.t0;
+  if (process) result.steps = stepsOf(process);
+  if (dyld) { result.unresolved = dyld.unresolvedSummary(); result.notes = dyld.notes ?? { flat: [], weak: [] }; result.events = dyld.events; }
+  else { result.unresolved = []; result.notes = { flat: [], weak: [] }; result.events = []; }
+  result.tolerated = process?.tolerated ?? []; result.refused = process?.refused ?? []; result.sysctlMisses = [...(ctx?.sysctlMisses ?? [])];
+  try { ctx?.saveContainer?.(); } catch (error) { result.containerError = error.message; }
+  if (result.saveTranslationCache) { try { result.saveTranslationCache(); } catch (error) { result.translationCacheError = error.message; } delete result.saveTranslationCache; }
+  delete result.ctx; delete result.t0;
+  return result;
+}
+export const stepsOf = process => [...process.threads.threads.values()].reduce((sum, t) => sum + t.cpu.steps, 0);
+
+export function launch(options) {
+  const result = { process: null, dyld: null, status: null, error: null, steps: 0, wallMs: 0, loadMs: 0, t0: performance.now() };
+  try {
+    const { entry, mainArgs } = start(options, result);
+    const status = Number(BigInt.asIntN(32, result.process.call(entry, mainArgs)));
+    result.ctx.runExitHandlers(result.process);
+    result.status = status;
+    return finish(result, null);
+  } catch (error) { return finish(result, error); }
+}
+
+/** A macrotask turn that lets a Worker's message queue run (MessageChannel: no 4 ms clamp as nested timers have). */
+export function makeYield() {
+  const { port1, port2 } = new MessageChannel(); let resolve = null;
+  port1.onmessage = () => { const r = resolve; resolve = null; r?.(); };
+  return () => new Promise(r => { resolve = r; port2.postMessage(0); });
+}
+
+/**
+ * launch() with main running in slices: options as launch() plus yieldNow() (default makeYield(); in Node a setImmediate turn), shouldStop() -> boolean checked
+ * between slices, onLoaded({ process, dyld, loadMs }) before any guest code runs, onProgress({ steps, wallMs }) at most every progressMs, stopFlag (Int32Array on a
+ * SharedArrayBuffer; non-zero stops the guest at the next 2^20-instruction heartbeat), sliceMs (target slice length, default 25), waitForEmbedder() -> Promise
+ * (called when the main thread waits only for the embedder, process.waitForEmbedder: resolve it once an event was posted; without it the loop re-checks every sliceMs).
+ * Returns launch()'s record plus { stopped, slices, maxSliceMs, waits, idleMs }. Initializers and the guest's calls into the lab and back run inside one slice.
+ */
+export async function launchSliced(options) {
+  const { yieldNow = typeof setImmediate === 'function' ? () => new Promise(r => setImmediate(r)) : makeYield(),
+    shouldStop = () => false, onProgress = () => {}, progressMs = 400, sliceMs = 25 } = options;
+  const result = { process: null, dyld: null, status: null, error: null, stopped: false, steps: 0, wallMs: 0, loadMs: 0, slices: 0, maxSliceMs: 0, waits: 0, idleMs: 0, t0: performance.now() };
+  try {
+    const { entry, mainArgs } = start(options, result);
+    const process = result.process, cpu = process.cpu, threads = process.threads, mainRecord = threads.current;
+    threads.mainSuspendable = true;   // engine/threads.js: a wait of the main thread at the top of its own run returns BLOCKED (retried) instead of driving the others itself
+    const saved = cpu.beginCall(entry, mainArgs, {});
+    let budget = 100000, lastProgress = performance.now(), lastYield = performance.now();
+    const turn = async () => {
+      await yieldNow(); lastYield = performance.now(); if (shouldStop()) throw new StopRequested('message');
+      if (lastYield - lastProgress >= progressMs) { lastProgress = lastYield; onProgress({ steps: stepsOf(process), wallMs: lastYield - result.t0 }); }
+    };
+    for (;;) {
+      const s0 = performance.now(), outcome = cpu.run(RETURN_SENTINEL, budget), dt = performance.now() - s0;
+      result.slices++; result.maxSliceMs = Math.max(result.maxSliceMs, dt);
+      if (outcome === 'done') break;
+      if (outcome === 'blocked') {   // the main thread waits: the other threads run until its wait can end
+        result.waits++;
+        const due = () => threads.now() >= Math.min(mainRecord.deadline ?? Infinity, mainRecord.wakeAt?.() ?? Infinity) || mainRecord.ready?.() === true || threads.signalFor(mainRecord);
+        for (let first = true; first || !due(); first = false) {   // the others get a turn at least once: a timer already due (wakeAt in the past) is served by another thread
+          const ran = threads.runOthers(mainRecord);
+          if (due()) break;
+          if (!ran) {
+            const timer = Math.min(mainRecord.deadline ?? Infinity, mainRecord.wakeAt?.() ?? Infinity, threads.nextTimer(mainRecord));
+            // a thread waits for the embedder (process.waitForEmbedder: the main thread or any other, e.g. a dispatch worker in a host transport's next()): the
+            // embedder gets the turn until it posts something, or until the next timer when one is due sooner; nothing is a deadlock while the embedder can wake a thread
+            const embedder = threads.embedderWaiting();
+            if (timer === Infinity && embedder) {
+              const t2 = performance.now(); await (options.waitForEmbedder ? options.waitForEmbedder() : new Promise(r => setTimeout(r, sliceMs))); result.idleMs += performance.now() - t2;
+              if (shouldStop()) throw new StopRequested('message'); continue;
+            }
+            if (timer === Infinity) {
+              // nothing can run and no timer is due. If some wait can be ended from outside the guest (a Mach message, dispatch work, a semaphore, an embedder
+              // event), the process is idle, as a device process idles until it is killed: the launcher hands the turn to the embedder and stays alive until it
+              // posts something or stops the run. If every wait is one only another guest thread could end (a mutex, a condition, a join), it is a deadlock.
+              const waits = [...threads.threads.values()].filter(t => t.state === 'waiting').map(t => ({ t, what: typeof t.what === 'function' ? t.what() : t.what }));
+              if (waits.some(w => w.t.external || w.t.embedderWait)) {
+                result.idle = { since: performance.now() - result.t0, waits: waits.map(w => `${w.t.main ? 'main' : `thread ${w.t.tid}`}: ${w.what}`) };
+                const t2 = performance.now(); await (options.waitForEmbedder ? Promise.race([options.waitForEmbedder(), new Promise(r => setTimeout(r, 250))]) : new Promise(r => setTimeout(r, sliceMs))); result.idleMs += performance.now() - t2;
+                if (shouldStop()) throw new StopRequested('message'); continue;
+              }
+              const what = waits.map(w => `${w.t.main ? 'main' : `thread ${w.t.tid}`} on ${w.what}`).join('; ');
+              throw new APKError(`ARM64 native code waits (${what}) and no other native thread can make progress (deadlock: every wait is one only another guest thread could end)`, { kind: 'arm64-threads', wait: what });
+            }
+            const ms = Math.max(0, Math.min(timer - threads.now(), sliceMs)); result.idleMs += ms;
+            const sleep = new Promise(r => setTimeout(r, ms));
+            await (embedder && options.waitForEmbedder ? Promise.race([sleep, options.waitForEmbedder()]) : sleep); if (shouldStop()) throw new StopRequested('message');
+          } else if (performance.now() - lastYield >= sliceMs) await turn();
+        }
+        mainRecord.state = 'running'; mainRecord.embedderWait = false; result.idle = null;
+        if (performance.now() - lastYield >= sliceMs) await turn();
+        continue;
+      }
+      if (outcome !== 'yield') throw new APKError(`ARM64 interpreter: the main thread's call ended as '${outcome}' (pc 0x${cpu.pc.toString(16)})`, { kind: 'arm64-threads' });
+      budget = dt < sliceMs * 0.6 ? Math.min(budget * 2, 16e6) : dt > sliceMs * 1.6 ? Math.max(Math.floor(budget / 2), 20000) : budget;
+      await turn();
+      threads.runOthers(mainRecord);   // the other threads get a turn between the main thread's slices too (a worker an embedder event just woke runs while main computes)
+    }
+    const status = Number(BigInt.asIntN(32, cpu.endCall(saved)));
+    result.ctx.runExitHandlers(process);
+    result.status = status;
+    return finish(result, null);
+  } catch (error) { return finish(result, error); }
+}

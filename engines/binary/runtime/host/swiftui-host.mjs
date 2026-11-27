@@ -1,0 +1,121 @@
+// Host functions of the open SwiftUI in the emulated process (the C symbols `swiftui_host_*` our SwiftUI
+// dylib leaves undefined; the loader finds them here through flat lookup). Same contract as the wasm
+// route's `swiftui_host` imports (ios-swiftui/web/text-metrics.mjs, image-assets.mjs) plus the
+// lifecycle of OpenUserlandAppHost.swift: surface, next_event, present.
+// Interface of a lab function: (process, cpu) => result, integer arguments in cpu.x[i], double arguments in
+// cpu.getD(i) (separately numbered), { double } for a double result.
+import { APKError } from '../engine/apk-error.js';
+import { BLOCKED } from '../engine/cpu.js';
+import { createHostServices, hostServiceImports } from './host-services.mjs';
+
+const dec = new TextDecoder();
+// SwiftUI's DynamicTypeSize.allCases, in order (as ios-swiftui/web/swiftui-runtime.mjs)
+export const DYNAMIC_TYPE_SIZES = ['xSmall', 'small', 'medium', 'large', 'xLarge', 'xxLarge', 'xxxLarge', 'accessibility1', 'accessibility2', 'accessibility3', 'accessibility4', 'accessibility5'];
+
+/**
+ * options:
+ *   textMetrics   { measure(spec, text), metrics(spec) } (default: the deterministic fake metrics of the wasm route's tests)
+ *   images        { image(name, scale, dark) -> [w, h, scale, ...] | null, color(name, dark) -> [r, g, b, a] | null }
+ *   surface       { width, height, scale, scheme: 'light'|'dark', safe: [top, leading, bottom, trailing] }
+ *   events        () => event | null: the next event ({ kind: 'frame', timeMs } | { kind: 'pointer', ... } | { kind: 'quit' }),
+ *                 called each time the guest asks; default: one frame at t=0, then quit
+ *   onFrame       (ops: string, timeMs, process) => boolean: true to stop the process after this frame
+ *   trace         (name, detail) => void
+ */
+export function swiftuiHost(process, ctx, libSystem, options = {}) {
+  const metrics = options.textMetrics;
+  const surface = { width: 402, height: 874, scale: 3, scheme: 'light', safe: [62, 0, 34, 0], ...options.surface };
+  // Events reach the guest through one buffer. `options.events` (pull): called when the buffer is empty; an event, or null for
+  // "nothing yet". `options.bindPost(post)` (push): the embedder gets `post(event)` to add events at any time (the lab-ui
+  // Worker under launchSliced). With neither: one frame at t=0, then quit.
+  const buffer = [];
+  const pull = typeof options.events === 'function' ? options.events : null;
+  if (!pull && !options.bindPost) buffer.push({ kind: 'frame', timeMs: 0 }, { kind: 'quit' });
+  options.bindPost?.(e => { buffer.push(e); });
+  const trace = options.trace ?? (() => {});
+  const mem = () => process.memory;
+  const str = (ptr, len) => dec.decode(mem().bytes(Number(ptr), Number(len)).slice());
+  const out8 = (ptr, values) => values.forEach((v, i) => mem().setFloat64(Number(ptr) + 8 * i, v));
+  const lib = Object.create(null);
+  lib._swiftui_host_measure_text = (p, c) => {
+    const spec = str(c.x[0], c.x[1]), text = str(c.x[2], c.x[3]);
+    const w = metrics.measure(spec, text); trace('measure_text', { spec, text, w });
+    return { double: w };
+  };
+  lib._swiftui_host_font_metrics = (p, c) => {
+    const spec = str(c.x[0], c.x[1]), m = metrics.metrics(spec);
+    out8(c.x[2], [m.ascent, m.descent, m.leading, m.capHeight]); trace('font_metrics', { spec });
+    return 0;
+  };
+  lib._swiftui_host_image_info = (p, c) => {
+    const name = str(c.x[0], c.x[1]), r = options.images?.image?.(name, c.getD(0), Number(c.x[2]) !== 0) ?? null;
+    trace('image_info', { name, found: !!r });
+    if (!r) return 0; out8(c.x[3], r); return 1;
+  };
+  lib._swiftui_host_color_info = (p, c) => {
+    const name = str(c.x[0], c.x[1]), r = options.images?.color?.(name, Number(c.x[2]) !== 0) ?? null;
+    trace('color_info', { name, found: !!r });
+    if (!r) return 0; out8(c.x[3], r); return 1;
+  };
+  lib._swiftui_host_surface = (p, c) => {
+    out8(c.x[0], [surface.width, surface.height, surface.scale, surface.scheme === 'dark' ? 1 : 0, ...surface.safe]);
+    trace('surface', surface, p); ctx.swiftuiSurfaceAsked = true; return 0;
+  };
+  lib._swiftui_host_next_event = (p, c) => {
+    // Waits for the embedder with the engine's one primitive (../macho/NOTES-FOR-BRINGUP.md): under launchSliced the call returns
+    // to the embedder (BLOCKED) and is made again once it posted an event; under launch() the pull callback must answer.
+    const nextUpdate = c.getD(0);
+    const ready = () => { if (!buffer.length && pull) { const x = pull({ nextUpdate }); if (x) buffer.push(x); } return buffer.length > 0; };
+    const r = p.waitForEmbedder(c, ready, { what: 'swiftui_host_next_event' });
+    if (r === BLOCKED) return r;
+    const e = buffer.shift(); trace('next_event', e);
+    if (!e || e.kind === 'quit') return -1n;
+    switch (e.kind) {
+    case 'frame': out8(c.x[0], [e.timeMs]); return 0;
+    case 'pointer': out8(c.x[0], [{ down: 0, move: 1, up: 2, cancel: 3 }[e.phase] ?? e.phase, e.x, e.y, e.timeMs]); return 1;
+    case 'wheel': out8(c.x[0], [e.x, e.y, e.dx, e.dy, e.timeMs]); return 2;
+    case 'environment': out8(c.x[0], [e.scheme === 'dark' ? 1 : 0, e.scale ?? surface.scale, e.dynamicTypeSize === undefined ? -1 : DYNAMIC_TYPE_SIZES.indexOf(e.dynamicTypeSize)]); return 3;
+    case 'safeArea': out8(c.x[0], e.safe); return 4;
+    case 'wait': out8(c.x[0], [e.ms ?? 16]); return 6;   // idle the main thread for e.ms milliseconds (timers, Task.sleep, other queues run)
+    case 'textInput': {   // { id, input: 'text'|'submit'|'blur' (or 0/1/2), text, selectionStart, selectionEnd } (UTF-16 offsets, as the DOM)
+      const bytes = new TextEncoder().encode(e.text ?? ''); pendingText = bytes;
+      const kind = typeof e.input === 'number' ? e.input : ({ text: 0, submit: 1, blur: 2 })[e.input ?? 'text'];
+      const len = (e.text ?? '').length;
+      out8(c.x[0], [e.id, kind, e.selectionStart ?? len, e.selectionEnd ?? len, bytes.length]); return 5;
+    }
+    default: throw new APKError(`swiftui_host_next_event: unknown event kind ${e.kind}`, { kind: 'host' });
+    }
+  };
+  let pendingText = new Uint8Array(0);
+  lib._swiftui_host_text_input_copy = (p, c) => { const n = Math.min(Number(c.x[1]), pendingText.length); if (n) mem().copyIn(Number(c.x[0]), pendingText.subarray(0, n)); };
+  lib._swiftui_host_present = (p, c) => {
+    const json = str(c.x[0], c.x[1]), t = c.getD(0);
+    (ctx.swiftuiFrames ??= []).push({ timeMs: t, ops: json, steps: process.threads ? [...process.threads.threads.values()].reduce((s, th) => s + th.cpu.steps, 0) : 0, wallMs: performance.now() });
+    trace('present', { timeMs: t, bytes: json.length });
+    return options.onFrame?.(json, t, process) ? 1 : 0;
+  };
+  // Host services (key-value store for AppStorage, open URL, text input, localized strings): the wasm route's
+  // implementation (ios-swiftui/web/host-services.mjs) over guest memory. Its functions take wasm linear-memory
+  // offsets; guest addresses are translated to offsets in the memory's buffer (checked, faulting by name).
+  const services = options.services ?? createHostServices();
+  const view = { get buffer() { return mem().u8.buffer; } };
+  const svc = hostServiceImports(services, () => view);
+  const at = (ptr, len) => mem().check(Number(ptr), Number(len), 'host service') + mem().u8.byteOffset;
+  lib._swiftui_host_kv_get = (p, c) => svc.kv_get(at(c.x[0], c.x[1]), Number(c.x[1]), at(c.x[2], c.x[3]), Number(c.x[3])) ;
+  lib._swiftui_host_kv_set = (p, c) => { svc.kv_set(at(c.x[0], c.x[1]), Number(c.x[1]), at(c.x[2], c.x[3]), Number(c.x[3])); };
+  lib._swiftui_host_kv_remove = (p, c) => { svc.kv_remove(at(c.x[0], c.x[1]), Number(c.x[1])); };
+  lib._swiftui_host_open_url = (p, c) => svc.open_url(at(c.x[0], c.x[1]), Number(c.x[1]));
+  // (id x0, x d0, y d1, w d2, h d3, flags x1, text x2, length x3)
+  lib._swiftui_host_text_input_focus = (p, c) => { svc.text_input_focus(Number(c.x[0]), c.getD(0), c.getD(1), c.getD(2), c.getD(3), Number(c.x[1]), at(c.x[2], c.x[3]), Number(c.x[3])); };
+  lib._swiftui_host_text_input_blur = (p, c) => { svc.text_input_blur(Number(c.x[0])); };
+  // (table x0, len x1, key x2, len x3, hasNumber x4, number d0, out x5, capacity x6)
+  lib._swiftui_host_localized_string = (p, c) => svc.localized_string(at(c.x[0], c.x[1]), Number(c.x[1]), at(c.x[2], c.x[3]), Number(c.x[3]), Number(c.x[4]), c.getD(0), at(c.x[5], c.x[6]), Number(c.x[6]));
+  ctx.swiftuiServices = services;
+  process.swiftuiHostCtx = ctx;
+  return { name: '/lab/swiftui-host', lookup(symbol) { return typeof lib[symbol] === 'function' ? process.hostEntry('swiftui-host ' + symbol, lib[symbol]) : null; } };
+}
+
+export const HOST_FUNCTIONS = ['_swiftui_host_measure_text', '_swiftui_host_font_metrics', '_swiftui_host_image_info', '_swiftui_host_color_info',
+  '_swiftui_host_surface', '_swiftui_host_next_event', '_swiftui_host_present',
+  '_swiftui_host_kv_get', '_swiftui_host_kv_set', '_swiftui_host_kv_remove', '_swiftui_host_open_url', '_swiftui_host_text_input_focus',
+  '_swiftui_host_text_input_blur', '_swiftui_host_localized_string', '_swiftui_host_text_input_copy'];

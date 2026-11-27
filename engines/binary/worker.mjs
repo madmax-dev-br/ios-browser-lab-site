@@ -1,0 +1,267 @@
+// The binary engine's Worker: runs the dropped app's own arm64 code on the lab's AArch64 engine (runtime/engine), through the Mach-O loader (runtime/macho) and the lab's libSystem
+// (runtime/libsystem), over the system image fetched on demand (sysimage.mjs). It speaks the page's engine protocol (page/engine-api.mjs):
+//   page -> worker  { id, op, args }  op: available loadApp start setDevice setEnvironment pointer wheel key stop
+//   worker -> page  { event, data }   log (an entry or an array of entries) diagnostics exit state images trace report; `frame` is never sent: nothing here draws yet (see README.md)
+// Honest by construction: what the engine cannot do stops the run by name (an unresolved symbol, an unsupported instruction) and that stop is the 'exit' event's message.
+const send = (event, data, transfer) => postMessage({ event, data }, transfer ?? []);
+const options = new URLSearchParams(self.location.search), disabled = (options.get('disable') ?? '').split(',').filter(Boolean);   // dev switches: disable=memory64,resizable,wasm (tests of the fallbacks)
+if (disabled.includes('memory64')) { const Memory = WebAssembly.Memory; WebAssembly.Memory = new Proxy(Memory, { construct(target, args) { if (args[0]?.address === 'i64' || args[0]?.index === 'i64') throw new TypeError('memory64 disabled by ?disable=memory64'); return Reflect.construct(target, args); } }); }
+if (disabled.includes('resizable')) delete WebAssembly.Memory.prototype.toResizableBuffer;
+if (disabled.includes('wasm')) { WebAssembly.Module = new Proxy(WebAssembly.Module, { construct() { throw new TypeError('WebAssembly.Module disabled by ?disable=wasm'); } }); }
+
+const BUNDLE_ROOT = '/private/var/containers/Bundle/Application/00000000-0000-4000-8000-000000000000';
+const HOME = '/private/var/mobile/Containers/Data/Application/00000000-0000-4000-8000-000000000001';
+const safeOf = (c) => [c.safeArea.top, c.safeArea.leading, c.safeArea.bottom, c.safeArea.trailing];
+const clockOf = (timeStamp, origin) => (origin + timeStamp) - performance.timeOrigin;   // the page's event time on this Worker's clock
+import { loadContainer, saveContainer, persistable, treeOf, loadKV, saveKV, kvNode } from './container-store.mjs';
+let lastStderr = '', ignoredKeys = 0, phase = 'loading images';
+let app = null, run = null, device = null, environment = null, ignoredInput = 0, runtime = null, starting = false, abortStart = false;
+
+// ---------------------------------------------------------------------------------------------------------------- features
+/** What this browser offers the translation tier (engine/translate.js: memory64, multi-memory, SIMD and resizable views of a WebAssembly memory), each probed on its own. */
+export function detectFeatures() {
+  const probe = (fn) => { try { return !!fn(); } catch { return false; } };
+  const wasm = (bytes) => probe(() => WebAssembly.validate(new Uint8Array(bytes)));
+  return {
+    memory64: probe(() => { const m = new WebAssembly.Memory({ address: 'i64', initial: 1n, maximum: 2n }); return m instanceof WebAssembly.Memory; }),
+    resizableWasmMemory: probe(() => typeof WebAssembly.Memory.prototype.toResizableBuffer === 'function'),
+    resizableArrayBuffer: probe(() => new ArrayBuffer(8, { maxByteLength: 16 }).resizable === true),
+    simd: wasm([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 22, 1, 20, 0, 253, 12, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 11]),
+    multiMemory: wasm([0, 97, 115, 109, 1, 0, 0, 0, 5, 5, 2, 0, 1, 0, 1]),
+    sharedArrayBuffer: typeof SharedArrayBuffer === 'function', crossOriginIsolated: self.crossOriginIsolated === true,
+    cacheApi: typeof caches === 'object', cryptoSubtle: typeof crypto?.subtle?.digest === 'function', syncXhr: typeof XMLHttpRequest === 'function',
+    performanceMemory: typeof performance.memory === 'object',
+  };
+}
+
+async function loadRuntime() {
+  if (runtime) return runtime;
+  try {
+    const [launch, sysimage, translate, bridge, metrics, tcache] = await Promise.all([import('./runtime/macho/launch.js'), import('./sysimage.mjs'), import('./runtime/engine/translate.js'), import('./bridge.mjs'), import('../source-dev/host/text-metrics.mjs'), import('./runtime/macho/tcache-browser.js')]);
+    const { LIBSYSTEM } = await import('./runtime/libsystem/index.js');
+    return (runtime = { launchSliced: launch.launchSliced, ...sysimage, createBridge: bridge.createBridge, metrics, openBrowserTranslationCache: tcache.openBrowserTranslationCache, memoryStorage: (await import('./runtime/host/host-services.mjs')).memoryStorage, tierSupported: translate.tierSupported, LIBSYSTEM });
+  } catch (error) {
+    throw Object.assign(new Error(`the engine modules are not in the page (${error.message}): run lab-ui/tools/sync-binary-engine.sh`), { missing: ['page/engines/binary/runtime (tools/sync-binary-engine.sh)'] });
+  }
+}
+
+// ------------------------------------------------------------------------------------------------------------------ output
+const decoders = { 1: new TextDecoder('utf-8'), 2: new TextDecoder('utf-8') }, partial = { 1: '', 2: '' };
+let pendingLogs = [], pendingTrace = [], flushTimer = null, firstOutputAt = null, runStartedAt = 0;
+const flush = () => { flushTimer = null; if (pendingLogs.length) { send('log', pendingLogs); pendingLogs = []; } for (const line of pendingTrace) send('trace', line); pendingTrace = []; };
+const schedule = () => { flushTimer ??= setTimeout(flush, 30); };
+const trace = (line) => { pendingTrace.push(line); schedule(); };
+const logLine = (entry) => { pendingLogs.push({ ...entry, epoch: Date.now(), time: performance.now() }); schedule(); };
+function writeFd(fd, bytes) {
+  const stream = fd === 2 ? 'stderr' : 'stdout'; if (fd !== 1 && fd !== 2) return;
+  firstOutputAt ??= performance.now();
+  const chunk = partial[fd] + decoders[fd].decode(bytes, { stream: true }), lines = chunk.split('\n'); partial[fd] = lines.pop();
+  if (fd === 2) for (const m of lines) if (m.trim()) lastStderr = m;
+  for (const message of lines) logLine({ stream, level: stream === 'stderr' ? 'error' : 'default', message });
+}
+function flushPartial() { for (const fd of [1, 2]) { const rest = partial[fd] + decoders[fd].decode(); partial[fd] = ''; if (rest) logLine({ stream: fd === 2 ? 'stderr' : 'stdout', level: fd === 2 ? 'error' : 'default', message: rest }); } }
+
+// -------------------------------------------------------------------------------------------------------------------- report
+const mib = (n) => `${(n / 1048576).toFixed(1)} MiB`;
+function tierReport(process, translate, features, rt) {
+  const memory = process.memory, tier = memory.tier ?? null, counters = tier?.counters ?? null;
+  const reason = tier ? null : !translate ? 'Translate hot ARM64 code is off' : !rt.tierSupported() ? `this browser lacks ${['memory64', 'resizableWasmMemory', 'simd', 'multiMemory'].filter((k) => !features[k]).join(', ') || 'a feature the tier needs'} (or the tier's own probe failed)` : 'the tier could not be created';
+  return { tier: tier ? 'translated' : 'interpreter', reason, counters: counters ? { ...counters } : null, memory: { kind: memory.wasmMemory ? 'WebAssembly memory64 (resizable view)' : memory.resizable ? 'resizable ArrayBuffer' : 'plain ArrayBuffer (copied on growth)', sizeBytes: memory.size, reservedBytes: memory.maxBytes } };
+}
+/** Pages (4 KiB) of the guest memory that hold a non-zero byte: what the run touched, as far as a zeroed lazily backed buffer shows it. */
+function touchedBytes(memory) {
+  const u8 = memory.u8, words = Math.floor(u8.length / 4); let pages = 0;
+  const view = new Uint32Array(u8.buffer, u8.byteOffset, words);
+  for (let p = 0; p < words; p += 1024) { const end = Math.min(p + 1024, words); for (let i = p; i < end; i++) if (view[i] !== 0) { pages++; break; } }
+  return pages * 4096;
+}
+function summary(result, extra) {
+  const lines = [];
+  lines.push(result.stopped ? 'stopped by the user' : result.error ? `ended with an error: ${result.error.message}` : `exit status ${result.status}`);
+  lines.push(`instructions executed ${result.steps}; wall time ${result.wallMs.toFixed(1)} ms (load and fixups ${result.loadMs.toFixed(1)} ms); ${result.wallMs > 0 ? (result.steps / (result.wallMs / 1000) / 1e6).toFixed(2) : '?'} M instructions/s; ${result.slices} slices (longest ${result.maxSliceMs.toFixed(1)} ms), ${result.waits} waits of the main thread (${result.idleMs.toFixed(0)} ms idle)`);
+  if (result.unresolved.length) { lines.push('unresolved imports (load succeeded; each traps by name if used):'); for (const u of result.unresolved) lines.push(`  ${u.library}: ${u.count} (${u.symbols.slice(0, 12).join(' ')}${u.count > 12 ? ' ...' : ''}) [imported by ${u.requesters.join(', ')}]`); } else lines.push('unresolved imports: none');
+  for (const e of result.events) lines.push(`dyld: ${e}`);
+  for (const f of result.notes.flat) lines.push(`flat lookup: ${f}`);
+  if (result.notes.weak.length) lines.push(`weak imports left NULL: ${result.notes.weak.length} (${result.notes.weak.slice(0, 4).join('; ')}${result.notes.weak.length > 4 ? '; ...' : ''})`);
+  if (result.tolerated.length) lines.push(`tolerant stubs that ran: ${result.tolerated.join('; ')}`);
+  if (result.sysctlMisses.length) lines.push(`sysctl keys not answered (ENOENT): ${result.sysctlMisses.join(', ')}`);
+  for (const line of extra) lines.push(line);
+  return lines.join('\n');
+}
+
+// ------------------------------------------------------------------------------------------------------------------------ ops
+const ops = {
+  async available() { return { ok: true, missing: [] }; },
+
+  /** The page's analysed bundle: { info, files: [{ path, bytes }] }; the files become the app directory of the virtual device. */
+  async loadApp({ info, files }) {
+    const bundleDir = info?.bundleDir ?? 'App.app', appDir = `${BUNDLE_ROOT}/${bundleDir}`, map = new Map();
+    for (const f of files) map.set(`${appDir}/${f.path}`, f.bytes instanceof Uint8Array ? f.bytes : new Uint8Array(f.bytes));
+    const exe = info?.executableName; if (!exe || !map.has(`${appDir}/${exe}`)) throw Object.assign(new Error(`the app has no executable ${exe ?? '(CFBundleExecutable)'}`), { missing: [] });
+    app = { info, appDir, files: map, executable: `${appDir}/${exe}`, name: info.displayName ?? exe };
+    send('state', { state: 'loading', text: `Loaded ${app.name} (${files.length} files)` });
+    return { name: app.name, files: files.length };
+  },
+
+  async start(deviceConfig) {
+    if (!app) throw new Error('no app is loaded');
+    if ((run && !run.finished) || starting) throw new Error('a program is already running');
+    device = deviceConfig; environment = null; starting = true; abortStart = false;
+    const t0 = performance.now(); firstOutputAt = null; runStartedAt = t0;
+    send('state', { state: 'starting', text: 'Checking what this browser offers the engine…' });
+    const features = detectFeatures(), rt = await loadRuntime(), translate = deviceConfig?.arm64Translate !== false;
+    trace(`engine features: ${Object.entries(features).map(([k, v]) => `${k} ${v ? 'yes' : 'NO'}`).join(', ')}${disabled.length ? `; disabled for this run by ?disable=${disabled.join(',')}` : ''}`);
+    // the system image: the dependency walk of the app decides what is fetched
+    const base = new URL('./runtime/system-image/', import.meta.url).href;
+    const image = new rt.SystemImage(base, { onProgress: ({ path, received, size }) => send('state', { state: 'starting', text: `Fetching ${path.split('/').pop()} ${mib(received)} / ${mib(size)}` }), onEvent: trace });
+    send('state', { state: 'starting', text: 'Reading the system image manifest…' }); await image.init(deviceConfig?.swiftuiConfig === 'debug' ? 'debug' : 'release');
+    const tFetch = performance.now();
+    const fetched = await rt.fetchDependencies({ image, appFiles: app.files, executable: app.executable, hleNames: [rt.LIBSYSTEM], alwaysLoad: ['/usr/lib/system/libunwind.dylib', '/usr/lib/system/libsystem_blocks.dylib'] });
+    const fetchMs = performance.now() - tFetch;
+    if (abortStart) { abortStart = false; starting = false; throw new Error('stopped before the program started'); }
+    trace(`system image: ${fetched.length} libraries needed (${mib(fetched.reduce((a, p) => a + image.files[p].size, 0))}): ${image.stats.networkFiles} from the network (${mib(image.stats.networkBytes)}), ${image.stats.cacheFiles} from the Cache API (${mib(image.stats.cacheBytes)}), ${fetchMs.toFixed(0)} ms`);
+    // the stop path: an Int32 flag on a SharedArrayBuffer only where cross-origin isolation allows it; the slices path (messages between slices) always runs
+    let stopFlag = null;
+    if (features.crossOriginIsolated && features.sharedArrayBuffer) { stopFlag = new Int32Array(new SharedArrayBuffer(4)); send('stopflag', stopFlag); }
+    const stopPath = stopFlag ? 'Atomics flag (cross-origin isolated) plus messages between slices' : 'messages between slices (the page is not cross-origin isolated; the page terminates the Worker if a slice does not answer)';
+    trace(`stop path: ${stopPath}`);
+    // text metrics: the page's canvas metrics (OffscreenCanvas in this Worker); without OffscreenCanvas the deterministic estimate, said in the report
+    let textMetrics, metricsKind; try { textMetrics = rt.metrics.canvasTextMetrics(); metricsKind = 'OffscreenCanvas measureText'; } catch { textMetrics = rt.metrics.fakeTextMetrics; metricsKind = 'deterministic estimate (this Worker has no OffscreenCanvas)'; }
+    trace(`text metrics: ${metricsKind}`);
+    const g = deviceConfig ?? { widthPt: 402, heightPt: 874, scale: 3, appearance: 'light', safeArea: { top: 62, leading: 0, bottom: 34, trailing: 0 } };
+    trace(`input path: messages (an idle guest waits on a timer and returns to this message loop; ${stopFlag ? 'cross-origin isolated: the Atomics stop flag is also available' : 'no SharedArrayBuffer needed'})`);
+    trace(`SwiftUI image: ${image.config}${image.config === 'release' ? ' (optimized build)' : ' (debug build)'}`);
+    const carBytes = app.files.get(`${app.appDir}/Assets.car`) ?? null;
+    const kv0 = deviceConfig?.keepContainer !== false && app.info?.bundleId ? await loadKV(app.info.bundleId) : {}, storage = rt.memoryStorage(kv0);   // @AppStorage's host key-value store, kept per bundle id
+    const bridge = rt.createBridge({ carBytes, storage, surface: { width: g.widthPt, height: g.heightPt, scale: g.scale, scheme: g.appearance, safe: safeOf(g) }, textMetrics, send, trace: (l) => trace(l), languages: [g.language ?? 'en'],
+      steps: (p) => [...p.threads.threads.values()].reduce((a, t) => a + t.cpu.steps, 0), onPhase: (name, p) => { phase = name; const steps = [...p.threads.threads.values()].reduce((a, t) => a + t.cpu.steps, 0); trace(`boot: ${name} at ${steps} instructions, ${(performance.now() - t0).toFixed(0)} ms after Run`); send('state', { state: 'running', text: `${name} · ${(steps / 1e6).toFixed(1)} M instructions` }); } });
+    // the app's data container (IndexedDB, per bundle id) and the persistent translation cache (Cache API, per executable): both are read before the launch, which is synchronous
+    const bundleId = app.info?.bundleId ?? null, keep = deviceConfig?.keepContainer !== false && bundleId;
+    const snapshot = keep ? await loadContainer(bundleId) : null;
+    const translationCache = deviceConfig?.translationCache === false ? null : await rt.openBrowserTranslationCache(app.executable);
+    const args = Array.isArray(deviceConfig?.launchArgs) ? deviceConfig.launchArgs : [];
+    trace(`launch arguments: ${args.length ? JSON.stringify(args) : 'none'}; container: ${keep ? (snapshot ? `restored (${Object.keys(snapshot).length} entries)` : 'empty') : 'not kept'}; translation cache: ${translationCache ? 'enabled' : 'off'}`);
+    const state = { bundleId, keep, snapshot, storage, kv0, translationCache, args, stopRequested: false, finished: false, image, features, translate, fetched, fetchMs, startedAt: t0, stopFlag, bridge: bridge, metricsKind };
+    run = state; starting = false;
+    state.done = execute(state, rt, features, translate, image, stopFlag, stopPath);
+    return { fetched: fetched.length, networkBytes: image.stats.networkBytes, cacheBytes: image.stats.cacheBytes };
+  },
+
+  /** Test hook: blocks the Worker for `ms` (a host function that never returns to the message loop), to exercise the page's terminate fallback of Stop. */
+  debugHang({ ms }) { const end = performance.now() + ms; while (performance.now() < end); },
+  setDevice(config) {   // size/scale/safe-area changes reach the guest as the bridge's environment and safeArea events
+    const before = device; device = config; const b = run?.bridge; if (!b || !before) return;
+    if (before.appearance !== config.appearance || before.scale !== config.scale) b.push({ kind: 'environment', scheme: config.appearance, scale: config.scale });
+    if (JSON.stringify(before.safeArea) !== JSON.stringify(config.safeArea)) b.push({ kind: 'safeArea', safe: safeOf(config) });
+  },
+  setEnvironment(env) {   // appearance and Dynamic Type reach the guest as `environment` events (dynamicTypeSize: xSmall ... accessibility5)
+    const before = environment ?? { appearance: device?.appearance, dynamicType: 'large' }; environment = env; const b = run?.bridge; if (!b) return;
+    if (before.appearance !== env.appearance || before.dynamicType !== env.dynamicType) b.push({ kind: 'environment', scheme: env.appearance, scale: device?.scale ?? 3, dynamicTypeSize: env.dynamicType });
+  },
+  pointer({ kind, x, y, timeStamp, origin }) { const b = run?.bridge; if (b) b.push({ kind: 'pointer', phase: kind, x, y, timeMs: clockOf(timeStamp, origin) }); else ignoredInput++; },
+  wheel({ x, y, dx, dy, timeStamp, origin }) { const b = run?.bridge; if (b) b.push({ kind: 'wheel', x, y, dx, dy, timeMs: clockOf(timeStamp, origin) }); else ignoredInput++; },
+  key() { ignoredKeys++; },
+  /** The page's text input (the DOM element over the focused field) answering textinput focus: { id, input: 'text'|'submit'|'blur', text, selectionStart, selectionEnd }. */
+  textInput(msg) { run?.bridge?.push({ kind: 'textInput', ...msg }); },
+
+  async stop() {
+    if (starting) { abortStart = true; return { stopped: true }; }
+    if (!run || run.finished) return { stopped: false };
+    run.stopRequested = true; if (run.stopFlag) Atomics.store(run.stopFlag, 0, 1);
+    await run.done; return { stopped: true };
+  },
+};
+
+/** The run itself: mounts the virtual device, launches in slices, reports. Never throws: every outcome is an 'exit' event. */
+async function execute(state, rt, features, translate, image, stopFlag, stopPath) {
+  const files = app.files;
+  const dirs = new Set(); for (const f of files.keys()) { let d = f; while ((d = d.slice(0, d.lastIndexOf('/')))) dirs.add(d); }
+  dirs.add(app.appDir);
+  // the app's own files: an image dyld has mapped is handed back through release(path) and its bytes are dropped (the entry stays: exists and list still answer); a later read of it is
+  // reported (trace) and answers as an absent file, never with invented bytes
+  const released = new Set(); let releasedBytes = 0;   // (the main executable is never released: the running app may read its own file)
+  const vfs = (path) => { if (released.has(path)) { trace(`read of ${path} after its image was mapped and released`); return null; } return files.get(path) ?? image.bytes(path); };
+  vfs.identity = (path) => (files.has(path) ? path : image.identity(path));   // one image per file: the manifest's links (macho/NOTES-FOR-LAB-UI.md)
+  // a directory's entries (opendir / readdir: CoreFoundation lists the bundle): the app's files and the system image's, as macho/run.mjs mountProgram's vfs.list does
+  vfs.list = (p) => {
+    const prefix = p.endsWith('/') ? p : `${p}/`, out = new Map(), isD = (d) => dirs.has(d) || image.isDir(d);
+    for (const k of [...files.keys(), ...image.dirs, ...Object.keys(image.files), ...dirs]) if (k.startsWith(prefix) && k.length > prefix.length) { const rest = k.slice(prefix.length), name = rest.split('/')[0]; if (!out.has(name)) out.set(name, rest.includes('/') || isD(prefix + name) ? 'dir' : 'file'); }
+    return isD(p) || p === '/' ? [...out].map(([name, kind]) => ({ name, kind })) : null;
+  };
+  vfs.exists = (path) => files.has(path) || image.has(path); vfs.release = (path) => { if (files.has(path)) { if (path !== app.executable && !released.has(path)) { releasedBytes += files.get(path).length; released.add(path); files.set(path, new Uint8Array(0)); } } else image.release(path); };   // dyld asks without reading, and hands bytes back once an image is mapped
+  const isDir = (path) => dirs.has(path) || image.isDir(path);
+  let loaded = null, report = null;
+  const bridge = state.bridge;
+  const exeName = app.executable.slice(app.executable.lastIndexOf('/') + 1);
+  send('state', { state: 'running', text: `Running ${exeName}…` });
+  let result;
+  try {
+    result = await rt.launchSliced({
+      executable: app.executable, args: state.args, translationCache: state.translationCache, container: state.keep ? { load: () => state.snapshot, save: (snap) => { state.saved = persistable(snap, HOME); } } : null, env: { HOME, TMPDIR: '/tmp/', CFFIXED_USER_HOME: HOME }, vfs, isDir, translate, stopFlag, extraHle: [bridge.hle],
+      write: writeFd, osLog: (e) => logLine({ stream: 'oslog', level: e.type, subsystem: e.subsystem, category: e.category, message: e.message }),
+      log: (line) => trace(line), shouldStop: () => state.stopRequested,
+      onLoaded: ({ process, dyld, loadMs }) => {
+        loaded = { process, dyld }; phase = 'initializers'; send('state', { state: 'running', text: `Images mapped (${dyld.images.length}); running initializers` });
+        const appPrefix = `${app.appDir}/`;
+        send('images', dyld.images.map((img) => ({ path: img.path.startsWith(appPrefix) ? img.path.slice(appPrefix.length) : img.path, system: !img.path.startsWith(appPrefix), installName: img.installName, base: `0x${img.base.toString(16)}`, size: img.end - img.start, uuid: img.m.uuid ?? null, arch: 'arm64' })));
+        report = tierReport(process, translate, features, rt);
+        trace(`dyld: ${dyld.images.length} images mapped in ${loadMs.toFixed(0)} ms; tier: ${report.tier}${report.reason ? ` (${report.reason})` : ''}; guest memory: ${report.memory.kind}, ${mib(report.memory.sizeBytes)} grown of ${mib(report.memory.reservedBytes)} reserved`);
+      },
+      onProgress: ({ steps, wallMs }) => send('state', { state: 'running', text: `${bridge.stats.frames ? 'Running' : phase} ${exeName} · ${(steps / 1e6).toFixed(1)} M instructions · ${(wallMs / 1000).toFixed(1)} s` }),
+    });
+  } catch (error) { result = { error, status: null, steps: 0, wallMs: performance.now() - state.startedAt, loadMs: 0, slices: 0, maxSliceMs: 0, waits: 0, idleMs: 0, unresolved: [], notes: { flat: [], weak: [] }, events: [], tolerated: [], sysctlMisses: [] }; }
+  flushPartial(); flush();
+  // memory and tier numbers at the end of the run
+  let extra = [], memoryReport = null;
+  if (loaded) {
+    report = tierReport(loaded.process, translate, features, rt);
+    // touched pages: a scan that READS the whole window, which on macOS makes the browser back every page it reads (measured: it adds the window's size to the resident set),
+    // so it only runs when asked (?scan=1 on the Worker URL, i.e. page ?engine-query=scan=1) and never after Stop
+    const touched = result.stopped || options.get('scan') !== '1' ? null : touchedBytes(loaded.process.memory);
+    const p = loaded.process, mapped = p.regions.reduce((a, r) => a + (r.end - r.start), 0);
+    memoryReport = { ...report.memory, touchedBytes: touched, mappedBytes: mapped, heapLiveBytes: p.heap?.live ?? 0, heapPeakBytes: p.heap?.peak ?? 0, jsHeapUsed: performance.memory?.usedJSHeapSize ?? null, jsHeapTotal: performance.memory?.totalJSHeapSize ?? null };
+    extra.push(`tier: ${report.tier}${report.reason ? ` (${report.reason})` : ''}${report.counters ? `; ${report.counters.regions} regions, ${report.counters.instructions} instructions translated, ${report.counters.executed} executed in translated code, ${report.counters.compileMs.toFixed(0)} ms compiling, ${report.counters.failed} failed` : ''}`);
+    extra.push(`guest memory: ${memoryReport.kind}; ${mib(memoryReport.sizeBytes)} grown (address window), ${mib(mapped)} mapped by the guest (images, stacks, heap arenas), guest heap ${mib(memoryReport.heapLiveBytes)} live / ${mib(memoryReport.heapPeakBytes)} peak, ${touched === null ? 'touched pages not scanned' : `${mib(touched)} touched (non-zero 4 KiB pages)`}, ${mib(memoryReport.reservedBytes)} reserved${memoryReport.jsHeapUsed ? `; JS heap ${mib(memoryReport.jsHeapUsed)}` : ''}`);
+  }
+  // the container: written to IndexedDB once the run ended; the Container panel shows what is in it
+  if (state.keep && state.saved !== undefined) { try { if (state.saved) await saveContainer(state.bundleId, state.saved); const kv = state.storage.entries(); if (JSON.stringify(kv) !== JSON.stringify(state.kv0)) await saveKV(state.bundleId, kv); send('container', [...treeOf(state.saved, HOME), ...kvNode(kv)]); extra.push(`container: ${state.saved ? Object.keys(state.saved).length : 0} entries saved for ${state.bundleId}`); } catch (e) { extra.push(`container not saved: ${e.message}`); } }
+  const tcn = result.translationCacheRegions;
+  extra.push(`translation cache: ${state.translationCache ? (tcn ? `warm (${tcn} regions imported${result.translationCacheLoadMs ? ` in ${result.translationCacheLoadMs.toFixed(0)} ms` : ''})` : 'cold (nothing to import; written back after this run)') : 'off'}`);
+  if (releasedBytes) extra.push(`app files released after mapping: ${mib(releasedBytes)} (${released.size} images)`);
+  const s = image.stats;
+  extra.push(`system image: ${s.networkFiles} files / ${mib(s.networkBytes)} from the network, ${s.cacheFiles} files / ${mib(s.cacheBytes)} from the Cache API${s.syncFetches.length ? `; synchronous fetches: ${s.syncFetches.map((f) => f.path).join(', ')}` : ''}${s.cacheAvailable ? '' : ' (the Cache API is not available here)'}`);
+  const timings = { fetchMs: state.fetchMs, loadMs: result.loadMs, firstOutputMs: firstOutputAt === null ? null : firstOutputAt - state.startedAt, totalMs: performance.now() - state.startedAt, runMs: result.wallMs };
+  extra.push(`timings: dependencies ${state.fetchMs.toFixed(0)} ms, load ${result.loadMs.toFixed(0)} ms, first output ${timings.firstOutputMs === null ? 'none' : `${timings.firstOutputMs.toFixed(0)} ms after start`}, run ${result.wallMs.toFixed(0)} ms`);
+  { const u = state.bridge.stats; extra.push(`UI bridge: surface ${u.surfaceAsked ? 'asked' : 'not asked'}, ${u.frames} frames presented${u.firstFrameMs === null ? '' : ` (first after ${u.firstFrameMs.toFixed(0)} ms)`}, events queued ${JSON.stringify(u.events)}, ${u.measureCalls} text measurements, key-value store ${u.kvGets} gets / ${u.kvSets} sets / ${u.kvRemoves} removes (${state.metricsKind}); input before the guest polled and key events are not delivered: ${ignoredInput + ignoredKeys}`); }
+  const text = summary(result, extra);
+  send('report', { inputPath: 'messages', swiftuiConfig: image.config, launchArgs: state.args, tcache: { enabled: !!state.translationCache, regionsImported: tcn ?? 0, warm: !!tcn, loadMs: result.translationCacheLoadMs ?? null }, container: { kept: !!state.keep, restored: !!state.snapshot }, ui: { ...state.bridge.stats, metrics: state.metricsKind, keysIgnored: ignoredKeys }, tier: report?.tier ?? null, tierReason: report?.reason ?? null, counters: report?.counters ?? null, memory: memoryReport, features, stopPath, timings, stats: { ...s, fetched: s.fetched }, instructions: result.steps, slices: result.slices, maxSliceMs: result.maxSliceMs, waits: result.waits, text });
+  // diagnostics: the unresolved imports by library, and the stop itself
+  const unsupported = result.unresolved.map((u) => ({ kind: 'symbol', name: `${u.symbols.slice(0, 8).join(' ')}${u.count > 8 ? ' …' : ''}`, library: u.library, count: u.count, where: `imported by ${u.requesters.join(', ')}` }));
+  const err = result.error;
+  if (err && !result.stopped) {
+    const named = /unresolved symbol (\S+) from (\S+)/.exec(err.message);   // a call to an import nobody provides, or a read of one (a data import): the symbol and its library, by name
+    const where = err.caller !== undefined && loaded ? loaded.process.describe(err.caller) : /\(pc ([^)]*\))\)?/.exec(err.message)?.[1] ?? (err.pc !== undefined ? `pc 0x${err.pc.toString(16)}` : undefined);
+    unsupported.push({ kind: named || err.kind === 'macho-unresolved' ? 'symbol' : /unsupported|not implemented/.test(err.message) || err.kind === 'arm64-unsupported' ? 'instruction' : 'engine', name: err.symbol ?? named?.[1] ?? err.message, library: err.library ?? named?.[2], where, stop: true });
+  }
+  send('diagnostics', { unsupported, tolerated: result.tolerated.map((name) => ({ kind: 'stub', name })), summary: text });
+  state.finished = true; state.bridge.close();
+  const base = { steps: result.steps, wallMs: result.wallMs, text, timings };
+  if (result.stopped) send('exit', { ...base, reason: 'stopped', message: `Stopped by the user after ${result.steps} instructions (${result.stopHow === 'atomics' ? 'Atomics flag' : 'between slices'})` });
+  else if (err) send('exit', { ...base, reason: /segmentation fault|runaway/.test(err.message) ? 'crash' : 'error', message: err.message + (/abort\(|SIGABRT/.test(err.message) && lastStderr ? ` (last stderr: ${lastStderr.slice(0, 300)})` : ''), where: err.caller !== undefined && loaded ? loaded.process.describe(err.caller) : undefined, kind: err.kind, symbol: err.symbol, library: err.library });
+  else send('exit', { ...base, reason: 'exit', code: result.status, message: `exit status ${result.status} · ${result.steps} instructions · ${result.wallMs.toFixed(0)} ms` });
+  app && (app.lastResult = { status: result.status });
+  return result;
+}
+
+self.onmessage = async ({ data }) => {
+  const { id, op, args } = data ?? {};
+  try {
+    const fn = ops[op]; if (!fn) throw new Error(`the binary engine has no operation ${op}`);
+    const value = await fn(args);
+    if (id !== undefined) postMessage({ id, ok: true, value });
+  } catch (error) {
+    if (op === 'start') starting = false;
+    if (id !== undefined) postMessage({ id, ok: false, error: { name: error?.name ?? 'Error', message: error?.message ?? String(error), missing: error?.missing } });
+    else send('trace', `${op}: ${error?.message ?? error}`);
+  }
+};

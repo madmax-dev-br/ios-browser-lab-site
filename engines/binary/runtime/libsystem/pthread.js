@@ -1,0 +1,146 @@
+// libpthread, os_unfair_lock and the once primitives of the lab's libSystem, over the engine's green threads (engine/threads.js).
+// Darwin layouts: pthread_mutex_t / pthread_cond_t / pthread_rwlock_t / pthread_once_t start with a 64-bit signature (the static initializers' values);
+// the lab keeps its state in the opaque bytes after it. pthread keys are TSD slots (TPIDRRO_EL0 + 8 * key), so inline TSD reads see the same values.
+import { tolerate } from './tolerant.js';
+import { APKError } from '../engine/apk-error.js';
+import { BLOCKED } from '../engine/cpu.js';
+import { n, s32, u32, E } from './libc.js';
+
+const SIG = { MUTEX_INIT: 0x32AAABA7, RMUTEX_INIT: 0x32AAABA1, EMUTEX_INIT: 0x32AAABA2, FFMUTEX_INIT: 0x32AAABA3, MUTEX: 0x4D555458, COND_INIT: 0x3CB0B1BB, COND: 0x434F4E44, ONCE_INIT: 0x30B1BCBA, ONCE: 0x4F4E4345, RWLOCK_INIT: 0x2DA8B3B4, RWLOCK: 0x52574C4B };
+const TYPE = { NORMAL: 0, ERRORCHECK: 1, RECURSIVE: 2 };
+export const KEY_FIRST = 0x100, KEY_LAST = 0x1ff;   // keys pthread_key_create hands out (TSD slots); 0x200.. are the images' thread-local variables (macho/dyld.js)
+
+export function addPthread(lib, data, ctx) {
+  const T = p => p.threads;
+  // ---- threads
+  lib.pthread_create = (p, c) => {
+    const out = n(c, 0), attr = attrOf(p, n(c, 1)), start = n(c, 2), arg = n(c, 3), self = T(p).create(start, arg, attr.stack), rec = T(p).byPthread(self); if (attr.detached) rec.detached = true;
+    p.memory.writePtr(rec.tp, self); rec.cpu.tpidrro = BigInt(rec.tp);   // tsd[0] = pthread_self
+    p.memory.writePtr(out, self); return 0;
+  };
+  lib.pthread_self = p => T(p).selfOf(T(p).current);
+  lib.pthread_equal = (p, c) => c.x[0] === c.x[1] ? 1 : 0;
+  lib.pthread_join = (p, c) => { const r = T(p).join(c, c.x[0], n(c, 1)); return r; };
+  lib.pthread_detach = () => 0;
+  lib.pthread_exit = (p, c) => { const t = T(p).current; if (t.main) throw new APKError('pthread_exit on the main thread is not supported', { kind: 'libsystem-pthread' }); T(p).finish(t, c.x[0]); c.exited = true; };
+  lib.pthread_mach_thread_np = (p, c) => { const t = T(p).byPthread(c.x[0]); return t ? 0x1000 + t.tid : 0; };
+  lib.mach_thread_self = p => 0x1000 + T(p).current.tid;
+  lib.pthread_threadid_np = (p, c) => { const t = c.x[0] ? T(p).byPthread(c.x[0]) : T(p).current; if (!t) return E.SRCH; if (n(c, 1)) p.memory.write64(n(c, 1), BigInt(t.tid)); return 0; };
+  lib.pthread_main_np = p => T(p).current.main ? 1 : 0;
+  lib.pthread_get_stackaddr_np = (p, c) => { const t = T(p).byPthread(c.x[0]) ?? T(p).current, s = t.stack ?? p.mainStack; return s.base + s.size; };
+  lib.pthread_get_stacksize_np = (p, c) => { const t = T(p).byPthread(c.x[0]) ?? T(p).current, s = t.stack ?? p.mainStack; return s.size; };
+  lib.pthread_setname_np = (p, c) => { T(p).current.name = p.readString(n(c, 0)); return 0; };
+  lib.pthread_getname_np = (p, c) => { const t = T(p).byPthread(c.x[0]) ?? T(p).current, name = new TextEncoder().encode(t.name ?? ''), size = n(c, 2); if (size) { const k = Math.min(name.length, size - 1); p.memory.copyIn(n(c, 1), name.subarray(0, k)); p.memory.setByte(n(c, 1) + k, 0); } return 0; };
+  lib.sched_yield = lib.pthread_yield_np = p => { if (!T(p).current.main) return 0; T(p).runOthers(T(p).current); return 0; };
+  // pthread_attr_t (64 bytes, opaque to the program): the lab keeps its own fields in it: a signature at 0, detach state at 8, stack size at 16, guard size at 24.
+  // The stack size and the detach state are applied by pthread_create; the scheduling attributes (scope, policy, priority, inheritance, QoS) are accepted
+  // and not applied (libsystem/tolerant.js: they only change timing). Defaults as iOS: a 512 KiB stack for a secondary thread, a 16 KiB guard.
+  const ATTR_SIG = 0x54484441, DEFAULT_STACK = 512 * 1024;
+  const attrOf = (p, a) => { const mem = p.memory; if (!a || mem.readU32(a) !== ATTR_SIG) return { detached: false, stack: DEFAULT_STACK, guard: 0x4000 }; return { detached: mem.readU32(a + 8) === 2, stack: Number(mem.read64(a + 16)), guard: Number(mem.read64(a + 24)) }; };
+  lib.pthread_attr_init = (p, c) => { const a = n(c, 0), mem = p.memory; mem.fill(a, 0, 64); mem.writeU32(a, ATTR_SIG); mem.writeU32(a + 8, 1); mem.write64(a + 16, BigInt(DEFAULT_STACK)); mem.write64(a + 24, 0x4000n); return 0; };
+  lib.pthread_attr_destroy = (p, c) => { p.memory.writeU32(n(c, 0), 0); return 0; };
+  lib.pthread_attr_setdetachstate = (p, c) => { const v = s32(c, 1); if (v !== 1 && v !== 2) return E.INVAL; p.memory.writeU32(n(c, 0) + 8, v); return 0; };   // PTHREAD_CREATE_JOINABLE 1, DETACHED 2
+  lib.pthread_attr_getdetachstate = (p, c) => { p.memory.writeU32(n(c, 1), attrOf(p, n(c, 0)).detached ? 2 : 1); return 0; };
+  lib.pthread_attr_setstacksize = (p, c) => { const v = n(c, 1); if (v < 0x4000 || v % 0x4000) return E.INVAL; p.memory.write64(n(c, 0) + 16, BigInt(v)); return 0; };   // PTHREAD_STACK_MIN, page multiples (Darwin's check)
+  lib.pthread_attr_getstacksize = (p, c) => { p.memory.write64(n(c, 1), BigInt(attrOf(p, n(c, 0)).stack)); return 0; };
+  lib.pthread_attr_setguardsize = (p, c) => { p.memory.write64(n(c, 0) + 24, BigInt(n(c, 1))); return 0; };
+  lib.pthread_attr_getguardsize = (p, c) => { p.memory.write64(n(c, 1), BigInt(attrOf(p, n(c, 0)).guard)); return 0; };
+  for (const name of ['pthread_attr_setscope', 'pthread_attr_setschedparam', 'pthread_attr_setschedpolicy', 'pthread_attr_setinheritsched', 'pthread_attr_set_qos_class_np'])
+    lib[name] = p => { tolerate(p, 'thread scheduling', name); return 0; };
+  lib.pthread_set_qos_class_self_np = p => { tolerate(p, 'thread scheduling', 'pthread_set_qos_class_self_np'); return 0; };
+  lib.qos_class_self = () => 0x15;   // QOS_CLASS_DEFAULT
+  lib.qos_class_main = () => 0x21;   // QOS_CLASS_USER_INTERACTIVE
+
+  // ---- keys: TSD slots
+  const keys = ctx.pthreadKeys = new Map();
+  lib.pthread_key_create = (p, c) => { let k = KEY_FIRST; while (keys.has(k)) k++; if (k > KEY_LAST) return E.AGAIN; keys.set(k, n(c, 1)); p.memory.writePtr(n(c, 0), k); return 0; };
+  lib.pthread_key_delete = (p, c) => { keys.delete(n(c, 0)); return 0; };
+  const tsd = p => T(p).current.tp;
+  lib.pthread_getspecific = lib._pthread_getspecific_direct = (p, c) => p.memory.read64(tsd(p) + 8 * n(c, 0));
+  lib.pthread_setspecific = (p, c) => { p.memory.write64(tsd(p) + 8 * n(c, 0), c.x[1]); return 0; };
+  // the reserved keys (swift and other frameworks use __PTK_FRAMEWORK_* slots directly): pthread_key_init_np marks one in use
+  lib.pthread_key_init_np = (p, c) => { keys.set(n(c, 0), n(c, 1)); return 0; };
+
+  // ---- mutexes (state at +8: owner tid; +12: count; +16: type)
+  const mutexType = (p, m) => { const sig = Number(p.memory.read64(m) & 0xffffffffn); return sig === SIG.RMUTEX_INIT ? TYPE.RECURSIVE : sig === SIG.EMUTEX_INIT ? TYPE.ERRORCHECK : sig === SIG.MUTEX ? p.memory.readU32(m + 16) : TYPE.NORMAL; };
+  lib.pthread_mutexattr_init = (p, c) => { p.memory.write64(n(c, 0), 0x4D545841n); p.memory.writeU32(n(c, 0) + 8, 0); return 0; };
+  lib.pthread_mutexattr_destroy = () => 0;
+  lib.pthread_mutexattr_settype = (p, c) => { p.memory.writeU32(n(c, 0) + 8, u32(c, 1)); return 0; };
+  lib.pthread_mutexattr_setpolicy_np = lib.pthread_mutexattr_setprotocol = lib.pthread_mutexattr_setpshared = () => 0;
+  lib.pthread_mutex_init = (p, c) => { const m = n(c, 0), attr = n(c, 1); p.memory.fill(m, 0, 64); p.memory.write64(m, BigInt(SIG.MUTEX)); p.memory.writeU32(m + 16, attr ? p.memory.readU32(attr + 8) : TYPE.NORMAL); return 0; };
+  lib.pthread_mutex_destroy = () => 0;
+  const lock = (p, c, m) => {
+    const mem = p.memory, me = T(p).current.tid, type = mutexType(p, m);
+    if (mem.readU32(m + 8) === me) { if (type === TYPE.RECURSIVE) { mem.writeU32(m + 12, mem.readU32(m + 12) + 1); return 0; } if (type === TYPE.ERRORCHECK) return E.DEADLK; }
+    const got = T(p).wait(c, () => mem.readU32(m + 8) === 0, { what: () => `a pthread mutex at ${p.describe(m)} held by thread ${mem.readU32(m + 8)}` });
+    if (got === BLOCKED) return BLOCKED;
+    mem.writeU32(m + 8, me); mem.writeU32(m + 12, 1); return 0;
+  };
+  const unlock = (p, m) => { const mem = p.memory; if (mem.readU32(m + 8) !== T(p).current.tid) return E.PERM; const k = mem.readU32(m + 12) - 1; if (k > 0) { mem.writeU32(m + 12, k); return 0; } mem.writeU32(m + 8, 0); mem.writeU32(m + 12, 0); T(p).wake(); return 0; };
+  lib.pthread_mutex_lock = (p, c) => lock(p, c, n(c, 0));
+  lib.pthread_mutex_trylock = (p, c) => { const m = n(c, 0), mem = p.memory, me = T(p).current.tid, owner = mem.readU32(m + 8); if (!owner) { mem.writeU32(m + 8, me); mem.writeU32(m + 12, 1); return 0; } if (owner === me && mutexType(p, m) === TYPE.RECURSIVE) { mem.writeU32(m + 12, mem.readU32(m + 12) + 1); return 0; } return E.BUSY; };
+  lib.pthread_mutex_unlock = (p, c) => unlock(p, n(c, 0));
+  // ---- condition variables (+8: sequence)
+  lib.pthread_condattr_init = lib.pthread_condattr_destroy = lib.pthread_condattr_setpshared = () => 0;
+  lib.pthread_cond_init = (p, c) => { p.memory.fill(n(c, 0), 0, 48); p.memory.write64(n(c, 0), BigInt(SIG.COND)); return 0; };
+  lib.pthread_cond_destroy = () => 0;
+  const condWait = (p, c, cond, m, deadline) => {
+    const mem = p.memory, t = T(p).current;
+    if (t.condWait?.cond !== cond) { t.condWait = { cond, seq: mem.readU32(cond + 8), deadline }; const r = unlock(p, m); if (r) { t.condWait = null; return r; } }
+    if (!t.condWait.relocking) {
+      const signalled = () => mem.readU32(cond + 8) !== t.condWait.seq, dl = t.condWait.deadline;
+      const got = T(p).wait(c, () => signalled() || T(p).now() >= dl, { what: () => `a condition variable at ${p.describe(cond)}`, deadline: dl });
+      if (got === BLOCKED) return BLOCKED;
+      t.condWait.timedOut = !signalled(); t.condWait.relocking = true;
+    }
+    const r = lock(p, c, m); if (r === BLOCKED) return BLOCKED;
+    const timedOut = t.condWait.timedOut; t.condWait = null; return timedOut ? E.TIMEDOUT : 0;
+  };
+  lib.pthread_cond_wait = (p, c) => condWait(p, c, n(c, 0), n(c, 1), Infinity);
+  lib.pthread_cond_timedwait = (p, c) => { const ts = n(c, 2), at = Number(p.memory.read64(ts)) * 1000 + Number(p.memory.read64(ts + 8)) / 1e6; return condWait(p, c, n(c, 0), n(c, 1), T(p).now() + (at - p.wallMs())); };
+  lib.pthread_cond_timedwait_relative_np = (p, c) => { const ts = n(c, 2), span = Number(p.memory.read64(ts)) * 1000 + Number(p.memory.read64(ts + 8)) / 1e6; const t = T(p).current; return condWait(p, c, n(c, 0), n(c, 1), t.condWait?.deadline ?? T(p).now() + span); };
+  lib.pthread_cond_signal = lib.pthread_cond_broadcast = (p, c) => { const mem = p.memory, cond = n(c, 0); mem.writeU32(cond + 8, (mem.readU32(cond + 8) + 1) >>> 0); T(p).wake(); return 0; };
+  // ---- read-write locks (+8: readers; +12: writer tid)
+  lib.pthread_rwlock_init = (p, c) => { p.memory.fill(n(c, 0), 0, 200); p.memory.write64(n(c, 0), BigInt(SIG.RWLOCK)); return 0; };
+  lib.pthread_rwlock_destroy = lib.pthread_rwlockattr_init = lib.pthread_rwlockattr_destroy = () => 0;
+  lib.pthread_rwlock_rdlock = (p, c) => { const l = n(c, 0), mem = p.memory; const got = T(p).wait(c, () => mem.readU32(l + 12) === 0, { what: () => `a rwlock at ${p.describe(l)} (read)` }); if (got === BLOCKED) return BLOCKED; mem.writeU32(l + 8, mem.readU32(l + 8) + 1); return 0; };
+  lib.pthread_rwlock_wrlock = (p, c) => { const l = n(c, 0), mem = p.memory; const got = T(p).wait(c, () => mem.readU32(l + 12) === 0 && mem.readU32(l + 8) === 0, { what: () => `a rwlock at ${p.describe(l)} (write)` }); if (got === BLOCKED) return BLOCKED; mem.writeU32(l + 12, T(p).current.tid); return 0; };
+  lib.pthread_rwlock_tryrdlock = (p, c) => { const l = n(c, 0), mem = p.memory; if (mem.readU32(l + 12)) return E.BUSY; mem.writeU32(l + 8, mem.readU32(l + 8) + 1); return 0; };
+  lib.pthread_rwlock_trywrlock = (p, c) => { const l = n(c, 0), mem = p.memory; if (mem.readU32(l + 12) || mem.readU32(l + 8)) return E.BUSY; mem.writeU32(l + 12, T(p).current.tid); return 0; };
+  lib.pthread_rwlock_unlock = (p, c) => { const l = n(c, 0), mem = p.memory; if (mem.readU32(l + 12) === T(p).current.tid) mem.writeU32(l + 12, 0); else if (mem.readU32(l + 8)) mem.writeU32(l + 8, mem.readU32(l + 8) - 1); else return E.PERM; T(p).wake(); return 0; };
+  // ---- os_unfair_lock (one 32-bit word: 0, or the owner's tid)
+  const unfairLock = (p, c, l) => { const mem = p.memory, me = T(p).current.tid; if (mem.readU32(l) === me) throw new APKError(`os_unfair_lock_lock: thread ${me} already owns the lock at ${p.describe(l)} (BUG IN CLIENT OF LIBPLATFORM: Trying to recursively lock an os_unfair_lock)`, { kind: 'process-abort' }); const got = T(p).wait(c, () => mem.readU32(l) === 0, { what: () => `an os_unfair_lock at ${p.describe(l)} held by thread ${mem.readU32(l)}` }); if (got === BLOCKED) return BLOCKED; mem.writeU32(l, me); };
+  lib.os_unfair_lock_lock = lib.os_unfair_lock_lock_with_options = (p, c) => unfairLock(p, c, n(c, 0));
+  lib.os_unfair_lock_trylock = (p, c) => { const l = n(c, 0); if (p.memory.readU32(l)) return 0; p.memory.writeU32(l, T(p).current.tid); return 1; };
+  lib.os_unfair_lock_unlock = (p, c) => { const l = n(c, 0), mem = p.memory; if (mem.readU32(l) !== T(p).current.tid) throw new APKError(`os_unfair_lock_unlock of a lock at ${p.describe(l)} this thread does not own (BUG IN CLIENT OF LIBPLATFORM: Unlock of an os_unfair_lock not owned by current thread)`, { kind: 'process-abort' }); mem.writeU32(l, 0); T(p).wake(); };
+  lib.os_unfair_lock_assert_owner = (p, c) => { if (p.memory.readU32(n(c, 0)) !== T(p).current.tid) throw new APKError('os_unfair_lock_assert_owner failed', { kind: 'process-abort' }); };
+  lib.os_unfair_lock_assert_not_owner = (p, c) => { if (p.memory.readU32(n(c, 0)) === T(p).current.tid) throw new APKError('os_unfair_lock_assert_not_owner failed', { kind: 'process-abort' }); };
+  lib.os_unfair_recursive_lock_lock_with_options = (p, c) => { const l = n(c, 0), mem = p.memory, me = T(p).current.tid; if (mem.readU32(l) === me) { mem.writeU32(l + 4, mem.readU32(l + 4) + 1); return; } const r = unfairLock(p, c, l); if (r === BLOCKED) return r; mem.writeU32(l + 4, 0); };
+  lib.os_unfair_recursive_lock_unlock = (p, c) => { const l = n(c, 0), mem = p.memory; const k = mem.readU32(l + 4); if (k) { mem.writeU32(l + 4, k - 1); return; } lib.os_unfair_lock_unlock(p, c); };
+
+  lib.os_unfair_recursive_lock_trylock = (p, c) => { const l = n(c, 0), mem = p.memory, me = T(p).current.tid, o = mem.readU32(l); if (o === me) { mem.writeU32(l + 4, mem.readU32(l + 4) + 1); return 1; } if (o) return 0; mem.writeU32(l, me); mem.writeU32(l + 4, 0); return 1; };
+  lib.os_unfair_recursive_lock_tryunlock4objc = (p, c) => { const l = n(c, 0), mem = p.memory; if (mem.readU32(l) !== T(p).current.tid) return 0; const k = mem.readU32(l + 4); if (k) mem.writeU32(l + 4, k - 1); else { mem.writeU32(l, 0); T(p).wake(); } return 1; };
+  lib.os_unfair_recursive_lock_unlock_forked_child = (p, c) => { p.memory.writeU32(n(c, 0), 0); p.memory.writeU32(n(c, 0) + 4, 0); };
+  lib.os_unfair_recursive_lock_owned = (p, c) => p.memory.readU32(n(c, 0)) === T(p).current.tid ? 1 : 0;
+  lib.pthread_is_threaded_np = p => p.threads.threads.size > 1 ? 1 : 0;
+  // ---- once: pthread_once (+8: 0 none, 1 running, 2 done) and dispatch_once (the predicate becomes ~0 when done)
+  const once = (p, c, run, state, setState, what) => {
+    const t = T(p).current;
+    for (;;) {
+      const s = state();
+      if (s === 'done') return 0;
+      if (s === 'running') {
+        if (t.onceRunning?.has(what.key)) throw new APKError(`${what.text()}: the once block calls itself recursively (deadlock on a device)`, { kind: 'process-abort' });
+        const got = T(p).wait(c, () => state() === 'done', { what: what.text }); if (got === BLOCKED) return BLOCKED; return 0;
+      }
+      setState('running'); (t.onceRunning ??= new Set()).add(what.key);
+      try { run(); } finally { t.onceRunning.delete(what.key); }
+      setState('done'); T(p).wake(); return 0;
+    }
+  };
+  lib.pthread_once = (p, c) => { const o = n(c, 0), fn = n(c, 1), mem = p.memory; return once(p, c, () => p.call(fn, []), () => ['none', 'running', 'done'][mem.readU32(o + 8)] ?? 'none', s => mem.writeU32(o + 8, { none: 0, running: 1, done: 2 }[s]), { key: o, text: () => `pthread_once at ${p.describe(o)}` }); };
+  const dispatchOnce = (p, c, pred, run) => { const mem = p.memory; return once(p, c, run, () => { const v = mem.read64(pred); return v === 0xffffffffffffffffn ? 'done' : v === 0n ? 'none' : 'running'; }, s => mem.write64(pred, s === 'done' ? 0xffffffffffffffffn : s === 'running' ? 1n : 0n), { key: pred, text: () => `dispatch_once at ${p.describe(pred)}` }); };
+  lib.dispatch_once = (p, c) => { const pred = n(c, 0), block = n(c, 1); return dispatchOnce(p, c, pred, () => p.call(p.memory.readPtr(block + 16), [block])); };
+  lib.dispatch_once_f = (p, c) => { const pred = n(c, 0), context = n(c, 1), fn = n(c, 2); return dispatchOnce(p, c, pred, () => p.call(fn, [context])); };
+  lib._dispatch_once = lib.dispatch_once; lib._dispatch_once_f = lib.dispatch_once_f;
+}

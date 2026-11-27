@@ -1,0 +1,245 @@
+// The app's writable file system, with iOS sandbox semantics: the data container (HOME: Documents, Library, Library/Preferences, Library/Caches, tmp) and /tmp
+// are writable and hold files and directories the program creates (in memory, with their mode bits and times); the app bundle and the system image are read-only
+// (a write, create, chmod, rename or unlink there is EPERM, as the sandbox answers). The embedder can persist the container between runs: launch()'s `container`
+// option { load() -> snapshot | null, save(snapshot) }, snapshot = { path: { dir, mode, mtime, data (Uint8Array, files), link (symbolic links: the target) } }.
+// Symbolic links (symlink, readlink, lstat) and hard links (link: two names of one node) live in the writable part; every path-taking call resolves the links
+// of its path as namei does (the last component too, except for the calls that act on a link itself: lstat, readlink, unlink, rename, remove, lchown).
+// The read-only part (the bundle, the system image) has no links of its own: the embedder mounts it with links already followed.
+import { APKError } from '../engine/apk-error.js';
+import { n, s32, u32, setErrno, E } from './libc.js';
+import { tolerate } from './tolerant.js';
+
+const O = { ACCMODE: 3, APPEND: 8, CREAT: 0x200, TRUNC: 0x400, EXCL: 0x800, DIRECTORY: 0x100000 };
+const ENOTEMPTY = 66, EPERM = 1, ELOOP = 62, EXDEV = 18;
+
+export function addContainer(lib, data, ctx) {
+  const home = ctx.env?.HOME ?? '/private/var/mobile/Containers/Data/Application/00000000-0000-4000-8000-000000000001';
+  const nodes = ctx.scratch;   // stdio.js's map: path -> node (files: { data }, now also { dir: true }); shared so FILE streams and fds see the same files
+  let umask = 0o022;
+  const now = () => Math.floor(Date.now() / 1000);
+  const norm = path => { const out = []; for (const part of path.split('/')) { if (part === '' || part === '.') continue; if (part === '..') out.pop(); else out.push(part); } return '/' + out.join('/'); };
+  const lexical = path => norm(path.startsWith('/') ? path : (ctx.cwd ?? '/') + '/' + path);
+  // namei: repeated slashes, a trailing slash, '.' and '..', and the symbolic links on the way (MAXSYMLINKS 32, then ELOOP); `follow` false keeps the last
+  // component when it is a link. A path that loops resolves to LOOP (the caller answers ELOOP).
+  const LOOP = '\0loop';
+  const resolve = (path, follow = true) => {
+    let parts = lexical(path).split('/').filter(Boolean), out = [], hops = 0;
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+      if (part === '..') { out.pop(); continue; }
+      const node = nodes.get('/' + [...out, part].join('/'));
+      if (node?.link !== undefined && (follow || i < parts.length - 1)) {
+        if (++hops > 32) return LOOP;
+        const target = node.link.startsWith('/') ? node.link : '/' + [...out, node.link].join('/');
+        parts = [...lexical(target).split('/').filter(Boolean), ...parts.slice(i + 1)]; out = []; i = -1; continue;
+      }
+      out.push(part);
+    }
+    return '/' + out.join('/');
+  };
+  const abs = path => resolve(path), noFollow = path => resolve(path, false);
+  const loopOr = (p, path, errno) => setErrno(p, path === LOOP ? ELOOP : errno);
+  ctx.absPath = abs;   // every path-taking call goes through it
+  // the *at functions: a relative path names an entry of the directory `fd` refers to (AT_FDCWD -2: the current directory); an absolute path ignores fd.
+  // Returns the path to resolve, or null with errno set (EBADF: not a descriptor; ENOTDIR: not a directory's)
+  const AT_FDCWD = -2;
+  const rel = (p, fd, pathPtr) => {
+    const path = p.readString(pathPtr);
+    if (path.startsWith('/') || fd === AT_FDCWD) return path;
+    const d = ctx.fds.get(fd); if (!d) { setErrno(p, E.BADF); return null; }
+    if (d.kind !== 'dir') { setErrno(p, E.NOTDIR); return null; }
+    return path === '' ? d.path : `${d.path}/${path}`;
+  };
+  ctx.relPath = rel;
+  const writable = path => path === home || path.startsWith(home + '/') || path === '/tmp' || path.startsWith('/tmp/') || path === '/private/var/tmp' || path.startsWith('/private/var/tmp/');
+  const mkdirNode = path => { if (!nodes.has(path)) nodes.set(path, { dir: true, mode: 0o40755, mtime: now() }); };
+  for (const d of [home, `${home}/Documents`, `${home}/Library`, `${home}/Library/Preferences`, `${home}/Library/Caches`, `${home}/Library/Application Support`, `${home}/tmp`, '/tmp']) mkdirNode(d);
+  const parentOf = path => path.slice(0, path.lastIndexOf('/')) || '/';
+  const isDir = path => nodes.get(path)?.dir === true || (!nodes.has(path) && !!ctx.isDir?.(path));
+  const exists = path => nodes.has(path) || !!ctx.vfs(path) || !!ctx.isDir?.(path);
+  ctx.fsIsDir = isDir; ctx.fsExists = exists;
+  ctx.fsList = path => { const out = new Map(); for (const e of ctx.vfs.list?.(path) ?? []) out.set(e.name, e.kind); const prefix = path === '/' ? '/' : path + '/'; for (const [k, v] of nodes) if (k.startsWith(prefix) && k.length > prefix.length && !k.slice(prefix.length).includes('/')) out.set(k.slice(prefix.length), v.dir ? 'dir' : v.link !== undefined ? 'link' : 'file'); return isDir(path) ? [...out].map(([name, kind]) => ({ name, kind })) : null; };
+  if (ctx.container?.load) { const snap = ctx.container.load(); if (snap) for (const [k, v] of Object.entries(snap)) if (writable(k)) { nodes.set(k, v.dir ? { dir: true, mode: v.mode, mtime: v.mtime } : v.link !== undefined ? { link: v.link, mode: v.mode, mtime: v.mtime } : { data: new Uint8Array(v.data), mode: v.mode, mtime: v.mtime }); if (v.xattrs) nodes.get(k).xattrs = Object.fromEntries(Object.entries(v.xattrs).map(([a, b]) => [a, new Uint8Array(b)])); } }
+  ctx.saveContainer = () => { if (!ctx.container?.save) return; const snap = {}; for (const [k, v] of nodes) if (writable(k)) snap[k] = v.dir ? { dir: true, mode: v.mode, mtime: v.mtime } : v.link !== undefined ? { link: v.link, mode: v.mode, mtime: v.mtime } : { data: v.data, mode: v.mode ?? 0o100644, mtime: v.mtime ?? 0 }; for (const [k, v] of nodes) if (writable(k) && v.xattrs && snap[k]) snap[k].xattrs = v.xattrs; ctx.container.save(snap); };
+  // open(path, flags, mode): mode is a variadic argument (Apple arm64: on the stack)
+  ctx.openPathImpl = (p, path, flags, mode) => {
+    path = abs(path); if (path === LOOP) return setErrno(p, ELOOP); const acc = flags & O.ACCMODE, node = nodes.get(path);
+    if ((flags & O.DIRECTORY) && !(node?.dir || (!node && isDir(path)))) return setErrno(p, node || exists(path) ? E.NOTDIR : E.NOENT);   // O_DIRECTORY (and O_SEARCH, which includes it)
+    if (node?.dir || (!node && isDir(path))) { if (acc !== 0) return setErrno(p, E.ISDIR); const fd = ctx.nextFd(); ctx.fds.set(fd, { kind: 'dir', path, data: new Uint8Array(0), pos: 0 }); return fd; }
+    if (node) {
+      if ((flags & O.CREAT) && (flags & O.EXCL)) return setErrno(p, E.EXIST);
+      if (flags & O.TRUNC && acc !== 0) { node.data = new Uint8Array(0); node.mtime = now(); }
+    } else if (vfsBytes(path)) {
+      if ((flags & O.CREAT) && (flags & O.EXCL)) return setErrno(p, E.EXIST);
+      if (acc !== 0) return setErrno(p, EPERM);   // the bundle and the system image are read-only
+      const fd = ctx.nextFd(); ctx.fds.set(fd, { kind: 'file', data: ctx.vfs(path), pos: 0, path }); return fd;
+    } else {
+      if (!(flags & O.CREAT)) return setErrno(p, E.NOENT);
+      if (!isDir(parentOf(path))) return setErrno(p, E.NOENT);
+      if (!writable(path)) return setErrno(p, EPERM);
+      nodes.set(path, { data: new Uint8Array(0), mode: 0o100000 | ((mode ?? 0o644) & 0o7777 & ~umask), mtime: now() });
+    }
+    const f = nodes.get(path), fd = ctx.nextFd();
+    ctx.fds.set(fd, { kind: 'file', node: f, data: f.data, pos: flags & O.APPEND ? f.data.length : 0, append: !!(flags & O.APPEND), writable: acc !== 0, path }); return fd;
+  };
+  lib.open = (p, c) => ctx.openPathImpl(p, p.readString(n(c, 0)), s32(c, 1), p.memory.readU32(Number(c.x[31])));
+  lib.openat = (p, c) => { const path = rel(p, s32(c, 0), n(c, 1)); return path === null ? -1 : ctx.openPathImpl(p, path, s32(c, 2), p.memory.readU32(Number(c.x[31]))); };
+  lib.creat = (p, c) => ctx.openPathImpl(p, p.readString(n(c, 0)), 1 | O.CREAT | O.TRUNC, u32(c, 1));
+  // metadata
+  // a file of the bundle or the system image is executable when it is a Mach-O (0755, as installed on a device), else 0644
+  // a file the system image lists but whose bytes cannot be read (an on-demand file of the served image, such as an ICU locale item, that failed to
+  // download) stops the run by name: answering ENOENT would make ICU fall back to other data and give different results
+  const vfsBytes = path => { const b = ctx.vfs(path); if (!b && ctx.vfs.exists?.(path)) throw new APKError(`the system image lists ${path} but its bytes could not be read (an on-demand file of the image that was not delivered)`, { kind: 'libsystem-vfs-missing', path }); return b; };
+  const vfsMode = b => { const m = b.length >= 4 ? (b[0] | b[1] << 8 | b[2] << 16 | b[3] << 24) >>> 0 : 0; return m === 0xfeedfacf || m === 0xbebafeca || m === 0xcafebabe ? 0o100755 : 0o100644; };
+  const links = node => { let k = 0; for (const v of nodes.values()) if (v === node) k++; return k; };
+  const statOf = path => {
+    if (path === LOOP) return null;
+    const node = nodes.get(path);
+    if (node) return node.dir ? { mode: node.mode ?? 0o40755, size: 0, mtime: node.mtime ?? 0 } : node.link !== undefined ? { mode: node.mode ?? 0o120755, size: new TextEncoder().encode(node.link).length, mtime: node.mtime ?? 0 } : { mode: node.mode ?? 0o100644, size: node.data.length, mtime: node.mtime ?? 0, nlink: links(node) };
+    const b = vfsBytes(path); if (b) return { mode: vfsMode(b), size: b.length, mtime: 0 }; if (ctx.isDir?.(path)) return { mode: 0o40755, size: 0, mtime: 0 }; return null;
+  };
+  const writeStat = (p, at, st) => { const mem = p.memory; mem.fill(at, 0, 144); mem.setUint16(at + 4, st.mode); mem.setUint16(at + 6, st.nlink ?? 1); mem.writeU32(at + 16, 501); mem.writeU32(at + 20, 501); for (const off of [32, 48, 64, 80]) mem.write64(at + off, BigInt(st.mtime)); mem.write64(at + 96, BigInt(st.size)); mem.write64(at + 104, BigInt(Math.ceil(st.size / 512))); mem.writeU32(at + 112, 4096); };   // struct stat (64-bit inode): st_mode 4, st_nlink 6, st_uid 16, st_gid 20, the four timespecs 32-95, st_size 96, st_blocks 104, st_blksize 112
+  const statAt = (p, path, at) => { const st = statOf(path); if (!st) return loopOr(p, path, E.NOENT); writeStat(p, at, st); return 0; };
+  lib.stat = lib['stat$INODE64'] = (p, c) => statAt(p, abs(p.readString(n(c, 0))), n(c, 1));
+  lib.lstat = lib['lstat$INODE64'] = (p, c) => statAt(p, noFollow(p.readString(n(c, 0))), n(c, 1));
+  lib.fstatat = lib['fstatat$INODE64'] = (p, c) => { const path = rel(p, s32(c, 0), n(c, 1)); return path === null ? -1 : statAt(p, (s32(c, 3) & 0x20 ? noFollow : abs)(path), n(c, 2)); };   // AT_SYMLINK_NOFOLLOW 0x20   // AT_SYMLINK_NOFOLLOW 0x20
+  lib.fstat = lib['fstat$INODE64'] = (p, c) => { const d = ctx.fds.get(s32(c, 0)); if (!d) return setErrno(p, E.BADF); const st = d.path ? statOf(d.path) : null; writeStat(p, n(c, 1), st ?? { mode: 0o20620, size: 0, mtime: 0 }); return 0; };
+  // access(path, mode): F_OK 0, X_OK 1, W_OK 2, R_OK 4, against the owner bits (the app's user owns what it can see: uid 501) and the sandbox (a write outside
+  // the container is EACCES whatever the mode bits say)
+  const accessPath = (p, path, mode) => {
+    const st = statOf(path); if (!st) return loopOr(p, path, E.NOENT);
+    const owner = (st.mode >> 6) & 7;
+    if ((mode & 4) && !(owner & 4)) return setErrno(p, E.ACCES);
+    if ((mode & 2) && (!writable(path) || (nodes.has(path) && !(owner & 2)))) return setErrno(p, E.ACCES);
+    if ((mode & 1) && !(owner & 1)) return setErrno(p, E.ACCES);
+    return 0;
+  };
+  lib.access = (p, c) => accessPath(p, abs(p.readString(n(c, 0))), s32(c, 1));
+  lib.faccessat = (p, c) => { const path = rel(p, s32(c, 0), n(c, 1)); return path === null ? -1 : accessPath(p, (s32(c, 3) & 0x20 ? noFollow : abs)(path), s32(c, 2)); };
+  lib.umask = (p, c) => { const old = umask; umask = u32(c, 0) & 0o777; return old; };
+  const chmodPath = (p, path, mode) => { const node = nodes.get(path); if (!node) return exists(path) ? setErrno(p, EPERM) : setErrno(p, E.NOENT); node.mode = (node.mode & ~0o7777) | (mode & 0o7777); return 0; };
+  lib.chmod = (p, c) => chmodPath(p, abs(p.readString(n(c, 0))), u32(c, 1));
+  lib.fchmodat = (p, c) => { const path = rel(p, s32(c, 0), n(c, 1)); return path === null ? -1 : chmodPath(p, (s32(c, 3) & 0x20 ? noFollow : abs)(path), u32(c, 2)); };
+  lib.fchmod = (p, c) => { const d = ctx.fds.get(s32(c, 0)); if (!d) return setErrno(p, E.BADF); return d.path ? chmodPath(p, d.path, u32(c, 1)) : 0; };
+  const chownOk = (p, uid, gid) => ((uid === 0xffffffff || uid === 501) && (gid === 0xffffffff || gid === 501)) ? 0 : setErrno(p, EPERM);   // only to the app's own user and group
+  lib.chown = (p, c) => exists(abs(p.readString(n(c, 0)))) ? chownOk(p, u32(c, 1), u32(c, 2)) : setErrno(p, E.NOENT);
+  lib.lchown = (p, c) => { const path = noFollow(p.readString(n(c, 0))); return nodes.has(path) || exists(path) ? chownOk(p, u32(c, 1), u32(c, 2)) : setErrno(p, E.NOENT); };
+  lib.fchown = (p, c) => ctx.fds.has(s32(c, 0)) ? chownOk(p, u32(c, 1), u32(c, 2)) : setErrno(p, E.BADF);
+  lib.utimes = (p, c) => { const node = nodes.get(abs(p.readString(n(c, 0)))); if (!node) return setErrno(p, E.NOENT); node.mtime = n(c, 1) ? Number(p.memory.read64(n(c, 1) + 16)) : now(); return 0; };   // times[1] is the modification time
+  lib.lutimes = (p, c) => { const node = nodes.get(noFollow(p.readString(n(c, 0)))); if (!node) return setErrno(p, E.NOENT); node.mtime = n(c, 1) ? Number(p.memory.read64(n(c, 1) + 16)) : now(); return 0; };
+  lib.futimes = (p, c) => { const d = ctx.fds.get(s32(c, 0)); if (!d) return setErrno(p, E.BADF); if (d.node) d.node.mtime = n(c, 1) ? Number(p.memory.read64(n(c, 1) + 16)) : now(); return 0; };
+  lib.utimensat = (p, c) => { const path = rel(p, s32(c, 0), n(c, 1)); if (path === null) return -1; const node = nodes.get((s32(c, 3) & 0x20 ? noFollow : abs)(path)); if (!node) return setErrno(p, E.NOENT); node.mtime = n(c, 2) ? Number(p.memory.read64(n(c, 2) + 16)) : now(); return 0; };
+  lib.fsync = lib.fdatasync = (p, c) => ctx.fds.has(s32(c, 0)) ? 0 : setErrno(p, E.BADF);
+  lib.ftruncate = (p, c) => { const d = ctx.fds.get(s32(c, 0)); if (!d) return setErrno(p, E.BADF); if (!d.writable || !d.node) return setErrno(p, E.INVAL); const len = Number(c.x[1]), b = new Uint8Array(len); b.set(d.node.data.subarray(0, len)); d.node.data = d.data = b; d.node.mtime = now(); return 0; };
+  lib.truncate = (p, c) => { const node = nodes.get(abs(p.readString(n(c, 0)))); if (!node) return setErrno(p, exists(abs(p.readString(n(c, 0)))) ? EPERM : E.NOENT); const len = Number(c.x[1]), b = new Uint8Array(len); b.set(node.data.subarray(0, len)); node.data = b; return 0; };
+  lib.pwrite = (p, c) => { const d = ctx.fds.get(s32(c, 0)); if (!d) return setErrno(p, E.BADF); if (!d.writable) return setErrno(p, E.BADF); const len = n(c, 2), off = Number(c.x[3]), bytes = len ? p.memory.bytes(n(c, 1), len) : new Uint8Array(0), grown = new Uint8Array(Math.max(d.node.data.length, off + len)); grown.set(d.node.data); grown.set(bytes, off); d.node.data = d.data = grown; d.node.mtime = now(); return len; };
+  lib.pread = (p, c) => { const d = ctx.fds.get(s32(c, 0)); if (!d || !d.data) return setErrno(p, E.BADF); const off = Number(c.x[3]), out = d.data.subarray(off, Math.min(d.data.length, off + n(c, 2))); if (out.length) p.memory.copyIn(n(c, 1), out); return out.length; };
+  // names
+  lib.unlink = (p, c) => { const path = noFollow(p.readString(n(c, 0))), node = nodes.get(path); if (!node) return setErrno(p, exists(path) ? EPERM : E.NOENT); if (node.dir) return setErrno(p, EPERM); nodes.delete(path); return 0; };
+  lib.unlinkat = (p, c) => { const at = rel(p, s32(c, 0), n(c, 1)); if (at === null) return -1; const path = noFollow(at), node = nodes.get(path), rmdir = s32(c, 2) & 0x80; if (!node) return setErrno(p, exists(path) ? EPERM : E.NOENT); if (node.dir && !rmdir) return setErrno(p, EPERM); if (node.dir && ctx.fsList(path).length) return setErrno(p, ENOTEMPTY); nodes.delete(path); return 0; };   // AT_REMOVEDIR 0x80
+  lib.remove = (p, c) => { const path = noFollow(p.readString(n(c, 0))); return nodes.get(path)?.dir ? lib.rmdir(p, c) : lib.unlink(p, c); };
+  lib.mkdir = (p, c) => mkdirPath(p, p.readString(n(c, 0)), u32(c, 1));
+  const mkdirPath = (p, given, mode) => { const path = noFollow(given); if (nodes.has(path) || exists(path)) return setErrno(p, E.EXIST); if (!isDir(parentOf(path))) return setErrno(p, E.NOENT); if (!writable(path)) return setErrno(p, EPERM); nodes.set(path, { dir: true, mode: 0o40000 | (mode & 0o7777 & ~umask), mtime: now() }); return 0; };
+  lib.mkdirat = (p, c) => { const at = rel(p, s32(c, 0), n(c, 1)); return at === null ? -1 : mkdirPath(p, at, u32(c, 2)); };
+  lib.rmdir = (p, c) => { const path = abs(p.readString(n(c, 0))), node = nodes.get(path); if (!node) return setErrno(p, exists(path) ? EPERM : E.NOENT); if (!node.dir) return setErrno(p, E.NOTDIR); if (ctx.fsList(path).length) return setErrno(p, ENOTEMPTY); nodes.delete(path); return 0; };
+  const rename = (p, from, to) => {
+    const node = nodes.get(from); if (!node) return setErrno(p, exists(from) ? EPERM : E.NOENT); if (!writable(to)) return setErrno(p, EPERM); if (!isDir(parentOf(to))) return setErrno(p, E.NOENT);
+    const prefix = from + '/'; for (const [k, v] of [...nodes]) if (k === from || k.startsWith(prefix)) { nodes.delete(k); nodes.set(to + k.slice(from.length), v); }
+    return 0;
+  };
+  lib.rename = (p, c) => rename(p, noFollow(p.readString(n(c, 0))), noFollow(p.readString(n(c, 1))));
+  lib.renameat = (p, c) => { const a = rel(p, s32(c, 0), n(c, 1)), b = a === null ? null : rel(p, s32(c, 2), n(c, 3)); return b === null ? -1 : rename(p, noFollow(a), noFollow(b)); };
+  lib.renameatx_np = (p, c) => { const flags = u32(c, 4); if (flags & ~4) throw new APKError(`renameatx_np flags 0x${flags.toString(16)} (RENAME_SWAP) are not implemented`, { kind: 'libsystem-fs' }); if (flags & 4) { const b = rel(p, s32(c, 2), n(c, 3)); if (b !== null && (nodes.has(noFollow(b)) || exists(noFollow(b)))) return setErrno(p, E.EXIST); } return lib.renameat(p, c); };   // RENAME_EXCL 4
+
+  lib.renamex_np = (p, c) => rename(p, noFollow(p.readString(n(c, 0))), noFollow(p.readString(n(c, 1))));
+  // ---- links: symlink(target, path) stores the target text as given (relative to the link's directory when it is relative); readlink returns it without a
+  // terminating NUL; link(from, to) gives a file of the writable part a second name (one node: a write through either name is seen through both)
+  const makeLink = (p, target, path) => { if (path === LOOP) return setErrno(p, ELOOP); if (nodes.has(path) || exists(path)) return setErrno(p, E.EXIST); if (!isDir(parentOf(path))) return setErrno(p, E.NOENT); if (!writable(path)) return setErrno(p, EPERM); nodes.set(path, { link: target, mode: 0o120755, mtime: now() }); return 0; };
+  lib.symlink = (p, c) => makeLink(p, p.readString(n(c, 0)), noFollow(p.readString(n(c, 1))));
+  lib.symlinkat = (p, c) => { const at = rel(p, s32(c, 1), n(c, 2)); return at === null ? -1 : makeLink(p, p.readString(n(c, 0)), noFollow(at)); };
+  const readLink = (p, path, buf, size) => {
+    if (path === LOOP) return setErrno(p, ELOOP); const node = nodes.get(path);
+    if (node?.link === undefined) return setErrno(p, node || exists(path) ? E.INVAL : E.NOENT);
+    const bytes = new TextEncoder().encode(node.link).subarray(0, size); if (bytes.length) p.memory.copyIn(buf, bytes); return bytes.length;
+  };
+  lib.readlink = (p, c) => readLink(p, noFollow(p.readString(n(c, 0))), n(c, 1), n(c, 2));
+  lib.readlinkat = (p, c) => { const at = rel(p, s32(c, 0), n(c, 1)); return at === null ? -1 : readLink(p, noFollow(at), n(c, 2), n(c, 3)); };
+  const hardLink = (p, from, to) => {
+    if (from === LOOP || to === LOOP) return setErrno(p, ELOOP);
+    const node = nodes.get(from); if (!node) return setErrno(p, exists(from) ? (isDir(from) ? EPERM : EXDEV) : E.NOENT);   // the read-only part is another volume
+    if (node.dir) return setErrno(p, EPERM); if (nodes.has(to) || exists(to)) return setErrno(p, E.EXIST); if (!isDir(parentOf(to))) return setErrno(p, E.NOENT); if (!writable(to)) return setErrno(p, EPERM);
+    nodes.set(to, node); return 0;
+  };
+  lib.link = (p, c) => hardLink(p, noFollow(p.readString(n(c, 0))), noFollow(p.readString(n(c, 1))));
+  lib.linkat = (p, c) => { const a = rel(p, s32(c, 0), n(c, 1)), b = a === null ? null : rel(p, s32(c, 2), n(c, 3)); return b === null ? -1 : hardLink(p, (s32(c, 4) & 0x40 ? abs : noFollow)(a), noFollow(b)); };   // AT_SYMLINK_FOLLOW 0x40
+  // ---- statfs / fstatfs (struct statfs with 64-bit inodes, 2168 bytes): one data volume of the device's size (libsystem/device.js), type apfs, on /private/var
+  const writeStatfs = (p, at) => {
+    const mem = p.memory, d = ctx.device ?? {}, bs = d.diskBlockSize ?? 4096, total = (d.diskBytes ?? 64n * 1024n ** 3n) / BigInt(bs), free = (d.diskFreeBytes ?? 32n * 1024n ** 3n) / BigInt(bs);
+    mem.fill(at, 0, 2168); mem.writeU32(at, bs); mem.writeU32(at + 4, 1 << 20); mem.write64(at + 8, total); mem.write64(at + 16, free); mem.write64(at + 24, free);
+    mem.write64(at + 32, total); mem.write64(at + 40, free); mem.writeU32(at + 48, 0x1000004); mem.writeU32(at + 52, 0x1a); mem.writeU32(at + 56, 0); mem.writeU32(at + 60, 0x1a); mem.writeU32(at + 64, 0x1480);   // f_fsid, f_owner (root), f_type, f_flags (MNT_LOCAL | MNT_JOURNALED | MNT_DOVOLFS)
+    const put = (off, str) => mem.copyIn(at + off, new TextEncoder().encode(str + '\0'));
+    put(72, 'apfs'); put(88, '/private/var'); put(1112, '/dev/disk1s2');
+  };
+  lib.statfs = lib['statfs$INODE64'] = (p, c) => { const path = abs(p.readString(n(c, 0))); if (path === LOOP) return setErrno(p, ELOOP); if (!exists(path)) return setErrno(p, E.NOENT); writeStatfs(p, n(c, 1)); return 0; };
+  lib.fstatfs = lib['fstatfs$INODE64'] = (p, c) => { if (!ctx.fds.has(s32(c, 0))) return setErrno(p, E.BADF); writeStatfs(p, n(c, 1)); return 0; };
+  // ---- mkdtemp / mkstemp / mkostemp: the template's trailing X's become random letters and digits (libc's _gettemp), retried while the name exists
+  const fillTemplate = (p, tpl, suffix = 0) => {
+    const s = p.readString(tpl), end = s.length - suffix; let x = end; while (x > 0 && s[x - 1] === 'X') x--;
+    const chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', r = new Uint8Array(end - x);
+    for (let tries = 0; tries < 100; tries++) {
+      globalThis.crypto.getRandomValues(r); const name = s.slice(0, x) + [...r].map(v => chars[v % chars.length]).join('') + s.slice(end);
+      if (!exists(abs(name))) { p.memory.copyIn(tpl, new TextEncoder().encode(name)); return name; }
+    }
+    return null;
+  };
+  lib.mkdtemp = (p, c) => { const tpl = n(c, 0), name = fillTemplate(p, tpl); if (name === null) { setErrno(p, E.EXIST); return 0; } c.x[0] = BigInt(tpl); c.x[1] = 0o700n; return lib.mkdir(p, c) === 0 ? tpl : 0; };
+  const mkstemp = (p, tpl, flags, suffix) => { const name = fillTemplate(p, tpl, suffix); if (name === null) return setErrno(p, E.EXIST); return ctx.openPathImpl(p, name, 2 | O.CREAT | O.EXCL | (flags & ~O.ACCMODE), 0o600); };
+  lib.mkstemp = (p, c) => mkstemp(p, n(c, 0), 0, 0);
+  lib.mkostemp = (p, c) => mkstemp(p, n(c, 0), s32(c, 1), 0);
+  lib.mkstemps = (p, c) => mkstemp(p, n(c, 0), 0, s32(c, 1));
+  lib.getcwd =(p, c) => { const b = new TextEncoder().encode((ctx.cwd ?? '/') + '\0'); let buf = n(c, 0); const size = n(c, 1); if (!buf) buf = p.malloc(Math.max(size, b.length)); else if (size < b.length) { setErrno(p, E.RANGE); return 0; } p.memory.copyIn(buf, b); return buf; };
+  // ---- extended attributes. APFS keeps them per file in an app's data container on iOS (NSURL resource values such as isExcludedFromBackup are stored
+  // as xattrs), so the writable part keeps them on the node: shared by hard links, saved in the container snapshot. The read-only part (bundle, system)
+  // has none of its own: get and list find none, set and remove are EPERM as any write there. Options: XATTR_NOFOLLOW 1, XATTR_CREATE 2, XATTR_REPLACE 4.
+  const ENOATTR = 93;
+  const xattrTarget = (p, path, nofollow) => { const at = (nofollow ? noFollow : abs)(path); if (at === LOOP) { setErrno(p, ELOOP); return null; } const node = nodes.get(at); if (node) return { node }; if (exists(at)) return { readonly: true }; setErrno(p, E.NOENT); return null; };
+  const xattrFd = (p, fd) => { const d = ctx.fds.get(fd); if (!d) { setErrno(p, E.BADF); return null; } const node = d.node ?? (d.path ? nodes.get(d.path) : null); return node ? { node } : { readonly: true }; };
+  const getX = (p, t, name, value, size) => {
+    if (!t) return -1; if (t.readonly) tolerate(p, 'xattr read-only'); const v = t.node?.xattrs?.[name]; if (!v) return setErrno(p, ENOATTR);
+    if (!value) return v.length; if (size < v.length) return setErrno(p, E.RANGE); if (v.length) p.memory.copyIn(value, v); return v.length;
+  };
+  const setX = (p, t, name, value, size, options) => {
+    if (!t) return -1; if (t.readonly) { tolerate(p, 'xattr read-only'); return setErrno(p, EPERM); } if (!name) return setErrno(p, E.INVAL);
+    const xs = t.node.xattrs ??= {}, has = Object.hasOwn(xs, name);
+    if ((options & 2) && has) return setErrno(p, E.EXIST); if ((options & 4) && !has) return setErrno(p, ENOATTR);
+    xs[name] = size ? p.memory.bytes(value, size).slice() : new Uint8Array(0); return 0;
+  };
+  const removeX = (p, t, name) => { if (!t) return -1; if (t.readonly) { tolerate(p, 'xattr read-only'); return setErrno(p, EPERM); } if (!t.node.xattrs || !Object.hasOwn(t.node.xattrs, name)) return setErrno(p, ENOATTR); delete t.node.xattrs[name]; return 0; };
+  const listX = (p, t, buf, size) => {
+    if (!t) return -1; if (t.readonly) tolerate(p, 'xattr read-only'); const names = new TextEncoder().encode(Object.keys(t.node?.xattrs ?? {}).map(k => k + '\0').join(''));
+    if (!buf) return names.length; if (size < names.length) return setErrno(p, E.RANGE); if (names.length) p.memory.copyIn(buf, names); return names.length;
+  };
+  lib.getxattr = (p, c) => getX(p, xattrTarget(p, p.readString(n(c, 0)), s32(c, 5) & 1), p.readString(n(c, 1)), n(c, 2), n(c, 3));
+  lib.fgetxattr = (p, c) => getX(p, xattrFd(p, s32(c, 0)), p.readString(n(c, 1)), n(c, 2), n(c, 3));
+  lib.setxattr = (p, c) => setX(p, xattrTarget(p, p.readString(n(c, 0)), s32(c, 5) & 1), p.readString(n(c, 1)), n(c, 2), n(c, 3), s32(c, 5));
+  lib.fsetxattr = (p, c) => setX(p, xattrFd(p, s32(c, 0)), p.readString(n(c, 1)), n(c, 2), n(c, 3), s32(c, 5));
+  lib.removexattr = (p, c) => removeX(p, xattrTarget(p, p.readString(n(c, 0)), s32(c, 2) & 1), p.readString(n(c, 1)));
+  lib.fremovexattr = (p, c) => removeX(p, xattrFd(p, s32(c, 0)), p.readString(n(c, 1)));
+  lib.listxattr = (p, c) => listX(p, xattrTarget(p, p.readString(n(c, 0)), s32(c, 3) & 1), n(c, 1), n(c, 2));
+  lib.flistxattr = (p, c) => listX(p, xattrFd(p, s32(c, 0)), n(c, 1), n(c, 2));
+  // mktemp(template): the X's replaced by a name that does not exist now; nothing is created (mkstemp does that)
+  lib.mktemp = (p, c) => { const tpl = n(c, 0); if (fillTemplate(p, tpl) === null) { p.memory.setByte(tpl, 0); setErrno(p, E.EXIST); } return tpl; };
+  lib.fchdir = (p, c) => { const d = ctx.fds.get(s32(c, 0)); if (!d) return setErrno(p, E.BADF); if (d.kind !== 'dir') return setErrno(p, E.NOTDIR); ctx.cwd = d.path; return 0; };
+  lib.chdir = (p, c) => { const path = abs(p.readString(n(c, 0))); if (!isDir(path)) return setErrno(p, exists(path) ? E.NOTDIR : E.NOENT); ctx.cwd = path; return 0; };
+  // accounts and the main executable's segments (moved from the foundation front's host additions)
+  const passwd = p => {   // the one account apps run as on iOS: "mobile" (uid/gid 501), home /var/mobile. struct passwd: name 0, passwd 8, uid 16, gid 20, change 24, class 32, gecos 40, dir 48, shell 56, expire 64
+    if (ctx.labPasswd) return ctx.labPasswd;
+    const a = p.malloc(72), mem = p.memory; mem.fill(a, 0, 72);
+    mem.writePtr(a, p.allocString('mobile')); mem.writePtr(a + 8, p.allocString('*')); mem.writeU32(a + 16, 501); mem.writeU32(a + 20, 501);
+    mem.writePtr(a + 32, p.allocString('')); mem.writePtr(a + 40, p.allocString('Mobile User')); mem.writePtr(a + 48, p.allocString('/var/mobile')); mem.writePtr(a + 56, p.allocString('/bin/sh'));
+    return (ctx.labPasswd = a);
+  };
+  lib.getpwuid = (p, c) => u32(c, 0) === 501 ? passwd(p) : 0;
+  lib.getpwnam = (p, c) => p.readString(n(c, 0)) === 'mobile' ? passwd(p) : 0;
+  lib.getsegbyname = (p, c) => { const name = p.readString(n(c, 0)), main = p.dyld.main, seg = main.m.segments.find(s => s.name === name); return seg ? main.base + seg.headerOffset : 0; };
+}
