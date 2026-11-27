@@ -1,6 +1,6 @@
 /* APK Browser Lab: the design tokens, the UI typeface and the top bar, shared by the lab page (index.html, with lab-theme.css) and the documentation pages
    (arquitetura.html, plugins.html, player/example.html, over site-pages.css). Linked after the page's own stylesheet.
-   Palette (2026-11-21): neutral black, gray and white, no hue in the chrome; the accent is the ink itself (black on light, white on dark). Amber is for experimental / warnings only, green for running / validated only, red for errors only, all muted. The only colour the page takes is the open app's (src/app-palette.js, "Page in the app's colors"). Every page of the site reads its colours from these tokens.
+   Palette: light theme neutral (the accent is the ink); dark theme (owner, 2026-11-27) iOS-style graphite (#1C1C1E, panels #2C2C2E) with system blue as the accent. Amber is for experimental / warnings only, green for running / validated only, red for errors only, all muted. The only colour the page takes is the open app's (src/app-palette.js, "Page in the app's colors"). Every page of the site reads its colours from these tokens.
    Type: Roboto (the Android system typeface, the variable font the device already ships) in one family; monospace only for code. Scale 12 / 14 / 16 / 20 / 28. */
 @font-face{font-family:"Lab Roboto";src:url('./fonts/Roboto.ttf') format('truetype');font-style:normal;font-weight:100 900;font-display:swap}
 :root{
@@ -19,15 +19,15 @@
   --ring:0 0 0 2px var(--bg),0 0 0 4px var(--accent);
 }
 :root[data-theme=dark]{
-  --bg:#000000;--surface:#121212;--surface-2:#1A1A1A;--ink:#F2F2F2;--soft:#C9C9C9;--muted:#A0A0A0;--line:#2A2A2A;--line-strong:#4D4D4D;
-  --accent:#F2F2F2;--accent-ink:#FFFFFF;--accent-soft:#2B2B2B;--accent-hover:#FFFFFF;--on-accent:#000000;
+  --bg:#1C1C1E;--surface:#2C2C2E;--surface-2:#3A3A3C;--ink:#F2F2F7;--soft:#D1D1D6;--muted:#AEAEB2;--line:#48484A;--line-strong:#636366;
+  --accent:#0A84FF;--accent-ink:#64B1FF;--accent-soft:#1D3552;--accent-hover:#409CFF;--on-accent:#FFFFFF;
   --amber:#C9A060;--amber-ink:#D9B87F;--amber-soft:#262017;
   --run:#6CBF94;--ok:#7FC9A0;--ok-soft:#14221A;
   --warn:#E8988F;--warn-soft:#2A1817;
-  --code-bg:#1A1A1A;--code-ink:#E2E2E2;
+  --code-bg:#3A3A3C;--code-ink:#E2E2E2;
   --lane-vm:#F2F2F2;--lane-vm-soft:#2B2B2B;--lane-page:#A0A0A0;--lane-page-soft:#1F1F1F;--lane-wasm:#C9C9C9;--lane-wasm-soft:#262626;
   --syn-keyword:#FFFFFF;--syn-comment:#8C8C8C;--syn-string:#C9C9C9;--syn-number:#C9C9C9;--syn-tag:#C9C9C9;
-  --grid:#1C1C1C;--scrim:rgba(0,0,0,.7);--scrollbar:#4D4D4D;
+  --grid:#2A2A2C;--scrim:rgba(0,0,0,.7);--scrollbar:#4D4D4D;
 }
 html{scrollbar-color:var(--scrollbar) transparent}
 body{font-family:var(--sans);background:var(--bg)}
@@ -37,9 +37,7 @@ body{font-family:var(--sans);background:var(--bg)}
 .topbar{background:var(--surface);-webkit-backdrop-filter:none;backdrop-filter:none;border-bottom:1px solid var(--line)}
 .brand{display:flex;align-items:center;gap:10px;font-family:var(--sans);font-size:16px;font-weight:700;letter-spacing:0;color:var(--ink);text-decoration:none;white-space:nowrap}
 .brand b{font-weight:400}
-.brand-icon{position:relative;flex:none;box-sizing:border-box;width:17px;height:26px;border:2px solid var(--accent);border-radius:5px;background:none;color:transparent;font-size:0;line-height:0}
-.brand-icon span{display:none}
-.brand-icon::after{content:"";position:absolute;left:50%;bottom:2px;width:5px;height:2px;margin-left:-2.5px;border-radius:1px;background:var(--accent)}
+.brand-icon{flex:none;width:20px;height:26px;color:var(--ink)}
 .topnav a{font-family:var(--sans);font-size:14px;font-weight:500;color:var(--soft);letter-spacing:0}
 .topnav a:hover{color:var(--ink)}
 .topnav a[aria-current=page]{color:var(--ink);font-weight:500;border-bottom-color:var(--accent)}
