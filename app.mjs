@@ -17,6 +17,9 @@ import { setImageAssets } from './engines/source-dev/host/image-painter.mjs';
 import { loadContainer, deleteContainer, treeOf, loadKV, kvNode } from './engines/binary/container-store.mjs';
 import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs';
 import { diagnosticsSummary } from './diagnostics-summary.mjs';
+import * as installedApps from './installed-apps.mjs';
+import { readAppIcon } from './ios/app-icon.mjs';
+import { createHomeScreen } from './home-screen.mjs';
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = 'iosweb-lab', PERMS_KEY = 'iosweb-permissions';
@@ -42,7 +45,7 @@ const network = createNetwork({ root: $('netlog') });
 const diagnostics = createDiagnostics({ $ });
 // Controls › Execution › Diagnostics summary: always there (also where the Diagnostics tab is left out), copied or downloaded as text
 function renderDiagSummary() {
-  const text = diagnosticsSummary({ info: state.info, report: state.lastReport, exit: state.lastExit, reports: state.reports, settings: state.settings, build: state.build, network: network.entries });
+  const text = diagnosticsSummary({ installed: state.installed, info: state.info, report: state.lastReport, exit: state.lastExit, reports: state.reports, settings: state.settings, build: state.build, network: network.entries });
   $('diag-summary').textContent = text; state.diagText = text;
   const dg = state.lastReport?.diagnostics, stubs = dg?.tolerantStubs?.length ?? 0;
   $('diag-summary-badge').textContent = !state.lastReport && !state.lastExit ? 'no run' : state.lastExit ? state.lastExit.reason : 'running';
@@ -273,7 +276,7 @@ $('app-info').addEventListener('click', () => {
   modalHost.open({ title: state.info?.displayName ?? 'App', size: 'medium', content: dl, label: 'Summary' });
 });
 
-async function openApp(input, { label = null, ref = null } = {}) {
+async function openApp(input, { label = null, ref = null, fromInstalled = null } = {}) {
   if (state.busy) return;
   state.busy = true; updateRunButton(); hideError(); setStatus('Reading the app…');
   if (state.availability) await state.availability.catch(() => {});
@@ -285,7 +288,16 @@ async function openApp(input, { label = null, ref = null } = {}) {
     const info = await analyzeBundle(bundle);
     for (const w of info.warnings) trace.append(`warning: ${w}`);
     for (const r of info.refusals) trace.append(`REFUSED ${r.code}: ${r.message}`);
-    showInfo(info); showReference(ref);
+    state.installed = fromInstalled; showInfo(info); showReference(ref);
+    // opening installs it (the bundle as given, kept in IndexedDB) unless it came from the home screen; a refused app is not installed
+    if (!fromInstalled && !info.refusals.length && !info.notAnApp) {
+      try {
+        const icon = await readAppIcon(bundle).catch(() => null);
+        const rec = await installedApps.install(info, input, icon?.blob ?? null); state.installed = rec;
+        trace.append(`${rec.replaced ? 'Reinstalled' : 'Installed'} ${rec.name} (${rec.bundleId}${rec.version ? ` ${rec.version}` : ''}, ${(rec.size / 1048576).toFixed(1)} MiB) in this browser${rec.replaced ? '; its data container is kept' : ''}; icon: ${icon ? icon.from : 'none in the bundle (the lab\'s placeholder)'}`);
+        await refreshInstalled();
+      } catch (error) { $('installed-status').textContent = error.message; trace.append(`Install: ${error.message}`); }
+    } else if (fromInstalled) trace.append(`Opened the installed ${fromInstalled.name} (${fromInstalled.bundleId}, installed ${fromInstalled.installedAt.slice(0, 10)})`);
     setStatus(info.canRun ? `Opened ${info.displayName ?? bundle.name} · press Run` : `${info.displayName ?? bundle.name} cannot be run · see the report`, info.canRun ? 'ok' : 'error');
     if (!info.canRun) { openDiagnostics(); }
     return info;
@@ -294,6 +306,28 @@ async function openApp(input, { label = null, ref = null } = {}) {
     const detail = error instanceof BundleError ? error.message : `${error?.name ?? 'Error'}: ${error?.message ?? error}`;
     setStatus('Could not open the file', 'error'); showError('Could not open the file', detail); trace.append(`Could not open the file: ${detail}`);
   } finally { state.busy = false; updateRunButton(); }
+}
+// ------------------------------------------------------------------------------------------------------- installed apps
+const homeScreen = createHomeScreen({ $, onLaunch: (id) => launchInstalled(id), onRemove: (id, withData) => removeInstalled(id, withData) });
+async function refreshInstalled() { try { homeScreen.set(await installedApps.list()); } catch (error) { $('installed-status').textContent = `Installed apps could not be read (${error.message})`; } }
+/** A click on an installed app: its bundle is read back from this browser and run. */
+async function launchInstalled(bundleId) {
+  if (state.busy) return;
+  const rec = await installedApps.get(bundleId); if (!rec) { await refreshInstalled(); return; }
+  if (state.running) await stopEngine();
+  state.settings.engine = 'binary'; applySettings({ pushToEngine: false });
+  const info = await openApp(rec.input, { fromInstalled: rec });
+  if (info?.canRun) await run();
+}
+async function removeInstalled(bundleId, withData) {
+  if (withData && !confirm(`Remove ${homeScreen.apps.find((a) => a.bundleId === bundleId)?.name ?? bundleId} and its data? Its container (files, UserDefaults, AppStorage) is deleted from this browser and cannot be recovered.`)) return;
+  if (state.running && state.info?.bundleId === bundleId) await stopEngine();
+  await installedApps.remove(bundleId);
+  if (withData) await deleteContainer(bundleId);
+  const msg = `Removed ${bundleId}${withData ? ' and its data' : ' (its data is kept: installing it again restores it)'}.`;
+  $('installed-status').textContent = msg; trace.append(msg);
+  if (state.info && installedApps.installKey(state.info) === bundleId) { state.installed = null; if (withData) containerPanel.set(null); }
+  await refreshInstalled();
 }
 function showReference(url) { const ref = $('ios-ref'); ref.hidden = !url; if (url) $('ios-ref-img').src = url; }
 
@@ -378,8 +412,9 @@ function handleTextInput(m) {
   el.addEventListener('blur', () => { if (textEl !== el) return; textEl = null; el.remove(); state.engine?.textInput({ id, input: 'blur' }); });
   $('ios-content').append(el); textEl = el; el.focus();
 }
-function showStop(title, detail) { $('ios-home-text').textContent = title; $('ios-stop').textContent = detail; $('ios-stop').hidden = false; view.showApp(false); }
-function clearStop() { $('ios-stop').hidden = true; $('ios-stop').textContent = ''; setHomeText(); }
+function showStop(title, detail) { $('ios-home-text').textContent = title; $('ios-stop').textContent = detail; $('ios-stop').hidden = false; view.showApp(false); homeScreen.sync(); $('ios-home-text').hidden = false; }
+function clearStop() { $('ios-stop').hidden = true; $('ios-stop').textContent = ''; setHomeText(); homeScreen.sync(); }
+$('ios-stop').addEventListener('click', () => clearStop());   // a tap on the stop message returns to the home screen
 async function stopEngine() {
   if (!state.engine) return;
   const engine = state.engine; state.running = false;
@@ -415,8 +450,8 @@ async function run() {
 }
 async function runBinary(engine) {
   state.runGeom = geometryFor(state.settings);
-  const files = []; for (const path of state.bundle.paths()) files.push({ path, bytes: (await state.bundle.read(path)).slice() });   // a copy: the transfer detaches it, the open bundle must stay readable for the next Run
-  await engine.loadApp({ info: state.info, files }, files.map((f) => f.bytes.buffer));
+  if (state.bundle.handOver) { const { bytes, prefix, transfer } = await state.bundle.handOver(); await engine.loadApp({ info: state.info, archive: { bytes, prefix } }, transfer); }   // the archive moves to the Worker, which reads each file from it when asked; the page reads the File again if it needs a file later
+  else { const files = []; for (const path of state.bundle.paths()) files.push({ path, bytes: await state.bundle.read(path) }); await engine.loadApp({ info: state.info, files }, files.map((f) => f.bytes.buffer)); }   // read() hands a fresh copy: transferred
   $('boot-overlay').hidden = false; $('boot-download').hidden = true; await engine.start(deviceConfigFor(state.settings)); engine.setEnvironment(environment());
 }
 async function runSourceDev(engine) {
@@ -469,7 +504,7 @@ refreshFiles(); showInfo(null);
 state.tabs = fetch(new URL('./build-info.json', location.href), { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null).then((info) => {
   const tabs = { examples: info?.tabs?.examples ?? true, diagnostics: info?.tabs?.diagnostics ?? true };
   for (const [name, id] of Object.entries(OPTIONAL_TABS)) { if (tabs[name]) $(id).hidden = false; else { $(id).hidden = true; $('tool-dock').querySelector(`[data-tool="${name}"]`)?.remove(); } }
-  state.build = info; renderDiagSummary(); state.tabsShown = tabs; document.documentElement.dataset.tabs = Object.entries(tabs).filter(([, v]) => v).map(([k]) => k).join(' ');
+  state.build = info; renderDiagSummary(); $('licenses-nav').hidden = !info; state.tabsShown = tabs; document.documentElement.dataset.tabs = Object.entries(tabs).filter(([, v]) => v).map(([k]) => k).join(' ');
   examples.refresh({ published: tabs.examples && info?.examples !== false });
   return tabs;
 });
@@ -482,6 +517,8 @@ state.availability?.then?.((a) => (a.ok ? fetch(new URL('./engines/binary/runtim
   const only = /release only/i.test(m.served?.configuration ?? '') ? m.served.configuration : Object.entries(m.files ?? {}).find(([, e]) => e?.notPublished) ? 'the debug variants are not published' : null;
   if (only) { state.releaseOnly = only; syncControls(); trace.append(`SwiftUI image: this site serves the release build only (${only})`); }
 }).catch(() => {});
-engines['source-dev'].available({ delays: [0, 800] }).then((a) => { const row = $('demo-button').closest('.demo-row'); row.hidden = !a.ok; if (!a.ok && state.settings.engine === 'source-dev') { state.settings.engine = 'binary'; applySettings({ pushToEngine: false }); } });
+refreshInstalled();
+// the development engine's control exists only where that engine is served (never on the public site): removed otherwise, label and all
+engines['source-dev'].available({ delays: [0, 800] }).then((a) => { const row = $('demo-row'); if (a.ok) row.hidden = false; else row.remove(); if (!a.ok && state.settings.engine === 'source-dev') { state.settings.engine = 'binary'; applySettings({ pushToEngine: false }); } });
 { const query = new URLSearchParams(location.search).get('engine-query'); if (query) engines.binary.urlSearch = `?${query}`; }   // dev switch for the binary Worker, e.g. ?engine-query=disable=memory64
-window.iosLab = { state, engines, view, toolDock, run, openApp, geometryFor, SYSTEM_VERSION, consolePanel, trace, diagnostics, codePanel, network };
+window.iosLab = { state, engines, view, toolDock, run, openApp, geometryFor, SYSTEM_VERSION, consolePanel, trace, diagnostics, codePanel, network, installedApps, refreshInstalled, launchInstalled, removeInstalled };

@@ -14,16 +14,23 @@
 <body>
   <header class="topbar"><a href="./" class="brand"><svg class="brand-icon" aria-hidden="true" viewBox="0 0 384 512" width="20" height="26"><path fill="currentColor" d="M318.7 268.7c-.2-36.7 16.4-64.4 50-84.8-18.8-26.9-47.2-41.7-84.7-44.6-35.5-2.8-74.3 20.7-88.5 20.7-15 0-49.4-19.7-76.4-19.7C63.3 141.2 4 184.8 4 273.5q0 39.3 14.4 81.2c12.8 36.7 59 126.7 107.2 125.2 25.2-.6 43-17.9 75.8-17.9 31.8 0 48.3 17.9 76.4 17.9 48.6-.7 90.4-82.5 102.6-119.3-65.2-30.7-61.7-90-61.7-91.9zm-56.6-164.2c27.3-32.4 24.8-61.9 24-72.5-24.1 1.4-52 16.4-67.9 34.9-17.5 19.8-27.8 44.3-25.6 71.9 26.1 2 49.9-11.4 69.5-34.3z"/></svg><span>iOS <b>Browser Lab</b></span></a><span class="beta">Experimental</span></header>
   <main>
-    <h1>How the iOS lab is built</h1>
-    <p>The page opens an .ipa, a zipped .app or an .app folder entirely in this browser: ZIP, <code>Info.plist</code> (binary and XML), the Mach-O executable (fat or thin), embedded frameworks and the debug-dylib layout are read locally and summarised. Nothing leaves the browser.</p>
-    <h2 id="engines">Engines</h2>
-    <p>The page talks to an engine through one small interface (<code>engine-api.mjs</code>) and the engine runs in a Worker.</p>
+    <h1>How the iOS lab works</h1>
+    <p>The page runs an iOS developer build (an <code>.ipa</code>, a zipped <code>.app</code> or an <code>.app</code> folder, arm64, not encrypted) inside this browser. The app's own compiled code runs as it is: nothing is sent to a server, nothing is installed, and no Apple binary, font or artwork is used. It needs no GPU and no special page headers: a static page and its Workers.</p>
+    <h2 id="engines">The binary engine</h2>
     <ul>
-      <li><b>Binary engine</b>: runs the app's own arm64 code. Not built yet; pressing Run says exactly what is missing and runs nothing.</li>
-      <li><b>Source-built module</b> (development only): a SwiftUI program compiled from source by the source route, so the device view, input and panels can be exercised. It is never the dropped app, and the page marks it as such.</li>
+      <li><b>CPU.</b> An AArch64 interpreter, with a translator that compiles code that runs often to WebAssembly. Both do the same thing; the trace says which ran, and a browser without the WebAssembly features the translator needs runs the interpreter.</li>
+      <li><b>Loader.</b> A Mach-O loader and dyld written for the lab map the app, its embedded frameworks and the system libraries it links, and bind them lazily: in strict mode (the default) a missing function, class or selector stops the app by name where it is first used. Tolerant mode, a setting you choose, answers zero/nil instead and lists every such answer in the diagnostics summary.</li>
+      <li><b>System libraries.</b> Open-source code built for arm64 iOS under the names apps link against: Apple's open-source Objective-C runtime and blocks runtime, libc++, the open Swift runtime and standard libraries, CoreFoundation and Foundation from swift-corelibs-foundation and swift-foundation with ICU, OpenSwiftUI with open Combine, CoreGraphics and QuartzCore, and NSURLSession over the browser's <code>fetch</code>. libSystem (files, threads, dispatch, Mach ports, run loops, time, logging) is the lab's own. The licenses are listed in <a href="./licenses.html" id="licenses-link">Licenses</a> where the site carries them.</li>
+      <li><b>One device.</b> Every app sees the same virtual iPhone: one OS version, model and identity, shown on the page and in the trace, never chosen per app.</li>
+      <li><b>Screen.</b> SwiftUI's own graph, layout and display list produce each frame; the page paints it on a 2D canvas. SF Symbols are not shipped: they are drawn as a reported placeholder.</li>
     </ul>
+    <h2>Downloads and storage</h2>
+    <p>The system libraries are fetched from this site the first time an app needs them: only the libraries the app links, compressed where the site serves compressed files (decompressed and checked against their SHA-256 in the browser), and the locale data a run reads. They are kept in this browser's Cache Storage, so a second run downloads almost nothing. The app's data container (UserDefaults, files) and AppStorage values are kept in this browser's IndexedDB, per app, and can be cleared from Controls › Files and data.</p>
+    <h2>Network</h2>
+    <p>Requests the app makes with URLSession go out through the browser's <code>fetch</code> and are listed in the Network panel. The browser's rules apply: a server must allow the page by CORS, some headers cannot be set, and there are no raw sockets. Each such case fails with the error code an iPhone would give and is named in the panel. The page itself sends nothing anywhere: no analytics, no telemetry, no third-party scripts or fonts.</p>
     <h2>What is refused, by name</h2>
-    <p>FairPlay-encrypted binaries (App Store and TestFlight builds), arm64e-only and x86_64-only binaries, apps built for another platform, bundles without an executable.</p>
+    <p>FairPlay-encrypted binaries (App Store and TestFlight builds), arm64e-only and x86_64-only binaries, apps built for another platform, and bundles without an executable. An app can also stop at an API the lab does not implement yet: the page says which, and the diagnostics summary (Controls › Execution) holds what to send when reporting it.</p>
   </main>
+  <script>fetch('./licenses.html', { method: 'HEAD' }).then((r) => { if (!r.ok) document.getElementById('licenses-link').replaceWith('Licenses (on the published site)'); }).catch(() => {});</script>
 </body>
 </html>

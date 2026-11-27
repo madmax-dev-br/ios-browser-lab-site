@@ -75,10 +75,15 @@ export function listBomBlocks(bytes) {
 export const formatBytes = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KiB` : `${(n / 1048576).toFixed(1)} MiB`);
 
 async function analyzeMachO(bundle, path, { deep = false } = {}) {
-  const bytes = await bundle.read(path);
-  const result = { path, size: bytes.length, ok: false, refusals: [] };
+  // an embedded library is described from its header and load commands: its first 256 KiB are read, and the whole file only when they do not hold them
+  if (!deep && (bundle.size(path) ?? 0) > HEAD_BYTES) { const r = await analyzeMachOBytes(await bundle.readHead(path, HEAD_BYTES), path, bundle.size(path), {}); if (r.ok || r.notMachO) return r; }
+  return analyzeMachOBytes(await bundle.read(path), path, null, { deep });
+}
+const HEAD_BYTES = 256 * 1024;
+async function analyzeMachOBytes(bytes, path, fullSize, { deep = false }) {
+  const result = { path, size: fullSize ?? bytes.length, ok: false, refusals: [] };
   let container;
-  try { container = readContainer(bytes); } catch (error) { result.error = error.message; return result; }
+  try { container = readContainer(bytes); } catch (error) { result.error = error.message; result.notMachO = /magic|not a Mach-O/i.test(error.message); return result; }
   result.format = container.fat ? 'fat' : 'thin';
   result.slices = container.slices.map((s) => ({ arch: s.arch, cputype: s.cputype, cpusubtype: s.cpusubtype, offset: s.offset, size: s.size }));
   const slice = chooseSlice(container) ?? container.slices[0];

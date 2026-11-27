@@ -26,6 +26,12 @@ export class Bundle {
     if (!entry) throw new BundleError(`The bundle has no file ${path}`, 'missing-file');
     return entry.read();
   }
+  /** The first `n` bytes of a file (all of it when it is smaller), without reading the rest where the source allows it (a stored archive entry, a file on disk). */
+  async readHead(path, n) {
+    const entry = this.entries.get(path);
+    if (!entry) throw new BundleError(`The bundle has no file ${path}`, 'missing-file');
+    return entry.head ? entry.head(n) : (await entry.read()).subarray(0, n);
+  }
   /** Files directly inside a directory: [{ name, dir }] (dir true for a sub-directory). */
   list(dir = '') {
     const prefix = dir ? `${dir.replace(/\/$/, '')}/` : '', seen = new Map();
@@ -52,22 +58,39 @@ export function findAppRoot(names) {
   return { root: candidates[0] ?? null, others: candidates.slice(1) };
 }
 
-/** An .ipa or a zipped .app, from its bytes. */
-export function bundleFromZip(bytes, source = { name: 'app.ipa', size: bytes.length }) {
+/** An .ipa or a zipped .app, from its bytes. `file` (the File it came from), when given, lets the bundle hand its bytes to the engine (handOver) and read
+ *  the File again afterwards, so the page and the engine never hold two copies of a large archive. */
+export function bundleFromZip(bytes, source = { name: 'app.ipa', size: bytes.length }, file = null) {
   let archive;
   try { archive = new ZipArchive(bytes); } catch (error) { throw new BundleError(`Not a readable ZIP archive: ${error.message}`, 'not-zip'); }
   const names = [...archive.entries.keys()].filter((n) => !n.endsWith('/'));
   const { root, others } = findAppRoot(names);
   if (!root) throw new BundleError(`The archive has no <Name>.app directory (an .ipa holds Payload/<Name>.app/; a zipped app holds <Name>.app/). Entries seen: ${names.slice(0, 5).join(', ') || 'none'}`, 'no-app');
+  const ref = { archive, reopening: null };
+  const current = async () => {   // after handOver the archive is read from the File again, once, when a file of the bundle is asked for
+    if (ref.archive) return ref.archive;
+    ref.reopening ??= file.arrayBuffer().then((b) => { ref.archive = new ZipArchive(new Uint8Array(b)); ref.reopening = null; bundle.archive.bytes = ref.archive.reader.bytes; return ref.archive; });
+    return ref.reopening;
+  };
   const entries = new Map();
   for (const n of names) {
     if (!n.startsWith(root.prefix) || n.includes('/__MACOSX/')) continue;
     const e = archive.entries.get(n), rel = n.slice(root.prefix.length);
-    entries.set(rel, { size: e.size, read: () => archive.extract(n, Math.min(MAX_FILE, Math.max(e.size, 0) + 1)) });
+    entries.set(rel, { size: e.size, read: async () => (await current()).extract(n, Math.min(MAX_FILE, Math.max(e.size, 0) + 1)),
+      head: async (k) => { const a = await current(), r = a.entryRange(n); return r.stored ? a.reader.bytes.slice(r.start, r.start + Math.min(k, r.length)) : (await a.extract(n, Math.min(MAX_FILE, Math.max(e.size, 0) + 1))).subarray(0, k); } });
   }
   const kind = root.prefix.startsWith('Payload/') ? 'ipa' : 'zip';
   const warnings = others.map((o) => `The archive holds another app directory (${o.name}); the first one, ${root.name}, is used.`);
-  return new Bundle({ name: root.name, kind, source, entries, warnings });
+  const bundle = new Bundle({ name: root.name, kind, source, entries, warnings });
+  /** The archive's bytes for the engine: transferred (no copy) when the bundle can read its File again, else a copy. Returns { bytes, prefix, transfer }. */
+  bundle.handOver = async () => {
+    const a = await current();
+    if (!file) return { bytes: a.reader.bytes.slice(), prefix: root.prefix, transfer: [] };
+    const bytes = a.reader.bytes; ref.archive = null; bundle.archive.bytes = null;
+    return { bytes, prefix: root.prefix, transfer: [bytes.buffer] };
+  };
+  bundle.archive = { bytes, prefix: root.prefix };   // the binary engine reads the files from the archive itself (engines/binary/archive-files.mjs)
+  return bundle;
 }
 
 /**
@@ -85,7 +108,7 @@ export function bundleFromFiles(files, source = { name: 'folder', size: 0 }) {
   const entries = new Map();
   for (const { path, file } of files) {
     if (!path.startsWith(prefix) || path.includes('/__MACOSX/') || path.endsWith('/.DS_Store')) continue;
-    entries.set(path.slice(prefix.length), { size: file.size, read: async () => new Uint8Array(await file.arrayBuffer()) });
+    entries.set(path.slice(prefix.length), { size: file.size, read: async () => new Uint8Array(await file.arrayBuffer()), head: async (k) => new Uint8Array(await file.slice(0, k).arrayBuffer()) });
   }
   return new Bundle({ name, kind: 'folder', source: { ...source, size: source.size || [...entries.values()].reduce((a, e) => a + e.size, 0) }, entries });
 }
@@ -93,7 +116,7 @@ export function bundleFromFiles(files, source = { name: 'folder', size: 0 }) {
 /** For tests and tools: a Bundle from a Map of path -> Uint8Array. */
 export function bundleFromMap(map, { name = 'Test.app', kind = 'folder' } = {}) {
   const entries = new Map();
-  for (const [path, bytes] of map) entries.set(path, { size: bytes.length, read: async () => bytes });
+  for (const [path, bytes] of map) entries.set(path, { size: bytes.length, read: async () => bytes.slice() });   // a fresh copy per read, as every other kind (a caller may transfer it)
   return new Bundle({ name, kind, source: { name, size: [...map.values()].reduce((a, b) => a + b.length, 0) }, entries });
 }
 
@@ -104,7 +127,7 @@ export const isMachO = (bytes) => bytes.length > 8 && ((bytes[0] === 0xcf && byt
 /** A bare Mach-O executable dropped as a file: a one-file bundle of kind 'command' whose executable is the file itself (the engine mounts it as <name>.app/<name>). */
 export function bundleFromExecutable(bytes, fileName = 'program') {
   const exe = fileName.replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^\.+/, '') || 'program';
-  return new Bundle({ name: `${exe}.app`, kind: 'command', source: { name: fileName, size: bytes.length }, entries: new Map([[exe, { size: bytes.length, read: async () => bytes }]]), warnings: [] });
+  return new Bundle({ name: `${exe}.app`, kind: 'command', source: { name: fileName, size: bytes.length }, entries: new Map([[exe, { size: bytes.length, read: async () => bytes.slice() }]]), warnings: [] });
 }
 
 /**
@@ -119,7 +142,7 @@ export async function openInput(input) {
     const bytes = new Uint8Array(await input.arrayBuffer());
     if (isMachO(bytes)) return bundleFromExecutable(bytes, input.name ?? 'program');
     if (!isZip(bytes)) throw new BundleError(`${input.name ?? 'The file'} is neither a ZIP archive nor a Mach-O executable: the lab opens an .ipa, a zipped .app, an .app folder or a command-line Mach-O program`, 'not-zip');
-    return bundleFromZip(bytes, { name: input.name ?? 'app.ipa', size: bytes.length });
+    return bundleFromZip(bytes, { name: input.name ?? 'app.ipa', size: bytes.length }, input);
   }
   throw new BundleError('Nothing to open: drop an .ipa, a zipped .app or an .app folder', 'bad-input');
 }

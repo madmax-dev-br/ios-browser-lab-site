@@ -4,6 +4,7 @@
 import { tolerate } from './tolerant.js';
 import { APKError } from '../engine/apk-error.js';
 import { formatC, slots, varargs, latinToBytes } from './format.js';
+import { scanC, stringInput, streamInput } from './scanf.js';
 import { n, s32, u32, setErrno, E } from './libc.js';
 
 const O_ACCMODE = 3, O_CREAT = 0x200, O_TRUNC = 0x400, O_APPEND = 8;
@@ -29,7 +30,7 @@ export function addStdio(lib, data, ctx) {
     if (scratch.has(path) || (acc !== 0 && (path.startsWith('/tmp/') || path.startsWith(ctx.home ?? '\0')))) {
       let node = scratch.get(path); if (!node) { if (!(flags & O_CREAT)) return setErrno(p, E.NOENT); node = { data: new Uint8Array(0) }; scratch.set(path, node); }
       if (flags & O_TRUNC) node.data = new Uint8Array(0);
-      const fd = nextFd(); fds.set(fd, { kind: 'file', node, data: node.data, pos: flags & O_APPEND ? node.data.length : 0, writable: acc !== 0, path }); return fd;
+      const fd = nextFd(); fds.set(fd, { kind: 'file', node, data: node.data, pos: flags & O_APPEND ? node.data.length : 0, writable: acc !== 0, accmode: acc, path }); return fd;
     }
     const bytes = ctx.vfs(path); if (!bytes) return setErrno(p, E.NOENT);
     if (acc !== 0) return setErrno(p, E.ACCES);   // the app bundle and the system image are read-only, as on a device
@@ -89,7 +90,7 @@ export function addStdio(lib, data, ctx) {
   lib.fputc = lib.putc = lib.putc_unlocked = lib.fputc_unlocked = (p, c) => fwrite(p, n(c, 1), Uint8Array.of(u32(c, 0) & 0xff)) < 0 ? -1 : u32(c, 0) & 0xff;
   lib.putchar = lib.putchar_unlocked = (p, c) => fwrite(p, ctx.stdFiles(p)[1], Uint8Array.of(u32(c, 0) & 0xff)) < 0 ? -1 : u32(c, 0) & 0xff;
   lib.__swbuf = (p, c) => { const f = n(c, 1); p.memory.writeU32(f + 12, 0); return fwrite(p, f, Uint8Array.of(u32(c, 0) & 0xff)) < 0 ? -1 : u32(c, 0) & 0xff; };
-  const getc = (p, f) => { const s = fileOf(p, f); if (s.ungot.length) return s.ungot.pop(); const out = fdRead(p, s.fd, 1); if (!out || !out.length) { s.eof = true; return -1; } return out[0]; };
+  const getc = ctx.getcOf = (p, f) => { const s = fileOf(p, f); if (s.ungot.length) return s.ungot.pop(); const out = fdRead(p, s.fd, 1); if (!out || !out.length) { s.eof = true; return -1; } return out[0]; };
   lib.fgetc = lib.getc = lib.getc_unlocked = (p, c) => BigInt.asUintN(64, BigInt(getc(p, n(c, 0))));
   lib.getchar = p => BigInt.asUintN(64, BigInt(getc(p, ctx.stdFiles(p)[0])));
   lib.__srget = (p, c) => { p.memory.writeU32(n(c, 0) + 8, 0); return BigInt.asUintN(64, BigInt(getc(p, n(c, 0)))); };
@@ -118,6 +119,16 @@ export function addStdio(lib, data, ctx) {
   lib.sprintf = (p, c) => toBuffer(p, n(c, 0), Infinity, format(p, n(c, 1), varargs(c)));
   lib.vsprintf = (p, c) => toBuffer(p, n(c, 0), Infinity, format(p, n(c, 1), slots(p.memory, c.x[2])));
   lib.snprintf = (p, c) => toBuffer(p, n(c, 0), n(c, 1), format(p, n(c, 2), varargs(c)));
+  // ---- the scanf family (libsystem/scanf.js); the result is the number of assignments, or EOF (-1)
+  const scanRet = r => BigInt.asUintN(64, BigInt(r));
+  const scanString = (p, str, fmt, args) => scanRet(scanC(p.memory.cString(fmt).slice(), stringInput(p.memory, str), args, p.memory));
+  const scanFile = (p, f, fmt, args) => { const s = fileOf(p, f); return scanRet(scanC(p.memory.cString(fmt).slice(), streamInput(() => getc(p, f), ch => { s.ungot.push(ch); s.eof = false; }), args, p.memory)); };
+  lib.sscanf = (p, c) => scanString(p, n(c, 0), n(c, 1), varargs(c));
+  lib.vsscanf = (p, c) => scanString(p, n(c, 0), n(c, 1), slots(p.memory, c.x[2]));
+  lib.fscanf = (p, c) => scanFile(p, n(c, 0), n(c, 1), varargs(c));
+  lib.vfscanf = (p, c) => scanFile(p, n(c, 0), n(c, 1), slots(p.memory, c.x[2]));
+  lib.scanf = (p, c) => scanFile(p, ctx.stdFiles(p)[0], n(c, 0), varargs(c));
+  lib.vscanf = (p, c) => scanFile(p, ctx.stdFiles(p)[0], n(c, 0), slots(p.memory, c.x[1]));
   lib.vsnprintf = (p, c) => toBuffer(p, n(c, 0), n(c, 1), format(p, n(c, 2), slots(p.memory, c.x[3])));
   const chk = (bytes, room, what) => { if (bytes.length + 1 > room) throw new APKError(`${what}: ${bytes.length + 1} bytes into a ${room}-byte buffer (buffer overflow detected)`, { kind: 'libsystem-chk' }); return bytes; };
   lib.__sprintf_chk = (p, c) => toBuffer(p, n(c, 0), Infinity, chk(format(p, n(c, 3), varargs(c)), Number(c.x[2]), '__sprintf_chk'));

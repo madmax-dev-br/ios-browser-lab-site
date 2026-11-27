@@ -15,6 +15,7 @@ const safeOf = (c) => [c.safeArea.top, c.safeArea.leading, c.safeArea.bottom, c.
 const clockOf = (timeStamp, origin) => (origin + timeStamp) - performance.timeOrigin;   // the page's event time on this Worker's clock
 import { loadContainer, saveContainer, persistable, treeOf, loadKV, saveKV, kvNode } from './container-store.mjs';
 import { createFetchTransport } from './net-transport.mjs';
+import { ArchiveFiles } from './archive-files.mjs';
 let lastStderr = '', ignoredKeys = 0, phase = 'loading images';
 let app = null, run = null, device = null, environment = null, ignoredInput = 0, runtime = null, starting = false, abortStart = false, runNumber = 0;
 // the sliced launcher waits on this promise when every guest thread waits for the embedder (a network answer, an input event): any event resolves it
@@ -100,10 +101,13 @@ function summary(result, extra) {
 const ops = {
   async available() { return { ok: true, missing: [] }; },
 
-  /** The page's analysed bundle: { info, files: [{ path, bytes }] }; the files become the app directory of the virtual device. */
-  async loadApp({ info, files }) {
-    const bundleDir = info?.bundleDir ?? 'App.app', appDir = `${BUNDLE_ROOT}/${bundleDir}`, map = new Map();
-    for (const f of files) map.set(`${appDir}/${f.path}`, f.bytes instanceof Uint8Array ? f.bytes : new Uint8Array(f.bytes));
+  /** The page's analysed bundle: { info, files: [{ path, bytes }] } or { info, archive: { bytes, prefix } } (an .ipa / zipped .app posted once, read per file on
+   *  demand: archive-files.mjs); the files become the app directory of the virtual device. */
+  async loadApp({ info, files, archive }) {
+    const bundleDir = info?.bundleDir ?? 'App.app', appDir = `${BUNDLE_ROOT}/${bundleDir}`;
+    let map;
+    if (archive) { map = new ArchiveFiles(archive.bytes instanceof Uint8Array ? archive.bytes : new Uint8Array(archive.bytes), archive.prefix, appDir); files = { length: map.size }; }
+    else { map = new Map(); for (const f of files) map.set(`${appDir}/${f.path}`, f.bytes instanceof Uint8Array ? f.bytes : new Uint8Array(f.bytes)); }
     const exe = info?.executableName; if (!exe || !map.has(`${appDir}/${exe}`)) throw Object.assign(new Error(`the app has no executable ${exe ?? '(CFBundleExecutable)'}`), { missing: [] });
     app = { info, appDir, files: map, executable: `${appDir}/${exe}`, name: info.displayName ?? exe };
     send('state', { state: 'loading', text: `Loaded ${app.name} (${files.length} files)` });
@@ -207,7 +211,7 @@ async function execute(state, rt, features, translate, image, stopFlag, stopPath
     for (const k of [...files.keys(), ...image.dirs, ...Object.keys(image.files), ...dirs]) if (k.startsWith(prefix) && k.length > prefix.length) { const rest = k.slice(prefix.length), name = rest.split('/')[0]; if (!out.has(name)) out.set(name, rest.includes('/') || isD(prefix + name) ? 'dir' : 'file'); }
     return isD(p) || p === '/' ? [...out].map(([name, kind]) => ({ name, kind })) : null;
   };
-  vfs.exists = (path) => files.has(path) || image.has(path); vfs.release = (path) => { if (files.has(path)) { if (path !== app.executable && !released.has(path)) { releasedBytes += files.get(path).length; released.add(path); files.set(path, new Uint8Array(0)); } } else image.release(path); };   // dyld asks without reading, and hands bytes back once an image is mapped
+  vfs.exists = (path) => files.has(path) || image.has(path); vfs.release = (path) => { if (files.has(path)) { if (path !== app.executable && !released.has(path)) { releasedBytes += files.sizeOf?.(path) ?? files.get(path).length; released.add(path); files.set(path, new Uint8Array(0)); } } else image.release(path); };   // dyld asks without reading, and hands bytes back once an image is mapped
   const isDir = (path) => dirs.has(path) || image.isDir(path);
   let loaded = null, report = null;
   const bridge = state.bridge;
@@ -248,6 +252,7 @@ async function execute(state, rt, features, translate, image, stopFlag, stopPath
   const tcn = result.translationCacheRegions;
   extra.push(`translation cache: ${state.translationCache ? (tcn ? `warm (${tcn} regions imported${result.translationCacheLoadMs ? ` in ${result.translationCacheLoadMs.toFixed(0)} ms` : ''})` : 'cold (nothing to import; written back after this run)') : 'off'}`);
   if (releasedBytes) extra.push(`app files released after mapping: ${mib(releasedBytes)} (${released.size} images)`);
+  if (files.stats) extra.push(`app files read from the archive on demand: ${files.stats.stored} stored (views, no copy), ${files.stats.inflated} expanded (${mib(files.stats.bytesExpanded)}) of ${files.size}`);
   const s = image.stats;
   extra.push(`system image: ${s.networkFiles} files / ${mib(s.networkBytes)} from the network (${mib(s.transferBytes)} transferred), ${s.cacheFiles} files / ${mib(s.cacheBytes)} from the Cache API${s.syncFetches.length ? `; fetched while running: ${s.syncFetches.length} (${s.syncFetches.slice(0, 6).map((f) => f.path.split('/').pop()).join(', ')}${s.syncFetches.length > 6 ? ', …' : ''})` : ''}${s.fallbacks.length ? `; fallbacks: ${s.fallbacks.slice(0, 4).join('; ')}` : ''}${s.cacheAvailable ? '' : ' (the Cache API is not available here)'}`);
   { const n = state.bridge.networkLog?.length ?? 0; if (n) extra.push(`network: ${n} requests (Network panel)`); }

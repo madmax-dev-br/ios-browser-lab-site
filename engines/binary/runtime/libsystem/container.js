@@ -80,7 +80,7 @@ export function addContainer(lib, data, ctx) {
       nodes.set(path, { data: new Uint8Array(0), mode: 0o100000 | ((mode ?? 0o644) & 0o7777 & ~umask), mtime: now() });
     }
     const f = nodes.get(path), fd = ctx.nextFd();
-    ctx.fds.set(fd, { kind: 'file', node: f, data: f.data, pos: flags & O.APPEND ? f.data.length : 0, append: !!(flags & O.APPEND), writable: acc !== 0, path }); return fd;
+    ctx.fds.set(fd, { kind: 'file', node: f, data: f.data, pos: flags & O.APPEND ? f.data.length : 0, append: !!(flags & O.APPEND), writable: acc !== 0, accmode: acc, path }); return fd;
   };
   lib.open = (p, c) => ctx.openPathImpl(p, p.readString(n(c, 0)), s32(c, 1), p.memory.readU32(Number(c.x[31])));
   lib.openat = (p, c) => { const path = rel(p, s32(c, 0), n(c, 1)); return path === null ? -1 : ctx.openPathImpl(p, path, s32(c, 2), p.memory.readU32(Number(c.x[31]))); };

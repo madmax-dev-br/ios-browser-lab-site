@@ -81,3 +81,25 @@
 /* tolerant mode next to the app's name */
 .mode-badge{margin-left:8px;padding:1px 7px;border-radius:var(--r-pill);border:1px solid var(--amber);color:var(--amber-ink);background:var(--amber-soft);font-size:11px;font-weight:600;white-space:nowrap}
 .mode-badge[hidden]{display:none}
+.site-link[hidden]{display:none}
+/* the home screen drawn by the lab: its own wallpaper (.ios-home) and the installed apps, 4 columns as on an iPhone; no system apps, no folders */
+.ios-home.has-apps{justify-content:flex-start;padding:0}
+.ios-springboard{display:grid;grid-template-columns:repeat(4,64px);justify-content:space-evenly;row-gap:26px;width:100%;padding:78px 14px 0;box-sizing:border-box}
+.ios-springboard[hidden]{display:none}
+.sb-app{position:relative;display:flex;flex-direction:column;align-items:center;gap:6px;width:64px;padding:0;border:0;background:none;color:#fff;font:500 11px/1.2 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;cursor:pointer}
+.sb-app:focus-visible{outline:2px solid #fff;outline-offset:3px;border-radius:14px}
+.sb-icon{width:60px;height:60px;border-radius:13.4px;overflow:hidden;background:linear-gradient(160deg,#636366,#3a3a3c);display:flex;align-items:center;justify-content:center;box-shadow:0 1px 3px rgba(0,0,0,.35)}
+.sb-icon img{width:100%;height:100%;display:block}
+.sb-icon .sb-placeholder{color:#f2f2f7;font:600 26px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+.sb-label{max-width:72px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-shadow:0 1px 2px rgba(0,0,0,.6)}
+.sb-menu{position:absolute;top:64px;left:50%;transform:translateX(-50%);z-index:3;display:flex;flex-direction:column;min-width:170px;border-radius:12px;overflow:hidden;background:rgba(44,44,46,.97);box-shadow:0 6px 20px rgba(0,0,0,.45)}
+.sb-menu button{border:0;background:none;color:#f2f2f7;font:400 13px/1.2 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;text-align:left;padding:10px 12px}
+.sb-menu button+button{border-top:1px solid #48484a}
+.sb-menu button.danger{color:#ff6961}
+.installed-list{list-style:none;margin:6px 0;padding:0;display:flex;flex-direction:column;gap:6px}
+.installed-list li{display:flex;align-items:center;gap:8px;padding:6px 8px;border:1px solid var(--line);border-radius:var(--r-control);background:var(--surface)}
+.installed-list img,.installed-list .il-ph{width:28px;height:28px;border-radius:7px;flex:none;background:var(--surface-2)}
+.installed-list .il-text{flex:1;min-width:0;color:var(--ink);font-size:12px;overflow-wrap:anywhere}
+.installed-list .il-text small{display:block;color:var(--muted)}
+.installed-list button{flex:none}
+.demo-row[hidden]{display:none}

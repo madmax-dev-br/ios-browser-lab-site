@@ -12,10 +12,27 @@ const basename = p => p.slice(p.lastIndexOf('/') + 1);
 function normalize(path) { const out = []; for (const part of path.split('/')) { if (part === '' || part === '.') continue; if (part === '..') out.pop(); else out.push(part); } return '/' + out.join('/'); }
 const prot = p => `${p & VM_PROT.READ ? 'r' : '-'}${p & VM_PROT.WRITE ? 'w' : '-'}${p & VM_PROT.EXECUTE ? 'x' : '-'}`;
 
-/** The framework that holds a Swift overlay's symbols when an app links the old overlay install name: `/usr/lib/swift/libswiftM.dylib` -> M.framework.
- *  Used only when the overlay file itself is absent and the framework is present (the lab's image builds Foundation's and CoreGraphics' Swift API into
- *  their frameworks, as current iOS does); the binding stays two-level against that one image, so a symbol it does not export is unresolved by name. */
-export function overlayAlias(name) { const m = /^\/usr\/lib\/swift\/libswift(\w+)\.dylib$/.exec(name); return m ? `/System/Library/Frameworks/${m[1]}.framework/${m[1]}` : null; }
+/**
+ * Install names the image answers with other images (an install-name table, ../frameworks-plan/OVERLAYS.md and ../foundation/FOR-ENGINE-OVERLAYS.md): an app
+ * that links one of these names binds its symbols, two-level, in the listed images in order; a symbol none of them exports stays unresolved by name under
+ * the name the app linked. Used only when the name itself is not a file of the image.
+ *   - libswift_DarwinFoundation1/2/3: the SDK's libswiftDarwin re-exports them and they hold module Darwin's names; the lab builds all of module Darwin into
+ *     its one libswiftDarwin, so they are aliases of it.
+ *   - libswiftCoreGraphics: a re-export stub of CoreGraphics.framework; the CGFloat names it held for deployment targets in [12.2, 16.0) moved to
+ *     libswiftCoreFoundation, so both are searched.
+ *   - any other /usr/lib/swift/libswiftM.dylib: the thin re-export stub of M.framework (libswiftFoundation, libswiftUIKit, libswiftMapKit, ...), when the image
+ *     has that framework.
+ */
+const SWIFT = '/usr/lib/swift/', framework = m => `/System/Library/Frameworks/${m}.framework/${m}`;
+export const ALIASES = new Map([
+  ...[1, 2, 3].map(k => [`${SWIFT}libswift_DarwinFoundation${k}.dylib`, { targets: [`${SWIFT}libswiftDarwin.dylib`], why: `module Darwin's names, which the lab's single libswiftDarwin holds (the SDK's libswiftDarwin re-exports libswift_DarwinFoundation${k})` }]),
+  [`${SWIFT}libswiftCoreGraphics.dylib`, { targets: [framework('CoreGraphics'), `${SWIFT}libswiftCoreFoundation.dylib`], why: 'a re-export stub of CoreGraphics.framework; its CGFloat names live in libswiftCoreFoundation since deployment target 16.0' }],
+]);
+export function overlayAlias(name) {
+  const fixed = ALIASES.get(name); if (fixed) return fixed;
+  const m = /^\/usr\/lib\/swift\/libswift([A-Za-z]\w*)\.dylib$/.exec(name);
+  return m ? { targets: [framework(m[1])], why: `the thin re-export stub of ${m[1]}.framework (current iOS keeps the overlay's Swift API in the framework)` } : null;
+}
 export class Dyld {
   static linkeditInPlace = true;   // compact(): read __LINKEDIT from the guest mapping (false: the earlier copy, kept for A/B measurements)
   /**
@@ -124,8 +141,9 @@ export class Dyld {
             continue;
           }
         }
-        image.deps.push({ kind: d.kind, name: d.name, image: dep });
-        queue.push(dep);
+        const also = (resolved.also ?? []).map(r => r.image ?? this.loadImage(r.path));   // an alias with several images (ALIASES): searched after the first
+        image.deps.push({ kind: d.kind, name: d.name, image: dep, ...(also.length ? { also } : {}) });
+        queue.push(dep, ...also);
       }
     }
   }
@@ -149,10 +167,11 @@ export class Dyld {
       const found = this.images.find(i => i.installName === name && !name.startsWith('@')); if (found) return { image: found };
       if (this.exists(path)) return { path };
     }
-    const alias = overlayAlias(name);
-    if (alias && this.exists(alias)) {
-      if (!(this.overlayAliases ??= new Map()).has(name)) { this.overlayAliases.set(name, alias); this.events.push(`${name} (a Swift overlay install name of SDKs before the overlays moved into their frameworks) is served by ${alias}, which holds module ${alias.split('/').pop()}'s Swift symbols in the lab's image; a symbol it lacks stays unresolved by name`); }
-      return this.byPath.has(alias) ? { image: this.byPath.get(alias) } : { path: alias };
+    const alias = overlayAlias(name), present = alias?.targets.filter(t => this.byPath.has(t) || this.exists(t)) ?? [];
+    if (present.length) {
+      if (!(this.overlayAliases ??= new Map()).has(name)) { this.overlayAliases.set(name, present.join(' + ')); this.events.push(`${name} is served by ${present.join(' and ')} (${alias.why}); a symbol ${present.length > 1 ? 'none of them exports' : 'it does not export'} stays unresolved by name`); }
+      const [first, ...rest] = present.map(t => this.byPath.has(t) ? { image: this.byPath.get(t) } : { path: t });
+      return rest.length ? { ...first, also: rest } : first;
     }
     return null;
   }
@@ -165,6 +184,7 @@ export class Dyld {
       if (dep.hle.subImages) for (const img of this.libSystemImages ?? []) { const w = this.lookupIn(img, name, seen); if (w !== null) return w; }
       return dep.hle.lookup(name);
     }
+    if (dep.also) { for (const target of [dep.image, ...dep.also]) { const v = this.lookupIn(target, name, seen); if (v !== null) return v; } return null; }
     const image = dep.image ?? dep;
     if (seen.has(image)) return null; seen.add(image);
     const e = image.exports.get(name);

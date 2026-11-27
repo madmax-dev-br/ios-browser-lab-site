@@ -1,6 +1,7 @@
 // The dock panels and the App summary: the iOS counterparts of the Android page's Execution log, Logcat, Network, Code and Examples tools.
 import { readContainer, parseMachO, readSymbols, libraryShortName } from './ios/macho.mjs';
 import { formatBytes } from './ios/analyze.mjs';
+import { scrubPaths } from './diagnostics-summary.mjs';
 
 const el = (tag, className, text) => { const n = document.createElement(tag); if (className) n.className = className; if (text !== undefined) n.textContent = text; return n; };
 const pad = (n, w = 2) => String(n).padStart(w, '0');
@@ -16,7 +17,7 @@ export function createTrace({ $ }) {
   const render = () => { out.textContent = lines.length ? lines.join('\n') : 'The log of the lab (what it read from the app, what the engine reported) appears here.'; count.textContent = `${lines.length} event${lines.length === 1 ? '' : 's'}`; out.scrollTop = out.scrollHeight; };
   $('trace-clear').addEventListener('click', () => { lines = []; render(); });
   $('trace-copy').addEventListener('click', () => navigator.clipboard?.writeText(lines.join('\n')).catch(() => {}));
-  return { append(line) { lines.push(`${clock(Date.now())}  ${line}`); if (lines.length > 4000) lines = lines.slice(-4000); render(); }, get lines() { return lines; } };
+  return { append(line) { lines.push(`${clock(Date.now())}  ${scrubPaths(line)}`); if (lines.length > 4000) lines = lines.slice(-4000); render(); }, get lines() { return lines; } };
 }
 
 // -------------------------------------------------------------------------------------------------------------------- console
@@ -199,7 +200,7 @@ export function summaryRows(info) {
 export function renderSummary(dl, info) {
   const rows = summaryRows(info); dl.replaceChildren();
   if (!rows.length) { const dd = el('dd', '', 'No app is open.'); dl.append(el('dt', '', 'App'), dd); return; }
-  for (const [label, value, state] of rows) { dl.append(el('dt', '', label)); dl.append(el('dd', state, value)); }
+  for (const [label, value, state] of rows) { dl.append(el('dt', '', label)); dl.append(el('dd', state, scrubPaths(value))); }
 }
 
 // ------------------------------------------------------------------------------------------------------------------ examples

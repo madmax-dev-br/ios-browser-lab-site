@@ -15,7 +15,7 @@
 <body>
   <header class="topbar">
     <a href="./" class="brand" aria-label="iOS Browser Lab"><svg class="brand-icon" aria-hidden="true" viewBox="0 0 384 512" width="20" height="26"><path fill="currentColor" d="M318.7 268.7c-.2-36.7 16.4-64.4 50-84.8-18.8-26.9-47.2-41.7-84.7-44.6-35.5-2.8-74.3 20.7-88.5 20.7-15 0-49.4-19.7-76.4-19.7C63.3 141.2 4 184.8 4 273.5q0 39.3 14.4 81.2c12.8 36.7 59 126.7 107.2 125.2 25.2-.6 43-17.9 75.8-17.9 31.8 0 48.3 17.9 76.4 17.9 48.6-.7 90.4-82.5 102.6-119.3-65.2-30.7-61.7-90-61.7-91.9zm-56.6-164.2c27.3-32.4 24.8-61.9 24-72.5-24.1 1.4-52 16.4-67.9 34.9-17.5 19.8-27.8 44.3-25.6 71.9 26.1 2 49.9-11.4 69.5-34.3z"/></svg><span>iOS <b>Browser Lab</b></span></a><span class="beta">Experimental</span>
-    <nav class="topnav" aria-label="Site pages"><a class="site-link" href="./about.html">Architecture</a><a class="site-link" href="./about.html#engines">Engines</a></nav><button type="button" id="theme-toggle" class="theme-toggle" aria-label="Toggle light/dark theme"><span aria-hidden="true">◐</span></button>
+    <nav class="topnav" aria-label="Site pages"><a class="site-link" href="./about.html">Architecture</a><a class="site-link" href="./about.html#engines">Engines</a><a class="site-link" id="licenses-nav" href="./licenses.html" hidden>Licenses</a></nav><button type="button" id="theme-toggle" class="theme-toggle" aria-label="Toggle light/dark theme"><span aria-hidden="true">◐</span></button>
   </header>
   <main>
     <div class="workspace">
@@ -29,7 +29,7 @@
           <input id="app-file" type="file" accept=".ipa,.zip,application/octet-stream" class="visually-hidden">
           <input id="app-folder" type="file" webkitdirectory class="visually-hidden">
           <div class="demo-row"><span>An .app folder?</span><button id="folder-button" type="button">Choose a folder</button></div>
-          <div class="demo-row"><span>No app at hand?</span><button id="demo-button" type="button" title="Loads a SwiftUI sample built from source (development engine). It is not an iOS app bundle.">Run source-built sample</button></div>
+          <div class="demo-row" id="demo-row" hidden><span>No app at hand?</span><button id="demo-button" type="button" title="Loads a SwiftUI sample built from source (development engine). It is not an iOS app bundle.">Run source-built sample</button></div>
           </div>
           <div id="unsupported-notice" class="unsupported-notice" role="status" hidden><strong>This app cannot be run</strong><p id="unsupported-lead">The report names what prevents the attempt. A partial inspection does not prove compatibility.</p><ul id="unsupported-list"></ul></div>
         </section>
@@ -112,6 +112,11 @@
               <summary><h3 id="cp-app-title">App</h3><span id="cp-sum-app" class="cp-badge cp-sum" title="Privacy permissions and what the cameras see"></span><span class="trace-chevron" aria-hidden="true">⌄</span></summary><div class="cp-body">
               <section class="cp-sub" id="cp-sub-summary" aria-labelledby="cp-summary-title" data-keywords="bundle id version architecture encryption libraries summary info plist mach-o"><h4 class="cp-subtitle" id="cp-summary-title">Summary<span id="summary-badge" class="cp-badge">no app</span></h4>
                 <dl id="app-summary" class="app-summary-grid"><dt>App</dt><dd>No app is open.</dd></dl>
+              </section>
+              <section class="cp-sub" id="cp-sub-installed" aria-labelledby="cp-installed-title" data-keywords="installed apps home screen launcher remove uninstall delete"><h4 class="cp-subtitle" id="cp-installed-title">Installed apps<span id="installed-summary" class="cp-badge">none</span></h4>
+                <p class="cp-note">Opening an app installs it in this browser (IndexedDB): it stays on the home screen after a reload, with its data. Opening a new build of the same bundle id replaces the app and keeps its data, as on iOS. Nothing leaves the browser.</p>
+                <ul id="installed-list" class="installed-list"></ul>
+                <p id="installed-status" class="cp-note" role="status" aria-live="polite"></p>
               </section>
               <section class="cp-sub" id="cp-sub-perms" aria-labelledby="cp-perms-title" data-keywords="permissions privacy tcc usage description grant deny"><h4 class="cp-subtitle" id="cp-perms-title">Permissions<span id="perms-summary" class="cp-badge">no app</span></h4>
                 <p id="perms-empty" class="cp-note">Open an app to see the privacy permissions it declares in Info.plist (the NS…UsageDescription keys).</p>
@@ -219,7 +224,7 @@
           <div id="ios-device" class="ios-device" hidden>
             <div id="ios-screen" class="ios-screen">
               <div id="ios-content" class="ios-content"><canvas id="ios-canvas" class="ios-canvas" aria-label="The app's screen"></canvas></div>
-              <div id="ios-home" class="ios-home"><p id="ios-home-text">Drop an .ipa here to open it</p><pre id="ios-stop" class="ios-stop" role="alert" hidden></pre></div>
+              <div id="ios-home" class="ios-home"><div id="ios-springboard" class="ios-springboard" role="list" aria-label="Installed apps" hidden></div><p id="ios-home-text">Drop an .ipa here to open it</p><pre id="ios-stop" class="ios-stop" role="alert" hidden></pre></div>
               <div id="ios-safe-overlay" class="ios-safe-overlay" aria-hidden="true" hidden></div>
               <div id="ios-fps" class="ios-fps" aria-hidden="true" hidden></div>
               <canvas id="ios-statusbar" class="ios-statusbar" aria-hidden="true" title="The status bar: system chrome drawn by the page from measured geometry"></canvas>
