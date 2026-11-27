@@ -36,7 +36,10 @@ export class SystemImage {
   async init(config = 'debug') {
     const response = await fetch(new URL('manifest.json', this.base), { cache: 'no-store' });
     if (!response.ok) throw new Error(`the system image manifest ${new URL('manifest.json', this.base).pathname} answered ${response.status}: run tools/sync-binary-engine.sh`);
-    const manifest = await response.json(); this.files = manifest.files; this.config = config; this.releaseBase = new URL('../system-image-release/', this.base).href;
+    const manifest = await response.json(); this.files = manifest.files;
+    // a site that serves only the release variants: the debug build asked for does not exist there, so the release one runs and the report says so
+    if (config !== 'release' && Object.values(manifest.files).some((e) => e.notPublished)) { config = 'release'; this.onEvent('system image: this site serves only the release SwiftUI build, so release runs instead of the debug build that was selected'); }
+    this.config = config; this.releaseBase = new URL('../system-image-release/', this.base).href;
     if (config === 'release') for (const [p, e] of Object.entries(manifest.release ?? {})) { const was = this.files[p]; this.files[p] = { ...e, installName: was?.installName ?? null, variant: 'release' }; }
     for (const path of Object.keys(this.files)) { let d = path; while ((d = d.slice(0, d.lastIndexOf('/')))) this.dirs.add(d); }
     try { this.cache = await caches.open(CACHE_NAME); } catch { this.cache = null; this.stats.cacheAvailable = false; }
