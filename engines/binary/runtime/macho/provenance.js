@@ -29,8 +29,51 @@ export function decode(word, at) {
   return { text: `.inst 0x${(word >>> 0).toString(16).padStart(8, '0')}` };
 }
 
+/** The frame chain (x29) from `fp`, as image+offset and symbol: up to the lab's own call into the guest. */
+function frameChain(process, dyld, fp, limit = 16, calls = null) {
+  const mem = process.memory, frames = [];
+  for (let i = 0; i < limit && fp > 0x1000; i++) { let next, lr; try { next = mem.readPtr(fp); lr = mem.readPtr(fp + 8); } catch { break; } if (!lr || !dyld?.imageAt(lr)) break; calls?.push(lr - 4); frames.push(`#${i} ${process.describe(lr - 4)}`); if (next <= fp) break; fp = next; }
+  return frames;
+}
+/** Where the run was: the thread, and +load / an initializer / a dispatch_once block / a dispatch queue. */
+function whereItRan(process, dyld, ctx) {
+  const fc = process.faultContext, thread = process.threads?.current;
+  if (fc) return { thread: fc.thread, during: [fc.initializer ? `${fc.initializer}, before main` : null, fc.onceBlock ? `inside ${fc.onceBlock}` : null, fc.queue ? `on the dispatch queue "${fc.queue}"` : null].filter(Boolean) };
+  return { thread: thread ? (thread.main ? 'main thread' : `thread ${thread.tid}`) : 'main thread', during: [dyld?.running ? `${dyld.running}, before main` : null, thread?.onceStack?.length ? `inside ${thread.onceStack.at(-1)()}` : null, ctx?.currentQueueLabel?.(process) ? `on the dispatch queue "${ctx.currentQueueLabel(process)}"` : null].filter(Boolean) };
+}
+/**
+ * A BRK the guest executed (engine/cpu.js: kind 'arm64-brk', with pc and the frame registers as they were): an abort or a trap compiled into the code,
+ * such as a Swift fatal error or failed precondition. The report names the function it is in, the instructions before it, the frame chain and where it ran.
+ */
+function trapReport(process, dyld, d, ctx) {
+  const word = at => { try { return process.memory.readU32(at); } catch { return null; } }, code = [];
+  for (let at = d.pc - 24; at <= d.pc; at += 4) { const w = word(at); if (w !== null) code.push(`${at === d.pc ? '=>' : '  '} ${process.describe(at)}: ${at === d.pc ? `brk #${d.imm}` : decode(w, at).text}`); }
+  const img = dyld?.imageAt(d.pc), { thread, during } = whereItRan(process, dyld, ctx), calls = [d.lr - 4];
+  // lr is the return address of the call before the BRK when that call does not return (a Swift fatal error, abort): listed only when it says more
+  const frames = [`pc ${process.describe(d.pc)}`, ...(d.lr !== d.pc ? [`lr ${process.describe(d.lr)}`] : []), ...frameChain(process, dyld, d.fp, 16, calls)];
+  // the first caller outside the trapping image: for a trap in the Swift runtime (a fatal error, a failed precondition), the code that failed
+  const outside = calls.find(a => a > 0x1000 && dyld?.imageAt(a) && dyld.imageAt(a) !== img);
+  const out = { kind: 'trap', address: d.pc, trap: d.imm, image: img?.shortName ?? null, function: process.describe(d.pc), calledFrom: outside !== undefined ? process.describe(outside) : null, thread, during, code, frames, causes: [], recentZeroReturns: [], zeroBound: [], ignoredClasses: [], named: null };
+  out.lines = reportLines(out);
+  return out;
+}
+/** The report as text lines (the command line and the page's diagnostics summary print these). */
+export function reportLines(pv) {
+  if (!pv || pv.error) return pv?.error ? [`fault report: ${pv.error}`] : [];
+  const L = [pv.kind === 'trap'
+    ? `trap BRK #${pv.trap} in ${pv.function}${pv.calledFrom ? `, called from ${pv.calledFrom}` : ''} on the ${pv.thread}${pv.during.length ? `, ${pv.during.join(', ')}` : ''}`
+    : `fault at 0x${pv.address.toString(16)} (${pv.kind}) on the ${pv.thread}${pv.during.length ? `, ${pv.during.join(', ')}` : ''}${pv.base ? `; base ${pv.base.register} = ${pv.base.value} + ${pv.base.offset}` : ''}${pv.inLabFunction ? `; inside ${pv.inLabFunction.function} called from ${pv.inLabFunction.calledFrom}` : ''}`];
+  for (const c of pv.causes) L.push(`  ${c.certain ? 'cause' : 'possible cause'}: ${c.how}${c.symbol ? ` (${c.symbol} of ${c.library}: ${c.why})` : ''}`);
+  if (pv.code) L.push('  code:', ...pv.code.map(l => `    ${l}`));
+  L.push(`  frames: ${pv.frames.join(' <- ')}`);
+  if (pv.recentZeroReturns.length) L.push(`  lab calls that returned 0 recently: ${pv.recentZeroReturns.map(z => `${z.function} from ${z.caller} (${z.labCallsAgo} calls ago)`).join('; ')}`);
+  return L;
+}
+
 export function provenance(process, dyld, error, ctx = null) {
-  const d = error?.details; if (!process || d?.kind !== 'arm64-segfault' || typeof d.address !== 'number') return null;
+  const d = error?.details;
+  if (process && d?.kind === 'arm64-brk' && typeof d.pc === 'number') return trapReport(process, dyld, d, ctx);
+  if (!process || d?.kind !== 'arm64-segfault' || typeof d.address !== 'number') return null;
   const mem = process.memory, address = d.address, small = address >= 0 && address < SMALL;
   const thread = process.threads?.current, cpu = thread?.cpu ?? process.cpu, fetch = /instruction fetch/.test(error.message) && cpu.pc === address;
   const inLab = !fetch && cpu.pc >= 0x7f0000000000, faultPc = fetch || inLab ? null : cpu.pc - 4, word = at => { try { return mem.readU32(at); } catch { return null; } };
@@ -66,16 +109,12 @@ export function provenance(process, dyld, error, ctx = null) {
   out.zeroBound = dyld?.zeroSlots ? [...dyld.zeroSlots.values()].filter(z => !img || z.image === img.shortName).slice(0, 12) : [];
   out.ignoredClasses = dyld?.deferredClasses ? [...dyld.deferredClasses.values()].slice(0, 12).map(v => `${v.name} of ${v.image} (superclass ${v.missing.symbol})`) : [];
   // where it ran
-  const fc = process.faultContext;
-  out.thread = fc?.thread ?? (thread ? (thread.main ? 'main thread' : `thread ${thread.tid}`) : 'main thread');
-  if (fc) out.during = [fc.initializer ? `${fc.initializer}, before main` : null, fc.onceBlock ? `inside ${fc.onceBlock}` : null, fc.queue ? `on the dispatch queue "${fc.queue}"` : null].filter(Boolean);
-  else out.during = [dyld?.running ? `${dyld.running}, before main` : null, thread?.onceStack?.length ? `inside ${thread.onceStack.at(-1)()}` : null, ctx?.currentQueueLabel?.(process) ? `on the dispatch queue "${ctx.currentQueueLabel(process)}"` : null].filter(Boolean);
+  Object.assign(out, whereItRan(process, dyld, ctx));
   // frames (x29 chain), image+offset only
-  const frames = [`pc ${fetch ? `0x${address.toString(16)} (branched to from ${process.describe(Number(cpu.x[30]) - 4)})` : process.describe(faultPc ?? cpu.pc)}`, `lr ${process.describe(Number(cpu.x[30]))}`]; let fp = Number(cpu.x[29]);
-  for (let i = 0; i < 16 && fp > 0x1000; i++) { let next, lr; try { next = mem.readPtr(fp); lr = mem.readPtr(fp + 8); } catch { break; } if (!lr || !dyld?.imageAt(lr)) break; frames.push(`#${i} ${process.describe(lr - 4)}`); if (next <= fp) break; fp = next; }   // up to the lab's own call into the guest
-  out.frames = frames;
+  out.frames = [`pc ${fetch ? `0x${address.toString(16)} (branched to from ${process.describe(Number(cpu.x[30]) - 4)})` : process.describe(faultPc ?? cpu.pc)}`, `lr ${process.describe(Number(cpu.x[30]))}`, ...frameChain(process, dyld, Number(cpu.x[29]))];
   out.causes = causes;
   const sure = causes.find(c => c.certain);
   out.named = sure ? `the NULL came from ${sure.symbol} of ${sure.library} (${sure.why}; imported by ${sure.image}), which the lab does not provide` : null;
+  out.lines = reportLines(out);
   return out;
 }

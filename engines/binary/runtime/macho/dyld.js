@@ -2,10 +2,10 @@
 // @rpath, @executable_path and @loader_path resolved inside the app bundle and the system image), applies chained fixups or the legacy rebase/bind opcodes, binds
 // two-level (flat fallback recorded), runs initializers and terminators, sets up thread-local variables, and answers the dyld API (macho/dyld-api.js).
 // Libraries the lab implements itself (libSystem) are "HLE images": their exports are lab functions and data objects.
-import { APKError } from '../engine/apk-error.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import { parseMachO, LazyExports, readSymbols, cstr, decodeName, MH, S, EXPORT, VM_PROT } from './macho.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import { chainedImports, walkChains, walkRebaseOpcodes, walkBindOpcodes, ORDINAL } from './fixups.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import { PAGE, UNRESOLVED_BASE } from './process.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { APKError } from '../engine/apk-error.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { parseMachO, LazyExports, readSymbols, cstr, decodeName, MH, S, EXPORT, VM_PROT } from './macho.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { chainedImports, walkChains, walkRebaseOpcodes, walkBindOpcodes, ORDINAL } from './fixups.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { PAGE, UNRESOLVED_BASE } from './process.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
 const UNRESOLVED_HI = Math.floor(UNRESOLVED_BASE / 4294967296);
 
 const dirname = p => p.slice(0, p.lastIndexOf('/')) || '/';
@@ -347,7 +347,7 @@ export class Dyld {
           const imp = imports[index]; if (!imp) throw new APKError(`${image.shortName}: chained bind to import ${index} of ${imports.length}`, { kind: 'macho-fixups' });
           resolved[index] ??= value(imp.ordinal, imp.name, imp.weak);
           const target = resolved[index]; mem.write64(at, target === 0 && imp.weak ? 0n : BigInt.asUintN(64, BigInt(target) + imp.addend + addend)); binds++;
-          if (target === 0) this.noteZeroSlot(at, image, imp.ordinal, imp.name, imp.weak);
+          if (target === 0) this.noteZeroSlot(at, image, imp.ordinal, imp.name, imp.weak); else if (target >= UNRESOLVED_BASE) (image.unresolvedSlots ??= []).push(at);
         },
       });
     } else if (m.dyldInfo) {
@@ -355,7 +355,7 @@ export class Dyld {
       const at = (s, off) => { const sg = seg(s); if (!sg) throw new APKError(`${image.shortName}: fixup in segment ${s}, which does not exist`, { kind: 'macho-fixups' }); return sg.vmaddr + image.slide + off; };
       const [ro, rs] = m.dyldInfo.rebase; walkRebaseOpcodes(m, ro, rs, (s, off) => { const a = at(s, off); mem.write64(a, BigInt.asUintN(64, mem.read64(a) + BigInt(image.slide))); rebases++; });
       image.imports = [];
-      const doBind = b => { image.imports.push({ ordinal: b.ordinal, name: b.name, weak: b.weak }); const v = value(b.ordinal, b.name, b.weak); if (v === 0) this.noteZeroSlot(at(b.seg, b.offset), image, b.ordinal, b.name, b.weak); mem.write64(at(b.seg, b.offset), v === 0 && b.weak ? 0n : BigInt.asUintN(64, BigInt(v) + b.addend)); binds++; };
+      const doBind = b => { image.imports.push({ ordinal: b.ordinal, name: b.name, weak: b.weak }); const v = value(b.ordinal, b.name, b.weak); if (v >= UNRESOLVED_BASE) (image.unresolvedSlots ??= []).push(at(b.seg, b.offset)); if (v === 0) this.noteZeroSlot(at(b.seg, b.offset), image, b.ordinal, b.name, b.weak); mem.write64(at(b.seg, b.offset), v === 0 && b.weak ? 0n : BigInt.asUintN(64, BigInt(v) + b.addend)); binds++; };
       const [bo, bs] = m.dyldInfo.bind; walkBindOpcodes(m, bo, bs, doBind);
       const [lo, ls] = m.dyldInfo.lazyBind; walkBindOpcodes(m, lo, ls, doBind, { lazy: true });   // lazy binds are bound at load (the result dyld_stub_binder would reach)
       const [wo, ws] = m.dyldInfo.weakBind;
@@ -524,20 +524,15 @@ export class Dyld {
           if (((next & 0xffc00000) >>> 0) === 0xf9400000) stubSlots.add(page + ((next >>> 10) & 0xfff) * 8); else if (((next & 0xff800000) >>> 0) === 0x91000000) stubSlots.add(page + ((next >>> 10) & 0xfff));
         }
       }
-      for (const sect of image.m.sections) {
-        if (!/^__(got|auth_got|la_symbol_ptr|objc_classrefs|objc_superrefs|data|const|objc_data)$/.test(sect.name)) continue;
-        // the section's words read in place (a BigInt per word made this pass take a second for the release SwiftUI image); only a word whose high half
-        // reaches the unresolved range can be an unresolved address
-        const start = sect.addr + image.slide, words = Math.floor(sect.size / 8); let view = null;
-        try { const bytes = mem.bytes(start, words * 8); view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength); } catch { view = null; }   // not all mapped: word by word, to the first fault
-        for (let w = 0; w < words; w++) {
-          const a = start + 8 * w; let v;
-          if (view) { const hi = view.getUint32(8 * w + 4, true); if (hi < UNRESOLVED_HI) continue; v = hi * 4294967296 + view.getUint32(8 * w, true); }
-          else { try { v = mem.readPtr(a); } catch { break; } }
-          const u = p.unresolvedOf(v); if (!u || u.derived) continue;
-          const i = p.unresolved.indexOf(u), k = /^_OBJC_(META)?CLASS_\$_/.test(u.name) || /^__objc_(classrefs|superrefs|data)$/.test(sect.name) ? 'class' : stubSlots.has(a) ? 'function' : 'data';
-          const was = kinds.get(i); if (!was || (was === 'data' && k === 'function')) kinds.set(i, k);
-        }
+      // the slots the fixups bound to an unresolved address (applyFixups records them): only these can hold one, so the report reads them instead of every word
+      // of every data section (a 200 MiB __data took 200 ms); the value read now, as before, so a slot the program rewrote since counts as what it holds
+      const sects = image.m.sections.filter(x => /^__(got|auth_got|la_symbol_ptr|objc_classrefs|objc_superrefs|data|const|objc_data)$/.test(x.name));
+      for (const a of image.unresolvedSlots ?? []) {
+        const sect = sects.find(x => a >= x.addr + image.slide && a + 8 <= x.addr + image.slide + x.size); if (!sect) continue;
+        let v; try { v = mem.readPtr(a); } catch { continue; }
+        const u = p.unresolvedOf(v); if (!u || u.derived) continue;
+        const i = p.unresolved.indexOf(u), k = /^_OBJC_(META)?CLASS_\$_/.test(u.name) || /^__objc_(classrefs|superrefs|data)$/.test(sect.name) ? 'class' : stubSlots.has(a) ? 'function' : 'data';
+        const was = kinds.get(i); if (!was || (was === 'data' && k === 'function')) kinds.set(i, k);
       }
     }
     const by = new Map();

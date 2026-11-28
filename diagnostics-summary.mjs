@@ -82,17 +82,24 @@ export function diagnosticsSummary({ rules = null, installed = null, info, repor
     if (dg.stop) L.push(`stopped at: ${dg.stop.kind}${dg.stop.symbol ? ` ${dg.stop.symbol}` : ''}${dg.stop.library ? ` from ${dg.stop.library}` : ''}: ${dg.stop.message}`);
     if (dg.stop && isDataStop(dg.stop)) L.push('note: the run stopped on a missing DATA symbol (a variable or constant, not a function). Tolerant mode cannot help with data imports: there is no neutral value for an arbitrary object, so the first read faults in both modes. The library that defines it is what is missing.');
     if (dg.stop?.cause) L.push(`cause: ${dg.stop.cause}`);
+    for (const line of dg.provenance?.lines ?? []) L.push(line);   // a fault or a trap: the function, the code before it, the frames, the initializer that ran (macho/provenance.js)
   }
   if (exit) L.push(`end: ${exit.reason}${exit.code !== undefined && exit.code !== null ? ` (status ${exit.code})` : ''}${exit.message ? `: ${exit.message}` : ''}${exit.where ? ` at ${exit.where}` : ''}`);
   const unsupported = reports.flatMap((r) => r.unsupported ?? []);
   if (unsupported.length) L.push(`unsupported (${unsupported.length}): ${unsupported.slice(0, 20).map((u) => `[${u.kind}] ${u.name}${u.library ? ` (${u.library})` : ''}`).join('; ')}`);
   if (report) {
     const t = report.timings ?? {}, m = report.memory, s = report.stats ?? {};
+    if (report.tcache?.rejected) L.push(`translation cache: REJECTED (${report.tcache.rejected}); the run translated without it`);
     L.push(`guest clock: ${report.clock ?? 'host'}${report.clock === 'hybrid' ? ' (device time while the app works, real time while every thread waits)' : ''}`);
     L.push(`timings: dependencies ${Math.round(t.fetchMs ?? 0)} ms, load ${Math.round(t.loadMs ?? 0)} ms, first frame ${report.ui?.firstFrameMs ? `${Math.round(report.ui.firstFrameMs)} ms` : 'none'}, run ${Math.round(t.runMs ?? 0)} ms; ${report.instructions ?? 0} instructions; tier ${report.tier ?? '—'}${report.tierReason ? ` (${report.tierReason})` : ''}; SwiftUI ${report.swiftuiConfig ?? '—'}`);
     if (steadyMemory) L.push(`memory steady state: guest mapped ${mib(steadyMemory.first.mapped)} / guest heap live ${mib(steadyMemory.first.heapLive)} at the first frame; ${mib(steadyMemory.steady.mapped)} / ${mib(steadyMemory.steady.heapLive)} ${(steadyMemory.afterMs / 1000).toFixed(1)} s later (what the Worker can read; the browser's footprint, with V8 garbage and WebAssembly code, is larger and is measured from outside by tools/chrome-memory.mjs --idle 30; see macho/NOTES-FOR-LAB-UI.md)`);
     if (m) L.push(`memory: ${m.kind}; ${mib(m.sizeBytes)} grown, ${mib(m.mappedBytes)} mapped, guest heap ${mib(m.heapLiveBytes)} live / ${mib(m.heapPeakBytes)} peak${m.jsHeapUsed ? `; JS heap ${mib(m.jsHeapUsed)}` : ''}`);
     L.push(`system image: ${s.networkFiles ?? 0} files from the network (${mib(s.transferBytes)} transferred, ${mib(s.networkBytes)} uncompressed), ${s.cacheFiles ?? 0} from the cache; ${s.syncFetches?.length ?? 0} fetched while running${s.fallbacks?.length ? `; fallbacks: ${s.fallbacks.slice(0, 4).join('; ')}` : ''}`);
+    const f = report.appFiles; if (f && (f.releasedBytes || f.expanded)) L.push(`app files: ${mib(f.releasedBytes)} released after mapping (${f.releasedImages} images); read again afterwards: ${f.rereads} (${mib(f.bytesReread)}); expanded on demand: ${f.expanded} (${mib(f.bytesExpanded)})`);
+    const ev = report.pageEvents; if (ev && (ev.background || ev.foreground || ev.memoryWarning || ev.contentSizeCategory || ev.notDelivered?.length)) L.push(`device events sent to the app: background ${ev.background}, foreground ${ev.foreground}, memory warnings ${ev.memoryWarning}, Dynamic Type changes ${ev.contentSizeCategory}${ev.notDelivered?.length ? `; NOT delivered (the app is not a UIKit-lifecycle app): ${ev.notDelivered.join(', ')}` : ''}`);
+    if (report.refused?.length) L.push(`refused by name (${report.refused.length}): ${report.refused.slice(0, 12).join('; ')}${report.refused.length > 12 ? '; …' : ''}`);
+    if (report.sysctlMisses?.length) L.push(`sysctl keys not answered (ENOENT): ${report.sysctlMisses.slice(0, 12).join(', ')}${report.sysctlMisses.length > 12 ? ', …' : ''}`);
+    { const d = report.diagnostics; if (d) L.push(`tolerated and named: ${d.tolerantStubs?.length ?? 0} functions answered zero/nil (${d.tolerantStubCalls ?? 0} calls), ${d.tolerantClasses?.length ?? 0} missing classes bound nil, ${d.ignoredClasses?.length ?? 0} classes ignored for a missing superclass, ${report.toleratedNotes?.length ?? 0} framework notes`); }
     L.push(`browser features: ${Object.entries(report.features ?? {}).map(([k, v]) => `${k} ${v ? 'yes' : 'no'}`).join(', ')}`);
   }
   if (rules && (rules.mocks.length || rules.blocks.length)) {

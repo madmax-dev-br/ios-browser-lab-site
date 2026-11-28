@@ -4,8 +4,8 @@
 // A thread at the top of its own run is suspended (its pc stays on the waiting call, retried later); code called synchronously from Java (a native method, a
 // JNI_OnLoad) cannot suspend the Java thread, so its wait runs the other native threads itself until the condition holds. When every thread waits and nothing
 // can wake one, the run fails naming the wait (a deadlock or a missing waker), never silently.
-import { APKError } from './apk-error.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import { Arm64Cpu, BLOCKED, RETURN_SENTINEL } from './cpu.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { APKError } from './apk-error.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { Arm64Cpu, BLOCKED, RETURN_SENTINEL } from './cpu.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
 const ART_BLOCKED = 0n;   // macho adaptation: Darwin threads start with no signal blocked (the Android lab's ART mask does not apply)
 
 // macho adaptation: a synchronous wait with nothing else to run sleeps until its time (Atomics.wait where the engine allows it, a Node main thread or a Worker; a clock
@@ -34,7 +34,8 @@ export class NativeThreads {
     this.process = process; this.queueTask = queueTask; this.now = now; this.log = log;
     const main = { tid: process.pid, cpu: process.cpu, state: 'running', tp: process.tp, errno: process.errnoAddressMain, keys: new Map(), main: true };
     this.threads = new Map([[main.tid, main]]); this.current = main; this.nextTid = process.pid + 1; this.pumpQueued = false;
-    this.exitEntry = process.hostEntry('pthread:exit', (p, cpu) => { this.finish(this.current, cpu.x[0]); cpu.exited = true; });
+    process.setThreadSelf?.(process.tp, main.tid);   // macho adaptation: __TSD_MACH_THREAD_SELF of the main thread (macho/process.js)
+    this.exitEntry = process.hostEntry('pthread:exit', (p, cpu) => { const t = this.current, v = cpu.x[0]; p.ctx?.threadExit?.(p, t); this.finish(t, v); cpu.exited = true; });   // macho adaptation: the thread's exit destructors first (libsystem/pthread.js)
   }
   get running() { return this.current; }
   /** The thread's pthread_t: the address of its pthread_internal_t (made on first use for the main and the Java threads), with its alternate signal stack. */
@@ -117,6 +118,7 @@ export class NativeThreads {
     const cpu = new Arm64Cpu(p.memory, { host: (c, index) => p.dispatchHost(c, index), maxSteps: p.cpu.maxSteps });
     cpu.describe = p.cpu.describe; cpu.clockMs = p.cpu.clockMs; cpu.cntfrq = p.cpu.cntfrq; cpu.progress = p.cpu.progress; cpu.watched = p.cpu.watched; cpu.threadLabel = p.cpu.threadLabel; cpu.sp = region + stackSize; cpu.tpidr = BigInt(tp); cpu.x[0] = BigInt(arg); cpu.x[30] = BigInt(this.exitEntry); cpu.pc = Number(start); cpu.nested = 0;
     const thread = { tid: this.nextTid++, cpu, state: 'runnable', tp, errno: tp - 0xf0, keys: new Map(), waiters: [], result: 0n, stack: { base: region, size: stackSize }, start: Number(start), arg: Number(arg), sigmask: this.current.sigmask ?? ART_BLOCKED, parent: this.current };   // a new thread inherits its creator's signal mask
+    p.setThreadSelf?.(tp, thread.tid);   // macho adaptation: __TSD_MACH_THREAD_SELF (macho/process.js)
     this.threads.set(thread.tid, thread); this.log(`ARM64 native thread ${thread.tid} started at 0x${Number(start).toString(16)}`);
     const self = this.selfOf(thread);
     this.schedulePump();
@@ -197,6 +199,9 @@ export class NativeThreads {
   signalFor(thread) { const p = this.process; return this.now() >= (p.timerDeadline?.() ?? Infinity) || p.signals?.deliverable?.(p, thread) === true; }
   slice(thread) {
     const previous = this.current, p = this.process; this.current = thread; p.activeCpu = thread.cpu; thread.state = 'running';
+    // macho adaptation: a switch between threads clears the exclusive monitors, as the exception return of a context switch does on the device: a
+    // load-exclusive before the switch can no longer make a store-exclusive after it succeed (another thread may have taken the lock word in between)
+    if (thread !== previous) { thread.cpu.exclusive = null; if (previous?.cpu) previous.cpu.exclusive = null; }
     try {
       p.signals?.deliver(p, thread);   // a signal sent to this thread while it was not running: its handler runs first (src/arm64/signals.js)
       const outcome = thread.cpu.run(-1, SLICE);

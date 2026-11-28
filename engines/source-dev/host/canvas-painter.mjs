@@ -21,6 +21,7 @@
 //            conic {c, angle, stops}. stops: [[location, r, g, b, a], ...]. extend: [before, after] (default
 //            [true, true]): false leaves that side of the gradient unpainted (CG's drawing options without
 //            kCGGradientDrawsBeforeStartLocation / AfterEndLocation).
+//          text: optional letterSpacing (points added after each character: kerning and tracking)
 //          optional: transform [a b c d e f], rule 'evenodd', blend (CGBlendMode raw),
 //            aa: false (anti-aliasing off: painted anti-aliased and reported "aliased fill drawn anti-aliased")
 //   bitmap {x, y, w, h, id, transform?, quality?}
@@ -38,8 +39,8 @@
 //   path data d: 0 x y | 1 x y | 2 cx cy x y | 3 c1x c1y c2x c2y x y | 4 (move line quad cubic close)
 // What the painter cannot paint is returned by name (and the walker lists its own in
 // frame.unsupported).
-import { fontCSS } from './text-metrics.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import { paintImageCommand } from './image-painter.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { fontCSS } from './text-metrics.mjs?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { paintImageCommand } from './image-painter.mjs?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
 
 const clamp8 = (v) => Math.round(Math.min(1, Math.max(0, v)) * 255);
 const css = ([r, g, b, a]) => `rgba(${clamp8(r)}, ${clamp8(g)}, ${clamp8(b)}, ${Math.min(1, Math.max(0, a))})`;
@@ -289,6 +290,11 @@ function drawLeaf(ctx, c, skipped) {
     ctx.font = fontCSS(c.font);
     ctx.textBaseline = 'alphabetic';
     ctx.textAlign = 'left';
+    // letterSpacing (points after each character: NSKern plus CTTracking of the run)
+    if (c.letterSpacing) {
+      if ('letterSpacing' in ctx) ctx.letterSpacing = `${c.letterSpacing}px`;
+      else if (!skipped.includes('text letter spacing (ctx.letterSpacing is not available)')) skipped.push('text letter spacing (ctx.letterSpacing is not available)');
+    }
     ctx.fillText(c.text, c.x, c.y);
   } else if (c.kind === 'bitmap') {
     drawBitmap(ctx, c, skipped);

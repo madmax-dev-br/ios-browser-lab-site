@@ -1,6 +1,6 @@
 // Controls › Network › Endpoint mocks and Blocked calls: editing the rules of net-rules.mjs, kept per app (bundle id) in this browser's localStorage, sent to the
 // engine with the network settings. Each row shows its hits in the current run (from the Network panel's entries).
-import { METHODS, defaultMock, defaultBlock, validate, label } from './net-rules.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { METHODS, defaultMock, defaultBlock, validate, label } from './net-rules.mjs?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
 
 const KEY = 'iosweb-net-rules-v1:';
 const el = (tag, attrs = {}, text) => { const n = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) if (k === 'class') n.className = v; else n.setAttribute(k, v); if (text !== undefined) n.textContent = text; return n; };

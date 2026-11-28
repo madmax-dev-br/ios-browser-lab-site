@@ -26,5 +26,5 @@ xcrun -sdk iphoneos swiftc -target "$TARGET" -parse-as-library -module-name Obje
   -autolink-force-load -module-link-name swiftObjectiveC -runtime-compatibility-version none \
   -Xlinker -install_name -Xlinker /usr/lib/swift/libswiftObjectiveC.dylib \
   -Xlinker -compatibility_version -Xlinker 1 -Xlinker -current_version -Xlinker 951.7 \
-  "$S/ObjectiveC.swift" "$SRC/objc4/ObjectiveC/ObjectiveCRPathInstallName.c" -o "$OUT/usr/lib/swift/libswiftObjectiveC.dylib"
+  "$S/ObjectiveC.swift" "$SRC/objc4/ObjectiveC/ObjectiveCRPathInstallName.c" -o "$OUT/usr/lib/swift/libswiftObjectiveC.dylib.tmp" && mv -f "$OUT/usr/lib/swift/libswiftObjectiveC.dylib.tmp" "$OUT/usr/lib/swift/libswiftObjectiveC.dylib"
 echo "built usr/lib/swift/libswiftObjectiveC.dylib ($(nm -gU "$OUT/usr/lib/swift/libswiftObjectiveC.dylib" | wc -l | tr -d ' ') exports)"

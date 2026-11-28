@@ -1,11 +1,11 @@
 // The kernel-facing part of the lab's libSystem: clocks, virtual memory (mmap / vm_allocate / mach_vm_*), sysctl for the keys runtimes read, sysconf, sleeps.
 // The device it answers for: an arm64 iPhone-class machine with 16 KiB pages and the CPU features the interpreter executes (FP, AdvSIMD, LSE atomics);
 // optional extensions it does not execute (crypto, CRC32, FP16, dot product, PAC) are reported absent so code takes its portable paths.
-import * as MACH_ERRORS from './mach-errors.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import { APKError } from '../engine/apk-error.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import { BLOCKED } from '../engine/cpu.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import { n, s32, u32, setErrno, E } from './libc.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import { tolerate, refuse } from './tolerant.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import * as MACH_ERRORS from './mach-errors.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { APKError } from '../engine/apk-error.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { BLOCKED } from '../engine/cpu.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { n, s32, u32, setErrno, E } from './libc.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { tolerate, refuse } from './tolerant.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
 
 const KERN_SUCCESS = 0, KERN_INVALID_ARGUMENT = 4, KERN_NO_SPACE = 3;
 const MAP_ANON = 0x1000, MAP_FIXED = 0x10, MAP_SHARED = 1, PROT_NONE = 0, PROT_WRITE = 2;
@@ -96,7 +96,29 @@ export function addMach(lib, data, ctx) {
     return 0;
   };
   lib.sysctlbyname = (p, c) => answer(p, p.readString(n(c, 0)), n(c, 1), n(c, 2), n(c, 3));
-  lib.sysctl = (p, c) => { const mib = n(c, 0), len = u32(c, 1), parts = []; for (let i = 0; i < len; i++) parts.push(p.memory.int32(mib + 4 * i)); const key = parts.join('.'), name = MIB[key]; if (!name) { (ctx.sysctlMisses ??= new Set()).add(`mib ${key}`); return setErrno(p, E.NOENT); } return answer(p, name, n(c, 2), n(c, 3), n(c, 4)); };
+  // {CTL_KERN, KERN_PROC, KERN_PROC_PID, pid}: the process's own struct kinfo_proc (648 bytes) as a running process that is not being debugged answers
+  // (measured on macOS 27.2 without a debugger: p_flag P_LP64 | P_EXEC, no P_TRACED; p_stat SRUN; no controlling terminal), with the device identity's user
+  // and group (libsystem/device.js); any other pid has no entry (0 bytes, as for a pid that does not exist). A size query answers (entries + 5) * 648, xnu's
+  // KERN_PROCSLOP. The parent is launchd (1) and the process its own group leader: NOT YET MEASURED on a device.
+  const KINFO = 648;
+  const kinfoProc = (p, pid, oldp, oldlenp) => {
+    const mem = p.memory, mine = pid === p.pid, size = mine ? KINFO : 0;
+    if (!oldlenp) return 0;
+    if (!oldp) { mem.writePtr(oldlenp, ((mine ? 1 : 0) + 5) * KINFO); return 0; }
+    if (mem.readPtr(oldlenp) < size) { mem.writePtr(oldlenp, 0); return setErrno(p, E.NOMEM); }   // too small: ENOMEM and a length of 0 (measured on macOS)
+    if (mine) {
+      const b = new Uint8Array(KINFO), v = new DataView(b.buffer), D = ctx.device, comm = new TextEncoder().encode(ctx.prognameStr ? p.readString(ctx.prognameStr) : '').subarray(0, 16);
+      v.setInt32(32, 0x4004, true); b[36] = 2; v.setInt32(40, p.pid, true); b.set(comm, 243);
+      v.setUint32(392, D.uid, true); v.setUint32(396, D.uid, true); v.setUint32(400, D.gid, true); v.setUint32(404, D.gid, true);   // e_pcred: p_ruid, p_svuid, p_rgid, p_svgid
+      v.setInt32(416, 1, true); v.setUint32(420, D.uid, true); v.setInt16(424, 1, true); v.setUint32(428, D.gid, true);           // e_ucred: cr_ref, cr_uid, cr_ngroups, cr_groups[0]
+      v.setInt32(560, 1, true); v.setInt32(564, p.pid, true); v.setInt32(572, -1, true);                                          // e_ppid, e_pgid, e_tdev (NODEV)
+      mem.copyIn(oldp, b);
+    }
+    mem.writePtr(oldlenp, size); return 0;
+  };
+  lib.sysctl = (p, c) => { const mib = n(c, 0), len = u32(c, 1), parts = []; for (let i = 0; i < len; i++) parts.push(p.memory.int32(mib + 4 * i));
+    if (len === 4 && parts[0] === 1 && parts[1] === 14 && parts[2] === 1) { if (n(c, 4)) return setErrno(p, E.PERM); return kinfoProc(p, parts[3], n(c, 2), n(c, 3)); }
+    const key = parts.join('.'), name = MIB[key]; if (!name) { (ctx.sysctlMisses ??= new Set()).add(`mib ${key}`); return setErrno(p, E.NOENT); } return answer(p, name, n(c, 2), n(c, 3), n(c, 4)); };
   lib.sysctlnametomib = (p, c) => { const name = p.readString(n(c, 0)), key = Object.entries(MIB).find(([, v]) => v === name)?.[0]; if (!key) return setErrno(p, E.NOENT); const parts = key.split('.').map(Number); parts.forEach((v, i) => p.memory.setInt32(n(c, 1) + 4 * i, v)); p.memory.writePtr(n(c, 2), parts.length); return 0; };
   lib.getrlimit = (p, c) => { const r = s32(c, 0), at = n(c, 1); const cur = r === 3 ? 8n * 1024n * 1024n : r === 8 ? 256n : 0x7fffffffffffffffn; p.memory.write64(at, cur); p.memory.write64(at + 8, 0x7fffffffffffffffn); return 0; };   // RLIMIT_STACK 3, RLIMIT_NOFILE 8
   lib.setrlimit = p => { tolerate(p, 'setrlimit'); return 0; };

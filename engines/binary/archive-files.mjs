@@ -2,9 +2,9 @@
 // map answers each path when the loader or the app reads it. A stored (uncompressed) entry is a view of the archive (no copy), checked against its CRC-32 the
 // first time; a deflated one is expanded on its first read (and checked) and kept. A large bundle whose embedded frameworks the app never loads costs only
 // the archive's own bytes. Same interface as the Map of path -> bytes it replaces (has, get, set, keys, size).
-import { ZipArchive } from '../../lib/zip-archive.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import { FileZipArchive } from '../../lib/zip-file.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import { crc32 } from '../../lib/zip-entry.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { ZipArchive } from '../../lib/zip-archive.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { FileZipArchive } from '../../lib/zip-file.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { crc32 } from '../../lib/zip-entry.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
 
 export class ArchiveFiles {
   /** `bytes`: the archive; `prefix`: the app directory's path in it (Payload/<Name>.app/); `base`: the virtual path the app directory is mounted at. */
@@ -27,8 +27,31 @@ export class ArchiveFiles {
       if (bytes.length !== e.size || crc32(bytes) !== e.crc) throw new Error(`the archive entry ${name} does not match its CRC-32`);
       this.stats.stored++;
     } else { bytes = this.zip.readEntrySync(name, e.size + 1); this.stats.inflated++; this.stats.bytesExpanded += bytes.length; }
+    this.cache.set(path, bytes); if (this.dropped?.has(path)) { this.stats.rereads = (this.stats.rereads ?? 0) + 1; this.stats.bytesReread = (this.stats.bytesReread ?? 0) + bytes.length; this.onReread?.(path, bytes.length); }
+    return bytes;
+  }
+  /** dyld released the image (vfs.release): the expanded copy is dropped; `exists` and `list` still answer, and a later read expands the entry from the archive again (counted in stats.rereads). */
+  drop(path) { if (!this.names.has(path)) return 0; const n = this.cache.get(path)?.length ?? 0; this.cache.delete(path); this.overrides.delete(path); (this.dropped ??= new Set()).add(path); return this.cache.has(path) ? 0 : this.sizeOf(path); }
+  set(path, bytes) { this.cache.delete(path); this.overrides.set(path, bytes); return this; }
+}
+
+/** The app's files of a folder import: each File is read when it is asked for (FileReaderSync, in a Worker), never all at once; a released file is read again from its File when asked for again (the same surface as ArchiveFiles). */
+export class BlobFiles {
+  constructor(blobs, base) {
+    this.base = base; this.blobs = new Map(); this.cache = new Map(); this.sync = new FileReaderSync(); this.stats = { stored: 0, inflated: 0, bytesExpanded: 0, rereads: 0, bytesReread: 0 };
+    for (const { path, blob } of blobs) this.blobs.set(`${base}/${path}`, blob);
+  }
+  get size() { return this.blobs.size; }
+  has(path) { return this.blobs.has(path); }
+  keys() { return this.blobs.keys(); }
+  sizeOf(path) { return this.blobs.get(path)?.size ?? 0; }
+  get(path) {
+    const hit = this.cache.get(path); if (hit) return hit;
+    const blob = this.blobs.get(path); if (!blob) return undefined;
+    const bytes = new Uint8Array(this.sync.readAsArrayBuffer(blob)); this.stats.inflated++; this.stats.bytesExpanded += bytes.length;
+    if (this.dropped?.has(path)) { this.stats.rereads++; this.stats.bytesReread += bytes.length; this.onReread?.(path, bytes.length); }
     this.cache.set(path, bytes); return bytes;
   }
-  /** dyld released the image (vfs.release): an expanded copy is dropped; `exists` and `list` still answer. */
-  set(path, bytes) { this.cache.delete(path); this.overrides.set(path, bytes); return this; }
+  drop(path) { if (!this.blobs.has(path)) return 0; const had = this.cache.get(path)?.length ?? 0; this.cache.delete(path); (this.dropped ??= new Set()).add(path); return had; }
+  set() { return this; }
 }

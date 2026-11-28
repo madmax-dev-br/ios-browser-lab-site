@@ -1,13 +1,13 @@
 // The page's side of the helper Worker (analysis-worker.mjs): opens an app there and returns its analysis, icon, launch colours and a Bundle whose files are read from the helper on demand. If the helper cannot be
 // started (no module Workers, a blocked script) the same work runs on the main thread, as it did before, and says so.
-import { Bundle, BundleError, openInput } from './ios/bundle.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { Bundle, BundleError, openInput } from './ios/bundle.mjs?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
 
 export function createAnalysisClient({ onProgress = () => {}, note = () => {} } = {}) {
   let worker = null, failed = false, nextId = 1; const pending = new Map();
   const spawn = () => {
     if (worker || failed) return worker;
     try {
-      const rt = new URLSearchParams(location.search).get('range-threshold'), url = new URL('./analysis-worker.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c', import.meta.url); if (rt !== null) url.searchParams.set('rt', rt); const b = document.querySelector('meta[name="lab-build"]')?.content; if (b) url.searchParams.set('b', b);   // dev switch: ?range-threshold=0 reads every archive by range
+      const rt = new URLSearchParams(location.search).get('range-threshold'), url = new URL('./analysis-worker.mjs?b=5229e09c6f7f7078ae1083c4c08b00558bba490d', import.meta.url); if (rt !== null) url.searchParams.set('rt', rt); const b = document.querySelector('meta[name="lab-build"]')?.content; if (b) url.searchParams.set('b', b);   // dev switch: ?range-threshold=0 reads every archive by range
       worker = new Worker(url, { type: 'module', name: 'analysis' });
       worker.onmessage = ({ data }) => {
         if (data?.event === 'progress') { onProgress(data); return; }
@@ -24,7 +24,9 @@ export function createAnalysisClient({ onProgress = () => {}, note = () => {} } 
     async open(input) {
       if (spawn()) {
         try {
-          const r = await call('open', { input });
+          let r;
+          if (Array.isArray(input) && input.length > 200) { for (let i = 0; i < input.length; i += 200) { await call('stage', { files: input.slice(i, i + 200) }); await new Promise((res) => setTimeout(res, 0)); } r = await call('open', { staged: true }); }   // a folder: its Files go over in slices
+          else r = await call('open', { input });
           const entries = new Map(r.entries.map(([path, size]) => [path, { size, read: async () => (await call('read', { path })).bytes, head: async (n) => (await call('head', { path, n })).bytes }]));
           const bundle = new Bundle({ name: r.name, kind: r.kind, source: r.source, entries, warnings: r.warnings });
           bundle.handOver = r.prefix ? async () => { const h = await call('handOver'); return { bytes: h.bytes ?? null, file: h.file ?? null, prefix: h.prefix, transfer: h.bytes ? [h.bytes.buffer] : [] }; } : null;
@@ -33,7 +35,7 @@ export function createAnalysisClient({ onProgress = () => {}, note = () => {} } 
           return { bundle, info: r.info, styles: r.styles, icon: r.iconBlob ? { blob: r.iconBlob, from: r.iconFrom } : null, where: 'helper Worker' };
         } catch (error) { if (error?.message !== 'no helper' && !/analysis helper failed/.test(error?.message ?? '')) throw error; }
       }
-      const { analyzeBundle } = await import('./ios/analyze.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c'), { readAppIcon } = await import('./ios/app-icon.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c'), { launchStyles } = await import('./ios/launch-style.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c');
+      const { analyzeBundle } = await import('./ios/analyze.mjs?b=5229e09c6f7f7078ae1083c4c08b00558bba490d'), { readAppIcon } = await import('./ios/app-icon.mjs?b=5229e09c6f7f7078ae1083c4c08b00558bba490d'), { launchStyles } = await import('./ios/launch-style.mjs?b=5229e09c6f7f7078ae1083c4c08b00558bba490d');
       const bundle = await openInput(input, { onProgress }), info = await analyzeBundle(bundle);
       return { bundle, info, styles: await launchStyles(bundle).catch(() => null), icon: await readAppIcon(bundle).catch(() => null), where: 'main thread' };
     },

@@ -19,4 +19,4 @@ F=(-target "$TARGET" -isysroot "$SDK" -arch arm64 -Os -g -fexceptions
   -Wl,-alias_list,"$L/Blocks.alias" \
   -Wl,-upward_library,"$OUT/usr/lib/libobjc.A.dylib" \
   "$O/runtime.o" "$O/generic_helpers.o" "$O/data.o" "$O/data-objc.o" \
-  -o "$OUT/usr/lib/system/libsystem_blocks.dylib"
+  -o "$OUT/usr/lib/system/libsystem_blocks.dylib.tmp" && mv -f "$OUT/usr/lib/system/libsystem_blocks.dylib.tmp" "$OUT/usr/lib/system/libsystem_blocks.dylib"

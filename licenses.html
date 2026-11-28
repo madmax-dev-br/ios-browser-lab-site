@@ -17,7 +17,7 @@ details { margin: .4em 0; } summary { cursor: pointer; } pre { background: var(-
 <body><main>
 <p><a href="./">← back to the lab</a></p>
 <h1>Licenses</h1>
-<p class="muted">Build 8a011bd0c73c. The third-party components this site serves, their licenses and the source of our changes to them. Everything else (the page, its engine and Workers, the CoreGraphics, QuartzCore, CFNetwork and os libraries) is the lab's own work. No GPL or LGPL code, no Apple binary, font or artwork is served. The same list is in <a href="THIRD_PARTY.md">THIRD_PARTY.md</a>.</p>
+<p class="muted">Build 5229e09c6f7f. The third-party components this site serves, their licenses and the source of our changes to them. Everything else (the page, its engine and Workers, the CoreGraphics, QuartzCore, CFNetwork and os libraries) is the lab's own work. No GPL or LGPL code, no Apple binary, font or artwork is served. The same list is in <a href="THIRD_PARTY.md">THIRD_PARTY.md</a>.</p>
 <p><b>Apple Public Source License 2.0:</b> Source Code of the Covered Code (objc4, libclosure and the Apple open-source headers they include) is available under the terms of the Apple Public Source License 2.0, from the pinned upstream repositories below, with the source of our modifications and the build in <a href="third-party/apsl/README.md">third-party/apsl/</a>.</p>
 <section id="swift-runtime"><h2>Swift standard library and runtime libraries (swift.org toolchain)</h2>
 <p><a href="https://github.com/swiftlang/swift">https://github.com/swiftlang/swift</a> · swift-6.4.3-RELEASE, commit 51bb1b87378c36f0b1dc9cfbb5491d6bb4af3ac2 · <b>Apache-2.0 WITH Swift-exception</b></p><p>The arm64 iOS dylibs of the swift.org 6.4.3 release toolchain (usr/lib/swift/iphoneos), unmodified; the site serves them stripped of local symbols (strip -x). They keep the Swift project's own code signature.</p>
@@ -21973,6 +21973,220 @@ INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
 DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
+</pre></details>
+</section>
+<section id="cmark-gfm"><h2>cmark-gfm</h2>
+<p><a href="https://github.com/github/cmark-gfm">https://github.com/github/cmark-gfm</a> · 0.29.0.gfm.14, commit 7fe8904ee31fa24b772ae565c4908b1394850de6 · <b>BSD-2-Clause (cmark and its extensions); MIT (houdini, buffer/chunk, utf8)</b></p><p>The cmark-gfm parser and its table, strikethrough and autolink extensions (src/ and extensions/ only; no tests, no programs), compiled with hidden symbols into the lab's Foundation slice (ios-binary/foundation build-foundation-slice.sh) as the block-level Markdown parser of AttributedString.</p>
+<p class="files">Served as: <code>engines/binary/runtime/system-image/System/Library/Frameworks/Foundation.framework/Foundation</code></p>
+<details><summary>COPYING</summary><pre>Copyright (c) 2014, John MacFarlane
+
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+    * Redistributions of source code must retain the above copyright
+      notice, this list of conditions and the following disclaimer.
+
+    * Redistributions in binary form must reproduce the above
+      copyright notice, this list of conditions and the following
+      disclaimer in the documentation and/or other materials provided
+      with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+-----
+
+houdini.h, houdini_href_e.c, houdini_html_e.c, houdini_html_u.c
+
+derive from https://github.com/vmg/houdini (with some modifications)
+
+Copyright (C) 2012 Vicent Martí
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
+of the Software, and to permit persons to whom the Software is furnished to do
+so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+-----
+
+buffer.h, buffer.c, chunk.h
+
+are derived from code (C) 2012 Github, Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
+of the Software, and to permit persons to whom the Software is furnished to do
+so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+-----
+
+utf8.c and utf8.c
+
+are derived from utf8proc
+(&lt;http://www.public-software-group.org/utf8proc&gt;),
+(C) 2009 Public Software Group e. V., Berlin, Germany.
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of this software and associated documentation files (the "Software"),
+to deal in the Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, sublicense,
+and/or sell copies of the Software, and to permit persons to whom the
+Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+-----
+
+The normalization code in normalize.py was derived from the
+markdowntest project, Copyright 2013 Karl Dubost:
+
+The MIT License (MIT)
+
+Copyright (c) 2013 Karl Dubost
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+-----
+
+The CommonMark spec (test/spec.txt) is
+
+Copyright (C) 2014-15 John MacFarlane
+
+Released under the Creative Commons CC-BY-SA 4.0 license:
+&lt;http://creativecommons.org/licenses/by-sa/4.0/&gt;.
+
+-----
+
+The test software in test/ is
+
+Copyright (c) 2014, John MacFarlane
+
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+    * Redistributions of source code must retain the above copyright
+      notice, this list of conditions and the following disclaimer.
+
+    * Redistributions in binary form must reproduce the above
+      copyright notice, this list of conditions and the following
+      disclaimer in the documentation and/or other materials provided
+      with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+</pre></details>
+<details><summary>LICENSES.md</summary><pre># Licenses of what this front builds
+
+| product (.work/out) | built from | license | obligations |
+|---|---|---|---|
+| CoreFoundation.framework/CoreFoundation | swift-corelibs-foundation `Sources/CoreFoundation` + src/cf | Apache-2.0 WITH Swift-exception (upstream); src/cf is this repository's | Ship LICENSE and NOTICE.txt of swift-corelibs-foundation; state the changes (patches/swift-corelibs-foundation). |
+| Foundation.framework/Foundation | swift-foundation (Essentials, Internationalization, _FoundationCShims), swift-collections 1.1.6 (compiled in), src/foundation | Apache-2.0 WITH Swift-exception | Ship LICENSE.md of swift-foundation and LICENSE.txt of swift-collections; state the changes (patches/swift-foundation). |
+| usr/lib/libicucore.A.dylib (with its data) | swift-foundation-icu (ICU 76) | Unicode-3.0 (ICU and its data); Apache-2.0 for the packaging | Keep the copyright notice and Unicode license with the binary and the data. The source headers point to http://www.unicode.org/copyright.html; the repository itself ships only the Apache LICENSE.md, so the Unicode-3.0 text must be added to the published notices. |
+| usr/lib/swift/libswiftCoreFoundation.dylib, libswiftDarwin.dylib, libswiftDispatch.dylib | swift 5.4.3 `stdlib/public/{Darwin/CoreFoundation,Darwin/CoreGraphics,Platform,Darwin/Dispatch}` (gyb from 5.4.3/6.4.3 utils) | Apache-2.0 WITH Swift-exception | Ship swift's LICENSE.txt; the changes are the transforms in build-overlays.sh and tools/overlay-transform.py. |
+| usr/lib/swift/libswiftos.dylib | swift 6.4.3 `stdlib/private/OSLog` (the OSLogMessage machinery), swift 5.2.5 `stdlib/public/Darwin/os` (the last open os overlay: os_log/os_signpost with a StaticString format and its C format encoder), and src/overlays/os (this repository's) | Apache-2.0 WITH Swift-exception (upstream); src/overlays/os is this repository's | Ship swift's LICENSE.txt; the changes are the transforms in tools/os-overlay.py. |
+| (inside Foundation.framework/Foundation, hidden symbols) cmark-gfm 0.29.0.gfm.14 `src/*.c` (all but main.c) and `extensions/*.c` (table, strikethrough, autolink, tagfilter, tasklist, core-extensions, ext_scanners), with the generated headers written in src/cmark-config | BSD-2-Clause (cmark, John MacFarlane; the GFM extensions, GitHub, under the same license, no file of theirs carries another); MIT for `houdini.h`, `houdini_href_e.c`, `houdini_html_e.c`, `houdini_html_u.c` (Vicent Martí), `buffer.h`, `buffer.c`, `chunk.h` (GitHub, Inc.) and `utf8.c`, `utf8.h` (derived from utf8proc), as its COPYING lists them | Reproduce the BSD-2-Clause and the three MIT notices in the binary's documentation (the notice text below). Its test/ and normalize.py (other licenses) are not fetched (sparse checkout: src/, extensions/, COPYING). |
+| (framework build, not linked yet) | swift 5.4.3 `stdlib/public/Darwin/Foundation`, swift-foundation main (CharacterSet, URL.FormatStyle) | Apache-2.0 WITH Swift-exception | as above |
+
+Evaluated and not used (only in .work/candidates, never built or shipped):
+
+- CF-1153.18 (APSL-2.0);
+- darling-corefoundation (MPL-2.0 with GPL-3+/LGPL files and unlicensed Apportable files);
+- darling-foundation (LGPL-2.1 with GPL files).
+
+STRATEGY.md has the reasons.
+
+Apple SDK headers, .tbd and .swiftinterface files are used only at build time, to compile and link against. Nothing from
+them is copied into the products. No Apple binary is used.
+
+## Notice text for the site: cmark-gfm (in Foundation)
+
+The full text is the COPYING file of cmark-gfm 0.29.0.gfm.14 (fetched to .work/src/cmark-gfm/COPYING): the published
+notices reproduce its first four sections:
+
+- cmark: Copyright (c) 2014, John MacFarlane. All rights reserved. Redistribution and use in source and binary forms,
+  with or without modification, are permitted provided that the conditions of the BSD 2-Clause license are met (the
+  full text, with its disclaimer, as in COPYING).
+- houdini.h, houdini_href_e.c, houdini_html_e.c, houdini_html_u.c, derived from https://github.com/vmg/houdini:
+  Copyright (C) 2012 Vicent Martí, under the MIT license (full text as in COPYING).
+- buffer.h, buffer.c, chunk.h, derived from code (C) 2012 GitHub, Inc., under the MIT license (full text as in COPYING).
+- utf8.c and utf8.h, derived from utf8proc (http://www.public-software-group.org/utf8proc), (C) 2009 Public Software
+  Group e. V., Berlin, Germany, under the MIT license (full text as in COPYING).
+
+The site's third-party notices (lab-ui) are to include this file: requested of the lab-ui owner in FOR-LAB-UI.md.
 </pre></details>
 </section>
 </main></body></html>

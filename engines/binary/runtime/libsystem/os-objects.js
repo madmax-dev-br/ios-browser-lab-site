@@ -26,10 +26,13 @@ export function addOsObjects(lib, data, ctx) {
       if (classes.has(name)) return classes.get(name);
       let cls = call('_objc_lookUpClass', [str(name)]);
       if (!cls) {
-        const sup = HIERARCHY[name] === 'NSObject' ? call('_objc_lookUpClass', [str('NSObject')]) : make(HIERARCHY[name]);
+        // dispatch data are NSData where Foundation is in the process: OS_dispatch_data's superclass is Foundation's _NSDispatchData (macOS: OS_dispatch_data <
+        // _NSDispatchData < NSData < NSObject), which keeps them out of OS_object; they get OS_object's immortal retain/release themselves
+        const nsDispatchData = name === 'OS_dispatch_data' ? call('_objc_lookUpClass', [str('_NSDispatchData')]) : 0;
+        const sup = nsDispatchData || (HIERARCHY[name] === 'NSObject' ? call('_objc_lookUpClass', [str('NSObject')]) : make(HIERARCHY[name]));
         const r = reserved.get(name);
         cls = r ? call('_objc_initializeClassPair', [sup, str(name), r.cls, r.meta]) : call('_objc_allocateClassPair', [sup, str(name), 0]);
-        if (name === 'OS_object') for (const [sel, types, body] of immortal) call('_class_addMethod', [cls, call('_sel_registerName', [str(sel)]), imp(sel, body), str(types)]);
+        if (name === 'OS_object' || nsDispatchData) for (const [sel, types, body] of immortal) call('_class_addMethod', [cls, call('_sel_registerName', [str(sel)]), imp(sel, body), str(types)]);
         call('_objc_registerClassPair', [cls]);
       }
       classes.set(name, cls); return cls;

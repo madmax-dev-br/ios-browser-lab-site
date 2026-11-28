@@ -1,6 +1,6 @@
 # Third-party components served by the iOS Browser Lab site
 
-Build 8a011bd0c73c. Every file the site serves that contains third-party code or data is listed here with its component. Everything else
+Build 5229e09c6f7f. Every file the site serves that contains third-party code or data is listed here with its component. Everything else
 (the page, its engine and Workers, the CoreGraphics, QuartzCore, CFNetwork and os libraries) is the lab's own work.
 No GPL or LGPL code is served. No Apple binary, font or artwork is served.
 
@@ -41,6 +41,7 @@ them and their build are in [`third-party/apsl/`](third-party/apsl/).
 | Mozilla CA certificate list (data) | https://curl.se/docs/caextract.html | 2026-11-05, archive SHA-256 427c064216761a1e72a8b30f0d954d08cb6e4435a82091fb865afd20c8497285 | MPL-2.0 (data) | `engines/binary/runtime/system-image/System/Library/Frameworks/Security.framework/lab-mozilla-anchors.der` |
 | swift-crypto (with BoringSSL, fiat-crypto and XKCP) | https://github.com/apple/swift-crypto | 5.2.0, commit b0b1963823fe828065ef49c09c8c9489f43cf7be (vendors BoringSSL 0226f30467f540a3f62ef48d453f93927da199b6) | Apache-2.0 (swift-crypto, BoringSSL, fiat-crypto); XKCP: CC0-style dedication; brg_endian.h: Brian Gladman's BSD-style terms | `system-image/System/Library/Frameworks/CryptoKit.framework/CryptoKit` |
 | Roboto (the page's interface font) | https://github.com/googlefonts/roboto-classic | as shipped by the owner's Android lab page (css/fonts/Roboto.ttf) | OFL-1.1 | `css/fonts/Roboto.ttf` |
+| cmark-gfm | https://github.com/github/cmark-gfm | 0.29.0.gfm.14, commit 7fe8904ee31fa24b772ae565c4908b1394850de6 | BSD-2-Clause (cmark and its extensions); MIT (houdini, buffer/chunk, utf8) | `system-image/System/Library/Frameworks/Foundation.framework/Foundation` |
 
 ## How each component was built
 
@@ -76,6 +77,7 @@ them and their build are in [`third-party/apsl/`](third-party/apsl/).
 - **Mozilla CA certificate list (data)**: The root certificates of Mozilla's CA list, unmodified, concatenated in DER as the virtual device's trust anchors; certificate validation itself is the lab's own code (ios-binary/security). License files: [`third-party/licenses/mozilla-ca/LICENSES.md`](third-party/licenses/mozilla-ca/LICENSES.md).
 - **swift-crypto (with BoringSSL, fiat-crypto and XKCP)**: swift-crypto 5.2.0 (patched: the patch files are in ios-binary/cryptokit/patches) with its vendored BoringSSL (no assembly) and XKCP FIPS 202 code, compiled as module Crypto with Apple's ABI name CryptoKit into CryptoKit.framework/CryptoKit (ios-binary/cryptokit build.sh). brg_endian.h carries Brian Gladman's notice and is listed as a license file; LICENSES.md lists every compiled part and its license, including the fiat-crypto Apache-2.0 notice. License files: [`third-party/licenses/swift-crypto/LICENSE.txt`](third-party/licenses/swift-crypto/LICENSE.txt), [`third-party/licenses/swift-crypto/NOTICE.txt`](third-party/licenses/swift-crypto/NOTICE.txt), [`third-party/licenses/swift-crypto/brg_endian.h`](third-party/licenses/swift-crypto/brg_endian.h), [`third-party/licenses/swift-crypto/LICENSES.md`](third-party/licenses/swift-crypto/LICENSES.md).
 - **Roboto (the page's interface font)**: The page's own UI font, a local file (no font service). License files: [`third-party/licenses/roboto/OFL.txt`](third-party/licenses/roboto/OFL.txt).
+- **cmark-gfm**: The cmark-gfm parser and its table, strikethrough and autolink extensions (src/ and extensions/ only; no tests, no programs), compiled with hidden symbols into the lab's Foundation slice (ios-binary/foundation build-foundation-slice.sh) as the block-level Markdown parser of AttributedString. License files: [`third-party/licenses/cmark-gfm/COPYING`](third-party/licenses/cmark-gfm/COPYING), [`third-party/licenses/cmark-gfm/LICENSES.md`](third-party/licenses/cmark-gfm/LICENSES.md).
 
 ## Apple Public Source License 2.0
 

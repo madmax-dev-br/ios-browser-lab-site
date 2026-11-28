@@ -20,7 +20,7 @@ for f in UnwindRegistersRestore.S UnwindRegistersSave.S; do "$CC" "${B[@]}" "${U
 # libunwind.dylib, which the lab's libSystem also re-exports, carries it.
 "$CC" "${B[@]}" "${UW[@]}" -std=c11 -I"$L/compiler-rt/lib/builtins" -c "$L/compiler-rt/lib/builtins/gcc_personality_v0.c" -o "$O/unwind/gcc_personality_v0.o"
 "$CXX" "${B[@]}" -dynamiclib -nostdlib++ -install_name /usr/lib/system/libunwind.dylib -compatibility_version 1 -current_version 1900 \
-  "$O/unwind/"*.o -o "$OUT/usr/lib/system/libunwind.dylib"
+  "$O/unwind/"*.o -o "$OUT/usr/lib/system/libunwind.dylib.tmp" && mv -f "$OUT/usr/lib/system/libunwind.dylib.tmp" "$OUT/usr/lib/system/libunwind.dylib"
 
 # libc++abi (libcxxabi/src/CMakeLists.txt: LIBCXXABI_SOURCES with exceptions on, for APPLE: no cxa_thread_atexit.cpp; cxa_noexception.cpp is the
 # no-exceptions variant). The SDK's libc++ headers (configured __config_site) are used for the C++ library parts.
@@ -39,5 +39,5 @@ done
 wait
 n=$(ls "$O/abi/"*.o | wc -l | tr -d ' '); [ "$n" = 17 ] || { echo "libc++abi: $n of 17 objects compiled" >&2; exit 1; }
 "$CXX" "${B[@]}" -dynamiclib -nostdlib++ -install_name /usr/lib/libc++abi.dylib -compatibility_version 1 -current_version 1900 \
-  "$O/abi/"*.o "$OUT/usr/lib/system/libunwind.dylib" -o "$OUT/usr/lib/libc++abi.dylib"
+  "$O/abi/"*.o "$OUT/usr/lib/system/libunwind.dylib" -o "$OUT/usr/lib/libc++abi.dylib.tmp" && mv -f "$OUT/usr/lib/libc++abi.dylib.tmp" "$OUT/usr/lib/libc++abi.dylib"
 echo "built: usr/lib/system/libunwind.dylib usr/lib/libc++abi.dylib"

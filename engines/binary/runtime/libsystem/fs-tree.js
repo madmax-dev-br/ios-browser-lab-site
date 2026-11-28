@@ -5,8 +5,8 @@
 // empty or unreadable directory comes back once more as FTS_DP or FTS_DNR; COPYFILE_RECURSIVE into an existing directory copies into it, a directory
 // copy reports DIR, COPY_XATTR, DIR_CLEANUP stages; removefile without REMOVEFILE_RECURSIVE leaves a directory as it is and answers 0, and a recursive
 // removefile reports a directory it could not remove to the error callback with the path's canonical spelling.
-import { APKError } from '../engine/apk-error.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import { n, s32, u32, setErrno, E } from './libc.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { APKError } from '../engine/apk-error.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { n, s32, u32, setErrno, E } from './libc.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
 
 const FTS = { COMFOLLOW: 0x1, LOGICAL: 0x2, NOCHDIR: 0x4, NOSTAT: 0x8, PHYSICAL: 0x10, SEEDOT: 0x20, XDEV: 0x40 };
 const INFO = { D: 1, DC: 2, DEFAULT: 3, DNR: 4, DOT: 5, DP: 6, ERR: 7, F: 8, INIT: 9, NS: 10, NSOK: 11, SL: 12, SLNONE: 13 };

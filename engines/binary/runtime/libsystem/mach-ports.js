@@ -2,10 +2,10 @@
 // rights and port sets; mach_msg send and receive of simple messages (header + inline bytes, a trailer appended on receive), queue limits, timeouts; mk_timer
 // (a port that receives one message when its deadline passes). Complex messages (port or out-of-line descriptors) fail by name. Another process's ports do
 // not exist: there is one task (mach_task_self_ 0x103).
-import { refuse, tolerate } from './tolerant.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import { APKError } from '../engine/apk-error.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import { BLOCKED } from '../engine/cpu.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import { n, s32, u32 } from './libc.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { refuse, tolerate } from './tolerant.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { APKError } from '../engine/apk-error.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { BLOCKED } from '../engine/cpu.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { n, s32, u32 } from './libc.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
 
 const KERN = { SUCCESS: 0, INVALID_ADDRESS: 1, INVALID_ARGUMENT: 4, INVALID_NAME: 15, INVALID_RIGHT: 17, INVALID_VALUE: 18 };
 const MSG = { SUCCESS: 0, SEND_INVALID_DEST: 0x10000003, SEND_TIMED_OUT: 0x10000004, SEND_INVALID_HEADER: 0x10000010, RCV_INVALID_NAME: 0x10004002, RCV_TIMED_OUT: 0x10004003, RCV_TOO_LARGE: 0x10004004 };

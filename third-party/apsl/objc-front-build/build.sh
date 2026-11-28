@@ -63,13 +63,13 @@ n=$(ls "$OBJ/objc/"*.o | wc -l | tr -d ' ')
   -Wl,-init_offsets -nostdlib++ -lc++abi \
   -Wl,-upward_library,"$SWIFT_IOS_LIB/libswiftCore.dylib" \
   -Wl,-U,__dyld_lab_register_selector -Wl,-U,__dyld_lab_selrefs_uniqued -Wl,-not_for_dyld_shared_cache \
-  "$OBJ/objc/"*.o -o "$OUT/usr/lib/libobjc.A.dylib"   # -U: the lab loader's selector table (patches/objc4/0002), bound by flat lookup to the lab libSystem
+  "$OBJ/objc/"*.o -o "$OUT/usr/lib/libobjc.A.dylib.tmp" && mv -f "$OUT/usr/lib/libobjc.A.dylib.tmp" "$OUT/usr/lib/libobjc.A.dylib"   # -U: the lab loader's selector table (patches/objc4/0002), bound by flat lookup to the lab libSystem
 
 # libobjc-trampolines.dylib (objc.xcodeproj target "objc-trampolines")
 "$CC" "${COMMON[@]}" "${OBJC_INC[@]}" -c "$R/objc-blocktramps-arm64.s" -o "$OBJ/tramp/objc-blocktramps-arm64.o"
 "$CC" -target "$TARGET" -isysroot "$SDK" -arch arm64 -dynamiclib \
   -install_name /usr/lib/libobjc-trampolines.dylib -Wl,-segalign,0x4000 \
-  "$OBJ/tramp/objc-blocktramps-arm64.o" -o "$OUT/usr/lib/libobjc-trampolines.dylib"
+  "$OBJ/tramp/objc-blocktramps-arm64.o" -o "$OUT/usr/lib/libobjc-trampolines.dylib.tmp" && mv -f "$OUT/usr/lib/libobjc-trampolines.dylib.tmp" "$OUT/usr/lib/libobjc-trampolines.dylib"
 
 # libsystem_blocks.dylib (libclosure)
 "$OBJC_FRONT/build-libclosure.sh"

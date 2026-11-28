@@ -20,9 +20,9 @@
 //  - Invalidation: a page's translations and decoded instructions go when the page is written by the interpreter or a lab function (src/arm64/decode-cache.js), when it is
 //    mprotect'ed or unmapped, and translated stores to such a page leave the translated code before storing, so the interpreter's write drops them first. Code written or
 //    unpacked at run time is decoded again before it runs.
-import { decodeBitMasks } from './cpu.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import { DecodeCache } from './decode-cache.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import { Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF } from './wasm-emit.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { decodeBitMasks } from './cpu.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { DecodeCache } from './decode-cache.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF } from './wasm-emit.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
 
 const PAGE = 4096, SLOT = 1024, MAX_SLOTS = 4096;
 // slot layout (bytes from the slot's start)
@@ -1196,12 +1196,30 @@ export class Arm64Tier {
   cacheKey() { const { batch, ...tuning } = tierTuning; void batch; return JSON.stringify({ v: TIER_VERSION, tuning, base: this.baseN, stubs: this.host?.stubsBase ?? 0, hashAt: this.hashAt, chain: this.chain, host: !!this.host }); }
   spanSum(spans) { let a = 0x811c9dc5, b = 0x9e3779b9; const mem = this.memory; for (const [start, len] of spans) for (let pc = start; pc < start + 4 * len; pc += 4) { if (!mem.contains(pc, 4)) return null; const w = mem.fetch32(pc) ^ (pc - this.baseN); a = Math.imul(a ^ w, 0x01000193) >>> 0; b = (Math.imul(b ^ (w >>> 16 | w << 16), 0x85ebca6b) + a) >>> 0; } return a.toString(16) + b.toString(16); }
   /** Loads a blob made by exportCache (ArrayBuffer or Uint8Array) for this run. */
+  // A blob this run cannot use (truncated, not JSON, another version's layout, a region record that is not one) is rejected whole: nothing of it is kept,
+  // the run translates as without a cache, and cacheRejected names why (macho/launch.js reports it). Never an exception into the launch.
   importCache(blob) {
-    const u8 = blob instanceof Uint8Array ? blob : new Uint8Array(blob), dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength), jl = dv.getUint32(0, true);
-    const head = JSON.parse(new TextDecoder().decode(u8.subarray(4, 4 + jl))); if (head.key !== this.cacheKey()) return 0;
-    let at = 4 + jl; this.persisted = new Map(); this.persistedOrder = [];
-    for (const r of head.regions) { const rec = { ...r, bytes: u8.slice(at, at + r.length), order: this.persistedOrder.length }; at += r.length; this.persistedOrder.push(rec); for (const [start] of r.spans) this.persisted.set(start - this.baseN, rec); }
-    return head.regions.length;
+    this.persisted = undefined; this.persistedOrder = []; this.cacheRejected = null;
+    const reject = why => { this.persisted = undefined; this.persistedOrder = []; this.cacheRejected = why; this.counters.cacheRejected = (this.counters.cacheRejected ?? 0) + 1; return 0; };
+    try {
+      const u8 = blob instanceof Uint8Array ? blob : ArrayBuffer.isView(blob) ? new Uint8Array(blob.buffer, blob.byteOffset, blob.byteLength) : blob instanceof ArrayBuffer ? new Uint8Array(blob) : null;
+      if (!u8 || u8.length < 4) return reject(`not a cache blob (${u8 ? `${u8.length} bytes` : typeof blob})`);
+      const jl = new DataView(u8.buffer, u8.byteOffset, u8.byteLength).getUint32(0, true); if (4 + jl > u8.length) return reject(`its header (${jl} bytes) runs past the blob (${u8.length} bytes)`);
+      let head; try { head = JSON.parse(new TextDecoder().decode(u8.subarray(4, 4 + jl))); } catch (e) { return reject(`its header is not JSON (${e.message})`); }
+      if (!head || typeof head !== 'object') return reject('its header is not an object');
+      if (head.key !== this.cacheKey()) return 0;   // another engine version or tuning: not an error, simply not this run's cache
+      if (!Array.isArray(head.regions)) return reject('its header has no region list');
+      const int = v => Number.isInteger(v) && v >= 0;
+      let at = 4 + jl; const order = [], index = new Map();
+      for (const [i, r] of head.regions.entries()) {
+        if (!r || typeof r !== 'object' || !int(r.length) || typeof r.sum !== 'string' || !Number.isInteger(r.writeMask) || !Array.isArray(r.spans) || !r.spans.length
+          || !r.spans.every(sp => Array.isArray(sp) && sp.length === 2 && int(sp[0]) && int(sp[1]) && sp[1] > 0)) return reject(`region ${i} of ${head.regions.length} is not a region record`);
+        if (at + r.length > u8.length) return reject(`region ${i} of ${head.regions.length} runs past the blob`);
+        const rec = { spans: r.spans, sum: r.sum, writeMask: r.writeMask, length: r.length, bytes: u8.slice(at, at + r.length), order: order.length }; at += r.length; order.push(rec);
+        for (const [start] of r.spans) index.set(start - this.baseN, rec);
+      }
+      this.persisted = index; this.persistedOrder = order; return order.length;
+    } catch (error) { return reject(`it could not be read (${error.message})`); }
   }
   /** The blob of every live region (compiled now or loaded): [u32 JSON length][JSON { key, regions: [{ spans, sum, writeMask, length }] }][the function bodies]. */
   exportCache() {
@@ -1221,8 +1239,14 @@ export class Arm64Tier {
       const r = this.persistedOrder[i]; if (!r) continue; take(r);
       if (this.spanSum(r.spans) === r.sum && !r.spans.some(([start]) => this.entries.has(start - this.baseN))) group.push(r); else this.counters.cacheMisses = (this.counters.cacheMisses ?? 0) + 1;
     }
-    const units = group.map(r => { const region = { alive: true, starts: [], pages: new Set(), fn: null, writeMask: 0 }; this.prepare(region, r.writeMask, r.spans); this.register(region); return { region, body: r.bytes }; });
-    this.activate(units);
+    let units = [];
+    try { units = group.map(r => { const region = { alive: true, starts: [], pages: new Set(), fn: null, writeMask: 0 }; this.prepare(region, r.writeMask, r.spans); this.register(region); return { region, body: r.bytes }; }); this.activate(units); }
+    catch (error) {   // a stored body this engine cannot compile: the rest of the cache goes too, and these regions are translated again when hot
+      for (const u of units) this.kill?.(u.region);
+      for (const u of units) for (const pc of u.region.starts) this.entries.delete(pc - this.baseN);
+      this.persisted = undefined; this.persistedOrder = []; this.cacheRejected = `a stored region could not be used (${error.message})`; this.counters.cacheRejected = (this.counters.cacheRejected ?? 0) + 1;
+      return undefined;
+    }
     const c = this.counters; c.cacheHits = (c.cacheHits ?? 0) + group.length; c.cacheMs = (c.cacheMs ?? 0) + performance.now() - started;
     return this.entries.get(key);
   }

@@ -1,29 +1,29 @@
 // The iOS Browser Lab page: wires the controls, the device view, the dock panels, input of an .ipa / .app / folder, and the engines (engine-api.mjs).
 // Structure and behaviour follow the Android lab's src/app.js; everything runs in this browser and the page makes no request beyond its own origin.
-import { initCollapsibleSections } from './lib/panel-sections.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import { initHelpTips } from './lib/help-tips.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import { initControlPanelUI } from './lib/control-panel-ui.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import { createToolDock } from './lib/tool-dock.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import { createDeviceZoom } from './lib/device-zoom.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import { createModalHost } from './lib/lab-modal.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import { DEVICES, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import { createDeviceView } from './device-view.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import { createEngines, EngineUnavailable, PROTOCOL } from './engine-api.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import { parseRedirects } from './engines/binary/net-transport.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import { createAnalysisClient } from './analysis-client.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import { diagnosticsSummary, isDataStop, shortUrls, withoutIdentity } from './diagnostics-summary.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import * as installedApps from './installed-apps.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import { createHomeScreen } from './home-screen.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import { createNetRulesPanel } from './net-rules-panel.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import { createWebViews } from './web-views.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import { createShareRequests } from './share-requests.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import { createServicesUI } from './services-ui.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { initCollapsibleSections } from './lib/panel-sections.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { initHelpTips } from './lib/help-tips.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { initControlPanelUI } from './lib/control-panel-ui.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { createToolDock } from './lib/tool-dock.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { createDeviceZoom } from './lib/device-zoom.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { createModalHost } from './lib/lab-modal.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { DEVICES, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { createDeviceView } from './device-view.mjs?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { createEngines, EngineUnavailable, PROTOCOL } from './engine-api.mjs?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { parseRedirects } from './engines/binary/net-transport.mjs?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { createAnalysisClient } from './analysis-client.mjs?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { diagnosticsSummary, isDataStop, shortUrls, withoutIdentity } from './diagnostics-summary.mjs?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import * as installedApps from './installed-apps.mjs?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { createHomeScreen } from './home-screen.mjs?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { createNetRulesPanel } from './net-rules-panel.mjs?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { createWebViews } from './web-views.mjs?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { createShareRequests } from './share-requests.mjs?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { createServicesUI } from './services-ui.mjs?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = 'iosweb-lab', PERMS_KEY = 'iosweb-permissions';
@@ -284,6 +284,7 @@ function setHomeText() {
 }
 function updateRunButton() {
   const dev = state.settings.engine === 'source-dev';
+  $('device-memory').disabled = !state.running;
   void dev; $('home-button').setAttribute('aria-disabled', String(!state.running && !state.engine && $('ios-stop').hidden));
   $('preview-name').textContent = state.info ? (state.info.displayName ?? state.info.bundleDir) : 'App preview';
 }
@@ -392,12 +393,13 @@ function showLaunchScreen({ early = false, input = null, fromInstalled = null } 
   const st = state.launchStyle; box.style.setProperty('--launch-bg', st?.bg ?? ''); box.style.setProperty('--launch-fg', st?.fg ?? ''); if (!st) { box.style.removeProperty('--launch-bg'); box.style.removeProperty('--launch-fg'); }
   box.classList.toggle('dark', !st && state.settings.dark);
   $('boot-caption').textContent = early ? 'Reading the app…' : 'Starting…'; $('boot-download').hidden = true; box.hidden = false;
-  if (early && input) { const total = Array.isArray(input) ? input.reduce((a, f) => a + (f.file?.size ?? 0), 0) : input.size; showOpenProgress({ phase: 'start', bytes: 0, total }); }
+  if (early && input) { const total = Array.isArray(input) ? 0 : input.size; showOpenProgress({ phase: 'start', bytes: 0, total }); }
 }
 /** Home: leaves the app (its run is stopped, its container is kept) and shows the home screen. */
 async function goHome() {
   if (state.busy && !state.running) return;
-  const was = state.running; await stopEngine(); clearStop(); $('boot-overlay').hidden = true; view.showApp(false);
+  const was = state.running; if (was) { await Promise.race([state.engine?.lifecycle?.('background', 250).catch(() => {}), new Promise((r) => setTimeout(r, 600))]); }   // bounded: a Worker that does not answer must not hold Home   // the app leaves the foreground before it is closed, as on a device
+  await stopEngine(); clearStop(); $('boot-overlay').hidden = true; view.showApp(false);
   setStatus(was ? `Home · ${$('status-text').textContent} (its data is kept)` : 'Home'); if (was) trace.append('Home: the app was closed');
 }
 /** Open again: the same app, from zero (a new run with the current settings). */
@@ -573,6 +575,14 @@ $('stop-copy').addEventListener('click', async (event) => {
 });
 $('stop-diagnostics').addEventListener('click', () => openDiagnostics());
 $('stop-reload').addEventListener('click', () => location.reload());
+$('device-memory').addEventListener('click', async () => { if (!state.running) return; const r = await state.engine?.memoryWarning?.().catch(() => null); $('status-text').textContent = r?.delivered ? 'Memory warning sent to the app' : 'Memory warning: the app does not take device events yet (see the trace)'; });
+// the tab's visibility is the app's foreground/background (a tab behind another, a minimised window): sent once per change, only while an app runs
+let hiddenSent = false;
+document.addEventListener('visibilitychange', () => {
+  if (!state.running || !state.engine?.lifecycle) return;
+  if (document.visibilityState === 'hidden') { hiddenSent = true; state.engine.lifecycle('background').catch(() => {}); }
+  else if (hiddenSent) { hiddenSent = false; state.engine.lifecycle('foreground').catch(() => {}); }
+});
 $('stop-copy-anon').addEventListener('click', async (event) => { const button = event.currentTarget; renderDiagSummary(); try { await navigator.clipboard.writeText(withoutIdentity(state.diagText ?? '', state.info)); button.textContent = 'Copied without the identity'; } catch { openDiagnostics(); button.textContent = 'Use Copy without the app\'s identity in Controls'; } setTimeout(() => { button.textContent = 'Copy without the app\'s identity'; }, 2500); });
 function showStop(title, detail) { $('ios-home-text').textContent = title; $('ios-stop').textContent = detail; $('ios-stop').hidden = false; $('ios-stop-actions').hidden = false; $('stop-reopen').hidden = !state.info?.canRun; view.showApp(false); homeScreen.sync(); $('ios-home-text').hidden = false; }
 function clearStop() { $('stop-reload').hidden = true; $('stop-copy-anon').hidden = true; $('stop-copy').hidden = true; $('stop-diagnostics').hidden = true; delete $('ios-stop').dataset.failure; $('ios-stop').hidden = true; $('ios-stop').textContent = ''; $('ios-stop-actions').hidden = true; setHomeText(); homeScreen.sync(); }

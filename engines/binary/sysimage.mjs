@@ -11,8 +11,8 @@
 // dlopen of a path chosen at run time, a symbol sidecar when an address is named) uses a synchronous XMLHttpRequest, which a Worker may use, decoded and checked
 // in-line (sync-codec.mjs); that is recorded in stats.syncFetches, written to the Cache API, and the on-demand files a run read are fetched from the cache
 // before the next run starts (a warm run asks the network for nothing).
-import { selectArm64 } from './runtime/macho/macho.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import { gunzip, sha256Hex } from './sync-codec.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { selectArm64 } from './runtime/macho/macho.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { gunzip, sha256Hex } from './sync-codec.mjs?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
 
 const CACHE_NAME = 'ios-lab-system-image-v1';
 const LC_LOAD_DYLIB = 0xc, LC_ID_DYLIB = 0xd, LC_RPATH = 0x8000001c, DEP_KINDS = { 0xc: 'load', 0x80000018: 'weak', 0x8000001f: 'reexport', 0x80000023: 'upward', 0x20: 'lazy' };

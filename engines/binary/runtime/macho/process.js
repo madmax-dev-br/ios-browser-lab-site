@@ -3,10 +3,10 @@
 // Layout: the window starts 1 MiB below 0x100000000 (so everything below 4 GiB, __PAGEZERO, faults as on a device), images and regions are placed upward from
 // 0x100000000 (the main executable lands at its preferred address), the per-thread TSD block (what TPIDRRO_EL0 points at) sits above each thread's stack.
 // No process.* (Node) here: the module runs in a browser Worker too.
-import { APKError } from '../engine/apk-error.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import { Arm64Cpu, HOST_BASE, BLOCKED } from '../engine/cpu.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import { Arm64Memory } from '../engine/memory.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import { NativeThreads } from '../engine/threads.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { APKError } from '../engine/apk-error.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { Arm64Cpu, HOST_BASE, BLOCKED } from '../engine/cpu.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { Arm64Memory } from '../engine/memory.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { NativeThreads } from '../engine/threads.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
 
 export const WINDOW_BASE = 0x100000000 - 0x100000;
 export const IMAGE_BASE = 0x100000000;
@@ -47,7 +47,7 @@ export class MachProcess {
     this.tolerant = false; this.missingHits = []; this.tolerantStubs = new Map(); this.tolerantDropped = 0; this.tolerantClasses = new Map();   // tolerantClasses: missing classes bound nil at load (tolerant mode)
     this.regions = []; this.nextMap = IMAGE_BASE + 0x10000000;   // regions from 256 MiB above the executable's preferred address
     this.hostLibrary = { __wallMs: wallMs };
-    this.pid = 501; this.activeCpu = this.cpu;
+    this.pid = 501; this.activeCpu = this.cpu; this.heapHistoryOn = typeof process !== 'undefined' && globalThis.process?.env?.LAB_HEAP_HISTORY === '1';
     this.tolerated = [];   // tolerant stubs that ran: listed in the report (libsystem/tolerant.js)
     this.refused = [];   // calls refused by name at the call (libsystem/tolerant.js): listed in the report
     // the main thread: 8 MiB stack, its TSD block above
@@ -61,6 +61,10 @@ export class MachProcess {
   get errnoAddress() { return this.threads?.current.errno ?? this.errnoAddressMain; }
   /** A thread's TSD block at `tp` (engine/threads.js calls it for every new thread): zeroed; slot 0 (pthread_self) is written once the pthread_t exists. */
   initThreadTls(tp) { this.memory.fill(tp - 0x100, 0, 0x100 + TSD_BYTES); }
+  /** A thread's own name as the kernel gives it (mach_thread_self), also in its TSD slot __TSD_MACH_THREAD_SELF (3, tp + 0x18): libplatform's inline
+   *  os_unfair_lock (libobjc's runtimeLock, ...) compare-and-swaps the lock word from 0 to this value, so it must be non-zero and the thread's own. */
+  threadSelfPort(tid) { return 0x1000 + tid; }
+  setThreadSelf(tp, tid) { this.memory.write64(tp + 0x18, BigInt(this.threadSelfPort(tid))); }
   // ---- address space
   mapRegion(size, align = PAGE, name = '', prot = 3) {
     const at = Math.ceil(this.nextMap / align) * align, end = at + Math.ceil(size / PAGE) * PAGE;
@@ -78,6 +82,25 @@ export class MachProcess {
   regionAt(address) { return this.regions.find(r => address >= r.start && address < r.end) ?? null; }
   // ---- heap: 16-byte size classes carved from 1 MiB arenas, large blocks in their own regions; 16-byte alignment as Darwin's malloc. Each block has a 16-byte
   // header below it in guest memory (its size and an allocated/free mark), so malloc, free and malloc_size touch no JavaScript map.
+  // LAB_HEAP_HISTORY=1 (a debug setting, off by default): the last 8 malloc/free events of every address (thread, instruction count, caller, two frames),
+  // printed with a bad free; without it a bad free still names every guest thread's backtrace
+  heapEvent(op, ptr, size) {
+    if (!this.heapHistoryOn) return; const cpu = this.activeCpu, t = this.threads?.current, h = (this.heapHistory ??= new Map());
+    const e = { op, size, thread: t ? (t.main ? 'main' : `thread ${t.tid}`) : 'main', steps: cpu.steps, caller: this.describe(Number(cpu.x[30]) - 4), frames: this.frames(cpu, 2) };
+    const list = h.get(ptr) ?? h.set(ptr, []).get(ptr); list.push(e); if (list.length > 8) list.shift();
+  }
+  /** pc, lr and up to `limit` frames of the frame-pointer chain of a guest CPU, named. */
+  frames(cpu, limit = 12) {
+    const out = [], mem = this.memory; let fp = Number(cpu.x[29]);
+    for (let i = 0; i < limit && fp > 0x1000; i++) { let next, lr; try { next = mem.readPtr(fp); lr = mem.readPtr(fp + 8); } catch { break; } if (!lr) break; out.push(this.describe(lr - 4)); if (next <= fp) break; fp = next; }
+    return out;
+  }
+  allThreadsBacktrace() {
+    const lines = [];
+    for (const t of this.threads?.threads.values() ?? []) { if (t.state === 'done') continue; const cpu = t.cpu, name = t.main ? 'main thread' : `thread ${t.tid}`, cur = t === this.threads.current ? ' (the caller)' : '';
+      lines.push(`  ${name}${cur} [${t.state}]: pc ${this.describe(cpu.pc)}; lr ${this.describe(Number(cpu.x[30]) - 4)}${this.frames(cpu).map(f => `\n      ${f}`).join('')}`); }
+    return lines.join('\n');
+  }
   malloc(size, align = 16) {
     size = Math.max(16, Math.ceil(Number(size) / 16) * 16); const heap = this.heap ??= { classes: [], large: new Map(), arena: 0, arenaEnd: 0, live: 0, peak: 0 }, mem = this.memory;
     let block;
@@ -91,12 +114,14 @@ export class MachProcess {
     }
     mem.writeU32(block - 16, size % 4294967296); mem.writeU32(block - 12, Math.floor(size / 4294967296)); mem.writeU32(block - 8, HEAP_USED);
     heap.live += size; heap.blocks = (heap.blocks ?? 0) + 1; if (heap.live > heap.peak) heap.peak = heap.live;
+    if (this.heapHistoryOn) this.heapEvent('malloc', block, size);
     return block;
   }
   free(ptr) {
     ptr = Number(ptr); if (!ptr) return; const heap = this.heap, mem = this.memory;
-    if (!heap || !mem.contains(ptr - 16, 16) || mem.readU32(ptr - 8) !== HEAP_USED) throw new APKError(`free() of 0x${ptr.toString(16)}, which malloc did not return (or freed twice), called from ${this.describe(Number(this.activeCpu.x[30]) - 4)}`, { kind: 'macho-heap' });
+    if (!heap || !mem.contains(ptr - 16, 16) || mem.readU32(ptr - 8) !== HEAP_USED) { const hist = this.heapHistory?.get(ptr); throw new APKError(`free() of 0x${ptr.toString(16)}, which malloc did not return (or freed twice), called from ${this.describe(Number(this.activeCpu.x[30]) - 4)}\nguest threads at the bad free:\n${this.allThreadsBacktrace()}\n${hist ? `the history of 0x${ptr.toString(16)} (LAB_HEAP_HISTORY):\n${hist.map(e => `  ${e.op}${e.size ? ` (${e.size} bytes)` : ''} by ${e.thread} at instruction ${e.steps}, from ${e.caller}${e.frames.map(f => ` < ${f}`).join('')}`).join('\n')}` : this.heapHistoryOn ? `no malloc or free of 0x${ptr.toString(16)} was recorded` : 'run with LAB_HEAP_HISTORY=1 to record the history of every address'}`, { kind: 'macho-heap' }) }
     const size = mem.readU32(ptr - 16) + mem.readU32(ptr - 12) * 4294967296; mem.writeU32(ptr - 8, HEAP_FREE); heap.live -= size; heap.blocks--;
+    if (this.heapHistoryOn) this.heapEvent('free', ptr, size);
     if (size < HEAP_LARGE) (heap.classes[size >> 4] ??= []).push(ptr); else (heap.large.get(size) ?? heap.large.set(size, []).get(size)).push(ptr);
   }
   usableSize(ptr) { ptr = Number(ptr); const mem = this.memory; if (!this.heap || !mem.contains(ptr - 16, 16) || mem.readU32(ptr - 8) !== HEAP_USED) return 0; return mem.readU32(ptr - 16) + mem.readU32(ptr - 12) * 4294967296; }

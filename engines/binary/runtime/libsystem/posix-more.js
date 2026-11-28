@@ -1,9 +1,10 @@
 // More of libSystem, each one exact for the arguments it accepts (tests/src/posix-more.c against macOS; NEEDED-FROM-LIBSYSTEM.md lists what is still missing):
 // fcntl (descriptor flags, status flags, duplication, POSIX record locks in a process that is alone, Darwin's sync and path commands), getline / getdelim,
 // strncasecmp_l / strcasecmp_l, readdir_r, remquo / remquof, statvfs / fstatvfs, uname, dispatch_apply and MB_CUR_MAX.
-import { APKError } from '../engine/apk-error.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import { varargs } from './format.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import { n, s32, u32, setErrno, E } from './libc.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { APKError } from '../engine/apk-error.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { varargs } from './format.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { refuse } from './tolerant.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { n, s32, u32, setErrno, E } from './libc.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
 
 const F = { DUPFD: 0, GETFD: 1, SETFD: 2, GETFL: 3, SETFL: 4, GETOWN: 5, SETOWN: 6, GETLK: 7, SETLK: 8, SETLKW: 9, FLUSH_DATA: 40, CHKCLEAN: 41, PREALLOCATE: 42, SETSIZE: 43,
   RDADVISE: 44, RDAHEAD: 45, NOCACHE: 48, GETPATH: 50, FULLFSYNC: 51, DUPFD_CLOEXEC: 67, BARRIERFSYNC: 85 };
@@ -12,6 +13,41 @@ const O_NONBLOCK = 0x4, O_APPEND = 0x8, O_ACCMODE = 3, F_UNLCK = 2, FD_CLOEXEC =
 export function addPosixMore(lib, data, ctx) {
   const cloexec = new Map();   // descriptor -> the open file it was marked close-on-exec for
   // ---- fcntl(fd, cmd, ...): the third argument is variadic, so it is in the first stack slot (Apple arm64)
+  // dup / dup2: a new number for the same open file description (offset and status flags shared, FD_CLOEXEC not); dup takes the lowest free number, dup2 closes
+  // an open target first (through the process's close, so a pipe or socket end is closed as close() would), bad numbers EBADF (below 0 or at RLIMIT_NOFILE)
+  const OPEN_MAX = 256;   // RLIMIT_NOFILE's soft limit (libsystem/mach.js getrlimit)
+  lib.dup = (p, c) => { const d = ctx.fds.get(s32(c, 0)); if (!d) return setErrno(p, E.BADF); let to = 0; while (ctx.fds.has(to)) to++; if (to >= OPEN_MAX) return setErrno(p, E.MFILE); ctx.fds.set(to, d); d.shared = (d.shared ?? 1) + 1; cloexec.delete(to); return to; };
+  lib.dup2 = (p, c) => {
+    const fd = s32(c, 0), to = s32(c, 1), d = ctx.fds.get(fd); if (!d || to < 0 || to >= OPEN_MAX) return setErrno(p, E.BADF); if (to === fd) return to;
+    if (ctx.fds.has(to)) lib.close(p, { x: [BigInt(to)] });
+    ctx.fds.set(to, d); d.shared = (d.shared ?? 1) + 1; cloexec.delete(to); return to;
+  };
+  // flock: one process holds every lock it asks for (no other process exists), as fcntl's locks here; an unknown operation EINVAL
+  lib.flock = (p, c) => { if (!ctx.fds.has(s32(c, 0))) return setErrno(p, E.BADF); const op = s32(c, 1) & ~4; return op === 1 || op === 2 || op === 8 ? 0 : setErrno(p, E.INVAL); };   // LOCK_SH 1, LOCK_EX 2, LOCK_UN 8, LOCK_NB 4
+  // pathconf / fpathconf: APFS's answers for a file or directory, a pipe's for a pipe or socket (only _PC_PIPE_BUF); other names EINVAL (measured on macOS 27.2, APFS)
+  const PC_FILE = { 1: 32767, 4: 255, 5: 1024, 6: 512, 7: 200112, 8: 200112, 10: 255, 11: 0, 12: 1, 13: 1, 14: 0, 15: 1, 16: 1, 17: 1, 18: 56, 19: 0, 20: 4096, 21: 65536, 22: 4096, 23: 4096, 24: 255, 25: 0, 26: 56, 27: 4096 };
+  const pc = (p, table, name) => (Object.hasOwn(table, name) ? BigInt(table[name]) : (setErrno(p, E.INVAL), -1n));
+  lib.pathconf = (p, c) => { const path = p.readString(n(c, 0)); if (!(ctx.fsExists?.(path) ?? true)) return setErrno(p, E.NOENT); return pc(p, PC_FILE, s32(c, 1)); };
+  lib.fpathconf = (p, c) => { const d = ctx.fds.get(s32(c, 0)); if (!d) return setErrno(p, E.BADF); return pc(p, d.kind === 'file' || d.kind === 'dir' ? PC_FILE : { 6: 512 }, s32(c, 1)); };
+  // msync: the lab's mappings are the memory itself; an unaligned address is EINVAL (16 KiB pages)
+  lib.msync = (p, c) => (n(c, 0) % 16384 ? setErrno(p, E.INVAL) : 0);
+  // times: the process clock in clock ticks (CLK_TCK 100), the guest's run time as user time
+  lib.times = (p, c) => { const at = n(c, 0), ticks = BigInt(Math.floor(p.readClock() * 100)); if (at) { p.memory.fill(at, 0, 32); p.memory.write64(at, ticks); } return ticks; };
+  // terminals: the runner's streams are pipes and files, never terminals: a valid descriptor is ENOTTY, as isatty answers (libsystem/stdio.js)
+  for (const name of ['tcgetattr', 'tcsetattr', 'tcgetpgrp', 'tcsetpgrp', 'tcflush', 'tcdrain', 'tcsendbreak'])
+    lib[name] = (p, c) => setErrno(p, ctx.fds.has(s32(c, 0)) ? E.NOTTY : E.BADF);
+  // the scheduler's answer for a thread: SCHED_OTHER at priority 31 (measured on macOS); the lab's threads have no other policy
+  lib.pthread_getschedparam = (p, c) => { if (n(c, 1)) p.memory.writeU32(n(c, 1), 1); if (n(c, 2)) { p.memory.fill(n(c, 2), 0, 8); p.memory.writeU32(n(c, 2), 31); } return 0; };
+  // the instruction and data caches: the engine decodes and translates code again when its memory is written (engine/decode-cache.js), so there is nothing to flush
+  lib.sys_icache_invalidate = lib.sys_dcache_flush = () => {};
+  // processes (libsystem/tolerant.js 'process control'): refused by name in both modes; what a process may do to itself is answered as Darwin does
+  const refuseProc = name => (p, c) => { refuse(p, 'process control', name); throw new APKError(`${name}: an iOS app's sandbox does not allow starting, signalling or debugging other processes or changing credentials; the lab stops here by name (the device's errno is not yet measured)`, { kind: 'process-control', symbol: `_${name}` }); };
+  for (const name of ['fork', 'vfork', 'execve', 'execv', 'execvp', 'execvP', 'execl', 'execle', 'execlp', 'posix_spawn', 'posix_spawnp', 'system', 'popen', 'pclose', 'wait', 'waitpid', 'wait3', 'wait4', 'waitid',
+    'setuid', 'setgid', 'seteuid', 'setegid', 'setreuid', 'setregid', 'setgroups', 'initgroups', 'setsid', 'setpgid', 'setpgrp']) lib[name] ??= refuseProc(name);
+  // ptrace: PT_DENY_ATTACH (31) is what a process that no debugger is attached to may ask for itself, and succeeds (0), as on macOS; any other request is refused
+  lib.ptrace = (p, c) => (s32(c, 0) === 31 ? 0 : refuseProc('ptrace')(p, c));
+  // kill: to the process itself (its pid or its group 0) a signal is raise(); signal 0 is the existence check; another process is refused
+  lib.kill = (p, c) => { const pid = s32(c, 0), sig = s32(c, 1); if (pid !== p.pid && pid !== 0) return refuseProc('kill')(p, c); if (sig < 0 || sig > 31) return setErrno(p, E.INVAL); return sig === 0 ? 0 : lib.raise(p, { x: [BigInt(sig), ...c.x.slice(1)] }); };
   lib.fcntl = (p, c) => {
     const fd = s32(c, 0), cmd = s32(c, 1), d = ctx.fds.get(fd), arg = () => varargs(c).int();
     if (!d) return setErrno(p, E.BADF);

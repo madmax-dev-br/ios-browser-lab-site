@@ -5,10 +5,10 @@
 // Symbolic links (symlink, readlink, lstat) and hard links (link: two names of one node) live in the writable part; every path-taking call resolves the links
 // of its path as namei does (the last component too, except for the calls that act on a link itself: lstat, readlink, unlink, rename, remove, lchown).
 // The read-only part (the bundle, the system image) has no links of its own: the embedder mounts it with links already followed.
-import { APKError } from '../engine/apk-error.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import { n, s32, u32, setErrno, E } from './libc.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import { tolerate } from './tolerant.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import { systemVersionPlist, SYSTEM_VERSION_PLIST } from './device.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { APKError } from '../engine/apk-error.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { n, s32, u32, setErrno, E } from './libc.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { tolerate } from './tolerant.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { systemVersionPlist, SYSTEM_VERSION_PLIST } from './device.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
 
 const O = { ACCMODE: 3, APPEND: 8, CREAT: 0x200, TRUNC: 0x400, EXCL: 0x800, DIRECTORY: 0x100000 };
 const ENOTEMPTY = 66, EPERM = 1, ELOOP = 62, EXDEV = 18;
@@ -111,7 +111,7 @@ export function addContainer(lib, data, ctx) {
   // a file of the bundle or the system image is executable when it is a Mach-O (0755, as installed on a device), else 0644
   // a file the system image lists but whose bytes cannot be read (an on-demand file of the served image, such as an ICU locale item, that failed to
   // download) stops the run by name: answering ENOENT would make ICU fall back to other data and give different results
-  const vfsBytes = path => { const b = ctx.vfs(path); if (!b && ctx.vfs.exists?.(path)) throw new APKError(`the system image lists ${path} but its bytes could not be read (an on-demand file of the image that was not delivered)`, { kind: 'libsystem-vfs-missing', path }); return b; };
+  const vfsBytes = path => { const b = ctx.vfs(path); if (!b && ctx.vfs.exists?.(path)) throw new APKError(/^\/(private\/)?var\/containers\//.test(path) || (ctx.home && path.startsWith(ctx.home)) ? `the file ${path} exists but its bytes could not be read (an app file the embedder did not deliver)` : `the file ${path} exists but its bytes could not be read (a file of the system image that was not delivered on demand)`, { kind: 'libsystem-vfs-missing', path }); return b; };
   const vfsMode = b => { const m = b.length >= 4 ? (b[0] | b[1] << 8 | b[2] << 16 | b[3] << 24) >>> 0 : 0; return m === 0xfeedfacf || m === 0xbebafeca || m === 0xcafebabe ? 0o100755 : 0o100644; };
   const links = node => { let k = 0; for (const v of nodes.values()) if (v === node) k++; return k; };
   // inode numbers: one per file of the device, stable for the run. A node of the data container has its own (hard links share the node, so the number; a file
@@ -156,6 +156,10 @@ export function addContainer(lib, data, ctx) {
   lib.chown = (p, c) => exists(abs(p.readString(n(c, 0)))) ? chownOk(p, u32(c, 1), u32(c, 2)) : setErrno(p, E.NOENT);
   lib.lchown = (p, c) => { const path = noFollow(p.readString(n(c, 0))); return nodes.has(path) || exists(path) ? chownOk(p, u32(c, 1), u32(c, 2)) : setErrno(p, E.NOENT); };
   lib.fchown = (p, c) => ctx.fds.has(s32(c, 0)) ? chownOk(p, u32(c, 1), u32(c, 2)) : setErrno(p, E.BADF);
+  // utime(path, struct utimbuf { actime, modtime }); futimens(fd, timespec[2]): times[1] is the modification time, UTIME_NOW (-1) the clock, UTIME_OMIT (-2) leaves it
+  lib.utime = (p, c) => { const node = nodes.get(abs(p.readString(n(c, 0)))); if (!node) return setErrno(p, E.NOENT); node.mtime = n(c, 1) ? Number(p.memory.read64(n(c, 1) + 8)) : now(); return 0; };
+  lib.futimens = (p, c) => { const d = ctx.fds.get(s32(c, 0)); if (!d) return setErrno(p, E.BADF); if (!d.node) return 0; const t = n(c, 1);
+    if (!t) { d.node.mtime = now(); return 0; } const nsec = Number(BigInt.asIntN(64, p.memory.read64(t + 24))); if (nsec === -2) return 0; d.node.mtime = nsec === -1 ? now() : Number(p.memory.read64(t + 16)); return 0; };
   lib.utimes = (p, c) => { const node = nodes.get(abs(p.readString(n(c, 0)))); if (!node) return setErrno(p, E.NOENT); node.mtime = n(c, 1) ? Number(p.memory.read64(n(c, 1) + 16)) : now(); return 0; };   // times[1] is the modification time
   lib.lutimes = (p, c) => { const node = nodes.get(noFollow(p.readString(n(c, 0)))); if (!node) return setErrno(p, E.NOENT); node.mtime = n(c, 1) ? Number(p.memory.read64(n(c, 1) + 16)) : now(); return 0; };
   lib.futimes = (p, c) => { const d = ctx.fds.get(s32(c, 0)); if (!d) return setErrno(p, E.BADF); if (d.node) d.node.mtime = n(c, 1) ? Number(p.memory.read64(n(c, 1) + 16)) : now(); return 0; };

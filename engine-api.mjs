@@ -127,6 +127,8 @@ export class WorkerEngine extends Emitter {
   setPermission(message) { this.post('setPermission', message); }   // an edit of a stored choice while the app runs: { service, value | null }
   notificationResponse(message) { this.post('notificationResponse', message); }   // the person's response to a presented notification: { id, action, text }
   shareAnswer(message) { this.post('shareAnswer', message); }   // the user's answer to a share request (page/share-requests.mjs): { id, completed }
+  lifecycle(phase, settleMs = 0) { return this.call('lifecycle', { phase, settleMs }); }   // Home / foreground (page/app.mjs)
+  memoryWarning() { return this.call('memoryWarning'); }
   webReport(message) { this.post('webReport', message); }   // a web view's navigation (page/web-views.mjs): { id, code: 'start'|'commit'|'finish'|'fail'|'title', url, title, error }
   key(kind, key, code, modifiers, text) { this.post('key', { kind, key, code, modifiers, text }); }
   /**

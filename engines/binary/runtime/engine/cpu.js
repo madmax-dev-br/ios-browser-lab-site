@@ -6,10 +6,10 @@
 // entry (a libc or JNI function the lab provides, src/arm64/libc.js, src/arm64/jni.js; code reaches it through the 16-byte stub src/arm64/process.js gives each one): branching there calls the JavaScript body with the AAPCS64 argument
 // registers and returns to X30. An encoding this interpreter does not implement stops the run with an Arm64Unsupported error naming the encoding: nothing is
 // emulated by approximation.
-import { APKError } from './apk-error.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import { executeNeon } from './neon.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import { fma, fmaf } from './fma.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import { DecodeCache, decodeTuning } from './decode-cache.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { APKError } from './apk-error.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { executeNeon } from './neon.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { fma, fmaf } from './fma.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { DecodeCache, decodeTuning } from './decode-cache.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
 
 export const M64 = (1n << 64n) - 1n, M32 = 0xffffffffn;
 // Top Byte Ignore (macho adaptation): Darwin arm64 user space runs with TCR_EL1.TBI0 set and, on the PAC hardware every iOS 17/18 device has, TBID0 (TBI for data
@@ -280,7 +280,10 @@ export class Arm64Cpu {
     if (op0 === 0b110 && field(word, 24, 2) === 0b00) {   // exception generation
       const opc = field(word, 21, 3), ll = word & 3;
       if (opc === 0 && ll === 1) { if (this.host(this, 'svc') === BLOCKED) { this.pc = at; this.svcBlocked = true; } return; }   // a waiting system call is retried
-      if (opc === 1 && ll === 0) throw new APKError(`ARM64 native code executed BRK #${field(word, 5, 16)} at 0x${at.toString(16)} (an abort or a trap in the library)`, { kind: 'arm64-brk' });
+      if (opc === 1 && ll === 0) {   // the trap's place by image and symbol; the frame registers as they were, for the fault report (macho/provenance.js)
+        const imm = field(word, 5, 16);
+        throw new APKError(`ARM64 native code executed BRK #${imm} at ${this.where(at)} (an abort or a trap in the library${imm === 1 ? '; BRK #1 is the trap compiled code emits for a Swift fatal error, a failed precondition or an arithmetic overflow, and for __builtin_trap' : ''})`, { kind: 'arm64-brk', pc: at, imm, fp: Number(this.x[29]), lr: Number(this.x[30]) });
+      }
       return this.unsupported(word, at, 'an exception-generation instruction');
     }
     if (op0 === 0b110 && field(word, 22, 4) === 0b0100) return this.system(word, at);

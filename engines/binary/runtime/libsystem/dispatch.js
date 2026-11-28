@@ -3,10 +3,10 @@
 // Timers (dispatch_after, timer sources) use the process clocks. What the lab does not run fails by name; vouchers do not exist (voucher_copy is NULL).
 // Swift jobs (dispatch_async_swift_job) run as libdispatch runs them: the job's metadata is a DispatchClassMetadata whose VTableInvoke (metadata + 48 with
 // ObjC interop: Kind, Opaque, OpaqueObjC[3], VTableType, VTableInvoke) is called with (job, NULL, 0).
-import { tolerate } from './tolerant.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import { APKError } from '../engine/apk-error.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import { BLOCKED } from '../engine/cpu.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import { n, s32, u32 } from './libc.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { tolerate } from './tolerant.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { APKError } from '../engine/apk-error.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { BLOCKED } from '../engine/cpu.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { n, s32, u32 } from './libc.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
 
 const NOW = 0n, FOREVER = 0xffffffffffffffffn, MONO = 1n << 63n, WALL = 1n << 62n;
 
@@ -180,10 +180,10 @@ export function addDispatch(lib, data, ctx) {
   const syncContinue = (p, c) => { const t = p.threads.current; finishItem(p, t); c.jumpTo = t.syncs.pop(); };
   lib.dispatch_sync_f = (p, c) => { const fn = n(c, 2), arg = n(c, 1); return sync(p, c, c.x[0], () => callFn(p, fn, arg)); };
   // ---- dispatch blocks (dispatch_block_create ...: DispatchWorkItem): a block object of the lab whose invoke runs the caller's block (unless it was
-  // cancelled first), then marks it done the first time, wakes dispatch_block_wait and submits the dispatch_block_notify blocks. It is a global block (Block_copy and
+  // cancelled first), then marks it done the first time, wakes dispatch_block_wait and submits the dispatch_block_notify blocks. It is a heap block whose refcount is latched (Block_copy and
   // Block_release keep it as it is): it lives as long as the process, as the lab's dispatch objects do (TOLERANT-ANSWERS.md, dispatch lifetimes).
   const dblocks = new Map();   // wrapper -> { inner, done, started, canceled, notify: [[queue, block]] }
-  const BLOCK_IS_GLOBAL = 1 << 28;
+  const BLOCK_IS_GLOBAL = 1 << 28, BLOCK_NEEDS_FREE = 1 << 24, BLOCK_REFCOUNT_MASK = 0xfffe;
   const dblockInvoke = (p, c) => {
     const b = dblocks.get(n(c, 0)); if (!b) throw new APKError(`dispatch block invoke of an unknown block 0x${n(c, 0).toString(16)} (known ${[...dblocks.keys()].map(k => k.toString(16)).join(' ')})`, { kind: 'libsystem-dispatch' });
     if (!b.canceled) p.call(p.memory.readPtr(b.inner + 16), [b.inner]);   // each invocation runs it (perform twice runs twice); wait and notify see the first
@@ -192,7 +192,7 @@ export function addDispatch(lib, data, ctx) {
   };
   const dblockCreate = (p, inner) => {
     const mem = p.memory, w = p.malloc(40), desc = p.malloc(16); mem.fill(w, 0, 40); mem.fill(desc, 0, 16); mem.write64(desc + 8, 40n);
-    mem.writePtr(w, p.dyld.lookupIn({ hle: p.dyld.hle.get('/usr/lib/libSystem.B.dylib') }, '__NSConcreteGlobalBlock')); mem.writeU32(w + 8, BLOCK_IS_GLOBAL);   // the class libSystem exports (libsystem_blocks' when the image has it)
+    mem.writePtr(w, p.dyld.lookupIn({ hle: p.dyld.hle.get('/usr/lib/libSystem.B.dylib') }, '__NSConcreteMallocBlock')); mem.writeU32(w + 8, BLOCK_NEEDS_FREE | BLOCK_REFCOUNT_MASK);   // a heap block (__NSMallocBlock__, as Apple's) whose refcount is latched at its maximum: libclosure's Block_copy returns it and Block_release never frees it
     mem.writePtr(w + 16, p.hostEntry('dispatch_block.invoke', dblockInvoke)); mem.writePtr(w + 24, desc); mem.writePtr(w + 32, inner);
     dblocks.set(w, { inner: blockCopy(p, inner), done: false, canceled: false, notify: [] }); return w;
   };

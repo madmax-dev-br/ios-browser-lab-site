@@ -3,8 +3,8 @@
 // character above 0xff is no digit, sign or space and ends the number), swprintf / vswprintf (Apple's: the wide format is converted to bytes, formatted by
 // printf, converted back; EILSEQ for a character the encoding lacks, EOVERFLOW when the result does not fit), the stream functions (fputwc, getwc, ungetwc),
 // wcstombs, and sscanf_l. Checked against macOS by tests/src/wide.c.
-import { n, s32, u32, setErrno } from './libc.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import { formatC, slots, varargs, latinToBytes, EncodingError } from './format.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { n, s32, u32, setErrno } from './libc.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { formatC, slots, varargs, latinToBytes, EncodingError } from './format.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
 
 const EILSEQ = 92, EOVERFLOW = 84, WEOF = 0xffffffffn;
 
@@ -28,11 +28,12 @@ export function addWide(lib, data, ctx) {
   }
   // ---- swprintf
   const wideFormat = (p, ws, size, fmtPtr, args) => {
-    const fw = wideAt(p.memory, fmtPtr); if (fw.some(w => w > 0xff)) return setErrno(p, EILSEQ);
-    const mem = p.memory, fmtBytes = Uint8Array.from(fw);
-    let text; try { text = formatC(fmtBytes, args, { readString: (ptr, max) => { const all = mem.cString(ptr); return max !== undefined && max < all.length ? all.subarray(0, max) : all; }, readWide: (ptr, max) => { const out = []; for (let a = ptr; out.length < (max ?? Infinity); a += 4) { const cp = mem.readU32(a); if (!cp) break; out.push(cp); } return out; }, storeCount: (at, count, sz) => mem.write(at, BigInt(count), sz) }); }
+    // Apple's: the wide format converted to the locale's bytes, formatted, and the result converted back (EILSEQ where either has no encoding)
+    const fw = wideAt(p.memory, fmtPtr), enc = fw.map(w => ctx.mbEncode(p, w)); if (enc.some(b => !b)) return setErrno(p, EILSEQ);
+    const mem = p.memory, fmtBytes = Uint8Array.from(enc.flat()), utf8 = ctx.ctypeUtf8(p);
+    let text; try { text = formatC(fmtBytes, args, { wide: utf8 ? 'utf8' : 'c', readString: (ptr, max) => { const all = mem.cString(ptr); return max !== undefined && max < all.length ? all.subarray(0, max) : all; }, readWide: (ptr, max) => { const out = []; for (let a = ptr; out.length < (max ?? Infinity); a += 4) { const cp = mem.readU32(a); if (!cp) break; out.push(cp); } return out; }, storeCount: (at, count, sz) => mem.write(at, BigInt(count), sz) }); }
     catch (error) { if (!(error instanceof EncodingError)) throw error; return setErrno(p, EILSEQ); }
-    const bytes = latinToBytes(text);
+    const bytes = ctx.mbDecodeAll(p, latinToBytes(text)); if (!bytes) return setErrno(p, EILSEQ);
     if (bytes.length >= size) { if (size > 0) mem.writeU32(ws, 0); return setErrno(p, EOVERFLOW); }   // the result and its NUL must fit
     bytes.forEach((b, i) => mem.writeU32(ws + 4 * i, b)); mem.writeU32(ws + 4 * bytes.length, 0); return bytes.length;
   };
@@ -43,17 +44,23 @@ export function addWide(lib, data, ctx) {
   // ---- streams: a wide character is its one byte
   const fileFlags = (p, f) => ctx.fileState?.(p, f);
   lib.fputwc = lib.putwc = lib.fputwc_l = lib.putwc_l = (p, c) => {
-    const w = u32(c, 0); if (w > 0xff) { setErrno(p, EILSEQ); const s = fileFlags(p, n(c, 1)); if (s) s.error = true; return WEOF; }
-    return lib.fputc(p, { x: [BigInt(w), c.x[1]] }) === -1 ? WEOF : w; };
+    const w = u32(c, 0), b = ctx.mbEncode(p, w); if (!b) { setErrno(p, EILSEQ); const s = fileFlags(p, n(c, 1)); if (s) s.error = true; return WEOF; }
+    for (const x of b) if (Number(BigInt.asIntN(64, BigInt(lib.fputc(p, { x: [BigInt(x), c.x[1]] })))) < 0) return WEOF;
+    return w; };
   lib.putwchar = (p, c) => lib.fputwc(p, { x: [c.x[0], BigInt(ctx.stdFiles(p)[1])] });
-  lib.fgetwc = lib.getwc = lib.fgetwc_l = lib.getwc_l = (p, c) => { const r = Number(BigInt.asIntN(64, BigInt(lib.fgetc(p, { x: [c.x[0]] })))); return r < 0 ? WEOF : r; };
+  // fgetwc: one character in the locale's encoding (UTF-8: its bytes read one at a time; a bad sequence is EILSEQ with the stream's error set)
+  lib.fgetwc = lib.getwc = lib.fgetwc_l = lib.getwc_l = (p, c) => {
+    const get = () => Number(BigInt.asIntN(64, BigInt(lib.fgetc(p, { x: [c.x[0]] })))), b0 = get(); if (b0 < 0) return WEOF;
+    if (!ctx.ctypeUtf8(p) || b0 < 0x80) return b0;
+    const k = b0 >= 0xc2 && b0 <= 0xdf ? 2 : b0 >= 0xe0 && b0 <= 0xef ? 3 : b0 >= 0xf0 && b0 <= 0xf4 ? 4 : 0, bytes = [b0];
+    for (let i = 1; i < k; i++) { const b = get(); if (b < 0) break; bytes.push(b); }
+    const w = k ? ctx.mbDecodeAll(p, bytes) : null; if (!w || w.length !== 1) { setErrno(p, EILSEQ); const s = fileFlags(p, n(c, 0)); if (s) s.error = true; return WEOF; }
+    return w[0];
+  };
   lib.getwchar = p => lib.fgetwc(p, { x: [BigInt(ctx.stdFiles(p)[0])] });
-  lib.ungetwc = lib.ungetwc_l = (p, c) => { const w = u32(c, 0); if (w === 0xffffffff || w > 0xff) return WEOF; const r = Number(BigInt.asIntN(64, BigInt(lib.ungetc(p, { x: [BigInt(w), c.x[1]] })))); return r < 0 ? WEOF : w; };
-  // ---- wcstombs (dst, src, n): the bytes written (or needed, with dst NULL), -1 with EILSEQ for a character the encoding lacks
-  lib.wcstombs = lib.wcstombs_l = (p, c) => {
-    const dst = n(c, 0), w = wideAt(p.memory, n(c, 1)), max = dst ? n(c, 2) : Infinity;
-    let k = 0; for (; k < w.length && k < max; k++) { if (w[k] > 0xff) return setErrno(p, EILSEQ); if (dst) p.memory.setByte(dst + k, w[k]); }
-    if (dst && k < max) p.memory.setByte(dst + k, 0); return k; };
+  lib.ungetwc = lib.ungetwc_l = (p, c) => { const w = u32(c, 0), b = w === 0xffffffff ? null : ctx.mbEncode(p, w); if (!b) return WEOF; for (const x of b.slice().reverse()) if (Number(BigInt.asIntN(64, BigInt(lib.ungetc(p, { x: [BigInt(x), c.x[1]] })))) < 0) return WEOF; return w; };
+  // wcstombs: libsystem/locale.js (both encodings)
+
   // ---- sscanf_l (str, locale, format, ...): the C locale's sscanf (the variadic arguments are on the stack, so only the registers shift)
   const dropArg = (fn, index) => (p, c) => { for (let i = index; i < 7; i++) c.x[i] = c.x[i + 1]; return lib[fn](p, c); };
   lib.sscanf_l = dropArg('sscanf', 1); lib.vsscanf_l = dropArg('vsscanf', 1); lib.fscanf_l = dropArg('fscanf', 1); lib.scanf_l = dropArg('scanf', 0);

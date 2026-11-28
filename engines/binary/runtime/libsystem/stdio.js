@@ -1,11 +1,11 @@
 // stdio and file descriptors of the lab's libSystem. Descriptors 0/1/2 are the runner's stdin (empty unless given), stdout and stderr; files of the virtual
 // device (the app bundle, the system image) open read-only; nothing reaches the host's file system. FILE is Darwin's 152-byte struct with _p/_r/_w kept at 0,
 // so the inline __sputc / __sgetc macros always call __swbuf / __srget, which are the lab's.
-import { tolerate } from './tolerant.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import { APKError } from '../engine/apk-error.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import { formatC, slots, varargs, latinToBytes, EncodingError } from './format.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import { scanC, stringInput, streamInput } from './scanf.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import { n, s32, u32, setErrno, E } from './libc.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { tolerate } from './tolerant.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { APKError } from '../engine/apk-error.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { formatC, slots, varargs, latinToBytes, EncodingError } from './format.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { scanC, stringInput, streamInput } from './scanf.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { n, s32, u32, setErrno, E } from './libc.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
 
 const O_ACCMODE = 3, O_CREAT = 0x200, O_TRUNC = 0x400, O_APPEND = 8;
 
@@ -13,7 +13,7 @@ export function addStdio(lib, data, ctx) {
   const fds = ctx.fds = new Map([[0, { kind: 'stdin', data: ctx.stdin ?? new Uint8Array(0), pos: 0 }], [1, { kind: 'out', write: b => ctx.write(1, b) }], [2, { kind: 'out', write: b => ctx.write(2, b) }]]);
   const files = ctx.files = new Map();   // FILE* -> { fd, eof, error, ungot }
   const nextFd = ctx.nextFd = () => { let fd = 3; while (fds.has(fd)) fd++; return fd; };
-  const fmtOpts = p => ({ readString: (ptr, max) => { const all = p.memory.cString(ptr); return max !== undefined && max < all.length ? all.subarray(0, max) : all; }, readWide: (ptr, max) => { const out = []; for (let a = ptr; out.length < (max ?? Infinity); a += 4) { const cp = p.memory.readU32(a); if (!cp) break; out.push(cp); } return out; }, storeCount: (at, count, size) => p.memory.write(at, BigInt(count), size) });
+  const fmtOpts = p => ({ readString: (ptr, max) => { const all = p.memory.cString(ptr); return max !== undefined && max < all.length ? all.subarray(0, max) : all; }, readWide: (ptr, max) => { const out = []; for (let a = ptr; out.length < (max ?? Infinity); a += 4) { const cp = p.memory.readU32(a); if (!cp) break; out.push(cp); } return out; }, storeCount: (at, count, size) => p.memory.write(at, BigInt(count), size) , wide: ctx.ctypeUtf8?.(p) ? 'utf8' : 'c' });
   // the formatted bytes, or null with errno EILSEQ when a wide character has no C-locale encoding (the printf functions then return -1)
   const format = (p, fmtPtr, args) => { try { return latinToBytes(formatC(p.memory.cString(fmtPtr), args, fmtOpts(p))); } catch (error) { if (!(error instanceof EncodingError)) throw error; setErrno(p, error.errno); return null; } };
   ctx.formatBytes = format;
@@ -80,9 +80,39 @@ export function addStdio(lib, data, ctx) {
   lib['fdopendir$INODE64'] = lib.fdopendir;
   lib.dirfd = (p, c) => { const d = dirs.get(n(c, 0)); if (!d) return setErrno(p, E.BADF); if (d.fd === undefined) { d.fd = nextFd(); fds.set(d.fd, { kind: 'dir', path: d.path, data: new Uint8Array(0), pos: 0 }); } return d.fd; };
   // ---- FILE streams
-  const modeFlags = mode => { const plus = mode.includes('+'); if (mode[0] === 'r') return plus ? 2 : 0; if (mode[0] === 'w') return (plus ? 2 : 1) | O_CREAT | O_TRUNC; if (mode[0] === 'a') return (plus ? 2 : 1) | O_CREAT | O_APPEND; return -1; };
+  // fopen modes: r w a, + for both directions, x (O_EXCL: fails with EEXIST when the file exists); "e" is accepted and does nothing, as macOS 27.2 measures (tests/src/libc-gaps.c)
+  const modeFlags = mode => { const plus = mode.includes('+'), x = mode.includes('x') ? 0x800 : 0; if (mode[0] === 'r') return plus ? 2 : 0; if (mode[0] === 'w') return (plus ? 2 : 1) | O_CREAT | O_TRUNC | x; if (mode[0] === 'a') return (plus ? 2 : 1) | O_CREAT | O_APPEND | x; return -1; };
   lib.fopen = (p, c) => { const flags = modeFlags(p.readString(n(c, 1))); if (flags < 0) { setErrno(p, E.INVAL); return 0; } const fd = openPath(p, p.readString(n(c, 0)), flags); return fd < 0 ? 0 : makeFile(p, fd); };
-  lib.fdopen = (p, c) => fds.has(s32(c, 0)) ? makeFile(p, s32(c, 0)) : (setErrno(p, E.BADF), 0);
+  lib['fopen$DARWIN_EXTSN'] = (p, c) => lib.fopen(p, c);
+  // fdopen: the mode must fit the descriptor's access (EINVAL otherwise, as macOS: a "w" stream over a read-only descriptor)
+  lib.fdopen = lib['fdopen$DARWIN_EXTSN'] = (p, c) => {
+    const fd = s32(c, 0), d = fds.get(fd); if (!d) return (setErrno(p, E.BADF), 0);
+    const want = modeFlags(p.readString(n(c, 1))); if (want < 0) return (setErrno(p, E.INVAL), 0);
+    const acc = d.accmode ?? (d.writable ? 2 : d.kind === 'out' ? 1 : 0), w = want & O_ACCMODE;
+    if ((w === 0 && acc === 1) || (w === 1 && acc === 0) || (w === 2 && acc !== 2)) return (setErrno(p, E.INVAL), 0);
+    return makeFile(p, fd);
+  };
+  // freopen(path, mode, stream): the stream (the same FILE*) on a new open of path, kept on its own descriptor number (as FreeBSD's and Darwin's: the new file
+  // is moved onto the old number), so freopen of stdout keeps writing to descriptor 1; a NULL path reopens the same file with the new mode; a failure closes
+  // the stream and answers NULL with errno
+  lib.freopen = lib['freopen$UNIX2003'] = (p, c) => {
+    const stream = n(c, 2), s = fileOf(p, stream), flags = modeFlags(p.readString(n(c, 1)));
+    if (flags < 0) { lib.fclose(p, { x: [BigInt(stream)] }); return (setErrno(p, E.INVAL), 0); }
+    const path = n(c, 0) ? p.readString(n(c, 0)) : fds.get(s.fd)?.path;
+    if (!path) { lib.fclose(p, { x: [BigInt(stream)] }); return (setErrno(p, E.BADF), 0); }
+    const old = s.fd, fd = openPath(p, path, flags);
+    if (fd < 0) { const err = p.memory.readU32(p.errnoAddress); lib.fclose(p, { x: [BigInt(stream)] }); p.memory.writeU32(p.errnoAddress, err); return 0; }
+    if (fd !== old) { fds.set(old, fds.get(fd)); fds.delete(fd); }
+    Object.assign(s, { fd: old, eof: false, error: false, ungot: [] }); p.memory.setInt16(stream + 18, old); return stream;
+  };
+  // tmpfile: a new file in the temporary directory, opened for update and already unlinked (it goes away with its last descriptor)
+  let tmpSeq = 0;
+  lib.tmpfile = p => {
+    const dir = (ctx.env?.TMPDIR ?? '/tmp/').replace(/\/?$/, '/');
+    for (;;) { const path = `${dir}tmpfile.${(++tmpSeq).toString(36)}`, fd = openPath(p, path, 2 | O_CREAT | O_TRUNC | 0x800);
+      if (fd >= 0) { const at = p.allocString(path); lib.unlink?.(p, { x: [BigInt(at)] }); p.free(at); return makeFile(p, fd); }
+      if (p.memory.readU32(p.errnoAddress) !== E.EXIST) return 0; }
+  };
   lib.fclose = (p, c) => { const s = fileOf(p, n(c, 0)); fds.delete(s.fd); files.delete(n(c, 0)); p.free(n(c, 0)); return 0; };
   lib.fileno = (p, c) => fileOf(p, n(c, 0)).fd;
   const fwrite = (p, f, bytes) => { const s = fileOf(p, f), r = fdWrite(p, s.fd, bytes); if (r < 0) { s.error = true; return -1; } return r; };

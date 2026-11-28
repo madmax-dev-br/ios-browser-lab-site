@@ -10,8 +10,8 @@
 //   openURL      (url) => boolean: the embedder opens (or refuses) a URL the app asked UIApplication to open; default: refused
 //   onEvent      (kind, detail) => void: every reported event (pasteboard writes, haptics, symbol placeholders, unsupported
 //                APIs, layout reports); they are also kept in ctx.uikitEvents
-import { fakeTextMetrics } from '../../../source-dev/host/text-metrics.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
-import { BLOCKED } from '../engine/cpu.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { fakeTextMetrics } from '../../../source-dev/host/text-metrics.mjs?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { BLOCKED } from '../engine/cpu.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
 
 const dec = new TextDecoder();
 
@@ -61,9 +61,16 @@ export function uikitHost(process, ctx, options = {}) {
     case 'frame': out8(c.x[0], [e.timeMs]); return 0;
     case 'pointer': out8(c.x[0], [{ down: 0, move: 1, up: 2, cancel: 3 }[e.phase] ?? e.phase, e.x, e.y, e.timeMs, e.id ?? 0]); return 1;   // id: the touch (0 first, 1.. further fingers)
     case 'wheel': out8(c.x[0], [e.x, e.y, e.dx, e.dy, e.timeMs]); return 2;
-    case 'environment':
+    case 'environment': {   // { scheme, scale, contentSizeCategory: 'XS'..'XXXL', 'AX1'..'AX5' (Dynamic Type) }
       if (e.scheme && options.surface && typeof options.surface === 'object') options.surface = { ...options.surface, scheme: e.scheme, scale: e.scale ?? options.surface.scale };
-      out8(c.x[0], [e.scheme === 'dark' ? 1 : 0, e.scale ?? 3, -1]); return 3;
+      const cats = ['XS', 'S', 'M', 'L', 'XL', 'XXL', 'XXXL', 'AX1', 'AX2', 'AX3', 'AX4', 'AX5'];
+      const cat = e.contentSizeCategory ? cats.indexOf(e.contentSizeCategory) : -1;
+      if (e.contentSizeCategory && cat < 0) throw new Error(`environment event: unknown contentSizeCategory ${e.contentSizeCategory}`);
+      const scheme = e.scheme ? (e.scheme === 'dark' ? 1 : 0) : (options.surface?.scheme === 'dark' ? 1 : 0);
+      out8(c.x[0], [scheme, e.scale ?? options.surface?.scale ?? 3, cat]); return 3;
+    }
+    case 'lifecycle': out8(c.x[0], [{ background: 0, foreground: 1 }[e.phase] ?? -1]); return 10;   // the page's Home: { phase: 'background'|'foreground' }
+    case 'memoryWarning': return 11;
     case 'safeArea': out8(c.x[0], e.safe); return 4;
     case 'wait': out8(c.x[0], [e.ms ?? 16]); return 6;
     case 'textInput': {   // as swiftui-host.mjs: { id, input: 'text'|'submit'|'blur' (or 0/1/2), text, selectionStart, selectionEnd }
