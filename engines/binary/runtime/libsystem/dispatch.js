@@ -7,10 +7,10 @@ import { tolerate } from './tolerant.js';
 import { APKError } from '../engine/apk-error.js';
 import { BLOCKED } from '../engine/cpu.js';
 import { n, s32, u32 } from './libc.js';
-import { CPU_COUNT } from './mach.js';
 
 const NOW = 0n, FOREVER = 0xffffffffffffffffn, MONO = 1n << 63n, WALL = 1n << 62n;
 
+const KERN_OPERATION_TIMED_OUT = 49;   // what libdispatch's waits answer on a timeout (_DSEMA4_TIMEOUT), measured on macOS
 export function addDispatch(lib, data, ctx) {
   const queues = new Map();   // guest address -> { label, serial, main, items: [], busy, context, specific }
   const timers = [];          // { at (ms on p.now), queue, run }
@@ -77,10 +77,10 @@ export function addDispatch(lib, data, ctx) {
   lib.voucher_copy = lib.voucher_copy_without_importance = () => 0;   // no vouchers exist in this process
   lib.voucher_adopt = () => 0;
   // ---- time (dispatch_time_t: 0 now, ~0 forever, uptime in mach ticks (24 MHz), bit 63 continuous, bits 63|62 wall clock in ns)
-  const ticksNow = p => (BigInt(Math.floor(p.now() * 1e6)) * 3n) / 125n;
+  const ticksNow = p => (BigInt(Math.floor(p.readClock() * 1e6)) * 3n) / 125n;   // dispatch_time(DISPATCH_TIME_NOW, ...): a guest clock read
   lib.dispatch_time = (p, c) => { const when = c.x[0], delta = BigInt.asIntN(64, c.x[1]); if (when === FOREVER) return FOREVER; const d = (delta * 3n) / 125n;
     if ((when & (MONO | WALL)) === (MONO | WALL)) return (when + delta) | MONO | WALL; const base = when === NOW ? ticksNow(p) : when & ~MONO; return BigInt.asUintN(64, base + d) | (when & MONO); };
-  lib.dispatch_walltime = (p, c) => { const ts = n(c, 0), ns = ts ? p.memory.read64(ts) * 1000000000n + p.memory.read64(ts + 8) : BigInt(Math.floor(p.wallMs() * 1e6)); return BigInt.asUintN(62, ns + BigInt.asIntN(64, c.x[1])) | MONO | WALL; };
+  lib.dispatch_walltime = (p, c) => { const ts = n(c, 0), ns = ts ? p.memory.read64(ts) * 1000000000n + p.memory.read64(ts + 8) : BigInt(Math.floor(p.readWall() * 1e6)); return BigInt.asUintN(62, ns + BigInt.asIntN(64, c.x[1])) | MONO | WALL; };
   const deadlineMs = (p, when) => { if (when === FOREVER) return Infinity; if (when === NOW) return p.now(); if ((when & (MONO | WALL)) === (MONO | WALL)) return p.now() + (Number(when & ((1n << 62n) - 1n)) / 1e6 - p.wallMs()); return Number(((when & ~MONO) * 125n) / 3n) / 1e6; };
   // ---- running work
   const enqueue = (p, q, item) => { const Q = queueOf(p, q);
@@ -111,8 +111,8 @@ export function addDispatch(lib, data, ctx) {
   const nextTimer = () => timers.reduce((m, t) => Math.min(m, t.at), Infinity);
   const pick = (p, main) => { dueTimers(p); dueLevel(p); for (const Q of queues.values()) if (Q.main === main && !Q.runloop && ready(Q)) return Q; return null; };
   const ensureWorkers = p => {
-    if (workers >= CPU_COUNT) return;
-    const busyWorkers = [...p.threads.threads.values()].filter(t => t.dispatchWorker && t.state !== 'done').length; if (busyWorkers >= CPU_COUNT) return;
+    if (workers >= ctx.device.cpuCount) return;
+    const busyWorkers = [...p.threads.threads.values()].filter(t => t.dispatchWorker && t.state !== 'done').length; if (busyWorkers >= ctx.device.cpuCount) return;
     workers++;
     const entry = p.hostEntry('dispatch:worker', workerBody);
     const self = p.threads.create(entry, 0), rec = p.threads.byPthread(self); rec.dispatchWorker = true; rec.name = 'com.apple.root.default-qos (lab worker)'; p.memory.writePtr(rec.tp, self);
@@ -207,7 +207,7 @@ export function addDispatch(lib, data, ctx) {
   lib.dispatch_block_wait = (p, c) => {
     const b = dblock(p, n(c, 0)), t = p.threads.current, dl = t.blockDeadline ??= deadlineMs(p, c.x[1]);
     const got = p.threads.wait(c, () => b.done || p.now() >= dl, { what: () => `dispatch_block_wait at ${p.describe(n(c, 0))}`, deadline: dl, wakeAt: nextTimer, external: true });
-    if (got === BLOCKED) return BLOCKED; t.blockDeadline = undefined; return b.done ? 0 : 1;
+    if (got === BLOCKED) return BLOCKED; t.blockDeadline = undefined; return b.done ? 0 : KERN_OPERATION_TIMED_OUT;
   };
   lib.dispatch_async_and_wait = (p, c) => lib.dispatch_sync(p, c);   // runs the block on the queue's behalf and returns when it has run, as dispatch_sync does here
   lib.dispatch_sync = (p, c) => { const b = n(c, 1); return sync(p, c, c.x[0], () => ({ fn: p.memory.readPtr(b + 16), args: [b] })); };
@@ -281,7 +281,7 @@ export function addDispatch(lib, data, ctx) {
   const sems = new Map();
   lib.dispatch_semaphore_create = (p, c) => { const a = p.malloc(32); p.memory.fill(a, 0, 32); ctx.osObject(p, a, 'OS_dispatch_semaphore'); sems.set(a, { value: Number(BigInt.asIntN(64, c.x[0])) }); return a; };
   lib.dispatch_semaphore_signal = (p, c) => { const s = sems.get(n(c, 0)); s.value++; p.threads.wake(); return 0; };
-  lib.dispatch_semaphore_wait = (p, c) => { const s = sems.get(n(c, 0)), t = p.threads.current, dl = t.semDeadline ??= deadlineMs(p, c.x[1]); const got = p.threads.wait(c, () => s.value > 0 || p.now() >= dl, { what: () => `dispatch_semaphore_wait at ${p.describe(n(c, 0))}`, deadline: dl, wakeAt: nextTimer, external: true }); if (got === BLOCKED) return BLOCKED; t.semDeadline = undefined; if (s.value > 0) { s.value--; return 0; } return 1; };
+  lib.dispatch_semaphore_wait = (p, c) => { const s = sems.get(n(c, 0)), t = p.threads.current, dl = t.semDeadline ??= deadlineMs(p, c.x[1]); const got = p.threads.wait(c, () => s.value > 0 || p.now() >= dl, { what: () => `dispatch_semaphore_wait at ${p.describe(n(c, 0))}`, deadline: dl, wakeAt: nextTimer, external: true }); if (got === BLOCKED) return BLOCKED; t.semDeadline = undefined; if (s.value > 0) { s.value--; return 0; } return KERN_OPERATION_TIMED_OUT; };
   const groups = new Map();
   lib.dispatch_group_create = p => { const a = p.malloc(32); p.memory.fill(a, 0, 32); ctx.osObject(p, a, 'OS_dispatch_group'); groups.set(a, { count: 0, notify: [] }); return a; };
   const leave = (p, g) => { g.count--; if (!g.count) { for (const nfy of g.notify.splice(0)) enqueue(p, nfy.queue, nfy.item); p.threads.wake(); } };
@@ -291,7 +291,8 @@ export function addDispatch(lib, data, ctx) {
   lib.dispatch_group_async = (p, c) => { const g = groups.get(n(c, 0)), item = blockRun(p, n(c, 2)); g.count++; enqueue(p, c.x[1], { ...item, after: () => { item.after(); leave(p, g); } }); };
   lib.dispatch_group_notify_f = (p, c) => { const g = groups.get(n(c, 0)), nfy = { queue: n(c, 1), item: callFn(p, n(c, 3), n(c, 2)) }; if (!g.count) enqueue(p, nfy.queue, nfy.item); else g.notify.push(nfy); };
   lib.dispatch_group_notify = (p, c) => { const g = groups.get(n(c, 0)), nfy = { queue: n(c, 1), item: blockRun(p, n(c, 2)) }; if (!g.count) enqueue(p, nfy.queue, nfy.item); else g.notify.push(nfy); };
-  lib.dispatch_group_wait = (p, c) => { const g = groups.get(n(c, 0)), dl = deadlineMs(p, c.x[1]); const got = p.threads.wait(c, () => g.count === 0 || p.now() >= dl, { what: 'dispatch_group_wait', deadline: dl, wakeAt: nextTimer, external: true }); if (got === BLOCKED) return BLOCKED; return g.count === 0 ? 0 : 1; };
+  // the deadline is fixed at the first entry: a retried wait keeps it
+  lib.dispatch_group_wait = (p, c) => { const g = groups.get(n(c, 0)), t = p.threads.current, dl = t.groupDeadline ??= deadlineMs(p, c.x[1]); const got = p.threads.wait(c, () => g.count === 0 || p.now() >= dl, { what: 'dispatch_group_wait', deadline: dl, wakeAt: nextTimer, external: true }); if (got === BLOCKED) return BLOCKED; t.groupDeadline = undefined; return g.count === 0 ? 0 : KERN_OPERATION_TIMED_OUT; };
   lib.dispatch_apply_f = (p, c) => { const count = n(c, 0), fn = n(c, 3), arg = n(c, 2); for (let i = 0; i < count; i++) p.call(fn, [arg, i]); };   // the iterations run in order on the caller (a valid schedule of a concurrent apply)
 
   // ---- dispatch data: an immutable list of leaves, each a contiguous region of guest memory (a leaf is itself a data object, the "region" apply hands out).
@@ -351,6 +352,8 @@ export function addDispatch(lib, data, ctx) {
   // could not be opened). A channel made from a descriptor leaves it open (its cleanup handler closes it, as on a device); one made from a path closes its own.
   const ioOps = new Map(); let ioSeq = 1;
   const keepBlock = (p, b) => { const copy = blockCopy(p, b); return { fn: p.memory.readPtr(copy + 16), copy }; };
+  // for the lab's other libraries (libsystem/reachability.js): submitting work to a queue, keeping a block, the main and global queues
+  ctx.dispatchHooks = { async: (p, q, fn, args) => enqueue(p, q, { fn, args }), keepBlock: (p, b) => keepBlock(p, b), mainQueue: p => mainQueue(p), globalQueue: (p, id) => globalQueue(p, id) };
   const callBlock = (p, q, blk, args) => enqueue(p, q, { fn: blk.fn, args: [blk.copy, ...args] });
   const guestErrno = p => p.memory.readU32(p.errnoAddress);
   // one call of a lab descriptor function (lib.read and friends) with the given arguments; never blocks (the caller waited for readiness); errno is restored

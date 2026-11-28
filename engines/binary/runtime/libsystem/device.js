@@ -11,9 +11,18 @@ export const DEFAULT_DEVICE = Object.freeze({
   kernelVersion: 'Darwin Kernel Version 27.2.0 (iOS Browser Lab virtual device)',   // sysctl kern.version, uname -v: the lab's own, not an Apple kernel's
   machine: 'iPhone',               // sysctl hw.machine / hw.model: generic, no real model identifier
   hostname: 'localhost',
-  cpuCount: 4, memoryBytes: 4n * 1024n * 1024n * 1024n, pageSize: 0x4000,
+  cpuCount: 4, memoryBytes: 4n * 1024n * 1024n * 1024n, pageSize: 0x4000,   // sysctl hw.ncpu / hw.*cpu*, sysconf(_SC_NPROCESSORS_*), the dispatch worker pool, os_workgroup_max_parallel_threads; hw.memsize, sysconf(_SC_PHYS_PAGES); hw.pagesize, getpagesize, sysconf(_SC_PAGESIZE)
+  cpuFrequencyHz: 2400000000n,     // sysctl hw.cpufrequency: PROPOSAL (a generic value; current iPhones do not publish one)
+  timebaseHz: 24000000,            // mach_timebase_info (125/3: 24 MHz ticks), sysctl hw.tbfrequency, CNTFRQ_EL0 and CNTVCT_EL0: the 24 MHz system counter of A14-and-later Apple chips
   hostUUID: '4C414230-0000-4000-8000-000000000001',   // gethostuuid (the foundation front's fixed lab value)
-  uid: 501, gid: 501,
+  uid: 501, gid: 501,              // getuid / geteuid / getgid / getegid, proc_pidinfo, the pw_uid / pw_gid of the user below
+  // the user an app process runs as on iOS (PROPOSAL): getpwuid(getuid()) / getpwnam, getlogin / getlogin_r, and Foundation's NSUserName, NSFullUserName,
+  // ProcessInfo.userName and fullUserName, which read them. iOS's /etc/passwd entry for apps is `mobile:*:501:501:Mobile User:/var/mobile:/bin/sh`
+  // (the account every App Store app runs under, as Apple's sandboxing documentation and public analyses of the iOS file system describe it)
+  user: Object.freeze({ name: 'mobile', fullName: 'Mobile User', home: '/var/mobile', shell: '/bin/sh', group: 'mobile' }),
+  // NSProcessInfo.operatingSystem and operatingSystemName (PROPOSAL): Apple's Foundation answers NSMACHOperatingSystem (5) and its name on every Darwin
+  // platform (NSProcessInfo.h; the API is deprecated, so Foundation has no other value to give)
+  operatingSystem: 5, operatingSystemName: 'NSMACHOperatingSystem',
   diskBytes: 64n * 1024n ** 3n, diskFreeBytes: 32n * 1024n ** 3n, diskBlockSize: 4096,   // statfs / fstatfs of the data volume (a generic 64 GiB device, half free)
   timeZone: 'UTC',                 // the C library's zone; there is no /etc/localtime
   // the OS's logging configuration for the subsystems of the libraries the lab runs (os_log_type_enabled, os_signpost_enabled, and whether a message is

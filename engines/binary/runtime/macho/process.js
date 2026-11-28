@@ -19,17 +19,21 @@ const MISSING_HITS = 64, TOLERANT_STUBS = 2000;   // the report's bounds: hits k
 export const UNRESOLVED_BASE = HOST_BASE + 16 * 0x40000000;   // unresolved imports: addresses with no memory, so a call or a data access stops by name
 
 export class MachProcess {
-  constructor({ translate = true, log = () => {}, maxSteps = 5e10, stdout = () => {}, stderr = () => {}, now = () => performance.now(), wallMs = () => Date.now() } = {}) {
+  constructor({ translate = true, log = () => {}, maxSteps = 5e10, stdout = () => {}, stderr = () => {}, now = () => performance.now(), wallMs = () => Date.now(), clock = null } = {}) {
+    if (clock) { now = () => clock.peek(); wallMs = () => clock.wall(); }   // a virtual clock (engine/clock.js): guest time independent of the host's speed
     this.memory = new Arm64Memory(64 * 1024 * 1024, { base: WINDOW_BASE, translate });
     // lab functions the translated code may call directly (engine/translate.js emitHostCall): they never call back into guest code, jump, end a thread or exit
     this.fastHost = new Set(['malloc', 'calloc', 'realloc', 'reallocf', 'free', 'malloc_size', 'malloc_usable_size', 'malloc_good_size', 'posix_memalign', 'aligned_alloc', 'malloc_zone_malloc', 'malloc_zone_calloc', 'malloc_zone_free', 'malloc_zone_realloc', 'malloc_type_malloc', 'malloc_type_calloc', 'malloc_type_free', 'malloc_type_realloc',
       'memcpy', 'memmove', '__memcpy_chk', '__memmove_chk', 'memset', '__memset_chk', 'bzero', '__bzero', 'memcmp', 'bcmp', 'memchr', 'strlen', 'strnlen', 'strcmp', 'strncmp', 'strchr', 'strrchr', 'strcpy', 'strncpy', 'strlcpy', 'strdup',
       'pthread_getspecific', 'pthread_setspecific', 'pthread_self', 'os_unfair_lock_lock', 'os_unfair_lock_unlock', 'os_unfair_lock_lock_with_options', 'os_unfair_lock_trylock', 'pthread_mutex_lock', 'pthread_mutex_unlock', 'pthread_mutex_trylock',
-      'os_unfair_recursive_lock_lock_with_options', 'os_unfair_recursive_lock_unlock', 'os_unfair_recursive_lock_tryunlock4objc', 'mach_absolute_time', '__error', 'arc4random', 'arc4random_buf', 'clock_gettime', 'clock_gettime_nsec_np', 'mach_continuous_time', 'tlv_get_addr', 'pthread_main_np']);
+      'os_unfair_recursive_lock_lock_with_options', 'os_unfair_recursive_lock_unlock', 'os_unfair_recursive_lock_tryunlock4objc', 'mach_absolute_time', '__error', 'arc4random', 'arc4random_buf', 'clock_gettime', 'clock_gettime_nsec_np', 'mach_continuous_time', 'tlv_get_addr', 'pthread_main_np',
+      '__chkstk_darwin', 'malloc_default_zone', 'wmemchr', 'os_signpost_enabled', 'os_signpost_id_generate', 'dyld_program_sdk_at_least']);   // __chkstk_darwin: every function with a frame over a page probes through it (64k calls in a push transition, tools/push-profile.mjs)
     this.fastIndex = [];
     this.memory.hostFast = { hostBase: HOST_BASE, stubsBase: 0, BLOCKED, safe: index => this.fastIndex[index] === true, dispatch: (cpu, index) => this.dispatchHost(cpu, index) };
     this.cpu = new Arm64Cpu(this.memory, { host: (cpu, index) => this.dispatchHost(cpu, index), maxSteps });
-    this.translate = translate; this.log = log; this.stdout = stdout; this.stderr = stderr; this.now = now; this.wallMs = wallMs;
+    this.translate = translate; this.log = log; this.stdout = stdout; this.stderr = stderr; this.now = now; this.wallMs = wallMs; this.clock = clock;
+    // the guest's explicit clock reads (mach_absolute_time, clock_gettime, ...): with a virtual clock each read costs its readNs; otherwise the same clocks
+    this.readClock = clock ? () => clock.read() : now; this.readWall = clock ? () => clock.wallRead() : wallMs; this.cpu.clockMs = this.readClock;
     this.cpu.describe = address => this.describe(address);
     this.memory.cpu = this.cpu; this.memory.activeCpu = () => this.activeCpu;
     this.memory.recentCalls = () => { const out = []; for (let i = 1; i <= 8; i++) { const index = this.recentHost[(this.recentAt - i) & 7]; if (index !== null && index !== undefined) out.push(index === 'svc' ? 'svc' : this.hostNames[index]); } return out.reverse(); };
@@ -123,7 +127,7 @@ export class MachProcess {
     return UNRESOLVED_BASE + 16 * index;
   }
   /** The unresolved record an address stands for (an unresolved import's guarded address), or null. */
-  unresolvedOf(address) { return address >= UNRESOLVED_BASE ? this.unresolved[Math.floor((address - UNRESOLVED_BASE) / 16)] ?? null : null; }
+  unresolvedOf(address) { if (!(address >= UNRESOLVED_BASE)) return null; const i = Math.floor((address - UNRESOLVED_BASE) / 16); return i < this.unresolved.length ? this.unresolved[i] : null; }   // bounded: a huge index (a word of all ones) would be a slow dictionary lookup
   dispatchHost(cpu, index) {
     if (index >= (UNRESOLVED_BASE - HOST_BASE) / 16) {
       const u = this.unresolved[index - (UNRESOLVED_BASE - HOST_BASE) / 16], caller = Number(cpu.x[30]) - 4;

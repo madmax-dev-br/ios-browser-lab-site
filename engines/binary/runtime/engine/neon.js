@@ -1,6 +1,7 @@
 // Advanced SIMD (NEON) for the ARM64 interpreter (src/arm64/cpu.js): the integer and floating-point vector groups compilers emit for copies, string scans,
 // hashing, image and math code. Lanes are read and written as BigInt (integers) or numbers (floats) over the 16-byte registers; each instruction is computed
 // lane by lane as the Arm ARM pseudocode defines it. An encoding outside these groups stops the run naming it (Arm64Unsupported), never an approximation.
+import { fma, fmaf } from './fma.js';   // FMLA / FMLS round once, as the instructions do
 const ONES = Array.from({ length: 129 }, (_, n) => (1n << BigInt(n)) - 1n);   // the lane masks, made once: every vector instruction asks for one
 const ones = n => ONES[n] ?? (1n << BigInt(n)) - 1n;
 const sx = (v, bits) => BigInt.asIntN(bits, v), ux = (v, bits) => BigInt.asUintN(bits, v);
@@ -75,7 +76,7 @@ function threeSame(cpu, word, scalar) {
       '0011010': (x, y) => x + y, '0111010': (x, y) => x - y, '1011011': (x, y) => x * y, '1011111': (x, y) => x / y, '0011110': (x, y) => Math.max(x, y), '0111110': (x, y) => Math.min(x, y),
       '0011000': (x, y) => isNaN(x) ? y : isNaN(y) ? x : Math.max(x, y), '0111000': (x, y) => isNaN(x) ? y : isNaN(y) ? x : Math.min(x, y), '1111010': (x, y) => Math.abs(x - y),
     };
-    if (key === '0011001' || key === '0111001') { const acc = flanes(cpu, rd, esize, count); setFlanes(cpu, rd, esize, acc.map((x, i) => fr(key === '0011001' ? x + a[i] * b[i] : x - a[i] * b[i]))); return true; }   // FMLA / FMLS
+    if (key === '0011001' || key === '0111001') { const acc = flanes(cpu, rd, esize, count), f = esize === 32 ? fmaf : fma; setFlanes(cpu, rd, esize, acc.map((x, i) => f(key === '0011001' ? a[i] : -a[i], b[i], x))); return true; }   // FMLA / FMLS (fused)
     if (key === '1011010') { const pairs = [...a, ...b], out = []; for (let i = 0; i < count; i++) out.push(fr(pairs[2 * i] + pairs[2 * i + 1])); setFlanes(cpu, rd, esize, out); return true; }   // FADDP
     const cmp = { '0011100': (x, y) => x === y, '1011100': (x, y) => x >= y, '1111100': (x, y) => x > y, '1011101': (x, y) => Math.abs(x) >= Math.abs(y), '1111101': (x, y) => Math.abs(x) > Math.abs(y) }[key];
     if (cmp) { setLanes(cpu, rd, esize, a.map((x, i) => cmp(x, b[i]) ? t : f)); return true; }
@@ -332,7 +333,8 @@ function byElement(cpu, word, scalar) {   // MUL / MLA / FMUL / FMLA by element
   if ((opcode === 0b0001 || opcode === 0b1001 || opcode === 0b0101) && size >= 2) {   // FMLA / FMUL / FMLS (element)
     const esize = size === 3 ? 64 : 32, index = esize === 64 ? h : (h << 1) | l, rm = (m << 4) | rmLow, count = scalar ? 1 : (q ? 128 : 64) / esize;
     const a = flanes(cpu, rn, esize, count), e = flanes(cpu, rm, esize, 128 / esize)[index], acc = flanes(cpu, rd, esize, count), fr = esize === 32 ? Math.fround : x => x;
-    setFlanes(cpu, rd, esize, a.map((x, i) => fr(opcode === 0b1001 ? x * e : opcode === 0b0001 ? acc[i] + x * e : acc[i] - x * e))); return true;
+    const f = esize === 32 ? fmaf : fma;
+    setFlanes(cpu, rd, esize, a.map((x, i) => opcode === 0b1001 ? fr(x * e) : f(opcode === 0b0001 ? x : -x, e, acc[i]))); return true;   // FMLA / FMLS by element: fused
   }
   if ((opcode === 0b1000 || opcode === 0b0000 || opcode === 0b0100) && !u && size >= 1) {   // MUL / MLA / MLS (element)
     const esize = 8 << size, index = esize === 16 ? (h << 2) | (l << 1) | m : (h << 1) | l, rm = esize === 16 ? rmLow : (m << 4) | rmLow, count = (q ? 128 : 64) / esize, mask = ones(esize);

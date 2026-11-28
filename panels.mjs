@@ -45,15 +45,15 @@ export function createConsole({ root, getName = () => 'app' }) {
 export function createNetwork({ root }) {
   const q = (s) => root.querySelector(s), rows = q('.netlog-rows'), count = q('.netlog-count'), filter = q('.netlog-filter'), category = q('.netlog-category');
   let entries = [];
-  const cat = (e) => (e.error ? 'error' : e.status >= 500 || e.status >= 400 ? 'fail' : e.status >= 300 ? 'redirect' : e.status >= 200 ? 'ok' : 'error');
+  const cat = (e) => (e.socket && !e.error && !e.status && e.done ? 'ok' : e.error ? 'error' : e.status >= 500 || e.status >= 400 ? 'fail' : e.status >= 300 ? 'redirect' : e.status >= 200 ? 'ok' : 'error');
   const render = () => {
     const shown = entries.filter((e) => (category.value === 'all' || cat(e) === category.value) && (!filter.value.trim() || `${e.method} ${e.url}`.toLowerCase().includes(filter.value.trim().toLowerCase())));
     const nodes = shown.map((e) => {
-      const d = el('div', `netlog-entry cat-${cat(e)}`), line = el('div', 'netlog-line');
+      const d = el('div', `netlog-entry cat-${cat(e)}${e.socket ? ' socket' : ''}`), line = el('div', 'netlog-line');
       let host = e.url, path = ''; try { const u = new URL(e.url); host = u.host; path = u.pathname + u.search; } catch { /* shown whole */ }
       line.append(el('span', '', e.method), el('span', 'netlog-status', e.status ? String(e.status) : e.done ? '—' : '…'), el('span', 'netlog-url', `${host}${path}`), el('span', 'netlog-error', e.error ?? ''), el('span', '', e.size !== undefined ? formatBytes(e.size) : ''), el('span', '', e.ms !== undefined ? `${Math.round(e.ms)} ms` : ''));
       d.append(line);
-      if (e.via || e.note) d.append(el('div', 'netlog-note', [e.via ? `sent to ${e.via} (Redirect hosts)` : '', e.note ?? ''].filter(Boolean).join(' · ')));
+      if (e.via || e.note || e.socket) d.append(el('div', 'netlog-note', [e.socket ? 'socket traffic (BSD sockets, carried by the same transport as URLSession)' : '', e.via ? `sent to ${e.via} (Redirect hosts)` : '', e.note ?? ''].filter(Boolean).join(' · ')));
       return d;
     });
     if (!nodes.length) nodes.push(el('div', 'netlog-empty', entries.length ? 'No request matches the filter.' : 'The app\'s requests appear here (URLSession through the browser\'s fetch). Nothing is sent unless the app asks.'));

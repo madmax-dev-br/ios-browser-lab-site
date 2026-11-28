@@ -136,3 +136,13 @@
 .ios-stop-actions button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .relaunch-note{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .relaunch-note[hidden]{display:none}
+.ios-webview{display:block;max-width:none}.ios-webview[hidden]{display:none}
+.open-url-request{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:1000;display:flex;gap:10px;align-items:center;flex-wrap:wrap;max-width:min(92vw,720px);padding:10px 14px;border-radius:10px;background:var(--surface,#fff);color:var(--text,#1b1f2a);border:1px solid var(--border,#c9cfdb);box-shadow:0 6px 24px rgba(0,0,0,.25);font-size:13px;overflow-wrap:anywhere}
+.ios-screen .touch-dot{position:absolute;z-index:32;width:34px;height:34px;margin:-17px 0 0 -17px;border-radius:50%;background:rgba(120,120,128,.35);border:2px solid rgba(255,255,255,.85);box-shadow:0 0 0 1px rgba(0,0,0,.35);pointer-events:none}
+.ios-screen .sys-alert-back{position:absolute;inset:0;z-index:40;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.4)}
+.sys-alert{width:270px;border-radius:14px;background:rgba(245,245,247,.97);color:#000;text-align:center;font:13px/1.35 system-ui;overflow:hidden}
+.sys-alert-title{padding:16px 16px 4px;font-weight:600;font-size:17px}.sys-alert-message{padding:0 16px 14px}
+.sys-alert-buttons{display:flex;flex-direction:column;border-top:1px solid rgba(60,60,67,.3)}
+.sys-alert-buttons button{border:0;border-top:1px solid rgba(60,60,67,.18);background:transparent;padding:11px;font:17px system-ui;color:#007aff;cursor:pointer}.sys-alert-buttons button.primary{font-weight:600}
+.ios-screen .sys-banner{position:absolute;z-index:41;left:8px;right:8px;top:8px;padding:10px 12px;border-radius:18px;background:rgba(245,245,247,.97);color:#000;font:13px/1.35 system-ui;box-shadow:0 4px 18px rgba(0,0,0,.3);display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.sys-banner-body{flex:1 1 100%;cursor:pointer}.sys-banner button{border:0;border-radius:8px;background:#e5e5ea;padding:4px 10px;font:12px system-ui;cursor:pointer}

@@ -35,7 +35,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   keepContainer: true, frameGraph: false, safeArea: false, camera: 'pattern',
   location: { enabled: false, latitude: '', longitude: '', accuracy: '' },
   devModule: '', devSample: 0,
-  swiftuiConfig: 'release', launchArgs: '', translationCache: true,   // the optimized SwiftUI image by default; launch arguments (the guest's argv after the executable); the persistent translation cache
+  swiftuiConfig: 'release', launchArgs: '', translationCache: true, clock: 'hybrid',   // the optimized SwiftUI image by default; launch arguments (the guest's argv after the executable); the persistent translation cache
 });
 
 export const deviceById = (id) => DEVICES.find((d) => d.id === id) ?? DEVICES[0];
@@ -61,7 +61,7 @@ export function deviceConfigFor(settings) {
     appearance: settings.dark ? 'dark' : 'light', dynamicType: dt.id, locale: `${settings.locale}_${settings.region}`, language: settings.locale, region: settings.region, timeZone: settings.timeZone, hour24: settings.hour24,
     reduceMotion: settings.reduceMotion, systemVersion: SYSTEM_VERSION, battery: { level: settings.battery, charging: settings.charging },
     network: { connectivity: settings.network.connectivity, allowAll: settings.network.allowAll, hosts: settings.network.hosts, redirects: settings.network.redirects },
-    swiftuiConfig: settings.swiftuiConfig, launchArgs: parseArgs(settings.launchArgs), translationCache: settings.translationCache, keepContainer: settings.keepContainer, arm64Translate: settings.arm64Translate, memoryMiB: settings.memoryMiB, tolerate: settings.tolerate, strictCrash: settings.strictCrash, eventSeconds: settings.eventSeconds,
+    swiftuiConfig: settings.swiftuiConfig, launchArgs: parseArgs(settings.launchArgs), translationCache: settings.translationCache, clock: settings.clock, keepContainer: settings.keepContainer, arm64Translate: settings.arm64Translate, memoryMiB: settings.memoryMiB, tolerate: settings.tolerate, strictCrash: settings.strictCrash, eventSeconds: settings.eventSeconds,
   };
 }
 
@@ -79,6 +79,7 @@ export function sanitizeSettings(raw) {
   };
   walk(out, raw);
   if (out.device !== 'custom' && !DEVICES.some((d) => d.id === out.device)) out.device = DEFAULT_DEVICE;
+  if (out.clock !== 'hybrid' && out.clock !== 'host') out.clock = 'hybrid';
   out.dynamicType = Math.min(DYNAMIC_TYPE.length - 1, Math.max(0, Math.round(out.dynamicType)));
   out.battery = Math.min(100, Math.max(0, Math.round(out.battery)));
   if (!['portrait', 'landscape'].includes(out.orientation)) out.orientation = 'portrait';

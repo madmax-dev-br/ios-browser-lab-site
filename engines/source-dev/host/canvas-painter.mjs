@@ -14,8 +14,27 @@
 //                                            {kind:'mask'} paint the mask (its alpha).
 //   leaves image | symbolPlaceholder (image-painter.mjs) | rect | ellipse | roundedRect (x y w h [scale] [transform] [d]) | path {d} |
 //          stroke {d, stroke:{w cap join miter dash phase}} | text
-//          paint: rgba [r g b a] (sRGB 0...1) or paint {t: linear | radial | elliptical | conic}
-//          optional: transform [a b c d e f], rule 'evenodd', blend (CGBlendMode raw)
+//          paint: rgba [r g b a] (sRGB 0...1) or paint {t: linear | radial | radial2 | elliptical | conic}
+//            linear {p0, p1, stops, extend?}; radial {c, r0, r1, stops, extend?} (one center);
+//            radial2 {c0, r0, c1, r1, stops, extend?} (two circles, PDF / CGContextDrawRadialGradient's shading:
+//            each point takes the largest t whose circle passes through it); elliptical {c, w, h, r0, r1, stops};
+//            conic {c, angle, stops}. stops: [[location, r, g, b, a], ...]. extend: [before, after] (default
+//            [true, true]): false leaves that side of the gradient unpainted (CG's drawing options without
+//            kCGGradientDrawsBeforeStartLocation / AfterEndLocation).
+//          optional: transform [a b c d e f], rule 'evenodd', blend (CGBlendMode raw),
+//            aa: false (anti-aliasing off: painted anti-aliased and reported "aliased fill drawn anti-aliased")
+//   bitmap {x, y, w, h, id, transform?, quality?}
+//          pixels made at run time (a CGImage of a bitmap context), supplied by the host once per id with
+//          setBitmapPixels(id, {width, height, bytesPerRow?, data}) (premultiplied BGRA rows, as CoreGraphics'
+//          kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little), drawn into x y w h (points).
+//          quality: 'none' | 'low' | 'medium' | 'high' (CGInterpolationQuality; default 'low'). When the frame
+//          draws it at other than one bitmap pixel per device pixel (or rotated / skewed), the canvas's
+//          smoothing is not CoreGraphics' interpolation: reported "image scaled by the canvas". An id with no
+//          pixels supplied is reported "bitmap <id> (pixels not supplied)".
+//   layer shadow {dx, dy, r, rgba}: r is the Gaussian's standard deviation in points (canvas shadowBlur = 2 r
+//          scale, its definition of the blur). CoreGraphics' shadow blur b is a Gaussian of standard deviation
+//          b / 2 in device pixels, so a CG recording sends r = b / (2 scale); dx, dy are points, y down (CG's
+//          offset is in base space, y up: negate dy). Checked in a browser by test/painter-ops-browser.mjs.
 //   path data d: 0 x y | 1 x y | 2 cx cy x y | 3 c1x c1y c2x c2y x y | 4 (move line quad cubic close)
 // What the painter cannot paint is returned by name (and the walker lists its own in
 // frame.unsupported).
@@ -81,8 +100,15 @@ function pathFor(ctx, c) {
   }
 }
 
-function addStops(g, stops) {
-  for (const [loc, r, gr, b, a] of stops) g.addColorStop(Math.min(1, Math.max(0, loc)), css([r, gr, b, a]));
+// extend [before, after]: a side that is not extended gets a transparent stop at its end, placed beyond
+// that end's color at the same location (the canvas paints outside 0...1 with the outermost stop's color).
+function addStops(g, stops, extend) {
+  const [before, after] = extend ?? [true, true];
+  const sorted = stops.map(([loc, ...rgba]) => [Math.min(1, Math.max(0, loc)), rgba]).sort((a, b) => a[0] - b[0]);
+  if (!sorted.length) return g;
+  if (!before) { g.addColorStop(0, 'rgba(0, 0, 0, 0)'); g.addColorStop(0, css(sorted[0][1])); }
+  for (const [loc, rgba] of sorted) g.addColorStop(loc, css(rgba));
+  if (!after) { g.addColorStop(1, css(sorted[sorted.length - 1][1])); g.addColorStop(1, 'rgba(0, 0, 0, 0)'); }
   return g;
 }
 
@@ -93,9 +119,16 @@ function styleFor(ctx, c) {
   if (!p) return { style: css(c.rgba) };
   switch (p.t) {
     case 'linear':
-      return { style: addStops(ctx.createLinearGradient(p.p0[0], p.p0[1], p.p1[0], p.p1[1]), p.stops) };
+      return { style: addStops(ctx.createLinearGradient(p.p0[0], p.p0[1], p.p1[0], p.p1[1]), p.stops, p.extend) };
     case 'radial':
-      return { style: addStops(ctx.createRadialGradient(p.c[0], p.c[1], p.r0, p.c[0], p.c[1], p.r1), p.stops) };
+      return { style: addStops(ctx.createRadialGradient(p.c[0], p.c[1], p.r0, p.c[0], p.c[1], p.r1), p.stops, p.extend) };
+    case 'radial2':
+      // Both sides extended: the canvas's two-circle gradient is that shading (largest t, all t). Otherwise
+      // the canvas would let a circle outside 0...1 hide one inside: computed per pixel (fillRadial2).
+      if (!p.extend || (p.extend[0] && p.extend[1])) {
+        return { style: addStops(ctx.createRadialGradient(p.c0[0], p.c0[1], p.r0, p.c1[0], p.c1[1], p.r1), p.stops) };
+      }
+      return { radial2: p };
     case 'conic':
       return { style: addStops(ctx.createConicGradient(p.angle, p.c[0], p.c[1]), p.stops) };
     case 'elliptical':
@@ -112,9 +145,136 @@ function fillElliptical(ctx, c, p) {
   ctx.clip(c.rule === 'evenodd' ? 'evenodd' : 'nonzero');
   ctx.translate(p.c[0], p.c[1]);
   ctx.scale(p.w, p.h);
-  ctx.fillStyle = addStops(ctx.createRadialGradient(0, 0, p.r0, 0, 0, p.r1), p.stops);
+  ctx.fillStyle = addStops(ctx.createRadialGradient(0, 0, p.r0, 0, 0, p.r1), p.stops, p.extend);
   ctx.fillRect(-1e4, -1e4, 2e4, 2e4);
   ctx.restore();
+}
+
+// The color of `stops` at t in 0...1, interpolated in premultiplied RGBA as the canvas does; non-premultiplied 0...255.
+function colorAt(stops, t) {
+  const st = stops.map(([loc, r, g, b, a]) => [Math.min(1, Math.max(0, loc)), r * a, g * a, b * a, a]).sort((x, y) => x[0] - y[0]);
+  let pm;
+  if (t <= st[0][0]) pm = st[0].slice(1);
+  else if (t >= st[st.length - 1][0]) pm = st[st.length - 1].slice(1);
+  else {
+    let i = 0;
+    while (st[i + 1][0] < t) i++;
+    const [l0, ...c0] = st[i], [l1, ...c1] = st[i + 1];
+    const f = l1 > l0 ? (t - l0) / (l1 - l0) : 1;
+    pm = c0.map((v, k) => v + (c1[k] - v) * f);
+  }
+  const a = pm[3];
+  if (a <= 0) return [0, 0, 0, 0];
+  return [clamp8(pm[0] / a), clamp8(pm[1] / a), clamp8(pm[2] / a), clamp8(a)];
+}
+
+// The largest t in [lo, hi] (null: none) whose circle (center c0 + t (c1 - c0), radius r0 + t (r1 - r0) >= 0)
+// passes through (x, y): the root of |p - c(t)|^2 = r(t)^2.
+function radial2T(p, x, y, lo, hi) {
+  const cdx = p.c1[0] - p.c0[0], cdy = p.c1[1] - p.c0[1], dr = p.r1 - p.r0;
+  const px = x - p.c0[0], py = y - p.c0[1];
+  const A = cdx * cdx + cdy * cdy - dr * dr;
+  const B = px * cdx + py * cdy + p.r0 * dr;
+  const C = px * px + py * py - p.r0 * p.r0;
+  const roots = [];
+  if (Math.abs(A) < 1e-12) { if (Math.abs(B) > 1e-12) roots.push(C / (2 * B)); }
+  else {
+    const disc = B * B - A * C;
+    if (disc >= 0) { const q = Math.sqrt(disc); roots.push((B + q) / A, (B - q) / A); }
+  }
+  let best = null;
+  for (const t of roots) if (t >= lo && t <= hi && p.r0 + t * dr >= 0 && (best === null || t > best)) best = t;
+  return best;
+}
+
+// A two-circle gradient with a side not extended: computed per device pixel inside the path's bounds, then
+// drawn clipped to the path (the canvas's own transform maps device pixels back to the gradient's space).
+function fillRadial2(ctx, c, p) {
+  const [before, after] = p.extend;
+  const m = ctx.getTransform();
+  const inv = m.inverse();
+  const pts = [];
+  const d = c.d ?? [];
+  for (let i = 0; i < d.length;) {
+    const n = [3, 3, 5, 7, 1][d[i]];
+    for (let k = i + 1; k + 1 < i + n; k += 2) pts.push([d[k], d[k + 1]]);
+    i += n;
+  }
+  if (!c.d) pts.push([c.x, c.y], [c.x + c.w, c.y + c.h]);
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const [x, y] of pts) {
+    for (const [u, v] of [[x, y]]) {
+      const dx = m.a * u + m.c * v + m.e, dy = m.b * u + m.d * v + m.f;
+      x0 = Math.min(x0, dx); y0 = Math.min(y0, dy); x1 = Math.max(x1, dx); y1 = Math.max(y1, dy);
+    }
+  }
+  x0 = Math.max(0, Math.floor(x0)); y0 = Math.max(0, Math.floor(y0));
+  x1 = Math.min(ctx.canvas.width, Math.ceil(x1)); y1 = Math.min(ctx.canvas.height, Math.ceil(y1));
+  const w = x1 - x0, h = y1 - y0;
+  if (w <= 0 || h <= 0) return;
+  const img = new ImageData(w, h);
+  const lo = before ? -Infinity : 0, hi = after ? Infinity : 1;
+  for (let j = 0; j < h; j++) {
+    for (let i = 0; i < w; i++) {
+      const dx = x0 + i + 0.5, dy = y0 + j + 0.5;
+      const ux = inv.a * dx + inv.c * dy + inv.e, uy = inv.b * dx + inv.d * dy + inv.f;
+      const t = radial2T(p, ux, uy, lo, hi);
+      if (t === null) continue;
+      const col = colorAt(p.stops, Math.min(1, Math.max(0, t)));
+      img.data.set(col, (j * w + i) * 4);
+    }
+  }
+  const off = makeCanvas(w, h);
+  off.getContext('2d').putImageData(img, 0, 0);
+  ctx.save();
+  ctx.clip(c.rule === 'evenodd' ? 'evenodd' : 'nonzero');
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.drawImage(off, x0, y0);
+  ctx.restore();
+}
+
+// Run-time pixels by id (the `bitmap` op): the host's premultiplied BGRA rows, kept as a canvas.
+const bitmaps = new Map();
+
+/** Supplies (or replaces) the pixels of bitmap `id`: {width, height, bytesPerRow?, data} with `data` premultiplied
+ *  BGRA rows (a Uint8Array / Uint8ClampedArray / ArrayBuffer). null removes them. */
+export function setBitmapPixels(id, pixels) {
+  if (!pixels) { bitmaps.delete(id); return; }
+  const { width, height } = pixels;
+  const src = pixels.data instanceof ArrayBuffer ? new Uint8Array(pixels.data) : pixels.data;
+  const stride = pixels.bytesPerRow ?? width * 4;
+  const img = new ImageData(width, height);
+  const out = img.data;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const s = y * stride + x * 4, o = (y * width + x) * 4;
+      const a = src[s + 3];
+      out[o + 3] = a;
+      if (a === 0) continue;
+      // premultiplied B G R A -> straight R G B A
+      out[o] = Math.min(255, Math.round(src[s + 2] * 255 / a));
+      out[o + 1] = Math.min(255, Math.round(src[s + 1] * 255 / a));
+      out[o + 2] = Math.min(255, Math.round(src[s] * 255 / a));
+    }
+  }
+  const canvas = makeCanvas(width, height);
+  canvas.getContext('2d').putImageData(img, 0, 0);
+  bitmaps.set(id, canvas);
+}
+
+function drawBitmap(ctx, c, skipped) {
+  const bm = bitmaps.get(c.id);
+  if (!bm) { skipped.push(`bitmap ${c.id} (pixels not supplied)`); return; }
+  const q = c.quality ?? 'low';
+  ctx.imageSmoothingEnabled = q !== 'none';
+  if (q !== 'none') ctx.imageSmoothingQuality = q === 'high' ? 'high' : q === 'medium' ? 'medium' : 'low';
+  const m = ctx.getTransform();
+  // One bitmap pixel per device pixel, axis-aligned, on whole device pixels: the canvas copies the pixels as they are.
+  const eps = 1e-6;
+  const exact = Math.abs(m.b) < eps && Math.abs(m.c) < eps
+    && Math.abs(Math.abs(m.a * c.w) - bm.width) < 1e-3 && Math.abs(Math.abs(m.d * c.h) - bm.height) < 1e-3;
+  if (!exact && !skipped.includes('image scaled by the canvas')) skipped.push('image scaled by the canvas');
+  ctx.drawImage(bm, 0, 0, bm.width, bm.height, c.x, c.y, c.w, c.h);
 }
 
 // Device pixels per point of the frame being painted (image variants are chosen by it).
@@ -130,6 +290,8 @@ function drawLeaf(ctx, c, skipped) {
     ctx.textBaseline = 'alphabetic';
     ctx.textAlign = 'left';
     ctx.fillText(c.text, c.x, c.y);
+  } else if (c.kind === 'bitmap') {
+    drawBitmap(ctx, c, skipped);
   } else if (c.kind === 'image' || c.kind === 'symbolPlaceholder') {
     // Inside the walker's state (clips, layers, opacity, blend) like any other leaf.
     const why = paintImageCommand(ctx, c, deviceScale);
@@ -137,8 +299,8 @@ function drawLeaf(ctx, c, skipped) {
   } else if (c.kind === 'stroke') {
     const s = c.stroke;
     const style = styleFor(ctx, c);
-    if (style.elliptical) {
-      skipped.push('stroke with an elliptical gradient');
+    if (style.elliptical || style.radial2) {
+      skipped.push(style.elliptical ? 'stroke with an elliptical gradient' : 'stroke with a two-circle gradient not extended');
     } else {
       trace(ctx, c.d);
       ctx.strokeStyle = style.style;
@@ -152,8 +314,11 @@ function drawLeaf(ctx, c, skipped) {
       ctx.stroke();
     }
   } else if (pathFor(ctx, c)) {
+    // CGContextSetShouldAntialias(false) (CoreGraphics recordings): the canvas has no aliased fill
+    if (c.aa === false && !skipped.includes('aliased fill drawn anti-aliased')) skipped.push('aliased fill drawn anti-aliased');
     const style = styleFor(ctx, c);
     if (style.elliptical) fillElliptical(ctx, c, style.elliptical);
+    else if (style.radial2) fillRadial2(ctx, c, style.radial2);
     else {
       ctx.fillStyle = style.style;
       ctx.fill(c.rule === 'evenodd' ? 'evenodd' : 'nonzero');

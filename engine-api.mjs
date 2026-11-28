@@ -120,6 +120,11 @@ export class WorkerEngine extends Emitter {
   pointer(kind, x, y, timeStamp, extra = {}) { this.post('pointer', { kind, x, y, timeStamp, origin: performance.timeOrigin, ...extra }); }   // timeStamp on the page's clock; origin lets the Worker convert it
   wheel(x, y, dx, dy, timeStamp) { this.post('wheel', { x, y, dx, dy, timeStamp, origin: performance.timeOrigin }); }
   textInput(message) { this.post('textInput', message); }   // the page's text input answering a `textinput` focus event: { id, input: 'text'|'submit'|'blur', text, selectionStart, selectionEnd }
+  permissionAnswer(message) { this.post('permissionAnswer', message); }   // the person's answer to a permission prompt: { id, value, once }
+  setPermission(message) { this.post('setPermission', message); }   // an edit of a stored choice while the app runs: { service, value | null }
+  notificationResponse(message) { this.post('notificationResponse', message); }   // the person's response to a presented notification: { id, action, text }
+  shareAnswer(message) { this.post('shareAnswer', message); }   // the user's answer to a share request (page/share-requests.mjs): { id, completed }
+  webReport(message) { this.post('webReport', message); }   // a web view's navigation (page/web-views.mjs): { id, code: 'start'|'commit'|'finish'|'fail'|'title', url, title, error }
   key(kind, key, code, modifiers, text) { this.post('key', { kind, key, code, modifiers, text }); }
   /**
    * Stop: the Worker is asked to stop (a flag on a SharedArrayBuffer when the page is cross-origin isolated, and always a message the Worker answers between slices of instructions).

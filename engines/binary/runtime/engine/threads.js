@@ -67,7 +67,7 @@ export class NativeThreads {
       // its own interpreter state and stack (as a created thread): a native call of this Java thread can park it in a wait (callFromJava) while other Java threads call native code
       const stackSize = 512 * 1024, region = p.mapRegion(stackSize + 0x10000, 0x10000, `[anon:stack_and_tls:${this.nextTid}]`), tp = region + stackSize + 0x100; p.initThreadTls(tp);
       const cpu = new Arm64Cpu(p.memory, { host: (c, index) => p.dispatchHost(c, index), maxSteps: p.cpu.maxSteps });
-      cpu.describe = p.cpu.describe; cpu.progress = p.cpu.progress; cpu.watched = p.cpu.watched; cpu.threadLabel = p.cpu.threadLabel; cpu.sp = region + stackSize; cpu.tpidr = BigInt(tp); cpu.nested = 0;
+      cpu.describe = p.cpu.describe; cpu.clockMs = p.cpu.clockMs; cpu.cntfrq = p.cpu.cntfrq; cpu.progress = p.cpu.progress; cpu.watched = p.cpu.watched; cpu.threadLabel = p.cpu.threadLabel; cpu.sp = region + stackSize; cpu.tpidr = BigInt(tp); cpu.nested = 0;
       record = { tid: this.nextTid++, cpu, ownCpu: true, state: 'running', tp, errno: tp - 0xf0, keys: new Map(), java: true, name: javaThread.name ?? null, stack: { base: region, size: stackSize } };
       record.sigmask = ART_BLOCKED; (this.javaByTid ??= new Map()).set(record.tid, record);
       this.javaRecords.set(javaThread, record); this.log(`ARM64 native thread ${record.tid} is Java thread "${record.name ?? '?'}"`);
@@ -115,7 +115,7 @@ export class NativeThreads {
     const p = this.process, region = p.mapRegion(stackSize + 0x10000, 0x10000, `[anon:stack_and_tls:${this.nextTid}]`), tp = region + stackSize + 0x100;
     p.initThreadTls(tp);
     const cpu = new Arm64Cpu(p.memory, { host: (c, index) => p.dispatchHost(c, index), maxSteps: p.cpu.maxSteps });
-    cpu.describe = p.cpu.describe; cpu.progress = p.cpu.progress; cpu.watched = p.cpu.watched; cpu.threadLabel = p.cpu.threadLabel; cpu.sp = region + stackSize; cpu.tpidr = BigInt(tp); cpu.x[0] = BigInt(arg); cpu.x[30] = BigInt(this.exitEntry); cpu.pc = Number(start); cpu.nested = 0;
+    cpu.describe = p.cpu.describe; cpu.clockMs = p.cpu.clockMs; cpu.cntfrq = p.cpu.cntfrq; cpu.progress = p.cpu.progress; cpu.watched = p.cpu.watched; cpu.threadLabel = p.cpu.threadLabel; cpu.sp = region + stackSize; cpu.tpidr = BigInt(tp); cpu.x[0] = BigInt(arg); cpu.x[30] = BigInt(this.exitEntry); cpu.pc = Number(start); cpu.nested = 0;
     const thread = { tid: this.nextTid++, cpu, state: 'runnable', tp, errno: tp - 0xf0, keys: new Map(), waiters: [], result: 0n, stack: { base: region, size: stackSize }, start: Number(start), arg: Number(arg), sigmask: this.current.sigmask ?? ART_BLOCKED, parent: this.current };   // a new thread inherits its creator's signal mask
     this.threads.set(thread.tid, thread); this.log(`ARM64 native thread ${thread.tid} started at 0x${Number(start).toString(16)}`);
     const self = this.selfOf(thread);
@@ -146,7 +146,7 @@ export class NativeThreads {
         // nothing else can run: the caller (which cannot be suspended) sleeps until the first time-based wake, its own deadline included, then looks again; a timed wait
         // alone on its thread therefore lasts its full time and ends with its timeout result, as on a device
         const until = Math.min(wakeAt?.() ?? Infinity, this.nextTimer(caller), deadline);
-        if (until !== Infinity) { sleepUntil(this.now, until); continue; }
+        if (until !== Infinity) { const k = this.process.clock; if (k?.hybrid) { const t0 = performance.now(), ms = until - this.now(); sleepUntil(() => performance.now(), t0 + ms); k.advanceTo(until); } else if (k) k.advanceTo(until); else sleepUntil(this.now, until); continue; }   // a virtual clock jumps there; a hybrid one waits that long in host time
             if (this.embedderWaiting()) throw new APKError(`ARM64 native code waits on ${typeof what === 'function' ? what() : what} while ${this.embedderWaiting().main ? 'the main thread' : `thread ${this.embedderWaiting().tid}`} waits for the embedder, which a synchronous launch() cannot hand events to between slices (launchSliced can)`, { kind: 'arm64-threads', wait: typeof what === 'function' ? what() : what });
             throw new APKError(`ARM64 native code waits on ${typeof what === 'function' ? what() : what} and no other native thread can make progress (deadlock, or a waker the lab does not run)`, { kind: 'arm64-threads', wait: typeof what === 'function' ? what() : what });
       }

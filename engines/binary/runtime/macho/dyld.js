@@ -5,7 +5,8 @@
 import { APKError } from '../engine/apk-error.js';
 import { parseMachO, LazyExports, readSymbols, cstr, decodeName, MH, S, EXPORT, VM_PROT } from './macho.js';
 import { chainedImports, walkChains, walkRebaseOpcodes, walkBindOpcodes, ORDINAL } from './fixups.js';
-import { PAGE } from './process.js';
+import { PAGE, UNRESOLVED_BASE } from './process.js';
+const UNRESOLVED_HI = Math.floor(UNRESOLVED_BASE / 4294967296);
 
 const dirname = p => p.slice(0, p.lastIndexOf('/')) || '/';
 const basename = p => p.slice(p.lastIndexOf('/') + 1);
@@ -39,7 +40,7 @@ export class Dyld {
    * `vfs(path)`: the bytes of a file of the virtual device (the app bundle and the system image), or null. `hle`: install name -> { name, lookup(symbol) -> address|null }
    * for libraries the lab implements. Paths are virtual: the app bundle is wherever the runner mounts it, the system image is the root.
    */
-  constructor(process, { vfs, hle = new Map(), log = null, libSystemFiles = ['/usr/lib/system/libunwind.dylib', '/usr/lib/system/libsystem_blocks.dylib'], exists = null, release = () => {}, identity = null } = {}) {
+  constructor(process, { vfs, hle = new Map(), log = null, libSystemFiles = ['/usr/lib/system/libunwind.dylib', '/usr/lib/system/libsystem_blocks.dylib', '/usr/lib/system/libcommonCrypto.dylib'], exists = null, release = () => {}, identity = null } = {}) {
     this.identity = identity;   // identity(path): a key that is equal for two paths of one file (realpath), or null
     this.exists = exists ?? (path => !!vfs(path)); this.release = release;   // exists: is there such a file (without reading it); release: the loader no longer needs the file's bytes
     this.libSystemFiles = libSystemFiles;
@@ -511,8 +512,14 @@ export class Dyld {
       }
       for (const sect of image.m.sections) {
         if (!/^__(got|auth_got|la_symbol_ptr|objc_classrefs|objc_superrefs|data|const|objc_data)$/.test(sect.name)) continue;
-        for (let a = sect.addr + image.slide; a + 8 <= sect.addr + image.slide + sect.size; a += 8) {
-          let v; try { v = mem.readPtr(a); } catch { break; }
+        // the section's words read in place (a BigInt per word made this pass take a second for the release SwiftUI image); only a word whose high half
+        // reaches the unresolved range can be an unresolved address
+        const start = sect.addr + image.slide, words = Math.floor(sect.size / 8); let view = null;
+        try { const bytes = mem.bytes(start, words * 8); view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength); } catch { view = null; }   // not all mapped: word by word, to the first fault
+        for (let w = 0; w < words; w++) {
+          const a = start + 8 * w; let v;
+          if (view) { const hi = view.getUint32(8 * w + 4, true); if (hi < UNRESOLVED_HI) continue; v = hi * 4294967296 + view.getUint32(8 * w, true); }
+          else { try { v = mem.readPtr(a); } catch { break; } }
           const u = p.unresolvedOf(v); if (!u || u.derived) continue;
           const i = p.unresolved.indexOf(u), k = /^_OBJC_(META)?CLASS_\$_/.test(u.name) || /^__objc_(classrefs|superrefs|data)$/.test(sect.name) ? 'class' : stubSlots.has(a) ? 'function' : 'data';
           const was = kinds.get(i); if (!was || (was === 'data' && k === 'function')) kinds.set(i, k);

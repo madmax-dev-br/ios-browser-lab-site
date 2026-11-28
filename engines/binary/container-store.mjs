@@ -9,10 +9,15 @@ const tx = async (mode, fn) => { const db = await open(); try { return await new
 
 export async function loadContainer(bundleId) { try { return (await tx('readonly', (s) => s.get(bundleId))) ?? null; } catch { return null; } }
 export async function saveContainer(bundleId, snapshot) { await tx('readwrite', (s) => s.put(snapshot, bundleId)); }
-export async function deleteContainer(bundleId) { try { await tx('readwrite', (s) => { s.delete(bundleId); return s.delete(`kv:${bundleId}`); }); return true; } catch { return false; } }
+export async function deleteContainer(bundleId) { try { await tx('readwrite', (s) => { s.delete(bundleId); s.delete(`sys:${bundleId}`); return s.delete(`kv:${bundleId}`); }); return true; } catch { return false; } }
 // SwiftUI's @AppStorage goes through the host's key-value store (swiftui_host_kv_*), not NSUserDefaults: it is kept beside the container, per bundle id, as { key: string value }
 export async function loadKV(bundleId) { try { return (await tx('readonly', (s) => s.get(`kv:${bundleId}`))) ?? {}; } catch { return {}; } }
 export async function saveKV(bundleId, kv) { await tx('readwrite', (s) => s.put(kv, `kv:${bundleId}`)); }
+// What the device keeps for an app OUTSIDE its container (services/HOST-CONTRACT.md, security/HOST-CONTRACT.md): the person's permission choices ({ service: code | { code, options } }), the system's state for the app
+// ({ key: text }: pending and delivered notifications) and the keychain (bytes). Kept beside the container, per bundle id, and removed with the app's data.
+export const emptySystem = () => ({ permissions: {}, state: {}, keychain: null });
+export async function loadSystem(bundleId) { try { return { ...emptySystem(), ...((await tx('readonly', (s) => s.get(`sys:${bundleId}`))) ?? {}) }; } catch { return emptySystem(); } }
+export async function saveSystem(bundleId, system) { await tx('readwrite', (s) => s.put(system, `sys:${bundleId}`)); }
 /** The tree node the Container panel shows for the host key-value store. */
 export const kvNode = (kv) => (Object.keys(kv ?? {}).length ? [{ name: 'AppStorage (host key-value store)', children: Object.entries(kv).map(([k, v]) => ({ name: k, value: v })) }] : []);
 

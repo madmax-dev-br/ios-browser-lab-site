@@ -88,6 +88,13 @@ function endsBlock(w) {
     || ((w & 0xfe000000) >>> 0) === 0xd6000000 || ((w & 0xff000000) >>> 0) === 0xd4000000;
 }
 
+// NZCV of a - b and a + b, as Arm64Cpu.addWithCarry computes them, with fewer BigInt operations; the 32-bit forms in Numbers (operands below 2^32)
+const SIGN64 = 1n << 63n;
+function subs64(c, a, b) { const r = (a - b) & M64; c.n = r >= SIGN64; c.z = r === 0n; c.c = a >= b; c.v = ((a ^ b) & (a ^ r)) >= SIGN64; return r; }
+function adds64(c, a, b) { const s = a + b, r = s & M64; c.n = r >= SIGN64; c.z = r === 0n; c.c = s !== r; c.v = ((a ^ r) & (b ^ r)) >= SIGN64; return r; }
+function subs32(c, a, b) { const r = (a - b) >>> 0; c.n = r >= 0x80000000; c.z = r === 0; c.c = a >= b; c.v = (((a ^ b) & (a ^ r)) & 0x80000000) !== 0; return BigInt(r); }
+function adds32(c, a, b) { const s = a + b, r = s >>> 0; c.n = r >= 0x80000000; c.z = r === 0; c.c = s > 0xffffffff; c.v = (((a ^ r) & (b ^ r)) & 0x80000000) !== 0; return BigInt(r); }
+const low32 = v => Number(BigInt.asUintN(32, v));
 export function compile(word, at) {
   // ADD / SUB (immediate) without flags: Xd|SP = Xn|SP +/- imm
   if ((word & 0x1f800000) === 0x11000000 && !bit(word, 29)) {
@@ -97,7 +104,8 @@ export function compile(word, at) {
   // ADDS / SUBS (immediate): CMP / CMN and their flag-setting forms
   if ((word & 0x1f800000) === 0x11000000) {
     const sf = bit(word, 31), width = sf ? 64 : 32, rd = word & 31, rn = field(word, 5, 5), imm = BigInt(field(word, 10, 12)) << (bit(word, 22) ? 12n : 0n), sub = bit(word, 30), b = sub ? ~imm : imm;
-    return (c) => { const result = c.addWithCarry(c.x[rn], b, sub, width, true); if (rd !== 31) c.x[rd] = result; };
+    if (sf) { const f = sub ? subs64 : adds64; return rd === 31 ? (c) => { f(c, c.x[rn], imm); } : (c) => { c.x[rd] = f(c, c.x[rn], imm); }; }
+    const f = sub ? subs32 : adds32, i32 = Number(imm); return rd === 31 ? (c) => { f(c, low32(c.x[rn]), i32); } : (c) => { c.x[rd] = f(c, low32(c.x[rn]), i32); };
   }
   // logical (immediate): AND / ORR / EOR / ANDS
   if ((word & 0x1f800000) === 0x12000000) {
@@ -141,6 +149,10 @@ export function compile(word, at) {
   if ((word & 0x1f200000) === 0x0b000000) {
     const sf = bit(word, 31), width = sf ? 64 : 32, sub = bit(word, 30), flags = !!bit(word, 29), type = field(word, 22, 2), amount = field(word, 10, 6), rd = word & 31, rn = field(word, 5, 5), rm = field(word, 16, 5);
     if (type === 3 || (!sf && amount > 31)) return null;
+    if (flags && type === 0 && amount === 0) {   // CMP / CMN / SUBS / ADDS of two registers, unshifted: the flag helpers above
+      if (sf) { const f = sub ? subs64 : adds64; return (c) => { const r = f(c, rn === 31 ? 0n : c.x[rn], rm === 31 ? 0n : c.x[rm]); if (rd !== 31) c.x[rd] = r; }; }
+      const f = sub ? subs32 : adds32; return (c) => { const r = f(c, rn === 31 ? 0 : low32(c.x[rn]), rm === 31 ? 0 : low32(c.x[rm])); if (rd !== 31) c.x[rd] = r; };
+    }
     return (c) => {
       const a = rn === 31 ? 0n : c.x[rn], b = c.shifted(rm === 31 ? 0n : c.x[rm], type, amount, width), result = c.addWithCarry(a, sub ? ~b : b, sub, width, flags);
       if (rd !== 31) c.x[rd] = result;
@@ -247,7 +259,8 @@ export function compile(word, at) {
   // CCMP / CCMN (register or immediate): the decoder's arithmetic and flags (cpu.js addWithCarry / setNzcv)
   if (((word & 0x3fe00410) >>> 0) === 0x3a400000) {
     const width = bit(word, 31) ? 64 : 32, isSub = bit(word, 30), imm = bit(word, 11), rm = field(word, 16, 5), rn = field(word, 5, 5), cond = field(word, 12, 4), nzcv = word & 15, bImm = BigInt(rm), carry = isSub ? 1 : 0;
-    return (c) => { if (c.cond(cond)) { const b = imm ? bImm : c.r(rm); c.addWithCarry(c.r(rn), isSub ? ~b : b, carry, width, true); } else c.setNzcv(nzcv); };
+    if (width === 64) { const f = isSub ? subs64 : adds64; return (c) => { if (c.cond(cond)) f(c, c.r(rn), imm ? bImm : c.r(rm)); else c.setNzcv(nzcv); }; }   // the flag helpers above
+    const f = isSub ? subs32 : adds32, i32 = rm; return (c) => { if (c.cond(cond)) f(c, low32(c.r(rn)), imm ? i32 : low32(c.r(rm))); else c.setNzcv(nzcv); };
   }
   // LSLV / LSRV / ASRV / RORV
   if (((word & 0x7fe0f000) >>> 0) === 0x1ac02000) {

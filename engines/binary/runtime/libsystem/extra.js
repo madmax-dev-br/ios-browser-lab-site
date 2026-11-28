@@ -40,7 +40,7 @@ export function addExtra(lib, data, ctx) {
   lib.ffs = lib.ffsl = lib.ffsll = (p, c) => { const v = BigInt.asUintN(64, c.x[0]); if (v === 0n) return 0; let i = 1; for (let x = v; !(x & 1n); x >>= 1n) i++; return i; };
   lib.div = (p, c) => { const a = s32(c, 0), b = s32(c, 1), q = Math.trunc(a / b), r = a - q * b; return BigInt.asUintN(64, (BigInt(r >>> 0) << 32n) | BigInt(q >>> 0)); };   // div_t { quot, rem } in X0
   lib.getcwd = (p, c) => { const b = new TextEncoder().encode((ctx.cwd ?? '/') + '\0'); let buf = n(c, 0); const size = n(c, 1); if (!buf) buf = p.malloc(Math.max(size, b.length)); else if (size < b.length) { setErrno(p, E.RANGE); return 0; } p.memory.copyIn(buf, b); return buf; };
-  lib.gethostname = (p, c) => { const b = new TextEncoder().encode('localhost\0'); if (n(c, 1) < b.length) return setErrno(p, 63); p.memory.copyIn(n(c, 0), b); return 0; };   // ENAMETOOLONG
+  lib.gethostname = (p, c) => { const b = new TextEncoder().encode(`${LAB_DEVICE.hostname}\0`); if (n(c, 1) < b.length) return setErrno(p, 63); p.memory.copyIn(n(c, 0), b); return 0; };   // ENAMETOOLONG
   lib.gethostuuid = (p, c) => { const hex = LAB_DEVICE.hostUUID.replace(/-/g, ''), b = new Uint8Array(16); for (let i = 0; i < 16; i++) b[i] = parseInt(hex.slice(2 * i, 2 * i + 2), 16); p.memory.copyIn(n(c, 0), b); return 0; };
   lib.proc_pidinfo = (p, c) => {   // PROC_PIDT_SHORTBSDINFO (13) of this process only (struct proc_bsdshortinfo, 64 bytes); other flavors ENOTSUP
     const pid = s32(c, 0), flavor = s32(c, 1), buf = n(c, 3), size = s32(c, 4), mem = p.memory;
@@ -104,30 +104,7 @@ export function addExtra(lib, data, ctx) {
   lib.gmtime_r = lib.localtime_r = (p, c) => tmOf(p, p.memory.read64(n(c, 0)), n(c, 1));
   lib.gmtime = lib.localtime = (p, c) => tmOf(p, p.memory.read64(n(c, 0)), ctx.tmBuf ??= p.malloc(64));
   lib.timegm = lib.mktime = (p, c) => { const at = n(c, 0), mem = p.memory, f = i => mem.int32(at + 4 * i); return BigInt.asUintN(64, BigInt(Math.floor(Date.UTC(f(5) + 1900, f(4), f(3), f(2), f(1), f(0)) / 1000))); };
-  // ---- CommonCrypto SHA-1 (CC_SHA1_CTX, 96 bytes: the state is kept by the lab, keyed by the context's address)
-  const sha = new Map();
-  lib.CC_SHA1_Init = (p, c) => { sha.set(n(c, 0), []); return 1; };
-  lib.CC_SHA1_Update = (p, c) => { const st = sha.get(n(c, 0)); if (!st) throw new APKError('CC_SHA1_Update on a context CC_SHA1_Init did not set up', { kind: 'libsystem-cc' }); const len = n(c, 2); if (len) for (const b of p.memory.bytes(n(c, 1), len)) st.push(b); return 1; };
-  lib.CC_SHA1_Final = (p, c) => { p.memory.copyIn(n(c, 0), sha1(sha.get(n(c, 1)) ?? [])); sha.delete(n(c, 1)); return 1; };
-  lib.CC_SHA1 = (p, c) => { const len = n(c, 1); p.memory.copyIn(n(c, 2), sha1(len ? [...p.memory.bytes(n(c, 0), len)] : [])); return c.x[2]; };
+  // CommonCrypto (CC_SHA1 and the rest) is the security front's libcommonCrypto.dylib, which libSystem re-exports (macho/dyld.js libSystemFiles); without
+  // it a call stops by name as an unresolved symbol of libSystem
 }
 
-function sha1(bytes) {   // FIPS 180-4
-  const ml = bytes.length * 8, m = [...bytes, 0x80];
-  while (m.length % 64 !== 56) m.push(0);
-  for (let i = 7; i >= 0; i--) m.push(Math.floor(ml / 2 ** (8 * i)) & 0xff);
-  let [h0, h1, h2, h3, h4] = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0];
-  const rol = (x, k) => ((x << k) | (x >>> (32 - k))) >>> 0, w = new Array(80);
-  for (let o = 0; o < m.length; o += 64) {
-    for (let i = 0; i < 16; i++) w[i] = ((m[o + 4 * i] << 24) | (m[o + 4 * i + 1] << 16) | (m[o + 4 * i + 2] << 8) | m[o + 4 * i + 3]) >>> 0;
-    for (let i = 16; i < 80; i++) w[i] = rol(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
-    let [a, b, c, d, e] = [h0, h1, h2, h3, h4];
-    for (let i = 0; i < 80; i++) {
-      const [f, k] = i < 20 ? [(b & c) | (~b & d), 0x5a827999] : i < 40 ? [b ^ c ^ d, 0x6ed9eba1] : i < 60 ? [(b & c) | (b & d) | (c & d), 0x8f1bbcdc] : [b ^ c ^ d, 0xca62c1d6];
-      const t = (rol(a, 5) + (f >>> 0) + e + k + w[i]) >>> 0; e = d; d = c; c = rol(b, 30); b = a; a = t;
-    }
-    h0 = (h0 + a) >>> 0; h1 = (h1 + b) >>> 0; h2 = (h2 + c) >>> 0; h3 = (h3 + d) >>> 0; h4 = (h4 + e) >>> 0;
-  }
-  const out = new Uint8Array(20); [h0, h1, h2, h3, h4].forEach((h, i) => { out[4 * i] = h >>> 24; out[4 * i + 1] = (h >>> 16) & 255; out[4 * i + 2] = (h >>> 8) & 255; out[4 * i + 3] = h & 255; });
-  return out;
-}

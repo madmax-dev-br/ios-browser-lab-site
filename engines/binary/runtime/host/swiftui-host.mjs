@@ -71,6 +71,8 @@ export function swiftuiHost(process, ctx, libSystem, options = {}) {
     if (r === BLOCKED) return r;
     const e = buffer.shift(); trace('next_event', e);
     if (!e || e.kind === 'quit') return -1n;
+    // Under the virtual clock the guest's time reaches the scripted event's time before the event is delivered.
+    if (typeof e.timeMs === 'number') p.clock?.advanceTo?.(e.timeMs);
     switch (e.kind) {
     case 'frame': out8(c.x[0], [e.timeMs]); return 0;
     case 'pointer': out8(c.x[0], [{ down: 0, move: 1, up: 2, cancel: 3 }[e.phase] ?? e.phase, e.x, e.y, e.timeMs]); return 1;

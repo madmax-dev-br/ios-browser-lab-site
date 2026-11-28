@@ -14,13 +14,17 @@ import { parseRedirects } from './engines/binary/net-transport.mjs';
 import { openInput, filesFromEntry, bundleFromFiles, BundleError } from './ios/bundle.mjs';
 import { analyzeBundle } from './ios/analyze.mjs';
 import { setImageAssets } from './engines/source-dev/host/image-painter.mjs';
-import { loadContainer, deleteContainer, treeOf, loadKV, kvNode } from './engines/binary/container-store.mjs';
+import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs';
+import { loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs';
 import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs';
 import { diagnosticsSummary, isDataStop } from './diagnostics-summary.mjs';
 import * as installedApps from './installed-apps.mjs';
 import { readAppIcon } from './ios/app-icon.mjs';
 import { createHomeScreen } from './home-screen.mjs';
 import { createNetRulesPanel } from './net-rules-panel.mjs';
+import { createWebViews } from './web-views.mjs';
+import { createShareRequests } from './share-requests.mjs';
+import { createServicesUI } from './services-ui.mjs';
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = 'iosweb-lab', PERMS_KEY = 'iosweb-permissions';
@@ -45,11 +49,30 @@ const consolePanel = createConsole({ root: $('logcat'), getName: () => state.inf
 const network = createNetwork({ root: $('netlog') });
 // Endpoint mocks and Blocked calls, per app; a change reaches the running app's next request
 const netRules = createNetRulesPanel({ $, onChange: () => pushEnvironment(), getHits: (kind, name) => network.entries.filter((e) => (kind === 'mock' ? e.mockedBy : e.blockedBy) === name).length });
-const ruleHitsSeen = new Set();
+const ruleHitsSeen = new Set(), bitmapIds = new Set();
+const freeBitmaps = () => { for (const id of bitmapIds) setBitmapPixels(id, null); bitmapIds.clear(); };
+// Web views (WKWebView / SFSafariViewController): sandboxed iframes in the screen; the app's open-URL requests are shown to the user, never followed silently
+const webViews = createWebViews({ container: $('ios-content'), getSettings: () => environment().network, report: (m) => state.engine?.webReport?.(m), note: (l) => trace.append(l), log: (e) => { network.push({ run: state.runNumber ?? 0, ...e }); } });
+const servicesUI = createServicesUI({ container: $('ios-content'), panel: $('services-list'), note: (l) => trace.append(l),
+  answer: (m) => { state.engine?.permissionAnswer?.(m); queueMicrotask(renderDiagSummary); }, respond: (m) => state.engine?.notificationResponse?.(m),
+  edit: async ({ service, value }) => {   // a stored choice edited in Controls: the Worker owns it while the app runs, the page writes it otherwise
+    if (state.running && state.engine?.setPermission) { state.engine.setPermission({ service, value }); return; }
+    const id = state.info?.bundleId; if (!id) return; const sys = await loadSystem(id); if (value === null) delete sys.permissions[service]; else sys.permissions[service] = value; await saveSystem(id, sys); servicesUI.setStored(sys.permissions);
+  } });
+let svcReports = 0;
+const shares = createShareRequests({ answer: (m) => { state.engine?.shareAnswer?.(m); queueMicrotask(renderDiagSummary); }, note: (l) => { trace.append(l); queueMicrotask(renderDiagSummary); } });
+function showOpenRequest(url) {
+  const bar = document.createElement('div'); bar.className = 'open-url-request'; bar.setAttribute('role', 'alert'); bar.dataset.openUrlRequest = url;
+  const text = document.createElement('span'); text.textContent = `The app asks to open ${url}. Nothing is opened unless you choose.`;
+  const ok = /^https?:\/\//i.test(url), open = document.createElement('button'), dismiss = document.createElement('button'); open.textContent = ok ? 'Open in a new tab' : 'Cannot open (not an http or https address)'; open.disabled = !ok; dismiss.textContent = 'Dismiss';
+  open.addEventListener('click', () => { window.open(url, '_blank', 'noopener,noreferrer'); trace.append(`open-URL request ${url}: opened in a new tab by you`); bar.remove(); });
+  dismiss.addEventListener('click', () => { trace.append(`open-URL request ${url}: dismissed by you`); bar.remove(); });
+  bar.append(text, open, dismiss); document.body.append(bar); trace.append(`open-URL request ${url}: shown to you (UIApplication openURL: or SFSafariViewController); the app was told it was not opened`);
+}
 const diagnostics = createDiagnostics({ $ });
 // Controls › Execution › Diagnostics summary: always there (also where the Diagnostics tab is left out), copied or downloaded as text
 function renderDiagSummary() {
-  const text = diagnosticsSummary({ rules: netRules.active(), installed: state.installed, info: state.info, report: state.lastReport, exit: state.lastExit, reports: state.reports, settings: state.settings, build: state.build, network: network.entries });
+  const text = diagnosticsSummary({ rules: netRules.active(), installed: state.installed, info: state.info, report: state.lastReport, exit: state.lastExit, reports: state.reports, settings: state.settings, build: state.build, network: network.entries, webViews: [...webViews.summaryLines(), ...shares.summaryLines(), ...servicesUI.summaryLines()], steadyMemory: state.steadyMemory });
   $('diag-summary').textContent = text; state.diagText = text;
   const dg = state.lastReport?.diagnostics, stubs = dg?.tolerantStubs?.length ?? 0;
   $('diag-summary-badge').textContent = !state.lastReport && !state.lastExit ? 'no run' : state.lastExit ? state.lastExit.reason : 'running';
@@ -93,7 +116,7 @@ const hideError = () => { $('error-panel').hidden = true; };
 // ----------------------------------------------------------------------------------------------------------- device view
 const deviceState = { zoom: null };
 const view = createDeviceView({ $, deviceState, input: {
-  pointer: (kind, x, y, t) => state.running && state.engine?.pointer(kind, x, y, t),
+  pointer: (kind, x, y, t, extra) => state.running && state.engine?.pointer(kind, x, y, t, extra),
   wheel: (x, y, dx, dy, t) => state.running && state.engine?.wheel(x, y, dx, dy, t),
   key: (kind, key, code, mods, text) => state.running && state.engine?.key(kind, key, code, mods, text),
 } });
@@ -123,6 +146,7 @@ const binds = [
   ['dev-tz', 'value', (s, v) => { s.timeZone = v; }, (s) => s.timeZone],
   ['vm-swiftui', 'value', (s, v) => { s.swiftuiConfig = v; }, (s) => s.swiftuiConfig],
   ['vm-args', 'value', (s, v) => { s.launchArgs = v; }, (s) => s.launchArgs],
+  ['vm-clock', 'value', (s, v) => { s.clock = v; }, (s) => s.clock],
   ['vm-tcache', 'checked', (s, v) => { s.translationCache = v; }, (s) => s.translationCache],
   ['dev-hour24', 'checked', (s, v) => { s.hour24 = v; }, (s) => s.hour24],
   ['dev-clock-mode', 'value', (s, v) => { s.statusClock = v; }, (s) => s.statusClock],
@@ -154,7 +178,7 @@ const binds = [
   ['dev-sample', 'num', (s, v) => { s.devSample = v; }, (s) => s.devSample],
 ];
 // settings read when the app starts: changed while it runs, they offer Relaunch (the others reach the running app at once)
-const LAUNCH_SETTINGS = new Set(['vm-swiftui', 'vm-args', 'vm-tcache', 'dev-arm64-translate', 'tolerate-missing', 'keep-app-data', 'vm-memory', 'dev-locale', 'dev-region', 'dev-tz', 'vm-engine']);
+const LAUNCH_SETTINGS = new Set(['vm-clock', 'vm-swiftui', 'vm-args', 'vm-tcache', 'dev-arm64-translate', 'tolerate-missing', 'keep-app-data', 'vm-memory', 'dev-locale', 'dev-region', 'dev-tz', 'vm-engine']);
 const readControl = (el, kind) => (kind === 'checked' ? el.checked : kind === 'num' ? Number(el.value) : el.value);
 function syncControls() {
   const s = state.settings;
@@ -173,7 +197,8 @@ function applySettings({ pushToEngine = true } = {}) {
   store.set(SETTINGS_KEY, state.settings);
   view.apply(state.settings); syncControls();
   if (pushToEngine && state.running) {
-    state.engine.setDevice(deviceConfigFor(state.settings));
+    // only a changed device configuration is sent: a settings field losing focus must not repaint the app (the development engine answers setDevice with a render)
+    { const config = deviceConfigFor(state.settings), key = JSON.stringify(config); if (key !== state.lastDeviceSent) { state.lastDeviceSent = key; state.engine.setDevice(config); } }
     // the guest reads the surface size once (swiftui_host_surface); a different screen size starts the app again with the new surface
     const g = geometryFor(state.settings);
     if (state.settings.engine === 'binary' && state.runGeom && (g.width !== state.runGeom.width || g.height !== state.runGeom.height) && !state.restarting) {
@@ -249,7 +274,7 @@ $('files-add').addEventListener('click', () => $('files-input').click());
 $('files-input').addEventListener('change', () => { state.files.push(...$('files-input').files); $('files-input').value = ''; refreshFiles(); });
 $('files-clear').addEventListener('click', () => { state.files = []; refreshFiles(); });
 $('appdata-open').addEventListener('click', () => toolDock.open('container'));
-$('clear-app-data').addEventListener('click', async () => { const id = state.info?.bundleId; if (id) await deleteContainer(id); containerPanel.set(null); $('app-data-usage').textContent = 'App container: empty.'; trace.append(`App container of ${id ?? 'the app'} cleared (IndexedDB).`); });
+$('clear-app-data').addEventListener('click', async () => { const id = state.info?.bundleId; if (id) await deleteContainer(id); servicesUI.setStored({}); containerPanel.set(null); $('app-data-usage').textContent = 'App container: empty.'; trace.append(`App container of ${id ?? 'the app'} cleared (IndexedDB).`); });
 $('clear-caches').addEventListener('click', async () => { let n = 0; try { for (const name of await caches.keys()) if (/^(ios-lab|lab-translation)/.test(name)) { await caches.delete(name); n++; } } catch (e) { $('cache-status').textContent = `Could not clear: ${e.message}`; return; } $('cache-status').textContent = `Cleared ${n} cache${n === 1 ? '' : 's'}: the next run downloads the system image again and translates cold.`; trace.append($('cache-status').textContent); });
 
 // ------------------------------------------------------------------------------------------------------------------ app
@@ -271,7 +296,7 @@ function showInfo(info) {
   notice.hidden = !info || !info.refusals?.length; list.replaceChildren(...(info?.refusals ?? []).map((r) => { const li = document.createElement('li'); li.dataset.code = r.code; const b = document.createElement('b'); b.textContent = `${r.title}. `; li.append(b, r.message); return li; }));
   $('unsupported-lead').textContent = info?.refusals?.length ? 'The report names what prevents the attempt. A partial inspection does not prove compatibility.' : '';
   if (info?.bundleId) state.perms = store.get(permsKey()) ?? {}; else state.perms = {};
-  renderPermissions(); diagnostics.setApp(info); codePanel.setApp(info);
+  renderPermissions(); (info?.bundleId ? loadSystem(info.bundleId) : Promise.resolve(null)).then((sys) => servicesUI.setStored(sys?.permissions ?? {})); diagnostics.setApp(info); codePanel.setApp(info);
   $('appdata-open').disabled = !info || !!info.notAnApp; $('clear-app-data').disabled = !info || !!info.notAnApp; $('appdata-summary').textContent = info && !info.notAnApp ? info.bundleId ?? '—' : '—';
   $('app-data-usage').textContent = info && !info.notAnApp ? 'App container: empty (the engine reports what the app writes).' : 'App container: open an app to see usage.';
   setHomeText(); updateRunButton(); renderDiagSummary();
@@ -427,6 +452,9 @@ function bindEngine(engine) {
     if (hit && e.done) netRules.render();
   });
   on('images', (images) => codePanel.setLoaded(images));
+  // run-time pixels for the painter's `bitmap` op: posted (transferred) before the frame that uses them, so the painter has them when the frame arrives; `release` frees them
+  on('bitmap', (b) => { if (b.release) { bitmapIds.delete(b.id); setBitmapPixels(b.id, null); } else { bitmapIds.add(b.id); setBitmapPixels(b.id, { width: b.width, height: b.height, bytesPerRow: b.bytesPerRow, data: b.data }); } });
+  on('memory', (m) => { state.steadyMemory = m; const mib = (n) => `${(n / 1048576).toFixed(1)} MiB`; trace.append(`memory: guest mapped ${mib(m.first.mapped)} and guest heap ${mib(m.first.heapLive)} at the first frame; ${mib(m.steady.mapped)} and ${mib(m.steady.heapLive)} ${(m.afterMs / 1000).toFixed(1)} s later (the browser's own footprint is larger and not readable by a page)`); queueMicrotask(renderDiagSummary); });
   on('container', (tree) => { containerPanel.set(tree); $('app-data-usage').textContent = `App container: ${tree.length} top-level entries (kept in this browser).`; });
   on('imagebitmap', (b) => { const c = document.createElement('canvas'); c.width = b.width; c.height = b.height; c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(b.rgba.buffer, b.rgba.byteOffset, b.rgba.byteLength), b.width, b.height), 0, 0); imageBitmaps.set(b.id, c); });
   on('trace', (line) => trace.append(line));
@@ -438,6 +466,19 @@ function bindEngine(engine) {
   });
   on('state', (s) => { setStatus(s.text ?? s.state, s.state === 'running' ? 'ok' : ''); if (!$('boot-overlay').hidden && s.text) $('boot-caption').textContent = s.text; });   // the boot overlay says the phase and the instruction count while the app starts
   on('textinput', (m) => handleTextInput(m));
+  on('webview', (m) => { webViews.handle(m); queueMicrotask(renderDiagSummary); });
+  on('openurl', (m) => showOpenRequest(m.url));
+  on('permission-prompt', (m) => servicesUI.prompt(m));
+  on('permissions', (s) => servicesUI.setStored(s));
+  on('notification', (n) => servicesUI.notification(n));
+  on('services', (e) => {   // the device services' events: traced; the services' own reports are listed with the network log
+    servicesUI.event(e); const { kind, ...detail } = e;
+    if (/^permission-|^notification-|^state-/.test(kind)) trace.append(`services ${kind}: ${JSON.stringify(detail).slice(0, 240)}`);
+    else if (/^keychain:/.test(kind)) trace.append(`security ${kind.slice(9)}: ${JSON.stringify(detail)}`);
+    else { trace.append(`services report ${kind}: ${JSON.stringify(detail).slice(0, 240)}`); network.push({ id: `svc-${++svcReports}`, method: 'SERVICE', url: `services://${kind}`, status: null, done: true, run: state.runNumber ?? 0, note: JSON.stringify(detail).slice(0, 300), ...(kind === 'unsupported' || kind === 'terminated' ? { error: detail.text ?? kind } : {}) }); }
+    queueMicrotask(renderDiagSummary);
+  });
+  on('share', (m) => shares.request(m.id, m));
   on('report', (r) => {
     state.lastReport = r; queueMicrotask(renderDiagSummary);
     const mem = r.memory, mib = (n) => `${(n / 1048576).toFixed(0)} MiB`;
@@ -482,14 +523,14 @@ async function stopEngine() {
   if (!state.engine) return;
   const engine = state.engine; state.running = false;
   try { await engine.stop(); } catch { /* already gone */ }   // events of the final report arrive before the answer: handlers stay bound until then
-  state.engine = null; for (const off of offEvents) off(); offEvents = []; textEl?.remove(); textEl = null;
+  state.engine = null; for (const off of offEvents) off(); offEvents = []; textEl?.remove(); textEl = null; webViews.clear(); shares.clear(); servicesUI.clear(); freeBitmaps(); for (const b of document.querySelectorAll('.open-url-request')) b.remove();
   $('ios-devmark')?.remove(); view.clearCanvas(); view.showApp(false); updateRunButton();
 }
 
 /** Run: starts the selected engine. The binary engine says what is missing instead of pretending; the development engine is marked everywhere as not being the app. */
 async function run() {
   if (state.running || state.busy) return;
-  hideError(); imageBitmaps.clear(); state.reports = []; state.sbNoted = false; view.resetStatus(); state.exited = false; state.lastReport = null; state.lastExit = null; trace.append(`Run: engine mode ${state.settings.tolerate === 'report' ? 'tolerant' : 'strict'}`); diagnostics.setApp(state.info); consolePanel.clear(); clearStop(); codePanel.setLoaded(null);
+  hideError(); imageBitmaps.clear(); state.reports = []; state.steadyMemory = null; servicesUI.clear(); webViews.clear(); shares.reset(); freeBitmaps(); state.sbNoted = false; view.resetStatus(); state.exited = false; state.lastReport = null; state.lastExit = null; trace.append(`Run: engine mode ${state.settings.tolerate === 'report' ? 'tolerant' : 'strict'}`); diagnostics.setApp(state.info); consolePanel.clear(); clearStop(); codePanel.setLoaded(null);
   $('engine-report').textContent = 'Which tier ran, how the stop works and what the browser committed are reported here after Run.';
   const choice = state.settings.engine, engine = engines[choice];
   diagnostics.setEngine(engine.label);
@@ -515,7 +556,7 @@ async function runBinary(engine) {
   state.runGeom = geometryFor(state.settings);
   if (state.bundle.handOver) { const { bytes, prefix, transfer } = await state.bundle.handOver(); await engine.loadApp({ info: state.info, archive: { bytes, prefix } }, transfer); }   // the archive moves to the Worker, which reads each file from it when asked; the page reads the File again if it needs a file later
   else { const files = []; for (const path of state.bundle.paths()) files.push({ path, bytes: await state.bundle.read(path) }); await engine.loadApp({ info: state.info, files }, files.map((f) => f.bytes.buffer)); }   // read() hands a fresh copy: transferred
-  showLaunchScreen(); await engine.start({ ...deviceConfigFor(state.settings), network: environment().network }); engine.setEnvironment(environment());
+  showLaunchScreen(); state.lastDeviceSent = JSON.stringify(deviceConfigFor(state.settings)); await engine.start({ ...deviceConfigFor(state.settings), network: environment().network }); engine.setEnvironment(environment());
 }
 async function runSourceDev(engine) {
   const s = state.settings, args = s.devSample ? ['--sample', String(s.devSample)] : [];
@@ -582,4 +623,4 @@ refreshInstalled();
 // the development engine's control exists only where that engine is served (never on the public site): removed otherwise, label and all
 engines['source-dev'].available({ delays: [0, 800] }).then((a) => { const row = $('demo-row'); if (a.ok) row.hidden = false; else row.remove(); if (!a.ok && state.settings.engine === 'source-dev') { state.settings.engine = 'binary'; applySettings({ pushToEngine: false }); } });
 { const query = new URLSearchParams(location.search).get('engine-query'); if (query) engines.binary.urlSearch = `?${query}`; }   // dev switch for the binary Worker, e.g. ?engine-query=disable=memory64
-window.iosLab = { state, engines, view, toolDock, run, openApp, launch, goHome, relaunch, geometryFor, SYSTEM_VERSION, consolePanel, trace, diagnostics, codePanel, network, installedApps, refreshInstalled, launchInstalled, removeInstalled };
+window.iosLab = { webViews, state, engines, view, toolDock, run, openApp, launch, goHome, relaunch, geometryFor, SYSTEM_VERSION, consolePanel, trace, diagnostics, codePanel, network, installedApps, refreshInstalled, launchInstalled, removeInstalled };

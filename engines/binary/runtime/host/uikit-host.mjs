@@ -59,7 +59,7 @@ export function uikitHost(process, ctx, options = {}) {
     if (!e || e.kind === 'quit') return -1n;
     switch (e.kind) {
     case 'frame': out8(c.x[0], [e.timeMs]); return 0;
-    case 'pointer': out8(c.x[0], [{ down: 0, move: 1, up: 2, cancel: 3 }[e.phase] ?? e.phase, e.x, e.y, e.timeMs]); return 1;
+    case 'pointer': out8(c.x[0], [{ down: 0, move: 1, up: 2, cancel: 3 }[e.phase] ?? e.phase, e.x, e.y, e.timeMs, e.id ?? 0]); return 1;   // id: the touch (0 first, 1.. further fingers)
     case 'wheel': out8(c.x[0], [e.x, e.y, e.dx, e.dy, e.timeMs]); return 2;
     case 'environment':
       if (e.scheme && options.surface && typeof options.surface === 'object') options.surface = { ...options.surface, scheme: e.scheme, scale: e.scale ?? options.surface.scale };
@@ -72,6 +72,12 @@ export function uikitHost(process, ctx, options = {}) {
       const len = (e.text ?? '').length;
       out8(c.x[0], [e.id, kind, e.selectionStart ?? len, e.selectionEnd ?? len, bytes.length]); return 5;
     }
+    case 'web': {   // a web view's report: { id, code: 'start'|'commit'|'finish'|'fail'|'title' (or 0-4), url, title, error }
+      const code = typeof e.code === 'number' ? e.code : ({ start: 0, commit: 1, finish: 2, fail: 3, title: 4 })[e.code];
+      const bytes = new TextEncoder().encode(JSON.stringify({ url: e.url ?? '', ...(e.title != null ? { title: e.title } : {}), ...(e.error ? { error: e.error } : {}) }));
+      pendingText = bytes; out8(c.x[0], [e.id, code, bytes.length]); return 8;
+    }
+    case 'share': out8(c.x[0], [e.id, e.completed ? 1 : 0]); return 9;   // the embedder's answer to a share request: { id, completed }
     default: report('unsupported', { api: `host event ${e.kind}` }); return 7;
     }
   };
@@ -87,6 +93,56 @@ export function uikitHost(process, ctx, options = {}) {
   };
   lib._uikit_host_text_input_blur = (p, c) => { report('textInputBlur', { id: Number(c.x[0]) }); textInput?.blur?.(Number(c.x[0])); return 0; };
   lib._uikit_host_text_input_copy = (p, c) => { const n = Math.min(Number(c.x[1]), pendingText.length); if (n) mem().copyIn(Number(c.x[0]), pendingText.subarray(0, n)); return 0; };
+  // WKWebView (WebKit.framework): shown by the embedder's own browser in a sandboxed iframe placed where the view is
+  // (owner decision of 2026-11-27, root CLAUDE.md). uikit_host_webview(op, id, json, len): op 0 create {rect}, 1 load
+  // {url, method}, 2 html {html, baseURL}, 3 frame {x, y, w, h, hidden}, 4 back, 5 forward, 6 reload, 7 stop, 8 close.
+  // Returns nonzero when done; 0 to create means this embedder shows no web views (every load then fails by name).
+  // options.webViews { create(id, rect), load(id, url), html(id, html, baseURL), frame(id, {x, y, w, h, hidden, covers}), back(id), forward(id),
+  // reload(id), stop(id), close(id) }; the embedder reports navigation by posting { kind: 'web', id, code, url, title, error }.
+  const webViews = options.webViews ?? services?.webViews ?? null;
+  lib._uikit_host_webview = (p, c) => {
+    const op = Number(c.x[0]), id = Number(c.x[1]);
+    let a = {}; try { a = JSON.parse(str(c.x[2], c.x[3]) || '{}'); } catch {}
+    const name = ['create', 'load', 'html', 'frame', 'back', 'forward', 'reload', 'stop', 'close'][op] ?? `op ${op}`;
+    report('webView', { op: name, id, ...(op === 1 ? { url: a.url } : {}), ...(op === 2 ? { baseURL: a.baseURL, length: (a.html ?? '').length } : {}) });
+    if (!webViews) return 0;
+    switch (op) {
+    case 0: return webViews.create?.(id, a.rect) ? 1 : 0;
+    case 1: return webViews.load?.(id, a.url, a.method) === false ? 0 : 1;
+    case 2: return webViews.html?.(id, a.html, a.baseURL) === false ? 0 : 1;
+    case 3: webViews.frame?.(id, a); return 1;
+    default: webViews[name]?.(id); return 1;
+    }
+  };
+  // UIActivityViewController: a share request to the embedder (the page's own share UI, e.g. navigator.share).
+  // uikit_host_share(id, json, len) with {items: [{type: 'text'|'url', value}], excluded: [...]}; returns 1 when the
+  // embedder shows it (the answer comes later as { kind: 'share', id, completed }), 0 when it cannot share.
+  // options.share(id, request) -> boolean
+  const share = options.share ?? services?.share ?? null;
+  lib._uikit_host_share = (p, c) => {
+    const id = Number(c.x[0]); let a = {}; try { a = JSON.parse(str(c.x[1], c.x[2]) || '{}'); } catch {}
+    const ok = !!share?.(id, a); report('share', { id, items: a.items?.length ?? 0, shown: ok }); return ok ? 1 : 0;
+  };
+  // Pixels for the painter's `bitmap` op: uikit_host_bitmap(id, idLen, width, height, bytesPerRow, data) gives the
+  // premultiplied BGRA rows of the bitmap `id` (a UIImage UIKit shows, or an image a drawRect: recording drew) before the
+  // frame that uses it; the page hands them to canvas-painter's setBitmapPixels(id, {width, height, bytesPerRow, data}).
+  // options.bitmapPixels(id, pixels) or services.setBitmapPixels
+  // The page's helper is options.bitmaps { present(id, pixels), release(id) } (lab-ui bridge.mjs: it copies the bytes
+  // once out of guest memory, so it gets a view); options.bitmapPixels(id, pixels) (a copy) is the test hook.
+  // uikit_host_bitmap_release(id, idLen): UIKit no longer refers to the id (the image or the recording went away).
+  const bitmaps = options.bitmaps ?? services?.bitmaps ?? null;
+  const bitmapPixels = options.bitmapPixels ?? services?.setBitmapPixels ?? null;
+  lib._uikit_host_bitmap = (p, c) => {
+    const id = str(c.x[0], c.x[1]), width = Number(c.x[2]), height = Number(c.x[3]), bytesPerRow = Number(c.x[4]);
+    const view = mem().bytes(Number(c.x[5]), bytesPerRow * height);
+    report('bitmap', { id, width, height });
+    if (bitmaps?.present) bitmaps.present(id, { width, height, bytesPerRow, data: view });
+    if (bitmapPixels) bitmapPixels(id, { width, height, bytesPerRow, data: view.slice() });
+    return 0;
+  };
+  lib._uikit_host_bitmap_release = (p, c) => {
+    const id = str(c.x[0], c.x[1]); report('bitmapRelease', { id }); bitmaps?.release?.(id); options.bitmapRelease?.(id); return 0;
+  };
   lib._uikit_host_present = (p, c) => {
     const json = str(c.x[0], c.x[1]), t = c.getD(0);
     (ctx.uikitFrames ??= []).push({ timeMs: t });
@@ -102,4 +158,4 @@ export function uikitHle(options = {}) {
 
 export const UIKIT_HOST_FUNCTIONS = ['_uikit_host_screen', '_uikit_host_measure_text', '_uikit_host_font_metrics', '_uikit_host_event',
   '_uikit_host_open_url', '_uikit_host_image_info', '_uikit_host_color_info', '_uikit_host_next_event', '_uikit_host_present',
-  '_uikit_host_text_input_focus', '_uikit_host_text_input_blur', '_uikit_host_text_input_copy'];
+  '_uikit_host_text_input_focus', '_uikit_host_text_input_blur', '_uikit_host_text_input_copy', '_uikit_host_webview', '_uikit_host_share', '_uikit_host_bitmap', '_uikit_host_bitmap_release'];

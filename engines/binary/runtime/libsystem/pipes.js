@@ -12,13 +12,15 @@ export function addPipes(lib, data, ctx) {
   const fds = ctx.fds;
   const pipeOf = d => d?.kind === 'pipe' ? d.pipe : null;
   const openEnds = (pipe, end) => { let k = 0; for (const d of fds.values()) if (d.kind === 'pipe' && d.pipe === pipe && d.end === end) k++; return k; };
-  const readable = d => { const pipe = pipeOf(d); return !pipe || pipe.bytes.length > 0 || openEnds(pipe, 'w') === 0; };
-  const hangup = d => { const pipe = pipeOf(d); return !!pipe && (d.end === 'r' ? openEnds(pipe, 'w') === 0 : openEnds(pipe, 'r') === 0); };
+  // a socket's readiness is libsystem/sockets.js's (ctx.socketReady)
+  const readable = d => { if (d?.kind === 'socket') return ctx.socketReady.readable(d.sock); const pipe = pipeOf(d); return !pipe || pipe.bytes.length > 0 || openEnds(pipe, 'w') === 0; };
+  const hangup = d => { if (d?.kind === 'socket') return ctx.socketReady.hangup(d.sock); const pipe = pipeOf(d); return !!pipe && (d.end === 'r' ? openEnds(pipe, 'w') === 0 : openEnds(pipe, 'r') === 0); };
+  const writable = d => d?.kind === 'socket' ? ctx.socketReady.writable(d.sock) : !(d?.kind === 'pipe' && d.end === 'r') && !hangup(d);
   // readiness for the lab's other waiters (dispatch read/write sources and I/O): an unknown descriptor is never ready
   ctx.fdReady = {
     isPipe: fd => !!pipeOf(fds.get(fd)),
     readable: fd => { const d = fds.get(fd); return !!d && !(d.kind === 'pipe' && d.end === 'w') && readable(d); },
-    writable: fd => { const d = fds.get(fd); return !!d && !(d.kind === 'pipe' && d.end === 'r') && !hangup(d); },
+    writable: fd => { const d = fds.get(fd); return !!d && writable(d); },
     available: fd => { const d = fds.get(fd); if (!d) return 0; const pipe = pipeOf(d); if (pipe) return pipe.bytes.length; return d.data ? Math.max(0, d.data.length - (d.pos ?? 0)) : 0; },   // bytes a read would return now
     buffered: fd => pipeOf(fds.get(fd))?.bytes.length ?? 0,
   };
@@ -40,7 +42,7 @@ export function addPipes(lib, data, ctx) {
   lib.write = (p, c) => {
     const d = fds.get(s32(c, 0)), pipe = pipeOf(d); if (!pipe) return write(p, c);
     if (d.end !== 'w') return setErrno(p, E.BADF);
-    if (openEnds(pipe, 'r') === 0) return setErrno(p, E.PIPE);
+    if (openEnds(pipe, 'r') === 0) { ctx.sigpipe?.(p, 'a write on a pipe with no reader'); return setErrno(p, E.PIPE); }
     const len = n(c, 2), add = len ? p.memory.bytes(n(c, 1), len) : new Uint8Array(0), out = new Uint8Array(pipe.bytes.length + len);
     out.set(pipe.bytes); out.set(add, pipe.bytes.length); pipe.bytes = out; p.threads.wake?.(); return len;
   };
@@ -48,9 +50,11 @@ export function addPipes(lib, data, ctx) {
   lib.close = (p, c) => { const d = fds.get(s32(c, 0)), r = close(p, c); if (pipeOf(d)) p.threads.wake?.(); return r; };
 
   // one timed wait shared by select and poll: `check()` returns the count of ready descriptors (0: none yet); a retried call keeps the deadline of its first entry
-  const timedReady = (p, c, ms, check, what) => {
-    const t = p.threads.current, deadline = ms === null ? Infinity : (t.readyDeadline ??= p.now() + ms);
-    const got = p.threads.wait(c, () => check(false) > 0 || p.now() >= deadline, { what, deadline, wakeAt: () => deadline });
+  // a wait that includes a socket whose answer the embedder's transport carries (libsystem/sockets.js) is the embedder's: an event from outside the guest ends it
+  const external = list => list.some(fd => { const d = fds.get(fd); return d?.kind === 'socket' && ctx.socketReady.external(d.sock); });
+  const timedReady = (p, c, ms, check, what, waitsOn = []) => {
+    const t = p.threads.current, deadline = ms === null ? Infinity : (t.readyDeadline ??= p.now() + ms), done = () => check(false) > 0 || p.now() >= deadline;
+    const got = external(waitsOn) ? p.waitForEmbedder(c, done, { what: what(), deadline }) : p.threads.wait(c, done, { what, deadline, wakeAt: () => deadline });
     if (got === BLOCKED) return BLOCKED; t.readyDeadline = undefined; return check(true);
   };
 
@@ -61,14 +65,14 @@ export function addPipes(lib, data, ctx) {
     const words = Math.ceil(nfds / 32), asked = sets.map(s => { const out = []; if (!s) return out; for (let fd = 0; fd < nfds; fd++) if (mem.readU32(s + 4 * (fd >> 5)) >>> (fd & 31) & 1) out.push(fd); return out; });
     for (const list of asked) for (const fd of list) if (!fds.has(fd)) return setErrno(p, E.BADF);
     let ms = null; if (tv) { const sec = Number(BigInt.asIntN(64, mem.read64(tv))), usec = mem.readU32(tv + 8) | 0; if (sec < 0 || usec < 0 || usec >= 1e6) return setErrno(p, E.INVAL); ms = sec * 1000 + usec / 1000; }
-    const ready = [fd => readable(fds.get(fd)), fd => !hangup(fds.get(fd)), () => false];
+    const ready = [fd => readable(fds.get(fd)), fd => { const d = fds.get(fd); return d?.kind === 'socket' ? ctx.socketReady.selectWritable(d.sock) : writable(d); }, () => false];
     const check = write => {
       let count = 0; const hits = asked.map((list, i) => list.filter(fd => ready[i](fd)));
       for (const h of hits) count += h.length;
       if (write) sets.forEach((s, i) => { if (!s) return; for (let w = 0; w < words; w++) mem.writeU32(s + 4 * w, 0); for (const fd of hits[i]) mem.writeU32(s + 4 * (fd >> 5), mem.readU32(s + 4 * (fd >> 5)) | 1 << (fd & 31)); });
       return count;
     };
-    return timedReady(p, c, ms, check, () => `select on ${nfds} descriptors`);
+    return timedReady(p, c, ms, check, () => `select on ${nfds} descriptors`, asked.flat());
   };
 
   // the FD_SET / FD_ISSET bounds check of <sys/_types/_fd_def.h>: 1 when the descriptor fits an fd_set of FD_SETSIZE (1024) bits, or select is unlimited
@@ -86,7 +90,7 @@ export function addPipes(lib, data, ctx) {
           if (!d) rev = POLL.NVAL;
           else {
             if (events & (POLL.IN | POLL.RDNORM) && readable(d) && !(d.kind === 'pipe' && d.end === 'w')) rev |= events & (POLL.IN | POLL.RDNORM);
-            if (events & (POLL.OUT | POLL.WRNORM) && !(d.kind === 'pipe' && d.end === 'r') && !hangup(d)) rev |= events & (POLL.OUT | POLL.WRNORM);
+            if (events & (POLL.OUT | POLL.WRNORM) && writable(d)) rev |= events & (POLL.OUT | POLL.WRNORM);
             if (hangup(d)) rev |= POLL.HUP;
           }
         }
@@ -94,6 +98,7 @@ export function addPipes(lib, data, ctx) {
       }
       return k;
     };
-    return timedReady(p, c, timeout < 0 ? null : timeout, check, () => `poll on ${count} descriptors`);
+    const polled = []; for (let i = 0; i < count; i++) polled.push(mem.readU32(at + 8 * i) | 0);
+    return timedReady(p, c, timeout < 0 ? null : timeout, check, () => `poll on ${count} descriptors`, polled);
   };
 }

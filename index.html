@@ -126,6 +126,9 @@
               <section class="cp-sub" id="cp-sub-perms" aria-labelledby="cp-perms-title" data-keywords="permissions privacy tcc usage description grant deny"><h4 class="cp-subtitle" id="cp-perms-title">Permissions<span id="perms-summary" class="cp-badge">no app</span></h4>
                 <p id="perms-empty" class="cp-note">Open an app to see the privacy permissions it declares in Info.plist (the NS…UsageDescription keys).</p>
                 <div id="perms-list" class="perms-list"></div>
+                <h5 class="cp-subsubtitle" id="services-title">Device services (stored choices)</h5>
+                <p class="cp-note">What the person chose at the app's permission prompts, kept for this app beside its container and removed with its data. Change a choice as the Settings app would; not determined makes the app ask again.</p>
+                <div id="services-list" class="perms-list" aria-labelledby="services-title"></div>
                 <p id="perms-note" class="cp-note" role="status" aria-live="polite">"Ask" is iOS's default: the permission is undetermined and the system alert is shown over the phone when the app requests it. The choices are kept for the app's bundle id and sent to the engine.</p>
                 <button id="perms-reset" class="cp-button" type="button" disabled>Reset this app's permissions</button>
               </section>
@@ -169,6 +172,7 @@
                 <label class="cp-field" for="vm-swiftui"><span>SwiftUI build<small>The optimized (release) image starts faster and gives the same frames; debug is the unoptimized build</small></span><select id="vm-swiftui"><option value="release">Release (optimized)</option><option value="debug">Debug</option></select></label>
                 <label class="cp-field" for="vm-args"><span>Launch arguments<small>Passed to the app after its path (CommandLine.arguments), e.g. --favorites 2,5 or -AppleLanguages "(pt-BR)"</small></span><input id="vm-args" type="text" autocomplete="off" spellcheck="false" placeholder="none"></label>
                 <label class="cp-check" for="vm-tcache"><input id="vm-tcache" type="checkbox" role="switch" checked><span>Persistent translation cache<small>Translated code is kept in this browser (Cache API) and reused by the next run of the same app: warm starts are faster</small></span></label>
+                <label class="cp-field" for="vm-clock"><span>Guest clock<small>Hybrid (default): the app's time follows the work it does while it runs and real time while it waits, so timers never fire ahead of the work before them on a slow computer. Host: the browser's clock throughout (the engine's ?engine-query=clock=host switch)</small></span><select id="vm-clock"><option value="hybrid">Hybrid (device time busy, real time idle)</option><option value="host">Host (the browser's clock)</option></select></label>
                 <div class="cp-item"><button id="clear-caches" class="cp-button" type="button" title="Deletes the downloaded system image and the translation cache from this browser">Clear caches</button><span id="cache-status" class="cp-note" role="status" aria-live="polite"></span></div>
                 <p id="engine-report" class="cp-note" role="status">Which tier ran, how the stop works and what the browser committed are reported here after Run.</p>
                 <div id="dev-engine-box" class="cp-item cp-stack" hidden>

@@ -7,19 +7,12 @@
 import { n, s32, setErrno, E } from '../libsystem/libc.js';
 import { installNetworkHost, getDefaultNetworkTransport } from './network-host.mjs';
 
-// The lab's virtual device: its host UUID (gethostuuid) is a fixed value of the lab's device identity, the same for every
-// app (like the Android lab's fixed device identity), not this Mac's.
-export const LAB_DEVICE = { hostUUID: '4C414230-0000-4000-8000-000000000001', uid: 501, gid: 501 };
-
 export const FOUNDATION_HOST_FUNCTIONS = {
-  // int pthread_getugid_np(uid_t *uid, gid_t *gid): the per-thread credentials, which on iOS are the process's.
-  pthread_getugid_np: 'per-thread uid/gid (= the process uid/gid, 501)',
-  // int proc_pidinfo(int pid, int flavor, uint64_t arg, void *buffer, int size): PROC_PIDT_SHORTBSDINFO (13) only.
-  proc_pidinfo: 'PROC_PIDT_SHORTBSDINFO of the lab process (not traced); other flavors fail with ENOTSUP',
-  // int gethostuuid(uuid_t id, const struct timespec *wait)
-  gethostuuid: 'the lab device host UUID',
   // char *nl_langinfo(nl_item)
   nl_langinfo: 'CODESET of the C locale ("US-ASCII"); other items fail by name',
+  // void lab_foundation_tolerated(const char *text): an answer of this front's libraries that is not Apple's, named once in
+  // the run report's "tolerant stubs that ran" (the CJK encodings whose ICU tables differ from Apple's: src/cf/CFLabPlatform.c)
+  lab_foundation_tolerated: 'adds the text to the run report\'s tolerated list (once)',
   // char *mktemp(char *template)
   mktemp: 'the template\'s trailing X\'s replaced by a name no file has',
   // extended attributes
@@ -42,20 +35,6 @@ export function installFoundationHost(libSystem, ctx, process) {
 }
 
 function defineFoundationHost(lib, data, ctx, libSystem) {
-  // getpwuid / getpwnam (pwd.h): the one account of an iOS device that apps run as, "mobile" (the lab process's uid
-  // and gid), home /var/mobile; any other user is unknown (NULL). struct passwd, Darwin arm64: pw_name 0, pw_passwd 8,
-  // pw_uid 16, pw_gid 20, pw_change 24, pw_class 32, pw_gecos 40, pw_dir 48, pw_shell 56, pw_expire 64 (72 bytes).
-  const passwd = p => {
-    if (ctx.labPasswd) return ctx.labPasswd;
-    const a = p.malloc(72), mem = p.memory; mem.fill(a, 0, 72);
-    mem.writePtr(a, p.allocString('mobile')); mem.writePtr(a + 8, p.allocString('*'));
-    mem.writeU32(a + 16, LAB_DEVICE.uid); mem.writeU32(a + 20, LAB_DEVICE.gid);
-    mem.writePtr(a + 32, p.allocString('')); mem.writePtr(a + 40, p.allocString('Mobile User'));
-    mem.writePtr(a + 48, p.allocString('/var/mobile')); mem.writePtr(a + 56, p.allocString('/bin/sh'));
-    return (ctx.labPasswd = a);
-  };
-  lib.getpwuid = (p, c) => (n(c, 0) >>> 0) === LAB_DEVICE.uid ? passwd(p) : 0;
-  lib.getpwnam = (p, c) => p.readString(n(c, 0)) === 'mobile' ? passwd(p) : 0;
   // Extended attributes (sys/xattr.h): the lab's data container keeps none, so the calls fail with ENOTSUP, as on a
   // file system without them (swift-foundation's writes set com.apple.TextEncoding and ignore the failure).
   for (const name of ['fsetxattr', 'setxattr', 'fgetxattr', 'getxattr', 'fremovexattr', 'removexattr']) lib[name] = p => setErrno(p, E.NOTSUP);
@@ -77,6 +56,7 @@ function defineFoundationHost(lib, data, ctx, libSystem) {
   };
   // char *nl_langinfo(nl_item) (langinfo.h): the C locale's values, as Darwin's libc answers before setlocale. ICU reads
   // CODESET (0) for its default code page; other items are not modelled and fail by name.
+  lib.lab_foundation_tolerated = (p, c) => { const t = p.readString(n(c, 0)); if (!p.tolerated.includes(t)) p.tolerated.push(t); };
   lib.nl_langinfo = (p, c) => {
     const item = s32(c, 0);
     if (item === 0) return (ctx.labCodeset ??= p.allocString('US-ASCII'));
@@ -100,19 +80,6 @@ function defineFoundationHost(lib, data, ctx, libSystem) {
       at += size;
     }
     return 0;
-  };
-  lib.pthread_getugid_np = (p, c) => { const mem = p.memory; if (n(c, 0)) mem.writeU32(n(c, 0), LAB_DEVICE.uid); if (n(c, 1)) mem.writeU32(n(c, 1), LAB_DEVICE.gid); return 0; };
-  lib.proc_pidinfo = (p, c) => {
-    const pid = s32(c, 0), flavor = s32(c, 1), buf = n(c, 3), size = s32(c, 4), mem = p.memory;
-    if (flavor !== 13 || (pid !== p.pid && pid !== 0)) { mem.writeU32(p.errnoAddress, 45); return 0; }   // ENOTSUP
-    if (size < 64) { mem.writeU32(p.errnoAddress, 12); return 0; }
-    mem.fill(buf, 0, 64);
-    mem.writeU32(buf, p.pid); mem.writeU32(buf + 4, 1); mem.writeU32(buf + 8, p.pid); mem.writeU32(buf + 12, 2);   // SRUN
-    const name = new TextEncoder().encode((ctx.prognameStr ? mem.cString(ctx.prognameStr) : '').slice(0, 15));
-    mem.copyIn(buf + 16, name);
-    mem.writeU32(buf + 32, 0);                                                     // pbsi_flags: not P_TRACED
-    for (let i = 0; i < 6; i++) mem.writeU32(buf + 36 + 4 * i, i % 2 ? LAB_DEVICE.gid : LAB_DEVICE.uid);
-    return 64;
   };
   // ---- process / threads
   // pthread_atfork: the lab process never forks (fork fails by name), so the handlers are recorded and never run.
@@ -182,9 +149,4 @@ function defineFoundationHost(lib, data, ctx, libSystem) {
   };
   lib.gmtime_r = lib.localtime_r = (p, c) => tmOf(p, p.memory.read64(n(c, 0)), n(c, 1));
   lib.gmtime = lib.localtime = (p, c) => tmOf(p, p.memory.read64(n(c, 0)), ctx.tmBuf ??= p.malloc(64));
-  lib.gethostuuid = (p, c) => {
-    const hex = LAB_DEVICE.hostUUID.replace(/-/g, ''), bytes = new Uint8Array(16);
-    for (let i = 0; i < 16; i++) bytes[i] = parseInt(hex.slice(2 * i, 2 * i + 2), 16);
-    p.memory.copyIn(n(c, 0), bytes); return 0;
-  };
 }

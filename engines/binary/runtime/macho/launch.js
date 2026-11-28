@@ -5,16 +5,20 @@
 //   launchSliced(options)    async: main runs in slices of instructions with the embedder's turn between them (a browser Worker handles messages there); the
 //                            main thread is suspendable, so its waits (dispatch_main, a mutex, a join) return to the embedder, which runs the other threads
 //                            and sleeps (a timer, not a spin) until the wait can end. Same start-up code, same result record.
+import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js';
 import { APKError } from '../engine/apk-error.js';
 import { RETURN_SENTINEL } from '../engine/cpu.js';
 import { MachProcess } from './process.js';
+import { VirtualClock } from '../engine/clock.js';
 import { Dyld } from './dyld.js';
 import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js';
 import { ProcessExit } from '../libsystem/libc.js';
 import { provenance } from './provenance.js';
 
 /** The persistent translation cache provider for runs that do not pass one: { load(executable) -> Uint8Array | null, save(executable, Uint8Array) }. */
-let defaultTranslationCache = null;
+let defaultTranslationCache = null, defaultClock = null;
+/** The clock of runs that do not name one ('virtual', or VirtualClock options; null: the host's clocks): a harness that cannot pass launch options (an embedder's own launch wrapper) sets it for its scripted runs. */
+export function setDefaultClock(clock) { defaultClock = clock; }
 export function setDefaultTranslationCache(provider) { defaultTranslationCache = provider; }
 
 export class StopRequested extends Error { constructor(how) { super('stopped by the embedder'); this.name = 'StopRequested'; this.how = how; } }
@@ -22,14 +26,25 @@ export class StopRequested extends Error { constructor(how) { super('stopped by 
 /** Everything up to (not including) the call into main: the process, dyld, libSystem, the loaded images, initializers run. */
 function start(options, result) { const s = prepare(options, result); return finishStart(s, s.dyld.loadMain(options.executable), result); }
 /** The first half of start(): the process, libSystem, dyld and the program's arguments, before any image is loaded. */
-function prepare({ executable, args = [], env = {}, vfs, exists = null, release = () => {}, identity = null, isDir = () => false, write = () => {}, osLog = () => {}, osSignpost = null, log = () => {}, translate = true, extraHle = [], home = null, stopFlag = null, onLoaded = null, translationCache = defaultTranslationCache, container = null, tolerant = false }, result) {
-  const process = new MachProcess({ translate, log });
+function prepare({ executable, args = [], env = {}, vfs, exists = null, release = () => {}, identity = null, isDir = () => false, write = () => {}, osLog = () => {}, osSignpost = null, log = () => {}, translate = true, extraHle = [], home = null, stopFlag = null, onLoaded = null, translationCache = defaultTranslationCache, container = null, tolerant = false, network = null, clock = defaultClock, device = null }, result) {
+  // clock: 'virtual' (or { nsPerInstruction, readNs, startEpochMs }): guest time from the instructions run and the waits, not the host's (engine/clock.js);
+  // a scripted run (tests, an embedder replaying events) is then the same at any host speed. Default: the host's clocks.
+  // clock: 'hybrid': the same while a thread can run, host time 1:1 while every thread waits (engine/clock.js): proposed for a live app, not the default
+  const vclock = clock === 'virtual' ? new VirtualClock() : clock === 'hybrid' ? new VirtualClock({ hybrid: true }) : clock && typeof clock === 'object' ? new VirtualClock(clock) : null;
+  const process = new MachProcess({ translate, log, clock: vclock }); vclock?.attach(process);
   process.tolerant = tolerant === true;   // missing functions answer zero and missing classes are nil, each named in the report (off by default: strict)
   if (stopFlag) process.cpu.progress = () => { if (Atomics.load(stopFlag, 0) !== 0) throw new StopRequested('atomics'); };   // checked every 2^20 instructions; created threads copy it
-  const ctx = { env: { ...env }, vfs, isDir, write, osLog, osSignpost, home, container }; process.ctx = ctx;   // container: { load(), save(snapshot) } persists the app's data container (libsystem/container.js)
+  const ctx = { env: { ...env }, vfs, isDir, write, osLog, osSignpost, home, container, network, wallMs: () => process.wallMs(), ...(device ? { device } : {}) }; process.ctx = ctx;   // device: fields over libsystem/device.js (an embedder's, the same for every app)   // network: { transport, settings(), report(entry), onChange(fn) } (libsystem/sockets.js, NOTES-FOR-LAB-UI.md)   // container: { load(), save(snapshot) } persists the app's data container (libsystem/container.js)
   const libSystem = createLibSystem(process, ctx);
   const hle = new Map([[LIBSYSTEM, libSystem]]);
   for (const h of extraHle) hle.set(h.name, h.create(process, ctx, libSystem));
+  // the device's network state for apps (libsystem/reachability.js): SystemConfiguration's reachability and Network's C path API, unless an image has the framework
+  // One instance of each per process. With the services front's SystemConfiguration and Network images in the system image (../services), those images
+  // call the same functions as services_engine_<name> (bound from libSystem, which flat lookup finds first), so the network state has one implementation.
+  const services = [[SYSTEM_CONFIGURATION, createSystemConfiguration], [NETWORK, createNetwork]].map(([name, make]) => { const image = hle.get(name) ?? make(process, ctx); if (!hle.has(name) && !(exists ?? vfs.exists)?.(name)) hle.set(name, image); return image; });
+  for (const image of services) for (const [k, f] of Object.entries(image.lib)) libSystem.lib[`services_engine_${k}`] ??= f;
+  let pathMonitor = 0;   // the device's current path, for objects that carry one (a connection's): one monitor of the engine's, never started
+  libSystem.lib.services_engine_current_path ??= p => { const nw = services[1].lib; if (!pathMonitor) pathMonitor = nw.nw_path_monitor_create(p); return nw.nw_path_monitor_copy_current_path(p, { x: [BigInt(pathMonitor)] }); };
   const dyld = new Dyld(process, { vfs, hle, log, exists: exists ?? vfs.exists ?? null, release: vfs.release ?? release, identity: identity ?? vfs.identity ?? null });
   Object.assign(result, { process, dyld, ctx });
   const t0 = result.t0;
@@ -173,6 +188,7 @@ export async function launchSliced(options) {
             const embedder = threads.embedderWaiting();
             if (timer === Infinity && embedder) {
               const t2 = performance.now(); await (options.waitForEmbedder ? options.waitForEmbedder() : new Promise(r => setTimeout(r, sliceMs))); result.idleMs += performance.now() - t2;
+              if (process.clock?.hybrid) process.clock.idle(performance.now() - t2);   // idle: host time passes for the guest too
               if (shouldStop()) throw new StopRequested('message'); continue;
             }
             if (timer === Infinity) {
@@ -183,11 +199,18 @@ export async function launchSliced(options) {
               if (waits.some(w => w.t.external || w.t.embedderWait)) {
                 result.idle = { since: performance.now() - result.t0, waits: waits.map(w => `${w.t.main ? 'main' : `thread ${w.t.tid}`}: ${w.what}`) };
                 const t2 = performance.now(); await (options.waitForEmbedder ? Promise.race([options.waitForEmbedder(), new Promise(r => setTimeout(r, 250))]) : new Promise(r => setTimeout(r, sliceMs))); result.idleMs += performance.now() - t2;
+                if (process.clock?.hybrid) process.clock.idle(performance.now() - t2);
                 if (shouldStop()) throw new StopRequested('message'); continue;
               }
               const what = waits.map(w => `${w.t.main ? 'main' : `thread ${w.t.tid}`} on ${w.what}`).join('; ');
               throw new APKError(`ARM64 native code waits (${what}) and no other native thread can make progress (deadlock: every wait is one only another guest thread could end)`, { kind: 'arm64-threads', wait: what });
             }
+            if (process.clock?.hybrid) {   // hybrid: every thread waits for a time, so the host's time passes for the guest until the timer (or an embedder event)
+              const ms = Math.max(0, Math.min(timer - process.clock.peek(), sliceMs)), t2 = performance.now(), sleep = new Promise(r => setTimeout(r, ms));
+              await (embedder && options.waitForEmbedder ? Promise.race([sleep, options.waitForEmbedder()]) : sleep); const dt = performance.now() - t2; result.idleMs += dt;
+              process.clock.idle(Math.min(dt, timer - process.clock.peek())); if (shouldStop()) throw new StopRequested('message'); continue;
+            }
+            if (process.clock) { process.clock.advanceTo(timer); if (performance.now() - lastYield >= sliceMs) await turn(); continue; }   // a virtual clock jumps to the timer (the host does not sleep)
             const ms = Math.max(0, Math.min(timer - threads.now(), sliceMs)); result.idleMs += ms;
             const sleep = new Promise(r => setTimeout(r, ms));
             await (embedder && options.waitForEmbedder ? Promise.race([sleep, options.waitForEmbedder()]) : sleep); if (shouldStop()) throw new StopRequested('message');
@@ -198,7 +221,7 @@ export async function launchSliced(options) {
         continue;
       }
       if (outcome !== 'yield') throw new APKError(`ARM64 interpreter: the main thread's call ended as '${outcome}' (pc 0x${cpu.pc.toString(16)})`, { kind: 'arm64-threads' });
-      budget = dt < sliceMs * 0.6 ? Math.min(budget * 2, 16e6) : dt > sliceMs * 1.6 ? Math.max(Math.floor(budget / 2), 20000) : budget;
+      if (!process.clock || process.clock.hybrid) budget = dt < sliceMs * 0.6 ? Math.min(budget * 2, 16e6) : dt > sliceMs * 1.6 ? Math.max(Math.floor(budget / 2), 20000) : budget;   // a virtual clock keeps the slice fixed: how the threads interleave then does not depend on the host's speed
       await turn();
       threads.runOthers(mainRecord);   // the other threads get a turn between the main thread's slices too (a worker an embedder event just woke runs while main computes)
     }

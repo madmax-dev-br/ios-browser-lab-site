@@ -8,6 +8,7 @@
 // emulated by approximation.
 import { APKError } from './apk-error.js';
 import { executeNeon } from './neon.js';
+import { fma, fmaf } from './fma.js';
 import { DecodeCache, decodeTuning } from './decode-cache.js';
 
 export const M64 = (1n << 64n) - 1n, M32 = 0xffffffffn;
@@ -292,8 +293,8 @@ export class Arm64Cpu {
       if (key === '3.3.4.2.0') { if (l) this.w(rt, BigInt(this.nzcv()) << 28n); else this.setNzcv(Number((this.r(rt) >> 28n) & 15n)); return; }   // NZCV
       if (key === '3.3.4.4.0') { if (l) this.w(rt, this.fpcr); else this.fpcr = this.r(rt); return; }      // FPCR
       if (key === '3.3.4.4.1') { if (l) this.w(rt, this.fpsr); else this.fpsr = this.r(rt); return; }      // FPSR
-      if (key === '3.3.14.0.2' && l) { this.w(rt, BigInt(Math.floor(performance.now() * 19200)) & M64); return; }   // CNTVCT_EL0 at 19.2 MHz
-      if (key === '3.3.14.0.0' && l) { this.w(rt, 19200000n); return; }                                           // CNTFRQ_EL0
+      if (key === '3.3.14.0.2' && l) { this.w(rt, BigInt(Math.floor((this.clockMs?.() ?? performance.now()) * (this.cntfrq ?? 24000000) / 1000)) & M64); return; }   // CNTVCT_EL0 at the device's counter frequency (libsystem/device.js timebaseHz), from the process's clock
+      if (key === '3.3.14.0.0' && l) { this.w(rt, BigInt(this.cntfrq ?? 24000000)); return; }                                           // CNTFRQ_EL0
       if (key === '3.3.0.0.7' && l) { this.w(rt, 0x0004n << 16n | 4n); return; }                                  // DCZID_EL0: DC ZVA permitted, 64-byte blocks
       if (key === '3.3.0.0.1' && l) { this.w(rt, 0x8444c004n); return; }                                         // CTR_EL0: 64-byte lines
       if (op0 === 3 && op1 === 0 && crn === 0 && l) { this.w(rt, 0n); return; }                                   // ID_* registers read from EL0 (as the kernel emulates them: no optional features)
@@ -548,8 +549,8 @@ export class Arm64Cpu {
   fcompare(a, b) { if (isNaN(a) || isNaN(b)) this.setNzcv(0b0011); else if (a === b) this.setNzcv(0b0110); else if (a < b) this.setNzcv(0b1000); else this.setNzcv(0b0010); }
   fpThreeSource(word, at) {
     const t = this.fpType(word, at), rd = word & 31, rn = field(word, 5, 5), rm = field(word, 16, 5), ra = field(word, 10, 5), o1 = bit(word, 21), o0 = bit(word, 15);
-    const a = this.fget(t, ra), n = this.fget(t, rn), m = this.fget(t, rm), p = n * m;
-    this.fset(t, rd, !o1 && !o0 ? a + p : !o1 && o0 ? a - p : o1 && !o0 ? -a - p : -a + p);
+    const a = this.fget(t, ra), n = this.fget(t, rn), m = this.fget(t, rm), f = t === 's' ? fmaf : fma;   // fused: one rounding (engine/fma.js)
+    this.fset(t, rd, !o1 && !o0 ? f(n, m, a) : !o1 && o0 ? f(-n, m, a) : o1 && !o0 ? -f(n, m, a) : f(n, m, -a));   // FMADD, FMSUB, FNMADD, FNMSUB
   }
   fpIntConvert(word, at) {
     const sf = bit(word, 31), type = field(word, 22, 2), rmode = field(word, 19, 2), opcode = field(word, 16, 3), rd = word & 31, rn = field(word, 5, 5), width = sf ? 64 : 32;

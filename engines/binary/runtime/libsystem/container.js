@@ -17,7 +17,7 @@ export function addContainer(lib, data, ctx) {
   const home = ctx.env?.HOME ?? '/private/var/mobile/Containers/Data/Application/00000000-0000-4000-8000-000000000001';
   const nodes = ctx.scratch;   // stdio.js's map: path -> node (files: { data }, now also { dir: true }); shared so FILE streams and fds see the same files
   let umask = 0o022;
-  const now = () => Math.floor(Date.now() / 1000);
+  const now = () => Math.floor((ctx.wallMs?.() ?? Date.now()) / 1000);   // file times from the process's wall clock (virtual in a scripted run)
   const norm = path => { const out = []; for (const part of path.split('/')) { if (part === '' || part === '.') continue; if (part === '..') out.pop(); else out.push(part); } return '/' + out.join('/'); };
   const lexical = path => norm(path.startsWith('/') ? path : (ctx.cwd ?? '/') + '/' + path);
   // namei: repeated slashes, a trailing slash, '.' and '..', and the symbolic links on the way (MAXSYMLINKS 32, then ELOOP); `follow` false keeps the last

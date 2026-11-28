@@ -15,6 +15,10 @@ UW=(-I"$L/libunwind/include" -D_LIBUNWIND_IS_NATIVE_ONLY -DNDEBUG -funwind-table
 for f in libunwind.cpp; do "$CXX" "${B[@]}" "${UW[@]}" -std=c++17 -fno-exceptions -fno-rtti -nostdinc++ -I"$SDK/usr/include/c++/v1" -c "$L/libunwind/src/$f" -o "$O/unwind/${f%.*}.o"; done
 for f in UnwindLevel1.c UnwindLevel1-gcc-ext.c; do "$CC" "${B[@]}" "${UW[@]}" -std=c99 -c "$L/libunwind/src/$f" -o "$O/unwind/${f%.*}.o"; done
 for f in UnwindRegistersRestore.S UnwindRegistersSave.S; do "$CC" "${B[@]}" "${UW[@]}" -c "$L/libunwind/src/$f" -o "$O/unwind/${f%.*}.o"; done
+# compiler-rt's __gcc_personality_v0 (compiler-rt/lib/builtins/gcc_personality_v0.c): the personality of C frames compiled with -fexceptions
+# (libclosure's libsystem_blocks.dylib imports it from libSystem). On a device it comes from libcompiler_rt.dylib, which libSystem re-exports; here
+# libunwind.dylib, which the lab's libSystem also re-exports, carries it.
+"$CC" "${B[@]}" "${UW[@]}" -std=c11 -I"$L/compiler-rt/lib/builtins" -c "$L/compiler-rt/lib/builtins/gcc_personality_v0.c" -o "$O/unwind/gcc_personality_v0.o"
 "$CXX" "${B[@]}" -dynamiclib -nostdlib++ -install_name /usr/lib/system/libunwind.dylib -compatibility_version 1 -current_version 1900 \
   "$O/unwind/"*.o -o "$OUT/usr/lib/system/libunwind.dylib"
 

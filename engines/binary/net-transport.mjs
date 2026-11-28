@@ -7,8 +7,14 @@
 //   - the request's timeout (seconds, the app's URLRequest.timeoutInterval): an abort, -1001;
 //   - a TypeError from fetch: the server is unreachable OR refused by CORS; the browser does not say which, so -1004 (cannot connect to host), or -1009 when
 //     navigator.onLine says the browser itself is offline, with that sentence in the panel;
+//   - requests of the app's BSD sockets (request.via === 'socket') take this same path, with the same rules, and are marked `socket: true` on their entry;
 //   - headers a browser does not let a page set (Host, Cookie, Content-Length, Connection, Origin, Proxy-*, Sec-*, ...): fetch drops them; each dropped name is
 //     listed on the request's entry. No raw sockets: only what fetch carries (http and https).
+// What a browser's fetch does not let the page observe (answers for foundation/FOR-LAB-UI.md, in NOTES.md and the diagnostics summary):
+//   redirects are followed by the browser (redirect: 'manual' gives an opaque response without status or Location, a service worker sees the same), so only response.url and `redirected` are known;
+//   Set-Cookie is a forbidden response header and cookies live in the browser's jar: credentials are 'omit', so the page neither sends nor stores cookies for the app and the transport never sees Set-Cookie;
+//   credentials 'omit' also means the browser never shows its own HTTP authentication dialog: a 401 reaches the app, which answers the challenge (WWW-Authenticate readable only if the server exposes it by CORS);
+//   server trust (TLS) is the browser's and is not reported.
 // Redirect hosts (Controls › Network): a rule "host = http://other:port" sends the app's requests for that host there instead, like an /etc/hosts entry that can
 // change port and scheme; the app still sees its own URL (response.url is reported as the URL the app asked for, rewritten back); every redirected request
 // shows where it went. The transport adds no request of its own (no retry, no prefetch) and sends cookies or credentials of this page to nobody (credentials: 'omit').
@@ -39,7 +45,7 @@ export function createFetchTransport({ getSettings, log, now = () => performance
   const live = new Map();   // id -> { controller, timer }
   return {
     start(request, emit) {
-      const t0 = now(), entry = { id: request.id, method: request.method, url: request.url, status: null, size: 0, done: false };
+      const t0 = now(), entry = { id: request.id, method: request.method, url: request.url, status: null, size: 0, done: false, ...(request.via === 'socket' ? { socket: true } : {}) };   // request.via === 'socket': carried for a BSD socket (macho/libsystem/sockets.js); `via` of the entry stays the Redirect hosts' target
       const update = (patch) => { Object.assign(entry, patch); log({ ...entry }); };
       const fail = (code, message, note) => { if (entry.done) return; update({ error: `${code} ${message}`, note, done: true, ms: now() - t0 }); live.delete(request.id); emit({ kind: 'failed', code, message }); };
       log({ ...entry });
@@ -97,7 +103,7 @@ export function createFetchTransport({ getSettings, log, now = () => performance
         // the app sees the URL it asked for (a redirect host is the lab's routing, not the server's); a redirect the server made shows its own URL
         let finalUrl = response.url || target.href;
         if (rule && finalUrl.startsWith(rule.to.origin)) finalUrl = new URL(new URL(finalUrl).pathname + new URL(finalUrl).search, url.origin).href;
-        update({ status: response.status, redirected: response.redirected || undefined });
+        update({ status: response.status, redirected: response.redirected || undefined, ...(response.redirected ? { note: [entry.note, `redirected by the server: the browser followed it itself, so the intermediate responses (status, Location) are not visible; final URL ${finalUrl}`].filter(Boolean).join(' · ') } : {}) });
         emit({ kind: 'response', status: response.status, url: finalUrl, headers: Object.fromEntries(response.headers) });
         try {
           if (response.body) { const reader = response.body.getReader(); for (;;) { const { done, value } = await reader.read(); if (done) break; entry.size += value.length; emit({ kind: 'data', bytes: value }); } }

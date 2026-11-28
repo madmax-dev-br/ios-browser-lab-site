@@ -107,12 +107,38 @@ export function addDyldApi(lib, data, ctx) {
     mem.writePtr(b + 16, p.hostEntry('dyld:mark_image_mutable', () => {})); mem.write64(desc, 0n); mem.write64(desc + 8, 32n); mem.writePtr(b + 24, desc);
     return (ctx.markMutable = b);
   };
+  // ---- the process's selector table (macho adaptation; the role of dyld's prebuilt selectors and the shared cache's selector table, objc4 patches/0002):
+  // every image's __objc_selrefs are uniqued here when the image is mapped, before libobjc sees it, and libobjc registers every other name through
+  // _dyld_lab_register_selector, so there is one table. A selector is the address of its name's first copy (an image's __objc_methname string, or a
+  // copy the table made); each later reference to the same name is rewritten to it. libobjc then skips its own pass over those images' references.
+  const selectors = ctx.selectors ??= new Map();
+  const cstrAt = (p, at) => { const m = p.memory, b = m.bytes(at, Math.min(4096, m.size - (at - m.base))); let k = b.indexOf(0); if (k < 0) k = b.length; return String.fromCharCode.apply(null, b.subarray(0, k)); };   // selector names are ASCII
+  const uniqueSelrefs = (p, img) => {
+    if (img.selrefsUniqued) return; img.selrefsUniqued = true;
+    const mem = p.memory;
+    for (const sect of img.m.sections) {
+      if (sect.name !== '__objc_selrefs') continue;
+      for (let at = sect.addr + img.slide, end = at + sect.size; at + 8 <= end; at += 8) {
+        const ptr = mem.readPtr(at); if (!ptr) continue;
+        const name = cstrAt(p, ptr), sel = selectors.get(name);
+        if (sel === undefined) selectors.set(name, ptr); else if (sel !== ptr) mem.writePtr(at, sel);
+      }
+    }
+  };
+  lib._dyld_get_objc_selector = (p, c) => (n(c, 0) ? selectors.get(cstrAt(p, n(c, 0))) ?? 0 : 0);
+  lib._dyld_lab_register_selector = (p, c) => {
+    const at = n(c, 0); if (!at) return 0; const name = cstrAt(p, at); let sel = selectors.get(name);
+    if (sel === undefined) { sel = (c.x[1] & 1n) && !d(p).imageAt(at) ? p.allocString(name) : at; selectors.set(name, sel); }   // copied unless it is an image's own string (strdupIfMutable)
+    return sel;
+  };
+  lib._dyld_lab_selrefs_uniqued = (p, c) => (d(p).imageByHeader(n(c, 0))?.selrefsUniqued ? 1 : 0);
   const objc = (p, version, mapped, init, unmapped) => {
     const dy = d(p);
     dy.objcCallbacks = {
       version, unmapped,
       mapped: images => {
         images = images.filter(hasObjc); if (!images.length) return;
+        for (const img of images) uniqueSelrefs(p, img);
         const count = images.length;
         if (version <= 1) { const paths = p.malloc(8 * count), mhs = p.malloc(8 * count); images.forEach((img, i) => { p.memory.writePtr(paths + 8 * i, nameOf(p, img)); p.memory.writePtr(mhs + 8 * i, img.base); }); p.call(mapped, [count, paths, mhs]); return; }
         const infos = p.malloc(32 * count); images.forEach((img, i) => p.memory.copyIn(infos + 32 * i, p.memory.bytes(infoOf(p, img), 32).slice()));

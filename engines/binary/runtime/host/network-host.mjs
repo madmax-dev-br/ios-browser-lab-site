@@ -79,7 +79,7 @@ export function installNetworkHost(libSystem, ctx, process, transport = defaultT
 }
 
 /** A transport answering from a route table, for tests: { "GET https://host.test/path": { status, headers, body (string), chunks?,
- *  releasedBy?, failure? { code, message } } }. With `releasedBy` ("METHOD URL" of another route), only the first chunk is sent at
+ *  releasedBy?, failure? { code, message }, authorization?, challenge? } }. With `releasedBy` ("METHOD URL" of another route), only the first chunk is sent at
  *  once; the rest of the body and the end follow when a request for that route starts, so a test can show that the app read the
  *  first chunk before the rest existed. An unknown URL fails with -1003 (cannot find host), as a lookup of a name that does not
  *  exist does. No network is used. */
@@ -92,6 +92,12 @@ export function createFakeTransport(routes) {
       held.delete(key);
       if (!route) { emit({ kind: 'failed', code: -1003, message: 'A server with the specified hostname could not be found.' }); return; }
       if (route.failure) { emit({ kind: 'failed', code: route.failure.code, message: route.failure.message }); return; }
+      // `authorization`: the Authorization header the route wants; without it the answer is 401 with `challenge` as WWW-Authenticate
+      const sent = Object.entries(req.headers ?? {}).find(([k]) => k.toLowerCase() === 'authorization')?.[1];
+      if (route.authorization && sent !== route.authorization) {
+        emit({ kind: 'response', status: 401, url: req.url, headers: { 'WWW-Authenticate': route.challenge ?? 'Basic realm="lab"', 'Content-Type': 'text/plain' } });
+        emit({ kind: 'data', bytes: new TextEncoder().encode('unauthorized') }); emit({ kind: 'finished' }); return;
+      }
       const headers = { ...(route.headers ?? {}) };
       if (route.echo) headers['X-Echo-Request'] = JSON.stringify({ method: req.method, headers: req.headers, body: new TextDecoder().decode(req.body) });
       emit({ kind: 'response', status: route.status ?? 200, url: req.url, headers });

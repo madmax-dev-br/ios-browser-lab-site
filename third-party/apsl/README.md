@@ -13,6 +13,7 @@ The site serves these components in executable form only (arm64 iOS Mach-O dylib
 | `engines/binary/runtime/system-image/usr/lib/system/libsystem_blocks.dylib` | libclosure (the Blocks runtime) |
 | `engines/binary/runtime/system-image/usr/lib/libobjc.A.dylib` | Private headers of dyld, libpthread, libplatform, Libc, xnu and libmalloc |
 | `engines/binary/runtime/system-image/usr/lib/system/libsystem_blocks.dylib` | Private headers of dyld, libpthread, libplatform, Libc, xnu and libmalloc |
+| `engines/binary/runtime/system-image/System/Library/Frameworks/Security.framework/Security` | Security (Apple's published source, parts adapted) |
 
 ## objc4 (modified)
 - objc4: https://github.com/apple-oss-distributions/objc4, tag `objc4-951.7`, commit `ebfe77e64331034c867285a95d3ac205203291d5`
@@ -24,6 +25,9 @@ The site serves these components in executable form only (arm64 iOS Mach-O dylib
   - `runtime/objc-opt.mm` (0001-lab.patch)
   - `runtime/objc-runtime-new.mm` (0001-lab.patch)
   - `runtime/objc-vm.h` (0001-lab.patch)
+  - `runtime/objc-private.h` (0002-lab-selector-table.patch)
+  - `runtime/objc-sel.mm` (0002-lab-selector-table.patch)
+  - `runtime/objc-runtime-new.mm` (0002-lab-selector-table.patch)
   - `ObjectiveC/ObjectiveC.swift` (build-swift-objectivec.sh (sed))
 - Settings of the build: `OBJC_LAB=1` and the prefix header `objc-front-build/include/lab-prefix.h`, which every objc4 and libclosure source is compiled with.
 

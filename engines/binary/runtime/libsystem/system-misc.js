@@ -15,8 +15,9 @@ export function addSystemMisc(lib, data, ctx) {
 
   // ---- accounts: the device's /etc/passwd and /etc/group entries an app can meet: root (0) and mobile (501), the user apps run as; groups wheel (0)
   // and mobile (501). root's entry is the one the iOS Simulator reference reports (home /var/root); mobile's is the device's (home /var/mobile).
-  const USERS = [{ name: 'root', passwd: '*', uid: 0, gid: 0, gecos: 'System Administrator', dir: '/var/root', shell: '/bin/sh' }, { name: 'mobile', passwd: '*', uid: 501, gid: 501, gecos: 'Mobile User', dir: '/var/mobile', shell: '/bin/sh' }];
-  const GROUPS = [{ name: 'wheel', passwd: '*', gid: 0, members: ['root'] }, { name: 'mobile', passwd: '*', gid: 501, members: [] }];   // NOT YET MEASURED on a device: the member lists
+  const D = ctx.device, U = D.user;   // the app's user: libsystem/device.js (getuid, getlogin and Foundation's user names read the same)
+  const USERS = [{ name: 'root', passwd: '*', uid: 0, gid: 0, gecos: 'System Administrator', dir: '/var/root', shell: '/bin/sh' }, { name: U.name, passwd: '*', uid: D.uid, gid: D.gid, gecos: U.fullName, dir: U.home, shell: U.shell }];
+  const GROUPS = [{ name: 'wheel', passwd: '*', gid: 0, members: ['root'] }, { name: U.group, passwd: '*', gid: D.gid, members: [] }];   // NOT YET MEASURED on a device: the member lists
   // strings (and the member array) laid out in the caller's buffer; false when it is too small
   const layout = (p, buf, size, strings, extraPtrs = 0) => {
     let at = buf; const end = buf + size, ptrs = [];
@@ -46,6 +47,9 @@ export function addSystemMisc(lib, data, ctx) {
   const fixed = (kind, size, find, write) => (p, c) => { const e = find(p, c); if (!e) return 0; let s = statics.get(kind); if (!s) { s = { struct: p.malloc(size), buf: p.malloc(1024) }; statics.set(kind, s); } write(p, s.struct, e, s.buf, 1024); return s.struct; };
   lib.getpwuid = fixed('pw', 72, byUid, writePasswd); lib.getpwnam = fixed('pw', 72, byUname, writePasswd);
   lib.getgrgid = fixed('gr', 32, byGid, writeGroup); lib.getgrnam = fixed('gr', 32, byGname, writeGroup);
+  // getlogin / getlogin_r: the session's login name, the app's user (device.js)
+  lib.getlogin = p => (ctx.loginName ??= p.allocString(U.name));
+  lib.getlogin_r = (p, c) => { const b = enc(U.name), len = Number(n(c, 1)); if (b.length + 1 > len) return ERANGE; p.memory.copyIn(n(c, 0), b); p.memory.setByte(n(c, 0) + b.length, 0); return 0; };
 
   // ---- getattrlist / fgetattrlist: the common attributes NAME, OBJTYPE, MODTIME, FILEID, FULLPATH, DATA_PROTECT_FLAGS and RETURNED_ATTRS; any other
   // attribute (or a volume, directory, file or fork attribute) fails by name. The data protection class of every file is C (3, "until first user

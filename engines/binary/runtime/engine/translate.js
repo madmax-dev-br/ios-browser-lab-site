@@ -22,11 +22,11 @@
 //    unpacked at run time is decoded again before it runs.
 import { decodeBitMasks } from './cpu.js';
 import { DecodeCache } from './decode-cache.js';
-import { Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany } from './wasm-emit.js';
+import { Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF } from './wasm-emit.js';
 
 const PAGE = 4096, SLOT = 1024, MAX_SLOTS = 4096;
 // slot layout (bytes from the slot's start)
-const SX = 0, SV = 256, SN = 768, SZ = 772, SC = 776, SVF = 780, SCNT = 784, SREASON = 788, STPIDR = 792, SEXCL = 800, SEXCLV = 808, SLAST = 816, STPIDRRO = 832, SDIRTY = 840;   // SDIRTY: the general registers chained regions wrote (macho adaptation)   // STPIDRRO: macho adaptation (Darwin's TPIDRRO_EL0, read-only)
+const SX = 0, SV = 256, SN = 768, SZ = 772, SC = 776, SVF = 780, SCNT = 784, SREASON = 788, STPIDR = 792, SEXCL = 800, SEXCLV = 808, SLAST = 816, STPIDRRO = 832, SDIRTY = 840, SINFL = 848;   // SDIRTY: the general registers chained regions wrote (macho adaptation)   // STPIDRRO: macho adaptation (Darwin's TPIDRRO_EL0, read-only)
 // function locals: params S (slot), entry (block index), allowed (instructions); X0..X30 and SP; i64 temps; flags; count; reason; i32 temps; next pc
 const P_S = 0, P_ENTRY = 1, P_ALLOWED = 2, X = n => 3 + n, T0 = 35, T1 = 36, T2 = 37, T3 = 38, T4 = 39, T5 = 40, T6 = 41, TO = 42;
 const LN = 43, LZ = 44, LC = 45, LV = 46, CNT = 47, REASON = 48, U0 = 49, U1 = 50, U2 = 51, NPC = 53;
@@ -35,7 +35,7 @@ const F0 = 54, F1 = 55, G0 = 56, G1 = 57;
 const EXIT = 0, TOP = 1;   // label positions
 const M32 = 0xffffffffn, M64 = (1n << 64n) - 1n, MIN64 = -(1n << 63n);
 // region shape and hotness (macho adaptation: tunable, see TUNING.md / tools/stats.mjs; the defaults are the Android lab's)
-export const TIER_VERSION = 'macho-tier-3';   // bump when the emitted code changes: a persistent cache from another version is never used
+export const TIER_VERSION = 'macho-tier-4';   // bump when the emitted code changes: a persistent cache from another version is never used
 export const tierTuning = { chain: true, host: true, threshold: 64, window: 32 * 1024, maxInsns: 1500, maxBlocks: 40, executedOnly: true, batch: 16 };   // batch (macho adaptation): regions per wasm module (1: one module each)   // measured (tools/perf.mjs): the Android defaults were threshold 32, maxBlocks 160, executedOnly false   // executedOnly: a region takes only the blocks the interpreter already ran (their start is in the decode cache)
 
 const bit = (word, n) => (word >>> n) & 1, field = (word, lo, width) => (word >>> lo) & ((1 << width) - 1);
@@ -583,8 +583,9 @@ function fmovGeneral(e, word) {
 // ---- scalar floating point (macho adaptation), the forms whose WebAssembly operation gives what Arm64Cpu.fpScalar / fpIntConvert compute (the interpreter is the
 // reference): FMOV (register, immediate), FABS, FNEG, FSQRT, FCVT between S and D, FRINTN/P/M/Z/X/I, FADD, FSUB, FMUL, FDIV, FNMUL, FMAX, FMIN, FCMP/FCMPE (register,
 // #0.0), FCSEL, SCVTF/UCVTF and FCVT{N,P,M,Z}{S,U} with general registers. Single precision: the interpreter computes in double and rounds to float once, which for
-// these operations equals the float operation (no double rounding for +, -, *, /, sqrt). SCVTF to S rounds through double, as the interpreter does. FCVTA*, FRINTA,
-// FCCMP, FMAXNM/FMINNM, FMADD and the half-precision forms are left to the interpreter.
+// these operations equals the float operation (no double rounding for +, -, *, /, sqrt). SCVTF to S rounds through double, as the interpreter does. FCCMP/FCCMPE
+// (the FCMP flags or the immediate, by condition) and FRINTA (trunc, then away from zero when the exact fraction is at least one half) too. FCVTA*,
+// FMAXNM/FMINNM, FMADD and the half-precision forms are left to the interpreter.
 const fload = (e, t, n) => e.get(P_S).mem(t === 'd' ? OP.f64_load : OP.f32_load, 1, vreg(n));
 /** Vd (scalar S or D) <- the value `push()` leaves on the stack; the rest of the register cleared, as setD / setS do. */
 function fwrite(e, t, rd, push) {
@@ -610,7 +611,14 @@ function fpScalar(e, word) {
     e.get(P_S).mem(load, 1, vreg(rn)).get(P_S).mem(load, 1, vreg(rm)).cond(field(word, 12, 4)).op(OP.select).set(T0);
     e.get(P_S).v128(ZERO).simd(SIMD.v128_store, 1, vreg(rd)); e.get(P_S).get(T0).mem(OP.i64_store, 1, vreg(rd)); return OK;
   }
-  if (bits10 === 0b01) return null;   // FCCMP / FCCMPE
+  if (bits10 === 0b01) {   // FCCMP / FCCMPE: the condition holds, NZCV as FCMP; it does not, NZCV the immediate
+    const A = t === 'd' ? F0 : G0, B = t === 'd' ? F1 : G1, lt = fop(t, OP.f64_lt, OP.f32_lt), eq = fop(t, OP.f64_eq, OP.f32_eq), ne = fop(t, OP.f64_ne, OP.f32_ne), imm = word & 15;
+    e.cond(field(word, 12, 4)).set(U0); fload(e, t, rn).set(A); fload(e, t, rm).set(B);
+    e.get(A).get(B).op(lt).i32((imm >> 3) & 1).get(U0).op(OP.select).setFlag(LN);
+    e.get(A).get(B).op(eq).i32((imm >> 2) & 1).get(U0).op(OP.select).setFlag(LZ);
+    e.get(A).get(B).op(lt, OP.i32_eqz).i32((imm >> 1) & 1).get(U0).op(OP.select).setFlag(LC);
+    e.get(A).get(A).op(ne).get(B).get(B).op(ne).op(OP.i32_or).i32(imm & 1).get(U0).op(OP.select).setFlag(LV); return OK;
+  }
   if (field(word, 10, 3) === 0b100) {   // FMOV (immediate): VFPExpandImm, as the interpreter computes it
     if (field(word, 5, 5) !== 0) return null;
     const imm8 = field(word, 13, 8), sign = imm8 >> 7, exp = (imm8 >> 4) & 7, frac = imm8 & 15, ex = (exp & 4) ? exp - 7 : exp + 1, value = (1 + frac / 16) * Math.pow(2, ex) * (sign ? -1 : 1);
@@ -628,6 +636,16 @@ function fpScalar(e, word) {
   if (field(word, 10, 5) === 0b10000) {   // 1 source
     const opcode = field(word, 15, 6);
     const un = { 0: null, 1: fop(t, OP.f64_abs, OP.f32_abs), 2: fop(t, OP.f64_neg, OP.f32_neg), 3: fop(t, OP.f64_sqrt, OP.f32_sqrt), 8: fop(t, OP.f64_nearest, OP.f32_nearest), 9: fop(t, OP.f64_ceil, OP.f32_ceil), 10: fop(t, OP.f64_floor, OP.f32_floor), 11: fop(t, OP.f64_trunc, OP.f32_trunc), 14: fop(t, OP.f64_nearest, OP.f32_nearest), 15: fop(t, OP.f64_nearest, OP.f32_nearest) };
+    if (opcode === 12) {   // FRINTA: t = trunc(a); |a - t| (exact) >= 0.5 gives t + copysign(1, a), else t (keeps -0, infinities; NaN as the other FRINT forms)
+      const X = t === 'd' ? F1 : G1, f = (d, s1) => fop(t, d, s1);
+      return fwrite(e, t, rd, () => {
+        fload(e, t, rn).set(X);
+        e.get(X).op(f(OP.f64_trunc, OP.f32_trunc)); e.f64(1); if (t === 's') e.op(OP.f32_demote_f64); e.get(X).op(f(OP.f64_copysign, OP.f32_copysign)).op(f(OP.f64_add, OP.f32_add));
+        e.get(X).op(f(OP.f64_trunc, OP.f32_trunc));
+        e.get(X).get(X).op(f(OP.f64_trunc, OP.f32_trunc)).op(f(OP.f64_sub, OP.f32_sub)).op(f(OP.f64_abs, OP.f32_abs)); e.f64(0.5); if (t === 's') e.op(OP.f32_demote_f64); e.op(f(OP.f64_ge, OP.f32_ge));
+        e.op(OP.select);
+      });
+    }
     if (opcode === 4 && t === 'd') return fwrite(e, 's', rd, () => { fload(e, 'd', rn); e.op(OP.f32_demote_f64); });   // FCVT Sd, Dn
     if (opcode === 5 && t === 's') return fwrite(e, 'd', rd, () => { fload(e, 's', rn); e.op(OP.f64_promote_f32); });   // FCVT Dd, Sn
     if (!(opcode in un)) return null;
@@ -657,7 +675,8 @@ function fpIntConvertT(e, word) {
 
 // ---- Advanced SIMD: the integer vector forms with an exact WebAssembly SIMD counterpart (src/arm64/neon.js and Arm64Cpu.simdVector are the reference). Vector
 // registers live in the CPU's slot of the state memory; a 64-bit (Q = 0) result clears the upper half, as the interpreter's setLanes and vWriteBig do. Floating
-// point, scalar forms, widening / narrowing / pairwise / across-lanes forms and the rest return null: the interpreter.
+// point beyond the three-same forms of fpThreeSameV, scalar forms (but FABD and DUP element), widening / narrowing / pairwise / across-lanes forms and the rest
+// return null: the interpreter.
 const LOW = [255, 255, 255, 255, 255, 255, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0], ZERO = new Array(16).fill(0);
 const vreg = n => SV + 16 * n;
 /** Vd <- the v128 that `value()` pushes (its upper half cleared for a 64-bit form). */
@@ -677,6 +696,12 @@ function simdData(e, word) {
   if ((top & 0b01011111) === 0b00011110 || (top & 0b01011111) === 0b00011111) return null;   // fixed-point conversions, FMADD and the rest: the interpreter
   const q = bit(word, 30), u = bit(word, 29), rd = word & 31, rn = field(word, 5, 5), rm = field(word, 16, 5), top5 = field(word, 24, 5);
   if (bit(word, 31)) return null;
+  if (((word & 0xffa0fc00) >>> 0) === 0x7ea0d400) { const t = bit(word, 22) ? 'd' : 's'; return fwrite(e, t, rd, () => { fload(e, t, rn); fload(e, t, rm); e.op(fop(t, OP.f64_sub, OP.f32_sub), fop(t, OP.f64_abs, OP.f32_abs)); }); }   // FABD (scalar)
+  if (((word & 0xffe0fc00) >>> 0) === 0x5e000400) {   // DUP (element, scalar), MOV Vd.<T>[0]-style: one element into the low lane, the rest cleared
+    const imm5 = field(word, 16, 5), shift = elemShift(imm5), index = imm5 >> (shift + 1); if ((imm5 & 15) === 0) return null;
+    e.get(P_S).mem([OP.i64_load8_u, OP.i64_load16_u, OP.i64_load32_u, OP.i64_load][shift], 1, vreg(rn) + index * (1 << shift)).set(T0);
+    e.get(P_S).v128(ZERO).simd(SIMD.v128_store, 1, vreg(rd)); e.get(P_S).get(T0).mem(OP.i64_store, 1, vreg(rd)); return OK;
+  }
   if (top5 === 0b01110) {
     if (bit(word, 21) && bit(word, 10)) return threeSameV(e, word, q, u, rd, rn, rm);
     if (bit(word, 21) && field(word, 10, 2) === 0b10 && field(word, 17, 4) === 0) return twoRegMiscV(e, word, q, u, rd, rn);
@@ -723,8 +748,27 @@ function simdData(e, word) {
   }
   return null;
 }
+// A NaN lane in a vector floating-point operand leaves for the interpreter (the instruction is executed there): which NaN payload a vector operation of two
+// NaNs gives is not the same in the interpreter's lane arrays and in WebAssembly SIMD, and the interpreter is the reference. A 64-bit form checks its low half.
+function bailOnNaN(e, sz, q, regs) {
+  regs.forEach((r, i) => { vread(e, r); vread(e, r); e.simdOp(VF.ne[sz]); if (i) e.simdOp(V.or); });
+  if (!q) e.v128(LOW).simdOp(V.and);
+  e.simdOp(83).bailIf();   // v128.any_true
+}
+// floating-point three same (vector): FADD, FSUB, FMUL, FDIV, FABD, FCMEQ, FCMGE, FCMGT on 4S / 2S / 2D, as neon.js threeSame computes them (single precision through
+// double, rounded once: the float operation for these). The rest (FMAX/FMIN and the NM forms, FMLA/FMLS, pairwise, FACGE/FACGT): the interpreter.
+function fpThreeSameV(e, word, q, u, rd, rn, rm) {
+  const size = field(word, 22, 2), opcode = field(word, 11, 5), sz = size & 1, key = `${u}${size >> 1}${opcode.toString(2)}`;
+  if (sz && !q) return null;
+  const op = { '0011010': VF.add, '0111010': VF.sub, '1011011': VF.mul, '1011111': VF.div, '0011100': VF.eq, '1011100': VF.ge, '1111100': VF.gt }[key];
+  if (key === '1111010') { bailOnNaN(e, sz, q, [rn, rm]); return vwrite(e, rd, q, () => { vread(e, rn); vread(e, rm); e.simdOp(VF.sub[sz]).simdOp(VF.abs[sz]); }); }   // FABD
+  if (!op) return null;
+  if (op !== VF.eq && op !== VF.ge && op !== VF.gt) bailOnNaN(e, sz, q, [rn, rm]);
+  return vwrite(e, rd, q, () => { vread(e, rn); vread(e, rm); e.simdOp(op[sz]); });
+}
 function threeSameV(e, word, q, u, rd, rn, rm) {
   const size = field(word, 22, 2), opcode = field(word, 11, 5);
+  if (opcode >= 0b11000) return fpThreeSameV(e, word, q, u, rd, rn, rm);
   if (opcode === 0b00011) {   // AND BIC ORR ORN EOR BSL BIT BIF
     const op = u * 4 + size;
     return vwrite(e, rd, q, () => {
@@ -886,6 +930,7 @@ function emitHostCall(e, tier) {
   const { hostBase, stubsBase } = tier.host;
   const call = () => {
     for (const r of [0, 1, 2, 3, 4, 5, 6, 7, 30, 31]) e.get(P_S).xsp(r).mem(OP.i64_store, 1, SX + 8 * r);
+    e.get(P_S).get(CNT).mem(OP.i32_store, 1, SINFL);   // the instructions this function has run, so that a lab function sees the exact count (a virtual clock: engine/clock.js)
     e.get(P_S).get(U1).op(OP.call, 0).tee(U2).i32(1).op(OP.i32_ne).open(OP.if);   // done
     e.get(P_S).mem(OP.i64_load, 1, SX).setx(0); e.get(P_S).mem(OP.i64_load, 1, SX + 8).setx(1);
     e.x(30).op(OP.f64_convert_i64_u).set(NPC);
@@ -1027,7 +1072,8 @@ export class Arm64Tier {
     const big = this.big, b = S >> 3, x = cpu.x;
     for (let r = 0; r < 8; r++) x[r] = big[b + r]; x[30] = big[b + 30]; x[31] = big[b + 31];
     const pc = cpu.pc; cpu.pc = h.hostBase + 16 * index; this.codeChanged = false; this.counters.fastHost = (this.counters.fastHost ?? 0) + 1;
-    const result = h.dispatch(cpu, index); cpu.pc = pc;
+    cpu.inFlight = this.i32[(S + SCNT) >> 2] + this.i32[(S + SINFL) >> 2];   // the instructions run in translated code and not yet in cpu.steps (enter adds them when it returns)
+    let result; try { result = h.dispatch(cpu, index); } finally { cpu.inFlight = 0; } cpu.pc = pc;
     if (result === h.BLOCKED) return 1;   // not done (dispatchHost put the arguments back): the interpreter retries the call
     big[b] = x[0]; big[b + 1] = x[1];
     return this.codeChanged ? 2 : 0;

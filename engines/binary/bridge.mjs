@@ -87,7 +87,22 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
     textMetrics, images, surface: () => ({ width: surface.width, height: surface.height, scale: surface.scale, scheme: surface.scheme, safe: surface.safe }),
     events: (a) => { lifecycle('UIKit (UIApplicationMain)'); return pullEvent(a); },
     onFrame: (json, timeMs, p) => presentFrame(json, timeMs, p, 'uikit_host_present'),
-    openURL: (url) => { trace(`the app asked to open ${url} (listed, not opened)`); return false; },
+    // WKWebView: the page's own browser in a sandboxed iframe (page/web-views.mjs); every op is a message to the page, which reports navigation back as `web` events
+    webViews: Object.fromEntries(['create', 'load', 'html', 'frame', 'back', 'forward', 'reload', 'stop', 'close'].map((op) => [op, (id, a, b) => {
+      const m = { op, id, ...(op === 'create' || op === 'frame' ? { rect: a } : op === 'load' ? { url: a, method: b } : op === 'html' ? { html: a, baseURL: b } : {}) };
+      if (op === 'load' && b && b !== 'GET') { trace(`web view #${id}: a ${b} request cannot be sent by an iframe: loaded as GET (the body is not sent)`); }
+      send('webview', m); return true;
+    }])),
+    // run-time pixels for the painter's `bitmap` op (generic path; the contract with the UIKit host is still to be written): bitmaps.present(id, { width, height, bytesPerRow?, data }) copies the
+    // bytes ONCE (they may be a view of the guest memory) into a buffer that is TRANSFERRED to the page before the frame that uses it; bitmaps.release(id) frees them there.
+    bitmaps: {
+      present: (id, { width, height, bytesPerRow = width * 4, data }) => { const copy = new Uint8Array(data.length ?? data.byteLength); copy.set(data); send('bitmap', { id, width, height, bytesPerRow, data: copy.buffer }, [copy.buffer]); },
+      release: (id) => send('bitmap', { id, release: true }),
+    },
+    // UIActivityViewController: a share request shown to the user on the page (page/share-requests.mjs); the user's answer comes back as a `share` event
+    share: (id, request) => { trace(`share request #${id}: shown to the user on the page`); send('share', { id, ...request }); return true; },
+    // UIApplication openURL: and SFSafariViewController: shown to the user as a request on the page, never opened silently; the app is told it was not opened
+    openURL: (url) => { trace(`the app asked to open ${url}: shown to the user on the page as a request, not opened`); send('openurl', { url }); return false; },
     onEvent: (kind, detail) => { uikitEvents.push({ kind, detail }); trace(`uikit ${kind}: ${typeof detail === 'string' ? detail : JSON.stringify(detail).slice(0, 300)}`); },
   }) : [])];
   return { hle, hles, uikitEvents, push, get networkLog() { return networkCtx?.labNetworkLog ?? []; }, close() { closed = true; wake?.(); onWake(); }, stats, timeMs: () => (process ? process.now() : performance.now()) - t0, setWake(fn) { wake = fn; } };

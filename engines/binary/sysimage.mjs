@@ -62,7 +62,7 @@ export class SystemImage {
    */
   constructor(base, { onProgress = () => {}, onEvent = () => {}, encodings = { br: true, gz: true }, nativeDecompression = true } = {}) {
     this.base = base; this.onProgress = onProgress; this.onEvent = onEvent;
-    this.files = {}; this.dirs = new Set(); this.loaded = new Map(); this.sidecars = new Map(); this.onDemandRead = new Set();   // path -> Uint8Array; sidecar path -> entry
+    this.files = {}; this.dirs = new Set(); this.loaded = new Map(); this.sidecars = new Map(); this.onDemandRead = new Set(); this.warmed = new Set();   // path -> Uint8Array; sidecar path -> entry
     this.native = { br: nativeDecompression && canDecompress('brotli'), gz: nativeDecompression && canDecompress('gzip') };
     this.allowed = encodings;
     this.progress = { received: 0, total: 0, files: 0, done: 0 };
@@ -163,7 +163,7 @@ export class SystemImage {
     if (!this.cache) return 0; let n = 0;
     try {
       const list = await (await this.cache.match(this.#listKey()))?.json() ?? [];
-      await Promise.all(list.map(async (path) => { const e = this.#entry(path); if (!e || this.loaded.has(path)) return; const hit = await this.cache.match(this.#key(e.sha256)); if (!hit) return; const b = new Uint8Array(await hit.arrayBuffer()); if (b.length === e.size) { this.loaded.set(path, b); this.stats.cacheBytes += b.length; this.stats.cacheFiles++; n++; } }));
+      await Promise.all(list.map(async (path) => { const e = this.#entry(path); if (!e || this.loaded.has(path)) return; const hit = await this.cache.match(this.#key(e.sha256)); if (!hit) return; const b = new Uint8Array(await hit.arrayBuffer()); if (b.length === e.size) { this.warmed.add(path); this.loaded.set(path, b); this.stats.cacheBytes += b.length; this.stats.cacheFiles++; n++; } }));
     } catch { /* no list yet */ }
     return n;
   }
@@ -175,7 +175,7 @@ export class SystemImage {
   /** Synchronous lookup for dyld's and ICU's vfs: what was fetched; else, for a file in the manifest, a synchronous XMLHttpRequest decoded and checked in-line (recorded); else null. */
   bytes(path) {
     path = this.canon(path);
-    const have = this.loaded.get(path); if (have) { if (this.#entry(path)?.onDemand) this.onDemandRead.add(path); return have; }
+    const have = this.loaded.get(path); if (have) { if (this.#entry(path)?.onDemand || this.warmed.has(path)) this.onDemandRead.add(path); return have; }
     const entry = this.#entry(path); if (!entry || entry.notPublished) return null;
     const started = performance.now(); let bytes = null, transfer = 0, how = null;
     for (const form of this.#plan(entry).filter((f) => f.enc !== 'br')) {   // brotli has no in-line decoder here
@@ -191,7 +191,7 @@ export class SystemImage {
       } catch (error) { this.stats.fallbacks.push(`${path}${form.suffix}: ${error.message}`); this.onEvent(`system image: ${path}${form.suffix} could not be used (${error.message})`); }
     }
     if (!bytes) { this.onEvent(`system image: ${path} could not be fetched synchronously`); return null; }   // the vfs then stops the run by name (libsystem-vfs-missing): never ENOENT for a listed file
-    this.loaded.set(path, bytes); if (entry.onDemand) this.onDemandRead.add(path);
+    this.loaded.set(path, bytes); this.onDemandRead.add(path);   // every file read after start-up is remembered (not only ICU items): a library the app dlopens late (CoreLocation, ...) is then in the Cache API for the next run
     const ms = performance.now() - started;
     this.stats.syncFetches.push({ path, size: bytes.length, transfer, ms, how }); this.stats.networkBytes += bytes.length; this.stats.transferBytes += transfer; this.stats.networkFiles++;
     this.cache?.put(this.#key(entry.sha256), new Response(bytes, { headers: { 'content-type': 'application/octet-stream' } })).catch(() => {});

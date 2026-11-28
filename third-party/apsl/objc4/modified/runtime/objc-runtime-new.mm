@@ -1,4 +1,4 @@
-/* Modified by the iOS Browser Lab project. Changes: patches/0001-lab.patch. Last change: 2026-11-27. The original file is part of objc4-951.7 (https://github.com/apple-oss-distributions/objc4, commit ebfe77e64331034c867285a95d3ac205203291d5), covered by the Apple Public Source License 2.0 (third-party/apsl/APPLE_LICENSE). */
+/* Modified by the iOS Browser Lab project. Changes: patches/0002-lab-selector-table.patch. Last change: 2026-11-28. The original file is part of objc4-951.7 (https://github.com/apple-oss-distributions/objc4, commit ebfe77e64331034c867285a95d3ac205203291d5), covered by the Apple Public Source License 2.0 (third-party/apsl/APPLE_LICENSE). */
 /*
  * Copyright (c) 2005-2009 Apple Inc.  All Rights Reserved.
  *
@@ -4188,6 +4188,9 @@ void _read_images(mapped_image_info infosParam[], uint32_t hCount, int totalClas
         mutex_locker_t lock(selLock);
         for (auto& info : infos) {
             if (info.dyldObjCRefsOptimized()) continue;
+#if OBJC_LAB
+            if (_dyld_lab_selrefs_uniqued((const struct mach_header *)info.hi->mhdr())) continue;   // the loader uniqued them (objc-sel.mm)
+#endif
 
             bool isBundle = info.hi->isBundle();
             SEL *sels = info.hi->selrefs(&count);

@@ -1,6 +1,7 @@
 // The kernel-facing part of the lab's libSystem: clocks, virtual memory (mmap / vm_allocate / mach_vm_*), sysctl for the keys runtimes read, sysconf, sleeps.
 // The device it answers for: an arm64 iPhone-class machine with 16 KiB pages and the CPU features the interpreter executes (FP, AdvSIMD, LSE atomics);
 // optional extensions it does not execute (crypto, CRC32, FP16, dot product, PAC) are reported absent so code takes its portable paths.
+import * as MACH_ERRORS from './mach-errors.js';
 import { APKError } from '../engine/apk-error.js';
 import { BLOCKED } from '../engine/cpu.js';
 import { n, s32, u32, setErrno, E } from './libc.js';
@@ -8,22 +9,21 @@ import { tolerate, refuse } from './tolerant.js';
 
 const KERN_SUCCESS = 0, KERN_INVALID_ARGUMENT = 4, KERN_NO_SPACE = 3;
 const MAP_ANON = 0x1000, MAP_FIXED = 0x10, MAP_SHARED = 1, PROT_NONE = 0, PROT_WRITE = 2;
-export const CPU_COUNT = 4;
 
 export function addMach(lib, data, ctx) {
   // ---- clocks: the monotonic clock is the process's (performance.now based); mach_absolute_time ticks at 24 MHz as on arm64 Apple devices (timebase 125/3)
-  const monoNs = p => BigInt(Math.floor(p.now() * 1e6));
+  const monoNs = p => BigInt(Math.floor(p.readClock() * 1e6));   // the guest's reads: p.readClock (engine/clock.js: a virtual read costs its time)
   lib.mach_absolute_time = lib.mach_approximate_time = lib.mach_continuous_time = lib.mach_continuous_approximate_time = p => (monoNs(p) * 3n) / 125n;
   lib.mach_timebase_info = (p, c) => { p.memory.writeU32(n(c, 0), 125); p.memory.writeU32(n(c, 0) + 4, 3); return KERN_SUCCESS; };
-  const wallNs = p => BigInt(Math.floor(p.wallMs() * 1e6));
+  const wallNs = p => BigInt(Math.floor(p.readWall() * 1e6));
   const clockNs = (p, id) => id === 0 ? wallNs(p) : monoNs(p);   // CLOCK_REALTIME 0; MONOTONIC 6, MONOTONIC_RAW 4, UPTIME_RAW 8, PROCESS_CPUTIME 12, THREAD_CPUTIME 16 (the monotonic clock: the lab does not measure CPU time per thread; recorded)
   const noteCpuClock = (p, id) => { if (id === 12 || id === 16) tolerate(p, 'cpu clock'); };
   lib.clock_gettime = (p, c) => { const id = s32(c, 0); noteCpuClock(p, id); const ns = clockNs(p, id), ts = n(c, 1); p.memory.write64(ts, ns / 1000000000n); p.memory.write64(ts + 8, ns % 1000000000n); return 0; };
   lib.clock_gettime_nsec_np = (p, c) => { noteCpuClock(p, s32(c, 0)); return clockNs(p, s32(c, 0)); };
   lib.clock_getres = (p, c) => { if (n(c, 1)) { p.memory.write64(n(c, 1), 0n); p.memory.write64(n(c, 1) + 8, 1000n); } return 0; };
   lib.gettimeofday = (p, c) => { const ns = wallNs(p), tv = n(c, 0); if (tv) { p.memory.write64(tv, ns / 1000000000n); p.memory.writeU32(tv + 8, Number((ns % 1000000000n) / 1000n)); } if (n(c, 1)) p.memory.fill(n(c, 1), 0, 8); return 0; };
-  lib.time = (p, c) => { const t = BigInt(Math.floor(p.wallMs() / 1000)); if (n(c, 0)) p.memory.write64(n(c, 0), t); return t; };
-  lib.clock = p => BigInt(Math.floor(p.now() * 1000));   // CLOCKS_PER_SEC 1000000, from the process clock
+  lib.time = (p, c) => { const t = BigInt(Math.floor(p.readWall() / 1000)); if (n(c, 0)) p.memory.write64(n(c, 0), t); return t; };
+  lib.clock = p => BigInt(Math.floor(p.readClock() * 1000));   // CLOCKS_PER_SEC 1000000, from the process clock
   const sleepMs = (p, c, ms) => { const t = p.threads.current, until = t.sleepUntil ??= p.now() + ms; const got = p.threads.wait(c, () => p.now() >= until, { what: 'a sleep', deadline: until, wakeAt: () => until }); if (got === BLOCKED) return BLOCKED; t.sleepUntil = undefined; return 0; };
   lib.usleep = (p, c) => sleepMs(p, c, u32(c, 0) / 1000);
   lib.sleep = (p, c) => sleepMs(p, c, u32(c, 0) * 1000);
@@ -69,14 +69,14 @@ export function addMach(lib, data, ctx) {
   data.vm_page_mask = p => { const v = p.malloc(8); p.memory.write64(v, 0x3fffn); return v; };
   data.vm_page_shift = p => { const v = p.malloc(8); p.memory.writeU32(v, 14); return v; };
   data.vm_kernel_page_size = data.vm_page_size; data.vm_kernel_page_mask = data.vm_page_mask; data.vm_kernel_page_shift = data.vm_page_shift;
-  lib.getpagesize = () => 0x4000;
-  lib.sysconf = (p, c) => { const name = s32(c, 0); switch (name) { case 29: return 0x4000; case 57: case 58: return CPU_COUNT; case 5: return 256; case 2: return 100; case 200: return BigInt(4) * 1024n * 1024n * 1024n / 0x4000n; default: throw new APKError(`sysconf(${name}) is not answered by the lab`, { kind: 'libsystem-sysconf' }); } };   // _SC_PAGESIZE 29, _SC_NPROCESSORS_CONF 57 / ONLN 58, _SC_OPEN_MAX 5, _SC_CLK_TCK 2, _SC_PHYS_PAGES 200
+  lib.getpagesize = () => ctx.device.pageSize;
+  lib.sysconf = (p, c) => { const name = s32(c, 0); switch (name) { case 29: return ctx.device.pageSize; case 57: case 58: return ctx.device.cpuCount; case 5: return 256; case 2: return 100; case 200: return ctx.device.memoryBytes / BigInt(ctx.device.pageSize); default: throw new APKError(`sysconf(${name}) is not answered by the lab`, { kind: 'libsystem-sysconf' }); } };   // _SC_PAGESIZE 29, _SC_NPROCESSORS_CONF 57 / ONLN 58, _SC_OPEN_MAX 5, _SC_CLK_TCK 2, _SC_PHYS_PAGES 200
 
   // ---- sysctl: the keys runtimes read; any other key fails with ENOENT naming it in the report
-  const intKeys = { 'hw.pagesize': 0x4000, 'hw.ncpu': CPU_COUNT, 'hw.activecpu': CPU_COUNT, 'hw.physicalcpu': CPU_COUNT, 'hw.logicalcpu': CPU_COUNT, 'hw.physicalcpu_max': CPU_COUNT, 'hw.logicalcpu_max': CPU_COUNT, 'hw.cachelinesize': 64, 'hw.l1dcachesize': 65536, 'hw.l2cachesize': 4194304, 'hw.cputype': 0x0100000c, 'hw.cpusubtype': 0, 'hw.byteorder': 1234,
+  const NCPU = ctx.device.cpuCount, intKeys = { 'hw.pagesize': ctx.device.pageSize, 'hw.ncpu': NCPU, 'hw.activecpu': NCPU, 'hw.physicalcpu': NCPU, 'hw.logicalcpu': NCPU, 'hw.physicalcpu_max': NCPU, 'hw.logicalcpu_max': NCPU, 'hw.cachelinesize': 64, 'hw.l1dcachesize': 65536, 'hw.l2cachesize': 4194304, 'hw.cputype': 0x0100000c, 'hw.cpusubtype': 0, 'hw.byteorder': 1234,
     'hw.optional.floatingpoint': 1, 'hw.optional.neon': 1, 'hw.optional.AdvSIMD': 1, 'hw.optional.arm64': 1, 'hw.optional.armv8_1_atomics': 1, 'hw.optional.arm.FEAT_LSE': 1, 'hw.optional.arm.FEAT_FP16': 0, 'hw.optional.neon_fp16': 0, 'hw.optional.neon_hpfp': 0, 'hw.optional.armv8_crc32': 0, 'hw.optional.arm.FEAT_CRC32': 0, 'hw.optional.arm.FEAT_AES': 0, 'hw.optional.arm.FEAT_SHA1': 0, 'hw.optional.arm.FEAT_SHA256': 0, 'hw.optional.arm.FEAT_SHA512': 0, 'hw.optional.arm.FEAT_SHA3': 0, 'hw.optional.arm.FEAT_DotProd': 0, 'hw.optional.arm.FEAT_PAuth': 0, 'hw.optional.arm.FEAT_BF16': 0, 'hw.optional.arm.FEAT_I8MM': 0, 'hw.optional.arm.FEAT_JSCVT': 0, 'hw.optional.arm.FEAT_FCMA': 0, 'hw.optional.arm.FEAT_LRCPC': 0, 'hw.optional.arm.FEAT_LRCPC2': 0, 'hw.optional.arm.FEAT_FHM': 0, 'hw.optional.arm.FEAT_SME': 0, 'hw.optional.arm.FEAT_SME2': 0, 'hw.optional.armv8_2_sha512': 0, 'hw.optional.armv8_2_sha3': 0, 'hw.optional.armv8_2_fhm': 0, 'hw.optional.armv8_3_compnum': 0,
     'kern.osrevision': 199506, 'kern.maxproc': 2000, 'kern.argmax': 1048576, 'kern.hz': 100, 'vm.overcommit': 0, 'kern.secure_kernel': 0, 'sysctl.proc_translated': 0 };
-  const int64Keys = { 'hw.memsize': ctx.device.memoryBytes, 'hw.cpufrequency': 2400000000n, 'hw.tbfrequency': 24000000n };
+  const int64Keys = { 'hw.memsize': ctx.device.memoryBytes, 'hw.cpufrequency': ctx.device.cpuFrequencyHz, 'hw.tbfrequency': BigInt(ctx.device.timebaseHz) };
   const D = ctx.device, stringKeys = { 'hw.machine': D.machine, 'hw.model': D.machine, 'kern.ostype': 'Darwin', 'kern.osrelease': D.kernelRelease, 'kern.version': D.kernelVersion, 'kern.osversion': D.osBuild, 'kern.osproductversion': D.osVersion.replace(/\.0$/, ''), 'kern.hostname': D.hostname, 'hw.targettype': 'virtual' };   // libsystem/device.js
   const MIB = { '6.7': 'hw.pagesize', '6.3': 'hw.ncpu', '6.25': 'hw.activecpu', '6.24': 'hw.memsize', '6.1': 'hw.machine', '6.2': 'hw.model', '1.1': 'kern.ostype', '1.2': 'kern.osrelease', '1.4': 'kern.version', '1.10': 'kern.hostname', '1.65': 'kern.osversion' };
   const answer = (p, name, oldp, oldlenp, newp) => {
@@ -140,7 +140,15 @@ export function addMach(lib, data, ctx) {
     (ctx.protections ??= []).push({ start: at, end: at + size, prot: srcProt });
     mem.writePtr(addrPtr, at); if (curP) mem.writeU32(curP, srcProt); if (maxP) mem.writeU32(maxP, 7); return KERN_SUCCESS;
   };
-  lib.mach_error_string = (p, c) => p.allocString(`(os/kern) error ${s32(c, 0)}`);
+  // mach_error_string: macOS's texts for every system, subsystem and code (libsystem/mach-errors.js, generated from the macOS oracle); NULL where macOS answers NULL
+  const errorTexts = new Map();
+  lib.mach_error_string = (p, c) => {
+    const e = u32(c, 0), sys = (e >>> 26) & 0x3f, sub = (e >>> 14) & 0xfff;
+    let text = MACH_ERRORS.CODES[e];
+    if (text === undefined) { const r = MACH_ERRORS.SUBSYSTEMS[sys]?.find(([a, b]) => sub >= a && sub <= b); text = r ? r[2] : MACH_ERRORS.SYSTEMS[sys] ?? null; }
+    if (text === null) return 0;
+    if (!errorTexts.has(text)) errorTexts.set(text, p.allocString(text)); return errorTexts.get(text);
+  };
   lib.os_variant_allows_internal_security_policies = lib.os_variant_has_internal_diagnostics = lib.os_variant_has_internal_content = lib.os_variant_is_darwinos = () => 0;   // a customer (non-internal) device
   lib.os_fault_with_payload = (p, c) => { p.log(`os_fault_with_payload: ${n(c, 4) ? p.readString(n(c, 4)) : ''}`); return 0; };
   // backtrace(buffer, size): the return addresses of the frame-pointer chain, starting with the caller's (Darwin's thread_stack_pcs: [fp] = the caller's fp,

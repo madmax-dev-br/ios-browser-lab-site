@@ -107,7 +107,7 @@ export function addLibc(lib, data, ctx) {
   lib.abort_with_reason = (p, c) => { throw new APKError(`abort_with_reason(namespace ${u32(c, 0)}, code 0x${c.x[1].toString(16)}): ${n(c, 2) ? strOf(p, n(c, 2)) : ''} (called from ${p.describe(Number(c.x[30]) - 4)}; SIGABRT)`, { kind: 'process-abort', signal: 6 }); };
   lib.abort_with_payload = (p, c) => { throw new APKError(`abort_with_payload(namespace ${u32(c, 0)}, code 0x${c.x[1].toString(16)}): ${n(c, 4) ? strOf(p, n(c, 4)) : ''} (SIGABRT)`, { kind: 'process-abort', signal: 6 }); };
   lib.issetugid = () => 0;   // the app is not set-uid
-  lib.getpid = p => p.pid; lib.getppid = () => 1; lib.getuid = lib.geteuid = () => 501; lib.getgid = lib.getegid = () => 501;
+  lib.getpid = p => p.pid; lib.getppid = () => 1; lib.getuid = lib.geteuid = () => ctx.device.uid; lib.getgid = lib.getegid = () => ctx.device.gid;   // libsystem/device.js
   data.__stack_chk_guard = p => { const a = p.malloc(8); p.memory.write64(a, 0x2b992ddfa23249d6n); return a; };
 
   // ---- environment (the runner's, never the host's)
@@ -214,7 +214,7 @@ export function addLibc(lib, data, ctx) {
   lib.arc4random = () => rnd();
   lib.arc4random_uniform = (p, c) => { const bound = u32(c, 0); if (bound < 2) return 0; const min = (2 ** 32 - bound) % bound; let r; do r = rnd(); while (r < min); return r % bound; };
   lib.arc4random_buf = (p, c) => { const len = n(c, 1), b = new Uint8Array(len); for (let i = 0; i < len; i += 65536) globalThis.crypto.getRandomValues(b.subarray(i, Math.min(len, i + 65536))); if (len) p.memory.copyIn(n(c, 0), b); };
-  lib.getentropy = (p, c) => { lib.arc4random_buf(p, c); return 0; };
+  lib.getentropy = (p, c) => { if (n(c, 1) > 256) return setErrno(p, E.INVAL); lib.arc4random_buf(p, c); return 0; };   // above 256 bytes (GETENTROPY_MAX): EINVAL, measured on macOS 27.2 (tests/src/cc-sha1.c), not the EIO its manual names
   let seed = 1;
   lib.srand = (p, c) => { seed = u32(c, 0); };
   lib.rand = () => {   // Apple's rand(): Park-Miller minimal standard (Schrage), state = the last value (measured against macOS: srand(1) gives 16807, 282475249, ...)

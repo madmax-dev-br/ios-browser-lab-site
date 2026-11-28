@@ -11,7 +11,7 @@ export const OP = {
   i32_const: 0x41, i64_const: 0x42, f64_const: 0x44,
   i32_eqz: 0x45, i32_eq: 0x46, i32_ne: 0x47, i32_lt_s: 0x48, i32_lt_u: 0x49, i32_gt_s: 0x4a, i32_gt_u: 0x4b, i32_le_s: 0x4c, i32_le_u: 0x4d, i32_ge_s: 0x4e, i32_ge_u: 0x4f,
   i64_eqz: 0x50, i64_eq: 0x51, i64_ne: 0x52, i64_lt_s: 0x53, i64_lt_u: 0x54, i64_gt_s: 0x55, i64_gt_u: 0x56, i64_le_s: 0x57, i64_le_u: 0x58, i64_ge_s: 0x59, i64_ge_u: 0x5a,
-  f64_eq: 0x61, f64_ne: 0x62, f64_lt: 0x63, f32_eq: 0x5b, f32_ne: 0x5c, f32_lt: 0x5d,
+  f64_eq: 0x61, f64_ne: 0x62, f64_lt: 0x63, f64_ge: 0x66, f32_eq: 0x5b, f32_ne: 0x5c, f32_lt: 0x5d, f32_ge: 0x60, f64_copysign: 0xa6, f32_copysign: 0x98,
   f32_load: 0x2a, f32_store: 0x38,
   f32_abs: 0x8b, f32_neg: 0x8c, f32_ceil: 0x8d, f32_floor: 0x8e, f32_trunc: 0x8f, f32_nearest: 0x90, f32_sqrt: 0x91, f32_add: 0x92, f32_sub: 0x93, f32_mul: 0x94, f32_div: 0x95, f32_min: 0x96, f32_max: 0x97,
   f64_abs: 0x99, f64_neg: 0x9a, f64_ceil: 0x9b, f64_floor: 0x9c, f64_trunc: 0x9d, f64_nearest: 0x9e, f64_sqrt: 0x9f, f64_add: 0xa0, f64_sub: 0xa1, f64_mul: 0xa2, f64_div: 0xa3, f64_min: 0xa4, f64_max: 0xa5,
@@ -35,6 +35,8 @@ export const V = {
   min_s: [118, 150, 182, null], min_u: [119, 151, 183, null], max_s: [120, 152, 184, null], max_u: [121, 153, 185, null], avgr_u: [123, 155, null, null],
   swizzle: 14,
 };
+// floating-point SIMD operators by lane size (32, 64 bits)
+export const VF = { eq: [65, 71], ne: [66, 72], gt: [68, 74], ge: [70, 76], abs: [224, 236], add: [228, 240], sub: [229, 241], mul: [230, 242], div: [231, 243] };
 
 // The encoders take a Number or a BigInt. Indices, offsets and 32-bit constants (nearly every call while a region compiles) take the Number paths, which emit the same bytes
 // as the BigInt ones without allocating a BigInt per step; anything else (64-bit constants) goes through BigInt.

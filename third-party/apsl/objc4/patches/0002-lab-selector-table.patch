@@ -1,0 +1,61 @@
+Lab: the loader's selector table (macho/macho/dyld-api.js): libobjc registers selectors through _dyld_lab_register_selector and skips
+its pass over the selector references of images the loader uniqued (the role of dyld's prebuilt selectors and the shared cache's table).
+
+--- a/runtime/objc-private.h
++++ b/runtime/objc-private.h
+@@ -540,6 +540,12 @@
+ 
+ extern objc_image_info *
+ _getObjcImageInfo(const headerType *mhdr, _dyld_section_location_info_t info, size_t *outBytes);
++
++#if OBJC_LAB
++// the lab loader's selector table (objc-sel.mm): it uniqued this image's selector references when it mapped it
++extern "C" bool _dyld_lab_selrefs_uniqued(const struct mach_header *mh);
++extern "C" const char *_dyld_lab_register_selector(const char *name, bool copy);
++#endif
+ 
+ struct mapped_image_info {
+     header_info *hi;
+--- a/runtime/objc-sel.mm
++++ b/runtime/objc-sel.mm
+@@ -88,9 +88,13 @@
+ }
+ 
+ 
++// OBJC_LAB: the lab's loader is the selector table (the role of dyld's prebuilt selectors and the shared cache's table): it uniques every image's
++// selector references when the image is mapped, and registers every other name (_dyld_lab_register_selector, objc-private.h), so one table holds
++// every selector of the process.
++
+ SEL _sel_searchBuiltins(const char *name)
+ {
+-#if SUPPORT_PREOPT
++#if SUPPORT_PREOPT || OBJC_LAB
+   if (SEL result = (SEL)_dyld_get_objc_selector(name))
+     return result;
+ #endif
+@@ -107,8 +111,13 @@
+ 
+     if (!name) return (SEL)0;
+ 
++#if OBJC_LAB
++    (void)result; (void)shouldLock;
++    return (SEL)_dyld_lab_register_selector(name, copy);   // the loader's table: the name's selector, made (copied when `copy`) if it is new
++#else
+     result = _sel_searchBuiltins(name);
+     if (result) return result;
++#endif
+     
+     conditional_mutex_locker_t lock(selLock, shouldLock);
+ 	auto it = namedSelectors.get().insert(name);
+--- a/runtime/objc-runtime-new.mm
++++ b/runtime/objc-runtime-new.mm
+@@ -4187,6 +4187,9 @@
+         mutex_locker_t lock(selLock);
+         for (auto& info : infos) {
+             if (info.dyldObjCRefsOptimized()) continue;
++#if OBJC_LAB
++            if (_dyld_lab_selrefs_uniqued((const struct mach_header *)info.hi->mhdr())) continue;   // the loader uniqued them (objc-sel.mm)
++#endif
+ 
+             bool isBundle = info.hi->isBundle();
+             SEL *sels = info.hi->selrefs(&count);

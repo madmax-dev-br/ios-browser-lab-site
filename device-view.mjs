@@ -91,11 +91,39 @@ export function createDeviceView({ $, deviceState, input }) {
     const rect = canvas.getBoundingClientRect(), g = view.geometry;
     return { x: (event.clientX - rect.left) * (g.width / rect.width), y: (event.clientY - rect.top) * (g.height / rect.height) };
   };
-  const send = (kind, event) => { const { x, y } = toPoints(event); input.pointer(kind, x, y, event.timeStamp); };
-  canvas.addEventListener('pointerdown', (e) => { if (e.button !== 0) return; canvas.setPointerCapture(e.pointerId); canvas.focus({ preventScroll: true }); send('down', e); });
-  canvas.addEventListener('pointermove', (e) => { if (canvas.hasPointerCapture(e.pointerId)) send('move', e); else input.hover?.(toPoints(e)); });
-  canvas.addEventListener('pointerup', (e) => send('up', e));
-  canvas.addEventListener('pointercancel', (e) => send('cancel', e));
+  // Touches. A mouse (or pen, or the first finger) is touch 0. A second finger on a touch screen is touch 1 (distinct pointerId), and so on up to 4. Two touches from a mouse:
+  //   Alt held at mouse-down:        touch 1 mirrors touch 0 through the centre of the screen, as the iOS Simulator's Option-drag does;
+  //   Alt + Shift held at mouse-down: the pair is placed around the pointer: touches 50 points either side of it, and dragging the mouse by v moves touch 0 by -v and touch 1 by +v
+  //                                  (drag right: the fingers spread apart, a pinch out; drag left: a pinch in), so a gesture can be made on a view anywhere on the screen.
+  // Both touches end together. The engine gets `id` (0, 1, ...) with each pointer event; an app that has no use for a second touch never sees one (worker.mjs).
+  const touches = new Map();   // pointerId -> { id, mode: null | 'mirror' | 'pair', pivot }
+  const MAX_TOUCHES = 5, SPREAD = 50, mirrorOf = ({ x, y }) => ({ x: view.geometry.width - x, y: view.geometry.height - y });
+  const nextId = () => { for (let i = 0; i < MAX_TOUCHES; i++) if (![...touches.values()].some((t) => t.id === i)) return i; return null; };
+  // markers for the two touches of an Alt / Alt+Shift gesture (a mouse has no second finger to see); removed when the gesture ends
+  const dots = new Map();   // touch id -> element
+  const mark = (id, p) => {
+    let d = dots.get(id); if (!d) { d = document.createElement('div'); d.className = 'touch-dot'; d.dataset.touch = String(id); screen.append(d); dots.set(id, d); }
+    const r = canvas.getBoundingClientRect(), s = screen.getBoundingClientRect(), g = view.geometry;
+    d.style.left = `${r.left - s.left + p.x * r.width / g.width}px`; d.style.top = `${r.top - s.top + p.y * r.height / g.height}px`;
+  };
+  const clearDots = () => { for (const d of dots.values()) d.remove(); dots.clear(); };
+  const sendAt = (kind, p, event, id, multi = false) => { if (multi) { if (kind === 'up' || kind === 'cancel') dots.get(id)?.remove(), dots.delete(id); else mark(id, p); } input.pointer(kind, p.x, p.y, event.timeStamp, id ? { id } : undefined); };
+  const send = (kind, event) => {
+    const t = touches.get(event.pointerId); if (!t) return;
+    const p = toPoints(event);
+    if (t.mode === 'pair') { const vx = p.x - t.pivot.x, vy = p.y - t.pivot.y; sendAt(kind, { x: t.pivot.x - SPREAD - vx, y: t.pivot.y - vy }, event, t.id, true); sendAt(kind, { x: t.pivot.x + SPREAD + vx, y: t.pivot.y + vy }, event, t.id + 1, true); return; }
+    sendAt(kind, p, event, t.id, t.mode === 'mirror');
+    if (t.mode === 'mirror') sendAt(kind, mirrorOf(p), event, t.id + 1, true);
+  };
+  canvas.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return; const id = nextId(); if (id === null) return;
+    canvas.setPointerCapture(e.pointerId); canvas.focus({ preventScroll: true });
+    const two = e.altKey && e.pointerType === 'mouse' && id === 0;
+    touches.set(e.pointerId, { id, mode: two ? (e.shiftKey ? 'pair' : 'mirror') : null, pivot: two ? toPoints(e) : null }); send('down', e);
+  });
+  canvas.addEventListener('pointermove', (e) => { if (touches.has(e.pointerId) && canvas.hasPointerCapture(e.pointerId)) send('move', e); else if (!touches.size) input.hover?.(toPoints(e)); });
+  canvas.addEventListener('pointerup', (e) => { send('up', e); touches.delete(e.pointerId); });
+  canvas.addEventListener('pointercancel', (e) => { send('cancel', e); touches.delete(e.pointerId); });
   canvas.addEventListener('wheel', (e) => {
     e.preventDefault();
     const rect = canvas.getBoundingClientRect(), unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? rect.height : 1, { x, y } = toPoints(e), k = (view.geometry?.width ?? rect.width) / rect.width;

@@ -62,7 +62,8 @@ n=$(ls "$OBJ/objc/"*.o | wc -l | tr -d ' ')
   -Wl,-segalign,0x4000 -Wl,-sectalign,__DATA,__objc_data,0x1000 -Wl,-headerpad,0x100 \
   -Wl,-init_offsets -nostdlib++ -lc++abi \
   -Wl,-upward_library,"$SWIFT_IOS_LIB/libswiftCore.dylib" \
-  "$OBJ/objc/"*.o -o "$OUT/usr/lib/libobjc.A.dylib"
+  -Wl,-U,__dyld_lab_register_selector -Wl,-U,__dyld_lab_selrefs_uniqued -Wl,-not_for_dyld_shared_cache \
+  "$OBJ/objc/"*.o -o "$OUT/usr/lib/libobjc.A.dylib"   # -U: the lab loader's selector table (patches/objc4/0002), bound by flat lookup to the lab libSystem
 
 # libobjc-trampolines.dylib (objc.xcodeproj target "objc-trampolines")
 "$CC" "${COMMON[@]}" "${OBJC_INC[@]}" -c "$R/objc-blocktramps-arm64.s" -o "$OBJ/tramp/objc-blocktramps-arm64.o"

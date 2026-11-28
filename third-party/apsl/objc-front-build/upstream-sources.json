@@ -77,10 +77,11 @@
         "libcxxabi",
         "libunwind",
         "libcxx/include",
-        "libcxx/src/include"
+        "libcxx/src/include",
+        "compiler-rt/lib/builtins"
       ],
       "license": "Apache-2.0 WITH LLVM-exception",
-      "comment": "sparse, partial clone; only libunwind + libc++abi are built (build-cxxabi.sh), for @try/@catch"
+      "comment": "sparse, partial clone; only libunwind + libc++abi are built (build-cxxabi.sh), for @try/@catch, and compiler-rt's __gcc_personality_v0 (C frames built with -fexceptions, as libsystem_blocks), into libunwind.dylib"
     }
   ]
 }

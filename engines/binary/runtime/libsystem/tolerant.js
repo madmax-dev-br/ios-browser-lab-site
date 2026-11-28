@@ -20,6 +20,7 @@ export const ANSWERS = [
   { id: 'mach_vm_map object', call: 'mach_vm_map / vm_map of a memory object', kind: 'refused', answer: 'stops the run by name', why: 'memory objects (shared memory between mappings or processes) need aliasing' },
   { id: 'vm_copy', call: 'vm_copy, vm_read, vm_write', kind: 'refused', answer: 'not provided: the call stops the run as an unresolved symbol, by name', why: '' },
   { id: 'shm_open', call: 'shm_open, shm_unlink', kind: 'refused', answer: 'not provided: unresolved symbol, by name', why: 'shared memory objects need aliasing' },
+  { id: 'kqueue', call: 'kqueue, kevent, kevent64, kevent_qos', kind: 'refused', answer: 'stops the run by name, in strict and in tolerant mode', why: 'kernel event queues are not implemented: readiness comes from poll, select and dispatch sources; a tolerant zero would be descriptor 0 (standard input)' },
   // ---- processes
   { id: 'fork', call: 'fork, vfork, posix_spawn, execve', kind: 'refused', answer: 'not provided: unresolved symbol, by name (an iOS app cannot create processes either)', why: '' },
   { id: 'pthread_atfork', call: 'pthread_atfork', kind: 'exact', answer: 'the handlers are recorded; they never run because the process never forks', why: '' },

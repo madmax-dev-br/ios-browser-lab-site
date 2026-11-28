@@ -83,7 +83,8 @@ const handlers = {
     if (env.dynamicType && env.dynamicType !== 'large') reportNotApplied(`Dynamic Type ${env.dynamicType}`);
     if (env.locale && env.locale !== 'en_US') reportNotApplied(`locale ${env.locale}`);
   },
-  pointer({ kind, x, y, timeStamp, origin }) { if (!swiftui || !started) return; swiftui.pointer(kind, x, y, clock({ origin, timeStamp })); afterInput(); },
+  pointer({ kind, x, y, timeStamp, origin, id = 0 }) { if (!swiftui || !started || id > 0) return;   // one pointer: a second touch is not delivered
+    swiftui.pointer(kind, x, y, clock({ origin, timeStamp })); afterInput(); },
   wheel({ x, y, dx, dy, timeStamp, origin }) { if (!swiftui || !started) return; swiftui.wheel(x, y, dx, dy, clock({ origin, timeStamp })); afterInput(); },
   key() { reportNotApplied('keyboard input (the module has no key entry point)'); },
   async stop() { started = false; if (scheduled !== null) clearTimeout(scheduled); scheduled = null; emit('exit', { reason: 'stopped' }); },
