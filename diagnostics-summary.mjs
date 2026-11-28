@@ -12,6 +12,10 @@ export function scrubPaths(text) {
 /** A stop on a missing data import (the engine names it "a data import nobody provides" / kind ...data...). */
 export const isDataStop = (stop) => /data/i.test(stop?.kind ?? '') || /data (import|symbol)/i.test(stop?.message ?? '');
 
+/** One line of a JS stack as `at fn (module.mjs:line:col)`: the site's address and any path of the machine are cut, the module name and line are kept. */
+export function shortStack(line) {
+  return String(line).trim().replace(/\(?(?:https?|file|blob):\/\/[^\s)]*?([^/\s)?:]+\.(?:mjs|js))(?:\?[^\s):]*)?(:\d+(?::\d+)?)\)?/g, (m, f, pos) => (m.startsWith('(') ? `(${f}${pos})` : `${f}${pos}`));
+}
 /** The browser's name and version only. */
 export function browserName(nav = globalThis.navigator) {
   const brands = nav?.userAgentData?.brands?.filter((b) => !/Not.?A.?Brand|Chromium/i.test(b.brand)) ?? [];
@@ -21,16 +25,29 @@ export function browserName(nav = globalThis.navigator) {
 }
 
 /** { info (the App summary's analysis), report (the engine's last report), exit, reports (the 'diagnostics' events), settings, build (build-info.json or null), network (entries) } */
-export function diagnosticsSummary({ rules = null, installed = null, info, report, exit, reports = [], settings, build, network = [], webViews = [], steadyMemory = null }) {
+export function diagnosticsSummary({ rules = null, installed = null, info, report, exit, reports = [], settings, build, network = [], webViews = [], steadyMemory = null, failure = null, traceTail = [], imageFiles = null, storedNotes = [] }) {
   const L = [], mib = (n) => `${((n ?? 0) / 1048576).toFixed(1)} MiB`, dg = report?.diagnostics ?? null;
   L.push(`iOS Browser Lab diagnostics summary · ${new Date().toISOString()}`);
   L.push(`lab build: ${build?.revision ? `${build.revision}${build.built ? ` (${build.built})` : ''}` : 'local (no build-info.json)'}; browser: ${browserName()}; engine: ${settings?.engine ?? '—'}; mode: ${dg?.mode ?? report?.mode ?? (settings?.tolerate === 'report' ? 'tolerant' : 'strict')}`);
+  L.push(`engine settings: mode ${dg?.mode ?? report?.mode ?? (settings?.tolerate === 'report' ? 'tolerant' : 'strict')}; guest clock ${report?.clock ?? settings?.clock ?? 'hybrid'}; SwiftUI image ${report?.swiftuiConfig ?? settings?.swiftuiConfig ?? 'release'}; translation cache ${settings?.translationCache === false ? 'off' : 'on'}; keep app data ${settings?.keepContainer === false ? 'off' : 'on'}`);
+  if (storedNotes.length) L.push(`stored data and build: ${storedNotes.slice(0, 8).map((l) => l.replace(/^\S+\s+/, '')).join(' | ')}`);
+  if (failure) {
+    L.push(`FAILED: ${failure.sentence}`);
+    L.push(`  phase: ${failure.phase}${failure.kind ? `; kind: ${failure.kind}` : ''}${failure.image ? `; image: ${failure.image}` : ''}${failure.where ? `; at ${failure.where}` : ''}`);
+    if (failure.step) L.push(`  last Worker step: ${failure.step}`);
+    if (failure.detail) L.push(`  stopped at: ${String(failure.detail).split('\n').slice(0, 12).join('\n         ')}`);
+    if (failure.stack) L.push(`  JS stack (internal error):\n${String(failure.stack).split('\n').slice(0, 16).map((l) => `    ${shortStack(l)}`).join('\n')}`);
+  }
   if (info) {
     const e = info.executable;
     L.push(`app: ${info.displayName ?? info.bundleDir ?? '—'}${info.shortVersion ? ` ${info.shortVersion}` : ''} (${info.bundleId ?? 'no bundle id'}); executable ${info.executableName ?? '—'}${e?.ok ? `; ${e.chosen}, ${e.platformName}, minos ${e.minOS}, SDK ${e.sdk}` : e?.error ? `; ${e.error}` : ''}${info.refusals?.length ? `; REFUSED: ${info.refusals.map((r) => r.code).join(', ')}` : ''}`);
   } else L.push('app: none open');
   if (installed) L.push(`installed app: ${installed.bundleId}${installed.version ? ` ${installed.version}` : ''}, installed ${String(installed.installedAt).slice(0, 10)}${installed.updatedAt && installed.updatedAt !== installed.installedAt ? `, updated ${String(installed.updatedAt).slice(0, 10)}` : ''}`);
-  if (!report && !exit) { L.push('run: none yet'); L.push(...webViews); return scrubPaths(L.join('\n')); }
+  if (info?.linkedLibraries?.length && (!report?.diagnostics?.libraries)) {   // the libraries the app links, from the page's own reading of the bundle (the engine's report was not produced or is incomplete)
+    const kind = (l) => (l.origin === 'in the app bundle' ? 'embedded' : /libSystem/.test(l.name) ? "system, the lab's own libSystem" : imageFiles ? (imageFiles.has(l.name) ? 'system, the lab has it' : 'system, the lab LACKS it') : 'system');
+    L.push(`libraries linked (${info.linkedLibraries.length}, from the bundle): ${info.linkedLibraries.map((l) => `${l.short} [${kind(l)}${l.kind && l.kind !== 'load' ? `, ${l.kind}` : ''}${l.undefinedSymbols ? `, ${l.undefinedSymbols} undefined symbols` : ''}]`).join('; ')}`);
+  }
+  if (!report && !exit) { L.push('run: none yet'); L.push(...webViews); if (traceTail.length) L.push(`execution log, last ${traceTail.length} lines:\n${traceTail.map((l) => `  ${l}`).join('\n')}`); return scrubPaths(L.join('\n')); }
   if (report?.toleratedNotes?.length) L.push(`answers the frameworks tolerated, as notes (${report.toleratedNotes.length}; not Apple's behavior): ${report.toleratedNotes.slice(0, 20).join('; ')}${report.toleratedNotes.length > 20 ? '; …' : ''}`);
   if (dg) {
     L.push(`platform (main image): ${dg.platform ? `${dg.platform.name}, minimum OS ${dg.platform.minos}, SDK ${dg.platform.sdk}` : 'unknown'}`);
@@ -78,5 +95,6 @@ export function diagnosticsSummary({ rules = null, installed = null, info, repor
   if (network.some((e) => !e.socket && !e.webView)) L.push(`not observable through the browser's fetch (URLSession): redirects are followed by the browser (${network.filter((e) => e.redirected).length} seen; intermediate status and Location are not visible); Set-Cookie and the browser's cookie jar (cookies are neither sent nor stored for the app: credentials omitted); the browser's own login dialog (never shown; a 401 reaches the app); server trust / TLS details (the browser's, not reported)`);
   const sockets = network.filter((e) => e.socket);
   L.push(`network: ${network.length} requests${sockets.length ? ` (${sockets.length} socket traffic: BSD sockets over the same transport, DNS and refused cases included)` : ''}${failed.length ? `, ${failed.length} failed (${failed.slice(0, 6).map((e) => `${e.method} ${e.url}: ${e.error}`).join('; ')})` : ''}`);
+  if (traceTail.length) L.push(`execution log, last ${traceTail.length} lines:\n${traceTail.map((l) => `  ${l}`).join('\n')}`);
   return scrubPaths(L.join('\n'));
 }

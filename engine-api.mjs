@@ -32,6 +32,7 @@
 //   worker -> page   { event, data }    the events above; the worker also answers { id } requests
 //   A Worker engine is a module Worker (type: 'module'); it may import anything under its own directory. It receives files as ArrayBuffers (transferred).
 
+export const PROTOCOL = 3;   // the page <-> Worker messages; the Worker answers `hello` with its own (worker.mjs PROTOCOL): a difference is a tab with an older copy of one of them
 export class EngineUnavailable extends Error {
   constructor(engineLabel, missing, unreachable = null) {
     super(unreachable ? `could not reach ${unreachable.url}: ${unreachable.reason}` : `${engineLabel} not available yet: ${missing.join('; ')}`);
@@ -94,16 +95,18 @@ export class WorkerEngine extends Emitter {
   #spawn() {
     if (this.worker) return;
     this.worker = new Worker(`${this.url}${this.urlSearch ?? ''}`, { type: 'module', name: this.id });   // urlSearch: a dev switch such as ?disable=memory64 (page URL ?engine-query=)
+    this.lastMessageAt = performance.now();   // the page's watchdog: a Worker that sends nothing for a long time while the app starts is reported, not waited for
     this.worker.onmessage = ({ data }) => {
+      this.lastMessageAt = performance.now();
       if (data && data.id !== undefined && this.pending.has(data.id)) {
         const { resolve, reject } = this.pending.get(data.id); this.pending.delete(data.id);
-        if (data.ok) resolve(data.value); else reject(Object.assign(new Error(data.error?.message ?? String(data.error)), { name: data.error?.name ?? 'Error', missing: data.error?.missing }));
+        if (data.ok) resolve(data.value); else reject(Object.assign(new Error(data.error?.message ?? String(data.error)), { name: data.error?.name ?? 'Error', missing: data.error?.missing, workerStack: data.error?.stack ?? null, step: data.error?.step ?? null, kind: data.error?.kind, phase: data.error?.phase }));
       } else if (data?.event === 'stopflag') this.stopFlag = data.data;   // an Int32Array on a SharedArrayBuffer (the Worker is cross-origin isolated): stop() sets it
       else if (data?.event) this.emit(data.event, data.data);
     };
     this.worker.onerror = (event) => {
       const message = event.message || 'the engine Worker failed to load or threw';
-      this.emit('exit', { reason: 'error', message: `engine Worker error: ${message}${event.filename ? ` (${event.filename}:${event.lineno})` : ''}` });
+      this.emit('exit', { reason: 'error', kind: 'worker', phase: 'engine', jsStack: event.error?.stack ?? `at ${event.filename ?? '?'}:${event.lineno ?? '?'}:${event.colno ?? '?'}`, step: 'the Worker failed to load or threw outside every handler', message: `engine Worker error: ${message}${event.filename ? ` (${event.filename}:${event.lineno})` : ''}` });
       for (const { reject } of this.pending.values()) reject(new Error(message));
       this.pending.clear();
     };

@@ -9,17 +9,16 @@ import { createDeviceFullscreen } from './lib/device-fullscreen.js';
 import { createModalHost } from './lib/lab-modal.js';
 import { DEVICES, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs';
 import { createDeviceView } from './device-view.mjs';
-import { createEngines, EngineUnavailable } from './engine-api.mjs';
+import { createEngines, EngineUnavailable, PROTOCOL } from './engine-api.mjs';
 import { parseRedirects } from './engines/binary/net-transport.mjs';
-import { openInput, filesFromEntry, bundleFromFiles, BundleError } from './ios/bundle.mjs';
-import { analyzeBundle } from './ios/analyze.mjs';
+import { filesFromEntry, BundleError } from './ios/bundle.mjs';
+import { createAnalysisClient } from './analysis-client.mjs';
 import { setImageAssets } from './engines/source-dev/host/image-painter.mjs';
 import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs';
-import { loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs';
+import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs';
 import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs';
 import { diagnosticsSummary, isDataStop } from './diagnostics-summary.mjs';
 import * as installedApps from './installed-apps.mjs';
-import { readAppIcon } from './ios/app-icon.mjs';
 import { createHomeScreen } from './home-screen.mjs';
 import { createNetRulesPanel } from './net-rules-panel.mjs';
 import { createWebViews } from './web-views.mjs';
@@ -52,6 +51,7 @@ const netRules = createNetRulesPanel({ $, onChange: () => pushEnvironment(), get
 const ruleHitsSeen = new Set(), bitmapIds = new Set();
 const freeBitmaps = () => { for (const id of bitmapIds) setBitmapPixels(id, null); bitmapIds.clear(); };
 // Web views (WKWebView / SFSafariViewController): sandboxed iframes in the screen; the app's open-URL requests are shown to the user, never followed silently
+const analysis = createAnalysisClient({ onProgress: (p) => showOpenProgress(p), note: (l) => trace.append(l) });
 const webViews = createWebViews({ container: $('ios-content'), getSettings: () => environment().network, report: (m) => state.engine?.webReport?.(m), note: (l) => trace.append(l), log: (e) => { network.push({ run: state.runNumber ?? 0, ...e }); } });
 const servicesUI = createServicesUI({ container: $('ios-content'), panel: $('services-list'), note: (l) => trace.append(l),
   answer: (m) => { state.engine?.permissionAnswer?.(m); queueMicrotask(renderDiagSummary); }, respond: (m) => state.engine?.notificationResponse?.(m),
@@ -72,7 +72,7 @@ function showOpenRequest(url) {
 const diagnostics = createDiagnostics({ $ });
 // Controls › Execution › Diagnostics summary: always there (also where the Diagnostics tab is left out), copied or downloaded as text
 function renderDiagSummary() {
-  const text = diagnosticsSummary({ rules: netRules.active(), installed: state.installed, info: state.info, report: state.lastReport, exit: state.lastExit, reports: state.reports, settings: state.settings, build: state.build, network: network.entries, webViews: [...webViews.summaryLines(), ...shares.summaryLines(), ...servicesUI.summaryLines()], steadyMemory: state.steadyMemory });
+  const text = diagnosticsSummary({ rules: netRules.active(), installed: state.installed, info: state.info, report: state.lastReport, exit: state.lastExit, reports: state.reports, settings: state.settings, build: state.build, network: network.entries, webViews: [...webViews.summaryLines(), ...shares.summaryLines(), ...servicesUI.summaryLines()], steadyMemory: state.steadyMemory, failure: state.failure, traceTail: trace.lines.slice(-25), storedNotes: trace.lines.filter((l) => /stored data:|app data storage is unavailable|build check:/.test(l)), imageFiles: state.imageFiles });
   $('diag-summary').textContent = text; state.diagText = text;
   const dg = state.lastReport?.diagnostics, stubs = dg?.tolerantStubs?.length ?? 0;
   $('diag-summary-badge').textContent = !state.lastReport && !state.lastExit ? 'no run' : state.lastExit ? state.lastExit.reason : 'running';
@@ -80,7 +80,7 @@ function renderDiagSummary() {
 }
 /** Diagnostics: the tab where the site has it, else the summary in Controls › Execution. */
 function openDiagnostics() { if (!$('diagnostics').hidden) { toolDock.open('diagnostics'); return; } const g = $('cp-sec-run'); g.open = true; $('control-panel').open = true; $('cp-sub-diagsum').scrollIntoView({ block: 'nearest' }); }
-$('diag-copy').addEventListener('click', async () => { renderDiagSummary(); try { await navigator.clipboard.writeText(state.diagText); $('diag-copy-status').textContent = 'Copied.'; } catch { const r = document.createRange(); r.selectNodeContents($('diag-summary')); getSelection().removeAllRanges(); getSelection().addRange(r); $('diag-copy-status').textContent = 'The browser refused the clipboard: the text is selected, copy it with the keyboard.'; } });
+$('diag-copy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(state.diagText); $('diag-copy-status').textContent = 'Copied.'; } catch { const r = document.createRange(); r.selectNodeContents($('diag-summary')); getSelection().removeAllRanges(); getSelection().addRange(r); $('diag-copy-status').textContent = 'The browser refused the clipboard: the text is selected, copy it with the keyboard.'; } });
 $('diag-download').addEventListener('click', () => { renderDiagSummary(); download(`ios-lab-diagnostics-${(state.info?.bundleId ?? 'run').replace(/[^A-Za-z0-9._-]+/g, '_')}.txt`, `${state.diagText}\n`); });
 const HOME = '/private/var/mobile/Containers/Data/Application/00000000-0000-4000-8000-000000000001';
 const containerPanel = createContainerPanel({ root: $('container'), onDownload: async (node) => {
@@ -308,6 +308,7 @@ $('app-info').addEventListener('click', () => {
 
 /** Opening an app (drop, file, folder, a home-screen icon) installs it and launches it at once, as on a phone; `autoRun: false` only reads and summarises it. */
 async function openApp(input, options = {}) {
+  if (options.autoRun !== false && state.settings.engine !== 'source-dev') showLaunchScreen({ early: true, input, fromInstalled: options.fromInstalled });   // the splash is on screen at once, before anything is read
   const info = await openAppOnly(input, options);
   if (info?.canRun && !info.notAnApp && options.autoRun !== false) {
     if (state.settings.engine !== 'binary') { state.settings.engine = 'binary'; applySettings({ pushToEngine: false }); }
@@ -322,16 +323,16 @@ async function openAppOnly(input, { label = null, ref = null, fromInstalled = nu
   try { await stopEngine(); } catch { /* nothing running */ }
   clearStop();
   try {
-    const bundle = await openInput(input); state.bundle = bundle;
-    trace.append(`Opened ${bundle.source.name} (${bundle.kind}): ${bundle.name}, ${bundle.entries.size} files`);
-    const info = await analyzeBundle(bundle);
+    const opened = await analysis.open(input), bundle = opened.bundle, info = opened.info; state.bundle = bundle; state.openInput = input;
+    trace.append(`Opened ${bundle.source.name} (${bundle.kind}): ${bundle.name}, ${bundle.entries.size} files${opened.where === 'main thread' ? ' (read on the main thread: the helper Worker is not available)' : ''}`);
     for (const w of info.warnings) trace.append(`warning: ${w}`);
     for (const r of info.refusals) trace.append(`REFUSED ${r.code}: ${r.message}`);
-    state.installed = fromInstalled; state.appIcon = fromInstalled?.icon ?? null; state.launchStyle = await launchStyleOf(bundle).catch(() => null); showInfo(info); showReference(ref);
+    state.installed = fromInstalled; state.appIcon = fromInstalled?.icon ?? opened.icon?.blob ?? null; state.launchStyle = opened.styles ? (state.settings.dark ? opened.styles.dark : opened.styles.light) ?? null : null; state.launchStyles = opened.styles; showInfo(info); showReference(ref);
+    if (!$('boot-overlay').hidden) showLaunchScreen();   // the splash gets the app's own name and icon as soon as they are known
     // opening installs it (the bundle as given, kept in IndexedDB) unless it came from the home screen; a refused app is not installed
     if (!fromInstalled && !info.refusals.length && !info.notAnApp) {
       try {
-        const icon = await readAppIcon(bundle).catch(() => null); state.appIcon = icon?.blob ?? null;
+        const icon = opened.icon; state.appIcon = icon?.blob ?? null;
         const rec = await installedApps.install(info, input, icon?.blob ?? null); state.installed = rec;
         trace.append(`${rec.replaced ? 'Reinstalled' : 'Installed'} ${rec.name} (${rec.bundleId}${rec.version ? ` ${rec.version}` : ''}, ${(rec.size / 1048576).toFixed(1)} MiB) in this browser${rec.replaced ? '; its data container is kept' : ''}; icon: ${icon ? icon.from : 'none in the bundle (the lab\'s placeholder)'}`);
         await refreshInstalled();
@@ -341,7 +342,7 @@ async function openAppOnly(input, { label = null, ref = null, fromInstalled = nu
     if (!info.canRun) { openDiagnostics(); }
     return info;
   } catch (error) {
-    state.bundle = null; showInfo(null);
+    state.bundle = null; showInfo(null); $('boot-overlay').hidden = true;
     const detail = error instanceof BundleError ? error.message : `${error?.name ?? 'Error'}: ${error?.message ?? error}`;
     setStatus('Could not open the file', 'error'); showError('Could not open the file', detail); trace.append(`Could not open the file: ${detail}`);
   } finally { state.busy = false; updateRunButton(); }
@@ -352,7 +353,8 @@ async function refreshInstalled() { try { homeScreen.set(await installedApps.lis
 /** A click on an installed app: its bundle is read back from this browser and run. */
 async function launchInstalled(bundleId) {
   if (state.busy) return;
-  const rec = await installedApps.get(bundleId); if (!rec) { await refreshInstalled(); return; }
+  let rec; try { rec = await installedApps.get(bundleId); } catch (error) { fail({ message: error.message, phase: 'start', sentence: error.code === 'broken' ? `The stored copy of this app cannot be read: ${error.message}` : `The stored copy of this app could not be opened: ${error.message}` }); return; }
+  if (!rec) { await refreshInstalled(); return; }
   if (state.running) await stopEngine();
   state.settings.engine = 'binary'; applySettings({ pushToEngine: false });
   await openApp(rec.input, { fromInstalled: rec });   // it launches at once
@@ -369,18 +371,18 @@ async function removeInstalled(bundleId, withData) {
 }
 // ------------------------------------------------------------------------------------------------------- launching and home
 /** The app's UILaunchScreen background color (UIColorName from its Assets.car), or null. Storyboards are not interpreted. */
-async function launchStyleOf(bundle) {
-  const { parsePlist } = await import('./ios/plist.mjs'); const plist = parsePlist(await bundle.read('Info.plist')), ls = plist?.UILaunchScreen;
-  const name = typeof ls?.UIColorName === 'string' ? ls.UIColorName : null; if (!name || !bundle.has('Assets.car')) return null;
-  const { createCarAssets } = await import('./engines/binary/runtime/host/assets-car.mjs');
-  const c = createCarAssets(await bundle.read('Assets.car')).color(name, state.settings.dark); if (!c) return null;
-  const [r, g, b, a = 1] = c, lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  return { bg: `rgba(${Math.round(r * 255)}, ${Math.round(g * 255)}, ${Math.round(b * 255)}, ${a})`, fg: lum > 0.55 ? '#1c1c1e' : '#f2f2f7', from: `UILaunchScreen UIColorName ${name}` };
+/** Real progress on the splash while a large app is read: bytes of the file read, then what is being analysed (the helper Worker reports each step). */
+function showOpenProgress(p) {
+  if ($('boot-overlay').hidden) return; const mib = (n) => (n / 1048576).toFixed(0), box = $('boot-download'); box.hidden = false;
+  if (p.phase === 'read') { $('boot-download-bar').style.width = `${p.total ? Math.min(100, (100 * p.bytes) / p.total) : 0}%`; $('boot-download-text').textContent = `Reading the app: ${mib(p.bytes)} of ${mib(p.total)} MiB`; }
+  else if (p.phase === 'analyse') { $('boot-download-bar').style.width = '100%'; $('boot-download-text').textContent = `Reading ${p.files.toLocaleString('en-US')} files: looking at the executable and its libraries…`; }
+  else if (p.phase === 'start') { $('boot-download-bar').style.width = '0%'; $('boot-download-text').textContent = p.total ? `Reading the app: 0 of ${mib(p.total)} MiB` : 'Reading the app…'; }
 }
 let launchIconUrl = null;
 /** The launch screen while the app starts: its icon (the home screen's, or the placeholder letter) and name, the start status below; the first frame replaces it. */
-function showLaunchScreen() {
-  const box = $('boot-overlay'), icon = $('launch-icon'), name = state.info?.displayName ?? state.info?.bundleDir ?? state.info?.executableName ?? 'App';
+function showLaunchScreen({ early = false, input = null, fromInstalled = null } = {}) {
+  const box = $('boot-overlay'), icon = $('launch-icon'), name = early ? (fromInstalled?.name ?? '') : (state.info?.displayName ?? state.info?.bundleDir ?? state.info?.executableName ?? 'App');
+  if (early) { state.appIcon = fromInstalled?.icon ?? null; state.launchStyle = null; }
   if (launchIconUrl) { URL.revokeObjectURL(launchIconUrl); launchIconUrl = null; }
   icon.replaceChildren();
   if (state.appIcon) { const img = document.createElement('img'); launchIconUrl = img.src = URL.createObjectURL(state.appIcon); img.alt = ''; icon.append(img); }
@@ -388,7 +390,8 @@ function showLaunchScreen() {
   $('launch-name').textContent = name;
   const st = state.launchStyle; box.style.setProperty('--launch-bg', st?.bg ?? ''); box.style.setProperty('--launch-fg', st?.fg ?? ''); if (!st) { box.style.removeProperty('--launch-bg'); box.style.removeProperty('--launch-fg'); }
   box.classList.toggle('dark', !st && state.settings.dark);
-  $('boot-caption').textContent = 'Starting…'; $('boot-download').hidden = true; box.hidden = false;
+  $('boot-caption').textContent = early ? 'Reading the app…' : 'Starting…'; $('boot-download').hidden = true; box.hidden = false;
+  if (early && input) { const total = Array.isArray(input) ? input.reduce((a, f) => a + (f.file?.size ?? 0), 0) : input.size; showOpenProgress({ phase: 'start', bytes: 0, total }); }
 }
 /** Home: leaves the app (its run is stopped, its container is kept) and shows the home screen. */
 async function goHome() {
@@ -417,8 +420,11 @@ function showReference(url) { const ref = $('ios-ref'); ref.hidden = !url; if (u
 
 // drop zone, pickers, drag and drop (files and folders)
 $('app-file').addEventListener('change', () => { const f = $('app-file').files[0]; $('app-file').value = ''; if (f) openApp(f); });
-$('app-folder').addEventListener('change', () => {
-  const files = [...$('app-folder').files].map((file) => ({ path: file.webkitRelativePath || file.name, file })); $('app-folder').value = '';
+$('app-folder').addEventListener('change', async () => {
+  // thousands of files: the list is collected in slices so that no single task holds the page (a long folder import used to stall it for 200 ms)
+  const list = $('app-folder').files, total = list.length, files = []; if (total) { showLaunchScreen({ early: true, input: [] }); }
+  for (let i = 0; i < total; i++) { const file = list[i]; files.push({ path: file.webkitRelativePath || file.name, file }); if (i % 250 === 249) await new Promise((r) => setTimeout(r, 0)); }
+  $('app-folder').value = '';
   if (files.length) openApp(files);
 });
 $('folder-button').addEventListener('click', () => $('app-folder').click());
@@ -457,7 +463,7 @@ function bindEngine(engine) {
   on('memory', (m) => { state.steadyMemory = m; const mib = (n) => `${(n / 1048576).toFixed(1)} MiB`; trace.append(`memory: guest mapped ${mib(m.first.mapped)} and guest heap ${mib(m.first.heapLive)} at the first frame; ${mib(m.steady.mapped)} and ${mib(m.steady.heapLive)} ${(m.afterMs / 1000).toFixed(1)} s later (the browser's own footprint is larger and not readable by a page)`); queueMicrotask(renderDiagSummary); });
   on('container', (tree) => { containerPanel.set(tree); $('app-data-usage').textContent = `App container: ${tree.length} top-level entries (kept in this browser).`; });
   on('imagebitmap', (b) => { const c = document.createElement('canvas'); c.width = b.width; c.height = b.height; c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(b.rgba.buffer, b.rgba.byteOffset, b.rgba.byteLength), b.width, b.height), 0, 0); imageBitmaps.set(b.id, c); });
-  on('trace', (line) => trace.append(line));
+  on('trace', (line) => { trace.append(line); if (/stored data:|app data storage is unavailable|build check:/.test(line)) queueMicrotask(renderDiagSummary); });
   on('download', (d) => {   // the system image's download: bytes as transferred (compressed where the site serves compressed files)
     const box = $('boot-download'), mibs = (n) => (n / 1048576).toFixed(1);
     if (d.finished) { box.hidden = true; if (d.transferBytes || d.cacheBytes) trace.append(`system image ready: ${mibs(d.transferBytes)} MiB downloaded, ${mibs(d.cacheBytes)} MiB from this browser's cache`); return; }
@@ -494,8 +500,8 @@ function bindEngine(engine) {
     trace.append(`exit: ${e.reason}${e.message ? ` — ${e.message}` : ''}`);
     // no frame ever came: the device view says what happened, by name (never a made-up screen)
     const named = /unresolved symbol (\S+) from (\S+)/.exec(e.message ?? '');
-    if (e.reason !== 'stopped' && state.settings.engine === 'binary') showStop(bad ? (named ? 'Stopped at an unresolved symbol' : 'The app stopped') : view.hasFrame ? 'The app exited' : 'The program exited', bad ? `${named ? `symbol  ${named[1]}\nlibrary ${named[2]}\n\n` : ''}${e.message ?? e.reason}${e.where ? `\n\nat ${e.where}` : ''}${isDataStop({ kind: e.kind, message: e.message }) ? '\n\nA missing DATA symbol: tolerant mode cannot help with data imports (there is no neutral value to read); the library that defines it is what is missing.' : ''}` : `exit status ${e.code ?? '?'}${stats}${view.hasFrame ? '\n\nThe app ended its process (as when it calls exit()).' : '\n\nIt is a program without a screen; its output is in the Console.'}`);
-    if (bad && $('ios-stop').hidden) showError('The app stopped', e.message ?? e.reason, e.where);   // the device view already says it for a run that never drew a frame
+    if (bad && state.settings.engine === 'binary') fail({ message: e.message ?? e.reason, phase: e.phase, kind: e.kind ?? (e.reason === 'crash' ? 'crash' : undefined), where: e.where, stack: e.jsStack, image: e.image, step: e.step });
+    else if (e.reason !== 'stopped' && state.settings.engine === 'binary') showStop(view.hasFrame ? 'The app exited' : 'The program exited', `exit status ${e.code ?? '?'}${stats}${view.hasFrame ? '\n\nThe app ended its process (as when it calls exit()).' : '\n\nIt is a program without a screen; its output is in the Console.'}`);
   });
 }
 // The text field the guest asks the embedder for (swiftui_host_text_input_focus): a real DOM input over the field, its text transparent (the canvas draws the field), so that the keyboard,
@@ -517,8 +523,57 @@ function handleTextInput(m) {
   el.addEventListener('blur', () => { if (textEl !== el) return; textEl = null; el.remove(); state.engine?.textInput({ id, input: 'blur' }); });
   $('ios-content').append(el); textEl = el; el.focus();
 }
+// ---------------------------------------------------------------------------------------------------------- failures
+// Every failure (download, load, an engine internal error, an unresolved symbol in strict mode, an app exception, a Worker that died or never answered) ends on the device screen as ONE error screen:
+// what failed in one sentence, the phase, the technical detail, "Copy diagnostics" (the full summary, complete enough to send as it is) and a way to the full diagnostics. The summary is built from what the
+// PAGE knows (the bundle's analysis, the settings, the execution log's tail), so it is complete even when the Worker never produced a report.
+const PHASES = { download: 'download (the system image or the app files)', start: 'start (the engine starting)', load: 'load (mapping and linking the app\'s images)', initializers: 'start-up (the app\'s initializers)', run: 'run (the app running)', engine: 'engine (the Worker itself)' };
+function phaseOf(raw, message = '') {
+  if (raw && PHASES[raw]) return raw;
+  if (/failed to fetch|download|HTTP [45]\d\d|system image .*(could not|not found)|manifest/i.test(message)) return 'download';
+  if (/loading images|dyld|unresolved symbol .* called|library .* not found/i.test(`${raw} ${message}`) && !/App\.main|first frame/.test(raw ?? '')) return /initializers/.test(raw ?? '') ? 'initializers' : 'load';
+  if (/initializers/.test(raw ?? '')) return 'initializers';
+  if (/Worker (died|failed|error)|engine Worker|sent nothing|did not answer/i.test(message)) return 'engine';
+  return raw ? 'run' : 'start';
+}
+function sentenceOf({ message = '', kind, phase }) {
+  if (kind === 'skew' || kind === 'host-entry') return 'This tab has an older copy of part of the lab, so the app could not start. Reload the page to get the current one.';
+  const named = /unresolved symbol (\S+) from (\S+)/.exec(message);
+  if (named) return `The app needs ${named[1]} from ${named[2]}, which the lab does not provide, so strict mode stopped it where it was first used.`;
+  if (/segmentation fault|runaway|SIGABRT|abort\(/.test(message) || kind === 'crash') return 'The app crashed while it was running.';
+  if (/library .* not found|missing (system )?library|could not be (loaded|fetched)/i.test(message)) return 'A library the app links is missing, so the app could not be loaded.';
+  if (/injected internal error|internal error/i.test(message)) return 'The engine hit an internal error and could not run the app.';
+  if (/Worker (died|failed|error)|engine Worker|sent nothing|did not answer/i.test(message)) return 'The engine stopped answering, so the app could not run.';
+  if (phase === 'download') return 'Downloading what the app needs to start failed.';
+  if (/injected internal error|internal/i.test(message) || phase === 'start') return 'The engine hit an internal error and could not run the app.';
+  return `The app stopped${message ? `: ${message.split('\n')[0].slice(0, 140)}` : ''}.`;
+}
+/** Shows the error screen on the device and records the failure for the diagnostics summary. */
+function fail({ message, phase: rawPhase, kind, where, stack, image, sentence, step }) {
+  const phase = phaseOf(rawPhase, message), failure = { sentence: sentence ?? sentenceOf({ message, kind, phase }), phase: PHASES[phase] ?? phase, kind, where, stack, image, step, detail: message };
+  state.failure = failure; trace.append(`FAILED (${failure.phase}): ${failure.sentence}${message ? ` — ${String(message).split('\n')[0].slice(0, 200)}` : ''}`);
+  $('boot-overlay').hidden = true; clearTimeout(state.watchdog);
+  const named = /unresolved symbol (\S+) from (\S+)/.exec(message ?? '');
+  showStop(failure.sentence, `Phase: ${failure.phase}\n\n${named ? `symbol  ${named[1]}\nlibrary ${named[2]}\n\n` : ''}${message ?? ''}${where ? `\n\nat ${where}` : ''}${stack ? `\n\n${String(stack).split('\n').slice(0, 8).join('\n')}` : ''}${isDataStop({ kind, message }) ? '\n\nA missing DATA symbol: tolerant mode cannot help with data imports (there is no neutral value to read); the library that defines it is what is missing.' : ''}`);
+  $('stop-copy').hidden = false; $('stop-diagnostics').hidden = false; $('ios-stop').dataset.failure = '1';
+  $('stop-reload').hidden = !(kind === 'skew' || kind === 'host-entry');
+  loadImageFiles().then(() => renderDiagSummary());
+  renderDiagSummary();
+}
+/** The files of the system image (its manifest, the lab's own, same origin): to say which system libraries the app links the lab has or lacks. */
+async function loadImageFiles() {
+  if (state.imageFiles) return; try { const m = await (await fetch(new URL('./engines/binary/runtime/system-image/manifest.json', import.meta.url))).json(); state.imageFiles = new Set(Object.keys(m.files ?? {})); } catch { /* the summary then says "system" without has / lacks */ }
+}
+$('stop-copy').addEventListener('click', async (event) => {
+  const button = event.currentTarget; renderDiagSummary(); const text = state.diagText ?? '';
+  try { await navigator.clipboard.writeText(text); button.textContent = 'Diagnostics copied'; }
+  catch { openDiagnostics(); getSelection()?.selectAllChildren($('diag-summary')); button.textContent = 'Selected: copy with Cmd+C'; }
+  setTimeout(() => { button.textContent = 'Copy diagnostics'; }, 2500);
+});
+$('stop-diagnostics').addEventListener('click', () => openDiagnostics());
+$('stop-reload').addEventListener('click', () => location.reload());
 function showStop(title, detail) { $('ios-home-text').textContent = title; $('ios-stop').textContent = detail; $('ios-stop').hidden = false; $('ios-stop-actions').hidden = false; $('stop-reopen').hidden = !state.info?.canRun; view.showApp(false); homeScreen.sync(); $('ios-home-text').hidden = false; }
-function clearStop() { $('ios-stop').hidden = true; $('ios-stop').textContent = ''; $('ios-stop-actions').hidden = true; setHomeText(); homeScreen.sync(); }
+function clearStop() { $('stop-reload').hidden = true; $('stop-copy').hidden = true; $('stop-diagnostics').hidden = true; delete $('ios-stop').dataset.failure; $('ios-stop').hidden = true; $('ios-stop').textContent = ''; $('ios-stop-actions').hidden = true; setHomeText(); homeScreen.sync(); }
 async function stopEngine() {
   if (!state.engine) return;
   const engine = state.engine; state.running = false;
@@ -530,7 +585,7 @@ async function stopEngine() {
 /** Run: starts the selected engine. The binary engine says what is missing instead of pretending; the development engine is marked everywhere as not being the app. */
 async function run() {
   if (state.running || state.busy) return;
-  hideError(); imageBitmaps.clear(); state.reports = []; state.steadyMemory = null; servicesUI.clear(); webViews.clear(); shares.reset(); freeBitmaps(); state.sbNoted = false; view.resetStatus(); state.exited = false; state.lastReport = null; state.lastExit = null; trace.append(`Run: engine mode ${state.settings.tolerate === 'report' ? 'tolerant' : 'strict'}`); diagnostics.setApp(state.info); consolePanel.clear(); clearStop(); codePanel.setLoaded(null);
+  hideError(); state.failure = null; state.watchdogFired = false; imageBitmaps.clear(); state.reports = []; state.steadyMemory = null; servicesUI.clear(); webViews.clear(); shares.reset(); freeBitmaps(); state.sbNoted = false; view.resetStatus(); state.exited = false; state.lastReport = null; state.lastExit = null; trace.append(`Run: engine mode ${state.settings.tolerate === 'report' ? 'tolerant' : 'strict'}`); diagnostics.setApp(state.info); consolePanel.clear(); clearStop(); codePanel.setLoaded(null);
   $('engine-report').textContent = 'Which tier ran, how the stop works and what the browser committed are reported here after Run.';
   const choice = state.settings.engine, engine = engines[choice];
   diagnostics.setEngine(engine.label);
@@ -538,7 +593,10 @@ async function run() {
   try {
     const avail = await engine.available();
     if (!avail.ok) throw new EngineUnavailable(engine.label, avail.missing, avail.unreachable);
+    if (choice === 'binary' && !engine.worker) { await state.tabs; const q = new URLSearchParams(new URLSearchParams(location.search).get('engine-query') ?? ''); if (state.build?.revision) q.set('b', state.build.revision); engine.urlSearch = q.toString() ? `?${q}` : ''; }   // the Worker's URL carries the build it belongs to
     state.engine = engine; bindEngine(engine);
+    // a Worker that sends nothing for a long time while the app starts is reported, not waited for (the page's own clock; state.watchdogMs, 45 s)
+    clearTimeout(state.watchdog); const guard = () => { if (!state.busy || view.hasFrame) return; const quiet = performance.now() - (engine.lastMessageAt ?? performance.now()); if (quiet > (state.watchdogMs ?? 45000)) { state.watchdogFired = true; trace.append(`the engine sent nothing for ${(quiet / 1000).toFixed(0)} s while starting`); engine.stop().catch(() => {}); fail({ message: `The engine Worker sent nothing for ${(quiet / 1000).toFixed(0)} s while the app was starting (it died or never answered).`, phase: 'engine' }); state.busy = false; updateRunButton(); } else state.watchdog = setTimeout(guard, 1000); }; state.watchdog = setTimeout(guard, 1000);
     if (choice === 'source-dev') await runSourceDev(engine); else await runBinary(engine);
     state.running = !state.exited;   // a short program may already have ended while start() was answering
   } catch (error) {
@@ -548,14 +606,28 @@ async function run() {
     setStatus(message, 'error'); trace.append(`Run: ${message}`);
     if (unavailable && error.unreachable) { showError('Could not reach the engine', `${message}. Nothing is missing that the page knows of: the request got no answer. Check the connection and retry.`, undefined, () => run()); return; }
     diagnostics.report({ unsupported: (error.missing ?? []).map((name) => ({ kind: 'engine', name })), tolerated: [], summary: message });
-    showError(unavailable ? 'Binary engine not available yet' : 'Could not run', message, unavailable ? `Missing:\n- ${error.missing.join('\n- ')}` : undefined);
-    openDiagnostics();
-  } finally { state.busy = false; updateRunButton(); }
+    fail({ kind: error?.kind, step: error?.step, message: unavailable ? `${message}${error.missing?.length ? `\nMissing:\n- ${error.missing.join('\n- ')}` : ''}` : (error?.message ?? String(error)), stack: error?.workerStack ?? error?.stack, phase: state.watchdogFired ? 'engine' : error?.phase, sentence: unavailable ? 'The binary engine is not available in this build of the page, so no app can run.' : state.watchdogFired ? 'The engine stopped answering, so the app could not run.' : undefined });
+  } finally { clearTimeout(state.watchdog); state.busy = false; updateRunButton(); }
+}
+/** Version skew: a tab that holds an older copy of the lab than the site now serves, or a Worker or stored format from another build, stops by name ("reload") instead of running a mix. */
+async function verifyBuild(engine) {
+  await state.tabs;   // build-info.json (read at page load; present on a published site only)
+  const mine = state.build?.revision ?? null, skew = (message) => Object.assign(new Error(message), { kind: 'skew', phase: 'start' });
+  if (mine) { const fresh = await fetch(new URL('./build-info.json', location.href), { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null); if (fresh?.revision && fresh.revision !== mine) throw skew(`this tab was loaded as build ${mine} and the site now serves build ${fresh.revision}`); }
+  const h = await engine.call('hello').catch((error) => { throw /no operation hello/.test(error?.message ?? '') ? skew('the engine Worker is an older copy: it does not know the start-up handshake') : error; });
+  if (h.protocol !== PROTOCOL) throw skew(`the page speaks protocol ${PROTOCOL} and the engine Worker ${h.protocol} (an older cached copy of one of them)`);
+  if (mine && h.build && h.build !== mine) throw skew(`the page is build ${mine} and the engine Worker was loaded as build ${h.build}`);
+  if (h.formats?.container !== FORMAT) throw skew(`the page reads stored data format ${FORMAT} and the engine Worker ${h.formats?.container}`);
+  trace.append(`build check: page ${mine ?? 'unversioned (local)'}, Worker ${h.build ?? 'unversioned'}, protocol ${PROTOCOL}, stored data format ${FORMAT}`);
 }
 async function runBinary(engine) {
+  await verifyBuild(engine);
   state.runGeom = geometryFor(state.settings);
   if (state.bundle.handOver) { const { bytes, prefix, transfer } = await state.bundle.handOver(); await engine.loadApp({ info: state.info, archive: { bytes, prefix } }, transfer); }   // the archive moves to the Worker, which reads each file from it when asked; the page reads the File again if it needs a file later
-  else { const files = []; for (const path of state.bundle.paths()) files.push({ path, bytes: await state.bundle.read(path) }); await engine.loadApp({ info: state.info, files }, files.map((f) => f.bytes.buffer)); }   // read() hands a fresh copy: transferred
+  else if (Array.isArray(state.openInput)) {   // a folder: the engine Worker reads each File itself (no byte passes through this thread)
+    const rel0 = state.bundle.paths()[0], first = state.openInput.find((f) => f.path === rel0 || f.path.endsWith(`/${rel0}`)), prefix = first ? first.path.slice(0, first.path.length - rel0.length) : '', byPath = new Map(state.openInput.map((f) => [f.path, f.file]));
+    await engine.loadApp({ info: state.info, blobs: state.bundle.paths().map((path) => ({ path, blob: byPath.get(`${prefix}${path}`) })).filter((b) => b.blob) });
+  } else { const files = []; for (const path of state.bundle.paths()) files.push({ path, bytes: await state.bundle.read(path) }); await engine.loadApp({ info: state.info, files }, files.map((f) => f.bytes.buffer)); }   // a bare program: one small file   // read() hands a fresh copy: transferred
   showLaunchScreen(); state.lastDeviceSent = JSON.stringify(deviceConfigFor(state.settings)); await engine.start({ ...deviceConfigFor(state.settings), network: environment().network }); engine.setEnvironment(environment());
 }
 async function runSourceDev(engine) {

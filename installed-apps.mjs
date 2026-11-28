@@ -47,13 +47,26 @@ export async function install(info, source, icon = null) {
   navigator.storage?.persist?.().catch(() => {});
   return { ...meta(record), replaced: !!was };
 }
+/** A record written by any earlier build, read as this one needs it: the fields the page derives (name, version, kind, fileName, icon) are re-derived when missing or of another type, never trusted; a record whose
+ *  bundle bytes are unreadable has `broken` set (the page then says so by name and asks for the file again) instead of failing later inside the engine. Nothing the engine uses comes from the record: the page reads
+ *  the bundle again with today's analysis each time an app opens. */
+export function normalizeRecord(r) {
+  if (!r || typeof r !== 'object') return null; const id = typeof r.bundleId === 'string' ? r.bundleId : null; if (!id) return null;
+  const blobLike = (v) => v instanceof Blob || v instanceof ArrayBuffer, files = Array.isArray(r.files) ? r.files.filter((f) => f && typeof f.path === 'string' && blobLike(f.blob)) : null;
+  const kind = r.kind === 'folder' || (files && files.length && !blobLike(r.blob)) ? 'folder' : 'file', size = Number.isFinite(r.size) ? r.size : 0;
+  const broken = kind === 'folder' ? !files?.length : !blobLike(r.blob);
+  return { ...r, bundleId: id, name: typeof r.name === 'string' && r.name ? r.name : id.split('.').pop(), version: typeof r.version === 'string' ? r.version : null, build: typeof r.build === 'string' ? r.build : null, size,
+    installedAt: typeof r.installedAt === 'string' ? r.installedAt : new Date(0).toISOString(), updatedAt: typeof r.updatedAt === 'string' ? r.updatedAt : (typeof r.installedAt === 'string' ? r.installedAt : new Date(0).toISOString()),
+    kind, fileName: typeof r.fileName === 'string' && r.fileName ? r.fileName : `${id}.ipa`, files: files ?? undefined, icon: blobLike(r.icon) ? r.icon : null, broken: broken ? `the stored copy of ${id} has no readable bundle (a record from an older build): open the .ipa again to reinstall it; its data is kept` : null };
+}
 const asBlob = (v) => (v instanceof ArrayBuffer ? new Blob([v]) : v);
-const meta = (r) => ({ bundleId: r.bundleId, name: r.name, version: r.version, build: r.build, size: r.size, installedAt: r.installedAt, updatedAt: r.updatedAt, kind: r.kind, fileName: r.fileName, icon: r.icon ? asBlob(r.icon) : null, storedAs: r.storedAs ?? 'Blob' });
+const meta = (r) => ({ bundleId: r.bundleId, name: r.name, version: r.version, build: r.build, size: r.size, installedAt: r.installedAt, updatedAt: r.updatedAt, kind: r.kind, fileName: r.fileName, broken: r.broken ?? null, icon: r.icon ? asBlob(r.icon) : null, storedAs: r.storedAs ?? 'Blob' });
 /** Every installed app (without bytes), by name. */
-export async function list() { const all = await tx('readonly', (s) => req(s.getAll())); return (all ?? []).map(meta).sort((a, b) => a.name.localeCompare(b.name)); }
+export async function list() { const all = await tx('readonly', (s) => req(s.getAll())); return (all ?? []).map(normalizeRecord).filter(Boolean).map(meta).sort((a, b) => a.name.localeCompare(b.name)); }
 /** One installed app: { ...meta, input } where input is what openApp takes (a File, or [{ path, file }] for a folder). */
 export async function get(bundleId, { meta: onlyMeta = false } = {}) {
-  const r = await tx('readonly', (s) => req(s.get(bundleId))); if (!r) return null;
+  const r = normalizeRecord(await tx('readonly', (s) => req(s.get(bundleId)))); if (!r) return null;
+  if (r.broken && !onlyMeta) throw new InstallError(r.broken, 'broken');
   if (onlyMeta) return meta(r);
   const input = r.kind === 'folder' ? r.files.map((f) => ({ path: f.path, file: new File([asBlob(f.blob)], f.path.split('/').pop()) })) : new File([asBlob(r.blob)], r.fileName);
   return { ...meta(r), input };

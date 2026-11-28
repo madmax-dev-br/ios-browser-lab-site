@@ -7,6 +7,7 @@ const send = (event, data, transfer) => postMessage({ event, data }, transfer ??
 const options = new URLSearchParams(self.location.search), disabled = (options.get('disable') ?? '').split(',').filter(Boolean);   // dev switches: disable=memory64,resizable,wasm (tests of the fallbacks)
 if (disabled.includes('memory64')) { const Memory = WebAssembly.Memory; WebAssembly.Memory = new Proxy(Memory, { construct(target, args) { if (args[0]?.address === 'i64' || args[0]?.index === 'i64') throw new TypeError('memory64 disabled by ?disable=memory64'); return Reflect.construct(target, args); } }); }
 if (disabled.includes('resizable')) delete WebAssembly.Memory.prototype.toResizableBuffer;
+if (options.get('idb') === 'off') Object.defineProperty(self, 'indexedDB', { value: { open() { throw new DOMException('IndexedDB is denied (test hook ?engine-query=idb=off)', 'SecurityError'); } }, configurable: true });   // storage denied, as in a private window
 if (disabled.includes('caches')) Object.defineProperty(self, 'caches', { value: undefined, configurable: true });   // the Cache API missing (the system image and the translation cache are then fetched each run)
 if (disabled.includes('indexeddb')) Object.defineProperty(self, 'indexedDB', { value: undefined, configurable: true });   // IndexedDB missing (the container is then not kept)
 if (disabled.includes('wasm')) { WebAssembly.Module = new Proxy(WebAssembly.Module, { construct() { throw new TypeError('WebAssembly.Module disabled by ?disable=wasm'); } }); }
@@ -17,9 +18,13 @@ const safeOf = (c) => [c.safeArea.top, c.safeArea.leading, c.safeArea.bottom, c.
 const clockOf = (timeStamp, origin) => (origin + timeStamp) - performance.timeOrigin;   // the page's event time on this Worker's clock
 import { loadContainer, saveContainer, persistable, treeOf, loadKV, saveKV, kvNode } from './container-store.mjs';
 import { createFetchTransport } from './net-transport.mjs';
-import { loadSystem, saveSystem, emptySystem } from './container-store.mjs';
+import { loadSystemChecked, saveSystem, emptySystem, loadContainerChecked, FORMAT, storageStatus } from './container-store.mjs';
 import { ArchiveFiles } from './archive-files.mjs';
 let lastStderr = '', ignoredKeys = 0, phase = 'loading images';
+let step = 'idle';   // the last step the Worker reached: every failure report names it
+const at = (name) => { step = name; };
+if (options.get('inject') === 'reject') setTimeout(() => { Promise.reject(new Error('injected unhandled rejection (?engine-query=inject=reject)')); }, 2500);
+const PROTOCOL = 3;   // bump with a change of the page <-> Worker messages
 let ignoredTouches = 0;
 // what the device keeps for the app outside its container (services/security HOST-CONTRACT.md): loaded before the launch, written back at each change
 let sys = emptySystem(), sysBundle = null, sysKeep = false, runOnly = {}, promptSeq = 0;
@@ -51,12 +56,15 @@ export function detectFeatures() {
   };
 }
 
+async function hostFn(path, name) { const f = (await import(path))[name]; if (typeof f !== 'function') throw Object.assign(new Error(`the engine modules disagree: ${path} does not export ${name} (a module from another build of the lab, probably an older cached copy): reload the page`), { kind: 'skew', phase: 'start' }); return f; }
 async function loadRuntime() {
   if (runtime) return runtime;
   try {
     const [launch, sysimage, translate, bridge, metrics, tcache] = await Promise.all([import('./runtime/macho/launch.js'), import('./sysimage.mjs'), import('./runtime/engine/translate.js'), import('./bridge.mjs'), import('../source-dev/host/text-metrics.mjs'), import('./runtime/macho/tcache-browser.js')]);
     const { LIBSYSTEM } = await import('./runtime/libsystem/index.js');
-    return (runtime = { launchSliced: launch.launchSliced, ...sysimage, createBridge: bridge.createBridge, metrics, openBrowserTranslationCache: tcache.openBrowserTranslationCache, memoryStorage: (await import('./runtime/host/host-services.mjs')).memoryStorage, servicesHle: (await import('./runtime/host/services-host.mjs')).servicesHle, securityHle: (await import('./runtime/host/security-host.mjs')).securityHle, tierSupported: translate.tierSupported, LIBSYSTEM });
+    const rt0 = { launchSliced: launch.launchSliced, createBridge: bridge.createBridge, openBrowserTranslationCache: tcache.openBrowserTranslationCache, tierSupported: translate.tierSupported, fetchDependencies: sysimage.fetchDependencies, SystemImage: sysimage.SystemImage };
+    for (const [name, v] of Object.entries(rt0)) if (typeof v !== 'function') throw Object.assign(new Error(`the engine modules disagree: ${name} is not exported by the copy of its module this Worker loaded (a module from another build of the lab, probably an older cached copy): reload the page`), { kind: 'skew', phase: 'start' });
+    return (runtime = { launchSliced: launch.launchSliced, ...sysimage, createBridge: bridge.createBridge, metrics, openBrowserTranslationCache: tcache.openBrowserTranslationCache, memoryStorage: (await import('./runtime/host/host-services.mjs')).memoryStorage, servicesHle: await hostFn('./runtime/host/services-host.mjs', 'servicesHle'), securityHle: await hostFn('./runtime/host/security-host.mjs', 'securityHle'), tierSupported: translate.tierSupported, LIBSYSTEM });
   } catch (error) {
     throw Object.assign(new Error(`the engine modules are not in the page (${error.message}): run lab-ui/tools/sync-binary-engine.sh`), { missing: ['page/engines/binary/runtime (tools/sync-binary-engine.sh)'] });
   }
@@ -112,9 +120,10 @@ const ops = {
 
   /** The page's analysed bundle: { info, files: [{ path, bytes }] } or { info, archive: { bytes, prefix } } (an .ipa / zipped .app posted once, read per file on
    *  demand: archive-files.mjs); the files become the app directory of the virtual device. */
-  async loadApp({ info, files, archive }) {
+  async loadApp({ info, files, archive, blobs }) {
     const bundleDir = info?.bundleDir ?? 'App.app', appDir = `${BUNDLE_ROOT}/${bundleDir}`;
     let map;
+    if (blobs) { files = await Promise.all(blobs.map(async (b) => ({ path: b.path, bytes: new Uint8Array(await b.blob.arrayBuffer()) }))); }   // a folder: the Files are read here, off the page's thread
     if (archive) { map = new ArchiveFiles(archive.bytes instanceof Uint8Array ? archive.bytes : new Uint8Array(archive.bytes), archive.prefix, appDir); files = { length: map.size }; }
     else { map = new Map(); for (const f of files) map.set(`${appDir}/${f.path}`, f.bytes instanceof Uint8Array ? f.bytes : new Uint8Array(f.bytes)); }
     const exe = info?.executableName; if (!exe || !map.has(`${appDir}/${exe}`)) throw Object.assign(new Error(`the app has no executable ${exe ?? '(CFBundleExecutable)'}`), { missing: [] });
@@ -126,19 +135,20 @@ const ops = {
   async start(deviceConfig) {
     if (!app) throw new Error('no app is loaded');
     if ((run && !run.finished) || starting) throw new Error('a program is already running');
-    device = deviceConfig; environment = null; starting = true; abortStart = false;
+    at('start: settings'); device = deviceConfig; environment = null; starting = true; abortStart = false;
     const t0 = performance.now(); firstOutputAt = null; runStartedAt = t0;
     send('state', { state: 'starting', text: 'Checking what this browser offers the engine…' });
-    const features = detectFeatures(), rt = await loadRuntime(), translate = deviceConfig?.arm64Translate !== false;
+    if (options.get('inject') === 'start') throw new Error('injected internal error (?engine-query=inject=start: a test hook that throws inside the Worker while it starts)');
+    at('start: loading the engine modules'); const features = detectFeatures(), rt = await loadRuntime(), translate = deviceConfig?.arm64Translate !== false;
     trace(`engine features: ${Object.entries(features).map(([k, v]) => `${k} ${v ? 'yes' : 'NO'}`).join(', ')}${disabled.length ? `; disabled for this run by ?disable=${disabled.join(',')}` : ''}`);
     // the system image: the dependency walk of the app decides what is fetched
     const base = new URL('./runtime/system-image/', import.meta.url).href;
     const encodings = { br: !disabled.includes('br'), gz: !disabled.includes('gz') }, nativeDecompression = !disabled.includes('decompression');   // dev switches: the plain paths
     const image = new rt.SystemImage(base, { encodings, nativeDecompression, onEvent: trace, onProgress: (p) => { send('download', p); send('state', { state: 'starting', text: `Downloading the system image · ${mib(p.received)} of ${mib(p.total)} (${p.done} of ${p.files} files)` }); } });
-    send('state', { state: 'starting', text: 'Reading the system image manifest…' }); await image.init(deviceConfig?.swiftuiConfig === 'debug' ? 'debug' : 'release');
+    at('start: system image manifest'); send('state', { state: 'starting', text: 'Reading the system image manifest…' }); await image.init(deviceConfig?.swiftuiConfig === 'debug' ? 'debug' : 'release');
     const tFetch = performance.now();
-    const fetched = await rt.fetchDependencies({ image, appFiles: app.files, executable: app.executable, hleNames: [rt.LIBSYSTEM], alwaysLoad: ['/usr/lib/system/libunwind.dylib', '/usr/lib/system/libsystem_blocks.dylib', '/usr/lib/system/libcommonCrypto.dylib'] });
-    const warmed = await image.warmOnDemand();   // the on-demand files (ICU items) earlier runs read, from the Cache API only
+    at('start: dependencies (system image files the app links)'); const fetched = await rt.fetchDependencies({ image, appFiles: app.files, executable: app.executable, hleNames: [rt.LIBSYSTEM], alwaysLoad: ['/usr/lib/system/libunwind.dylib', '/usr/lib/system/libsystem_blocks.dylib', '/usr/lib/system/libcommonCrypto.dylib'] });
+    at('start: files read by earlier runs'); const warmed = await image.warmOnDemand();   // the on-demand files (ICU items) earlier runs read, from the Cache API only
     const fetchMs = performance.now() - tFetch;
     send('download', { ...image.progress, finished: true, transferBytes: image.stats.transferBytes, cacheBytes: image.stats.cacheBytes });
     if (abortStart) { abortStart = false; starting = false; throw new Error('stopped before the program started'); }
@@ -155,11 +165,11 @@ const ops = {
     trace(`input path: messages (an idle guest waits on a timer and returns to this message loop; ${stopFlag ? 'cross-origin isolated: the Atomics stop flag is also available' : 'no SharedArrayBuffer needed'})`);
     trace(`SwiftUI image: ${image.config}${image.config === 'release' ? ' (optimized build)' : ' (debug build)'}`);
     const carBytes = app.files.get(`${app.appDir}/Assets.car`) ?? null;
-    const kv0 = deviceConfig?.keepContainer !== false && app.info?.bundleId ? await loadKV(app.info.bundleId) : {}, storage = rt.memoryStorage(kv0);   // @AppStorage's host key-value store, kept per bundle id
+    at('start: key-value store'); const kv0 = deviceConfig?.keepContainer !== false && app.info?.bundleId ? await loadKV(app.info.bundleId) : {}, storage = rt.memoryStorage(kv0);   // @AppStorage's host key-value store, kept per bundle id
 
     // the device services' host (services/HOST-CONTRACT.md) and the keychain (security/HOST-CONTRACT.md): every permission prompt goes to the page, the choice is stored per app beside the container
     // and shown in the Device panel; nothing is pre-granted. Without a kept container (Controls) the choices live for this run only.
-    sysBundle = app.info?.bundleId ?? null; sysKeep = deviceConfig?.keepContainer !== false && !!sysBundle; sys = sysKeep ? await loadSystem(sysBundle) : emptySystem(); runOnly = {}; prompts.clear(); notifications.clear();
+    at('start: stored permissions and keychain'); sysBundle = app.info?.bundleId ?? null; sysKeep = deviceConfig?.keepContainer !== false && !!sysBundle; const sysLoaded = sysKeep ? await loadSystemChecked(sysBundle) : { system: emptySystem(), notes: [] }; sys = sysLoaded.system; for (const n of sysLoaded.notes) trace(`stored data: ${n}`); runOnly = {}; prompts.clear(); notifications.clear();
     const servicesEvent = (kind, detail) => { const e = { kind, ...detail }; send('services', e); };
     const permissions = {
       status: (service) => runOnly[service] ?? sys.permissions[service] ?? null,
@@ -183,12 +193,13 @@ const ops = {
     const socketReport = (entry) => { const scheme = /^([a-z]+):/.exec(entry.url ?? '')?.[1] ?? 'tcp'; send('network', { ...entry, id: `socket-report-${++socketReports}`, socket: true, method: scheme.toUpperCase(), status: null, done: true, run: thisRun }); };
     let socketReports = 0;
     const network = { transport: socketTransport, settings: networkSettings, report: socketReport, onChange: (fn) => { notifyNetworkChange = fn; } };
-    const bridge = rt.createBridge({ transport, onWake: wake, carBytes, storage, surface: { width: g.widthPt, height: g.heightPt, scale: g.scale, scheme: g.appearance, safe: safeOf(g) }, textMetrics, send, trace: (l) => trace(l), languages: [g.language ?? 'en'],
+    at('start: UI bridge and host modules'); const bridge = rt.createBridge({ transport, onWake: wake, carBytes, storage, surface: { width: g.widthPt, height: g.heightPt, scale: g.scale, scheme: g.appearance, safe: safeOf(g) }, textMetrics, send, trace: (l) => trace(l), languages: [g.language ?? 'en'],
       steps: (p) => [...p.threads.threads.values()].reduce((a, t) => a + t.cpu.steps, 0), onPhase: (name, p) => { phase = name; const steps = [...p.threads.threads.values()].reduce((a, t) => a + t.cpu.steps, 0); trace(`boot: ${name} at ${steps} instructions, ${(performance.now() - t0).toFixed(0)} ms after Run`); send('state', { state: 'running', text: `${name} · ${(steps / 1e6).toFixed(1)} M instructions` }); } });
     // the app's data container (IndexedDB, per bundle id) and the persistent translation cache (Cache API, per executable): both are read before the launch, which is synchronous
     const bundleId = app.info?.bundleId ?? null, keep = deviceConfig?.keepContainer !== false && bundleId;
-    const snapshot = keep ? await loadContainer(bundleId) : null;
-    const translationCache = deviceConfig?.translationCache === false ? null : await rt.openBrowserTranslationCache(app.executable);
+    at('start: app data container'); const containerLoaded = keep ? await loadContainerChecked(bundleId) : { snapshot: null, notes: [] }, snapshot = containerLoaded.snapshot; for (const n of containerLoaded.notes) trace(`stored data: ${n}`);
+    if (!storageStatus.ok) trace(`app data storage is unavailable in this browser context (${storageStatus.error}): the run goes on without restoring or keeping its container, permissions and keychain`);
+    at('start: translation cache'); const translationCache = deviceConfig?.translationCache === false ? null : guardTranslationCache(await rt.openBrowserTranslationCache(app.executable), app.executable);
     const args = Array.isArray(deviceConfig?.launchArgs) ? deviceConfig.launchArgs : [];
     trace(`launch arguments: ${args.length ? JSON.stringify(args) : 'none'}; container: ${keep ? (snapshot ? `restored (${Object.keys(snapshot).length} entries)` : 'empty') : 'not kept'}; translation cache: ${translationCache ? 'enabled' : 'off'}`);
     const tolerant = deviceConfig?.tolerate === 'report';
@@ -196,7 +207,7 @@ const ops = {
     trace(`guest clock: ${clockMode}${options.get('clock') ? ' (set by ?engine-query=clock)' : ''}${clockMode === 'hybrid' ? ' (device time while the app works, real time while every thread waits)' : clockMode === 'host' ? ' (the browser\'s clock)' : ''}`);
     trace(`engine mode: ${tolerant ? 'tolerant (a missing function answers zero/nil, a missing class is nil; each is named and counted in the report)' : 'strict (a missing function or class stops the run by name where it is first used)'}`);
     const state = { servicesHles, clock: clockMode, network, tolerant, bundleId, keep, snapshot, storage, kv0, translationCache, args, stopRequested: false, finished: false, image, features, translate, fetched, fetchMs, startedAt: t0, stopFlag, bridge: bridge, metricsKind };
-    run = state; starting = false;
+    at('start: handing over to the run'); run = state; starting = false;
     state.done = execute(state, rt, features, translate, image, stopFlag, stopPath);
     return { fetched: fetched.length, networkBytes: image.stats.networkBytes, cacheBytes: image.stats.cacheBytes };
   },
@@ -225,6 +236,8 @@ const ops = {
   /** The page's text input (the DOM element over the focused field) answering textinput focus: { id, input: 'text'|'submit'|'blur', text, selectionStart, selectionEnd }. */
   textInput(msg) { run?.bridge?.push({ kind: 'textInput', ...msg }); },
   /** A web view's navigation report from the page's iframe layer: { id, code: 'start'|'commit'|'finish'|'fail'|'title', url, title, error }. */
+  /** The start-up handshake: which build this Worker was loaded as (its URL's ?b=) and which stored formats it reads; the page compares and shows "this tab has an older copy of the lab" when they differ. */
+  hello() { return { build: options.get('b'), formats: { container: FORMAT }, protocol: PROTOCOL }; },
   /** The person's answer to a permission prompt the Worker sent (`permission-prompt`): { id, value (a code or { code, options }), once }. */
   permissionAnswer({ id, value, once }) { const p = prompts.get(id); if (!p) return; prompts.delete(id); if (once) runOnly[p.service] = value; else { sys.permissions[p.service] = value; delete runOnly[p.service]; persistSystem(); } sendPermissions(); p.resolve(value); },
   /** An edit of a stored choice from the Device panel while the app runs: { service, value | null }. */
@@ -243,15 +256,48 @@ const ops = {
   },
 };
 
+/** Why a stored translation-cache blob cannot be read (null when it can): its layout is u32 header length, a JSON header { key, regions: [{ length, spans }] }, then the regions' bytes (engine/translate.js exportCache). A damaged
+ *  blob (a browser that cut a write, another build's bytes) is ignored and removed here, by name, so the run starts cold instead of stopping inside the engine. */
+export function blobProblem(blob) {
+  try {
+    const u8 = blob instanceof Uint8Array ? blob : new Uint8Array(blob); if (u8.length < 8) return `${u8.length} bytes`;
+    const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength), jl = dv.getUint32(0, true); if (jl < 2 || 4 + jl > u8.length) return 'header length beyond the blob';
+    const head = JSON.parse(new TextDecoder().decode(u8.subarray(4, 4 + jl))); if (!head || typeof head !== 'object' || !Array.isArray(head.regions)) return 'no region list';
+    let need = 0; for (const r of head.regions) { if (!r || !Number.isInteger(r.length) || r.length < 0 || !Array.isArray(r.spans)) return 'a region record is malformed'; need += r.length; }
+    return 4 + jl + need > u8.length ? 'regions run past the end of the blob' : null;
+  } catch (error) { return `header is not readable (${error.message})`; }
+}
+function guardTranslationCache(cache, executable) {
+  if (!cache) return cache;
+  return { ...cache, load(exe) {
+    const blob = cache.load(exe); if (!blob) return blob; const bad = blobProblem(blob); if (!bad) return blob;
+    send('trace', `translation cache: the stored blob for this app cannot be read (${bad}): ignored and removed; this run starts cold`);
+    caches.open('lab-translation-cache-v1').then((c) => c.delete(`https://lab.invalid/tcache/${encodeURIComponent(executable)}`)).catch(() => {}); return null;
+  } };
+}
+/** The host entries handed to the engine: each must be { name, create }. An entry that is not (a host module that returned nothing, or a copy of a module from another build of the lab) stops the run by name here, not as a TypeError inside the engine's prepare(). */
+export function checkedHles(list) {
+  const labels = ['SwiftUI bridge', 'UIKit host', 'device services host', 'security host'];
+  list.forEach((h, i) => { if (!h || typeof h !== 'object' || typeof h.name !== 'string' || typeof h.create !== 'function') throw Object.assign(new Error(`host entry ${i} (${labels[i] ?? 'a host module'}) is ${h === undefined ? 'undefined' : h === null ? 'null' : typeof h === 'object' ? `an object without ${typeof h.name !== 'string' ? 'a name' : 'create()'}` : typeof h}: a host module returned nothing usable, usually a copy of a module from another build of the lab (reload the page)`), { phase: 'start', kind: 'host-entry' }); });
+  return list;
+}
 /** The run itself: mounts the virtual device, launches in slices, reports. Never throws: every outcome is an 'exit' event. */
+/** The run, with a net under it: anything thrown outside the engine's own wrapper (the Worker's own set-up of the run, the vfs, the arguments) still ends as an 'exit' event with its stack and the step reached. */
 async function execute(state, rt, features, translate, image, stopFlag, stopPath) {
+  try { return await executeRun(state, rt, features, translate, image, stopFlag, stopPath); }
+  catch (error) { reportWorkerFailure(error, 'execute'); state.finished = true; try { state.bridge.close(); } catch { /* already closed */ } }
+}
+function reportWorkerFailure(error, where) {
+  send('exit', { reason: 'error', phase, step, message: `${error?.name ?? 'Error'}: ${error?.message ?? error}`, jsStack: error?.stack ?? null, kind: 'worker', where: `engine Worker, ${where} (last step: ${step})` });
+}
+async function executeRun(state, rt, features, translate, image, stopFlag, stopPath) {
   const files = app.files;
   const dirs = new Set(); for (const f of files.keys()) { let d = f; while ((d = d.slice(0, d.lastIndexOf('/')))) dirs.add(d); }
   dirs.add(app.appDir);
   // the app's own files: an image dyld has mapped is handed back through release(path) and its bytes are dropped (the entry stays: exists and list still answer); a later read of it is
   // reported (trace) and answers as an absent file, never with invented bytes
   const released = new Set(); let releasedBytes = 0;   // (the main executable is never released: the running app may read its own file)
-  const vfs = (path) => { if (released.has(path)) { trace(`read of ${path} after its image was mapped and released`); return null; } return files.get(path) ?? image.bytes(path); };
+at('execute: virtual file system over the app files'); if (options.get('inject') === 'vfs') throw new TypeError("Cannot read properties of undefined (reading 'name') (injected: ?engine-query=inject=vfs, a throw in the Worker's own set-up of the run)");   const vfs = (path) => { if (released.has(path)) { trace(`read of ${path} after its image was mapped and released`); return null; } return files.get(path) ?? image.bytes(path); };
   vfs.identity = (path) => (files.has(path) ? path : image.identity(path));   // one image per file: the manifest's links (macho/NOTES-FOR-LAB-UI.md)
   // a directory's entries (opendir / readdir: CoreFoundation lists the bundle): the app's files and the system image's, as macho/run.mjs mountProgram's vfs.list does
   vfs.list = (p) => {
@@ -275,13 +321,16 @@ async function execute(state, rt, features, translate, image, stopFlag, stopPath
   }, 500);
   state.memSampler = sampler;
   let result;
+  at('execute: launch (launchSliced: mapping images, running)');
   try {
+    if (options.get('inject') === 'run') throw new Error('injected internal error (?engine-query=inject=run: a test hook that throws inside the Worker while the app runs)');
     result = await rt.launchSliced({
       clock: state.clock === 'host' ? undefined : state.clock,   // hybrid by default (decided 2026-11-28); Controls › Execution › Guest clock, or ?engine-query=clock=host to go back (macho/NOTES-FOR-LAB-UI.md)
-      executable: app.executable, args: state.args, waitForEmbedder, tolerant: state.tolerant, translationCache: state.translationCache, container: state.keep ? { load: () => state.snapshot, save: (snap) => { state.saved = persistable(snap, HOME); } } : null, env: { HOME, TMPDIR: `${HOME}/tmp/`, CFFIXED_USER_HOME: HOME }, vfs, isDir, translate, stopFlag, extraHle: [...(bridge.hles ?? [bridge.hle]), ...state.servicesHles], network: state.network,
+      executable: app.executable, args: state.args, waitForEmbedder, tolerant: state.tolerant, translationCache: state.translationCache, container: state.keep ? { load: () => state.snapshot, save: (snap) => { state.saved = persistable(snap, HOME); } } : null, env: { HOME, TMPDIR: `${HOME}/tmp/`, CFFIXED_USER_HOME: HOME }, vfs, isDir, translate, stopFlag, extraHle: checkedHles([...(bridge.hles ?? [bridge.hle]), ...state.servicesHles, ...(options.get('inject') === 'hle' ? [undefined] : [])]), network: state.network, /* inject=hle: a test hook that adds an undefined host entry */
       write: writeFd, osLog: (e) => logLine({ stream: 'oslog', level: e.type, subsystem: e.subsystem, category: e.category, message: e.message }),
       log: (line) => trace(line), shouldStop: () => state.stopRequested,
       onLoaded: ({ process, dyld, loadMs }) => {
+        at('execute: images mapped, initializers running');
         loaded = { process, dyld }; state.loaded = loaded; phase = 'initializers'; send('state', { state: 'running', text: `Images mapped (${dyld.images.length}); running initializers` });
         const appPrefix = `${app.appDir}/`;
         send('images', dyld.images.map((img) => ({ path: img.path.startsWith(appPrefix) ? img.path.slice(appPrefix.length) : img.path, system: !img.path.startsWith(appPrefix), installName: img.installName, base: `0x${img.base.toString(16)}`, size: img.end - img.start, uuid: img.m.uuid ?? null, arch: 'arm64' })));
@@ -336,9 +385,9 @@ async function execute(state, rt, features, translate, image, stopFlag, stopPath
   for (const e of state.bridge.uikitEvents ?? []) if (e.kind === 'unsupported') unsupported.push({ kind: 'uikit', name: e.detail?.api ?? JSON.stringify(e.detail) });
   send('diagnostics', { unsupported, tolerated: [...result.tolerated.map((name) => ({ kind: 'stub', name })), ...(result.diagnostics?.tolerantStubs ?? []).map((t) => ({ kind: 'stub', name: t.symbol, library: t.library, count: t.count, where: `first from ${t.firstCaller}` }))], summary: text });
   state.finished = true; state.bridge.close();
-  const base = { steps: result.steps, wallMs: result.wallMs, text, timings };
+  const base = { phase, step, steps: result.steps, wallMs: result.wallMs, text, timings };
   if (result.stopped) send('exit', { ...base, reason: 'stopped', message: `Stopped by the user after ${result.steps} instructions (${result.stopHow === 'atomics' ? 'Atomics flag' : 'between slices'})` });
-  else if (err) send('exit', { ...base, reason: /segmentation fault|runaway/.test(err.message) ? 'crash' : 'error', message: err.message + (/abort\(|SIGABRT/.test(err.message) && lastStderr ? ` (last stderr: ${lastStderr.slice(0, 300)})` : ''), where: err.caller !== undefined && loaded ? loaded.process.describe(err.caller) : undefined, kind: err.kind, symbol: err.symbol, library: err.library });
+  else if (err) send('exit', { ...base, jsStack: err.stack ?? null, reason: /segmentation fault|runaway/.test(err.message) ? 'crash' : 'error', message: err.message + (/abort\(|SIGABRT/.test(err.message) && lastStderr ? ` (last stderr: ${lastStderr.slice(0, 300)})` : ''), where: err.caller !== undefined && loaded ? loaded.process.describe(err.caller) : undefined, kind: err.kind, symbol: err.symbol, library: err.library });
   else send('exit', { ...base, reason: 'exit', code: result.status, message: `exit status ${result.status} · ${result.steps} instructions · ${result.wallMs.toFixed(0)} ms` });
   app && (app.lastResult = { status: result.status });
   return result;
@@ -352,7 +401,11 @@ self.onmessage = async ({ data }) => {
     if (id !== undefined) postMessage({ id, ok: true, value });
   } catch (error) {
     if (op === 'start') starting = false;
-    if (id !== undefined) postMessage({ id, ok: false, error: { name: error?.name ?? 'Error', message: error?.message ?? String(error), missing: error?.missing } });
+    if (id !== undefined) postMessage({ id, ok: false, error: { name: error?.name ?? 'Error', message: error?.message ?? String(error), missing: error?.missing, stack: error?.stack ?? null, step, kind: error?.kind, phase: error?.phase } });
     else send('trace', `${op}: ${error?.message ?? error}`);
   }
 };
+
+// nothing the Worker does goes unreported: an exception or a rejected promise outside a handler ends the run as an 'exit' event with its stack and the last step reached
+self.addEventListener('error', (event) => { reportWorkerFailure(event.error ?? new Error(event.message), `uncaught error at ${event.filename ?? '?'}:${event.lineno ?? '?'}`); });
+self.addEventListener('unhandledrejection', (event) => { reportWorkerFailure(event.reason instanceof Error ? event.reason : new Error(String(event.reason)), 'unhandled promise rejection'); });

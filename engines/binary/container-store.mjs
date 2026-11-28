@@ -4,20 +4,64 @@
 import { parsePlist } from '../../ios/plist.mjs';
 
 const DB = 'ios-lab-containers', STORE = 'containers';
-const open = () => new Promise((resolve, reject) => { const r = indexedDB.open(DB, 1); r.onupgradeneeded = () => r.result.createObjectStore(STORE); r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error); });
-const tx = async (mode, fn) => { const db = await open(); try { return await new Promise((resolve, reject) => { const t = db.transaction(STORE, mode), req = fn(t.objectStore(STORE)); t.oncomplete = () => resolve(req?.result); t.onerror = () => reject(t.error); t.onabort = () => reject(t.error); }); } finally { db.close(); } };
+/** The stored format of the containers, the key-value stores and the per-app system stores (permissions, notification state, keychain). Records without a `fmt:<id>` entry are format 1 (the first builds): repaired on load,
+ *  never trusted as they are; a record written by a NEWER copy of the lab (format above this) is left untouched and not used, by name. Bump when a stored shape changes. */
+export const FORMAT = 2;
+/** Whether the browser let this page use IndexedDB at all (private windows and denied storage do not): { ok, error }. Everything below then answers "nothing stored" and a save is dropped, by name in `notes`. */
+export const storageStatus = { ok: true, error: null };
+const open = () => new Promise((resolve, reject) => { try { const r = indexedDB.open(DB, 1); r.onupgradeneeded = () => r.result.createObjectStore(STORE); r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error); r.onblocked = () => reject(new Error('IndexedDB is blocked by another tab')); } catch (error) { reject(error); } });
+const tx = async (mode, fn) => { try { const db = await open(); try { return await new Promise((resolve, reject) => { const t = db.transaction(STORE, mode), req = fn(t.objectStore(STORE)); t.oncomplete = () => resolve(req?.result); t.onerror = () => reject(t.error); t.onabort = () => reject(t.error ?? new Error('aborted')); }); } finally { db.close(); } } catch (error) { storageStatus.ok = false; storageStatus.error = `${error?.name ?? 'Error'}: ${error?.message ?? error}`; throw error; } };
 
-export async function loadContainer(bundleId) { try { return (await tx('readonly', (s) => s.get(bundleId))) ?? null; } catch { return null; } }
-export async function saveContainer(bundleId, snapshot) { await tx('readwrite', (s) => s.put(snapshot, bundleId)); }
-export async function deleteContainer(bundleId) { try { await tx('readwrite', (s) => { s.delete(bundleId); s.delete(`sys:${bundleId}`); return s.delete(`kv:${bundleId}`); }); return true; } catch { return false; } }
+const isObject = (v) => v && typeof v === 'object' && !Array.isArray(v);
+const toBytes = (v) => (v instanceof Uint8Array ? v : v instanceof ArrayBuffer ? new Uint8Array(v) : ArrayBuffer.isView(v) ? new Uint8Array(v.buffer, v.byteOffset, v.byteLength) : Array.isArray(v) && v.every((x) => Number.isInteger(x) && x >= 0 && x < 256) ? Uint8Array.from(v) : null);
+async function formatOf(bundleId) { try { return (await tx('readonly', (s) => s.get(`fmt:${bundleId}`))) ?? 1; } catch { return FORMAT; } }
+const stamp = (s, bundleId) => s.put(FORMAT, `fmt:${bundleId}`);
+
+/** A container snapshot as stored by any build -> { snapshot, notes }: every entry repaired (data as bytes, mode, mtime) or dropped by name; a non-snapshot is discarded by name. */
+export function normalizeSnapshot(raw) {
+  const notes = []; if (raw === null || raw === undefined) return { snapshot: null, notes };
+  if (!isObject(raw)) return { snapshot: null, notes: [`the stored container is not a snapshot (${Array.isArray(raw) ? 'an array' : typeof raw}): discarded`] };
+  const out = {}; let repaired = 0, dropped = 0;
+  for (const [path, e] of Object.entries(raw)) {
+    if (!path.startsWith('/') || !isObject(e)) { dropped++; continue; }
+    if (e.dir) { out[path] = { dir: true, mode: Number.isInteger(e.mode) ? e.mode : 0o755, mtime: Number.isFinite(e.mtime) ? e.mtime : 0 }; if (!Number.isInteger(e.mode) || !Number.isFinite(e.mtime)) repaired++; continue; }
+    const data = toBytes(e.data); if (!data) { dropped++; continue; }
+    if (!(e.data instanceof Uint8Array) || !Number.isInteger(e.mode) || !Number.isFinite(e.mtime)) repaired++;
+    out[path] = { ...e, dir: false, mode: Number.isInteger(e.mode) ? e.mode : 0o644, mtime: Number.isFinite(e.mtime) ? e.mtime : 0, data };
+  }
+  if (repaired) notes.push(`${repaired} stored container entries were in an older shape and repaired`); if (dropped) notes.push(`${dropped} stored container entries could not be read and were dropped`);
+  return { snapshot: Object.keys(out).length ? out : null, notes };
+}
+/** The app's stored container: { snapshot, notes } (notes: what was repaired, dropped or refused, by name). */
+export async function loadContainerChecked(bundleId) {
+  const fmt = await formatOf(bundleId); if (fmt > FORMAT) return { snapshot: null, notes: [`the stored container was written by a newer copy of the lab (format ${fmt}, this copy reads ${FORMAT}): not used and not overwritten; reload the page`], newer: true };
+  let raw = null; try { raw = (await tx('readonly', (s) => s.get(bundleId))) ?? null; } catch { return { snapshot: null, notes: [`app data storage is unavailable (${storageStatus.error}): nothing is restored and nothing of this run is kept`] }; }
+  const r = normalizeSnapshot(raw); if (fmt < FORMAT && raw) r.notes.unshift(`the stored container is in format ${fmt} (this copy writes ${FORMAT}): read as it is, rewritten in the new format at the end of the run`); return r;
+}
+export async function loadContainer(bundleId) { return (await loadContainerChecked(bundleId)).snapshot; }
+export async function saveContainer(bundleId, snapshot) { if ((await formatOf(bundleId)) > FORMAT) return; await tx('readwrite', (s) => { s.put(snapshot, bundleId); return stamp(s, bundleId); }); }
+export async function deleteContainer(bundleId) { try { await tx('readwrite', (s) => { s.delete(bundleId); s.delete(`sys:${bundleId}`); s.delete(`fmt:${bundleId}`); return s.delete(`kv:${bundleId}`); }); return true; } catch { return false; } }
 // SwiftUI's @AppStorage goes through the host's key-value store (swiftui_host_kv_*), not NSUserDefaults: it is kept beside the container, per bundle id, as { key: string value }
-export async function loadKV(bundleId) { try { return (await tx('readonly', (s) => s.get(`kv:${bundleId}`))) ?? {}; } catch { return {}; } }
-export async function saveKV(bundleId, kv) { await tx('readwrite', (s) => s.put(kv, `kv:${bundleId}`)); }
+export async function loadKV(bundleId) { try { const raw = await tx('readonly', (s) => s.get(`kv:${bundleId}`)); if (!isObject(raw)) return {}; return Object.fromEntries(Object.entries(raw).filter(([, v]) => typeof v === 'string')); } catch { return {}; } }
+export async function saveKV(bundleId, kv) { if ((await formatOf(bundleId)) > FORMAT) return; await tx('readwrite', (s) => { s.put(kv, `kv:${bundleId}`); return stamp(s, bundleId); }); }
 // What the device keeps for an app OUTSIDE its container (services/HOST-CONTRACT.md, security/HOST-CONTRACT.md): the person's permission choices ({ service: code | { code, options } }), the system's state for the app
 // ({ key: text }: pending and delivered notifications) and the keychain (bytes). Kept beside the container, per bundle id, and removed with the app's data.
 export const emptySystem = () => ({ permissions: {}, state: {}, keychain: null });
-export async function loadSystem(bundleId) { try { return { ...emptySystem(), ...((await tx('readonly', (s) => s.get(`sys:${bundleId}`))) ?? {}) }; } catch { return emptySystem(); } }
-export async function saveSystem(bundleId, system) { await tx('readwrite', (s) => s.put(system, `sys:${bundleId}`)); }
+/** A stored system record of any build -> { system, notes }: a field of the wrong shape is discarded by name, never trusted. */
+export function normalizeSystem(raw) {
+  const notes = [], out = emptySystem(); if (raw === null || raw === undefined) return { system: out, notes };
+  if (!isObject(raw)) return { system: out, notes: ['the stored system record is not an object: discarded'] };
+  if (isObject(raw.permissions)) { for (const [k, v] of Object.entries(raw.permissions)) { if (Number.isInteger(v) || (isObject(v) && Number.isInteger(v.code))) out.permissions[k] = v; else notes.push(`stored permission choice for ${k} has an unknown shape: discarded`); } } else if (raw.permissions !== undefined) notes.push('stored permission choices are not an object: discarded');
+  if (isObject(raw.state)) { for (const [k, v] of Object.entries(raw.state)) { if (typeof v === 'string') out.state[k] = v; else notes.push(`stored system state ${k} is not text: discarded`); } } else if (raw.state !== undefined) notes.push('stored system state is not an object: discarded');
+  if (raw.keychain !== null && raw.keychain !== undefined) { const b = toBytes(raw.keychain); if (b) out.keychain = b; else notes.push('the stored keychain is not bytes: discarded'); }
+  return { system: out, notes };
+}
+export async function loadSystemChecked(bundleId) {
+  const fmt = await formatOf(bundleId); if (fmt > FORMAT) return { system: emptySystem(), notes: [`the stored permissions and keychain were written by a newer copy of the lab (format ${fmt}): not used`], newer: true };
+  try { return normalizeSystem(await tx('readonly', (s) => s.get(`sys:${bundleId}`))); } catch { return { system: emptySystem(), notes: [] }; }
+}
+export async function loadSystem(bundleId) { return (await loadSystemChecked(bundleId)).system; }
+export async function saveSystem(bundleId, system) { if ((await formatOf(bundleId)) > FORMAT) return; await tx('readwrite', (s) => { s.put(system, `sys:${bundleId}`); return stamp(s, bundleId); }); }
 /** The tree node the Container panel shows for the host key-value store. */
 export const kvNode = (kv) => (Object.keys(kv ?? {}).length ? [{ name: 'AppStorage (host key-value store)', children: Object.entries(kv).map(([k, v]) => ({ name: k, value: v })) }] : []);
 

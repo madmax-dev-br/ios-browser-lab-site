@@ -7,6 +7,9 @@ const RTLD_NEXT = -1n, RTLD_DEFAULT = -2n, RTLD_SELF = -3n, RTLD_MAIN_ONLY = -5n
 import { VERSION_SETS } from '../libsystem/version-sets.js';   // dyld's version sets -> iOS versions (AvailabilityVersions DSL, generated)
 const parseVersion = s => { const [a = 0, b = 0, c = 0] = String(s).split('.').map(Number); return (a << 16) | (b << 8) | c; };
 
+/** The loader's selector table (../objc/README.md): `uniqueSelrefs` false leaves every image's selector references to libobjc's own pass in _read_images
+ *  (which registers each through the same table); for A/B checks of the runtime's behaviour with and without the loader's uniquing. */
+export const objcTuning = { uniqueSelrefs: true };
 export function addDyldApi(lib, data, ctx) {
   const d = p => p.dyld;
   const nameOf = (p, image) => { image.namePtr ??= p.allocString(image.path); return image.namePtr; };
@@ -143,7 +146,7 @@ export function addDyldApi(lib, data, ctx) {
       version, unmapped,
       mapped: images => {
         images = images.filter(hasObjc); if (!images.length) return;
-        for (const img of images) uniqueSelrefs(p, img);
+        if (objcTuning.uniqueSelrefs) for (const img of images) uniqueSelrefs(p, img);
         const count = images.length;
         if (version <= 1) { const paths = p.malloc(8 * count), mhs = p.malloc(8 * count); images.forEach((img, i) => { p.memory.writePtr(paths + 8 * i, nameOf(p, img)); p.memory.writePtr(mhs + 8 * i, img.base); }); p.call(mapped, [count, paths, mhs]); return; }
         const infos = p.malloc(32 * count); images.forEach((img, i) => p.memory.copyIn(infos + 32 * i, p.memory.bytes(infoOf(p, img), 32).slice()));

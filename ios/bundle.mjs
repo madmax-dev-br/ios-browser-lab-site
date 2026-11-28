@@ -136,10 +136,17 @@ export function bundleFromExecutable(bytes, fileName = 'program') {
  *   - an array of { path, file } (a folder)                         -> bundleFromFiles
  * Anything else is refused by name.
  */
-export async function openInput(input) {
+/** A File's bytes read in chunks (the browser streams them from disk), reporting progress; never one giant synchronous step. */
+export async function readFileBytes(file, onProgress = null) {
+  if (!file.stream || !onProgress) return new Uint8Array(await file.arrayBuffer());
+  const out = new Uint8Array(file.size), reader = file.stream().getReader(); let at = 0, reported = 0;
+  for (;;) { const { done, value } = await reader.read(); if (done) break; out.set(value, at); at += value.length; if (at - reported >= 8 * 1048576) { reported = at; onProgress({ phase: 'read', bytes: at, total: file.size }); } }
+  onProgress({ phase: 'read', bytes: at, total: file.size }); return at === out.length ? out : out.subarray(0, at);
+}
+export async function openInput(input, { onProgress = null } = {}) {
   if (Array.isArray(input)) return bundleFromFiles(input, { name: input[0]?.path.split('/')[0] ?? 'folder', size: 0 });
   if (input && typeof input.arrayBuffer === 'function') {
-    const bytes = new Uint8Array(await input.arrayBuffer());
+    const bytes = await readFileBytes(input, onProgress);
     if (isMachO(bytes)) return bundleFromExecutable(bytes, input.name ?? 'program');
     if (!isZip(bytes)) throw new BundleError(`${input.name ?? 'The file'} is neither a ZIP archive nor a Mach-O executable: the lab opens an .ipa, a zipped .app, an .app folder or a command-line Mach-O program`, 'not-zip');
     return bundleFromZip(bytes, { name: input.name ?? 'app.ipa', size: bytes.length }, input);
