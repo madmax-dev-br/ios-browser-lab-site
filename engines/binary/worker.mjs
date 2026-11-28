@@ -16,10 +16,10 @@ const BUNDLE_ROOT = '/private/var/containers/Bundle/Application/00000000-0000-40
 const HOME = '/private/var/mobile/Containers/Data/Application/00000000-0000-4000-8000-000000000001';
 const safeOf = (c) => [c.safeArea.top, c.safeArea.leading, c.safeArea.bottom, c.safeArea.trailing];
 const clockOf = (timeStamp, origin) => (origin + timeStamp) - performance.timeOrigin;   // the page's event time on this Worker's clock
-import { loadContainer, saveContainer, persistable, treeOf, loadKV, saveKV, kvNode } from './container-store.mjs';
-import { createFetchTransport } from './net-transport.mjs';
-import { loadSystemChecked, saveSystem, emptySystem, loadContainerChecked, FORMAT, storageStatus } from './container-store.mjs';
-import { ArchiveFiles } from './archive-files.mjs';
+import { loadContainer, saveContainer, persistable, treeOf, loadKV, saveKV, kvNode } from './container-store.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { createFetchTransport } from './net-transport.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { loadSystemChecked, saveSystem, emptySystem, loadContainerChecked, FORMAT, storageStatus } from './container-store.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { ArchiveFiles } from './archive-files.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
 let lastStderr = '', ignoredKeys = 0, phase = 'loading images';
 let step = 'idle';   // the last step the Worker reached: every failure report names it
 const at = (name) => { step = name; };
@@ -60,11 +60,11 @@ async function hostFn(path, name) { const f = (await import(path))[name]; if (ty
 async function loadRuntime() {
   if (runtime) return runtime;
   try {
-    const [launch, sysimage, translate, bridge, metrics, tcache] = await Promise.all([import('./runtime/macho/launch.js'), import('./sysimage.mjs'), import('./runtime/engine/translate.js'), import('./bridge.mjs'), import('../source-dev/host/text-metrics.mjs'), import('./runtime/macho/tcache-browser.js')]);
-    const { LIBSYSTEM } = await import('./runtime/libsystem/index.js');
+    const [launch, sysimage, translate, bridge, metrics, tcache] = await Promise.all([import('./runtime/macho/launch.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c'), import('./sysimage.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c'), import('./runtime/engine/translate.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c'), import('./bridge.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c'), import('../source-dev/host/text-metrics.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c'), import('./runtime/macho/tcache-browser.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c')]);
+    const { LIBSYSTEM } = await import('./runtime/libsystem/index.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c');
     const rt0 = { launchSliced: launch.launchSliced, createBridge: bridge.createBridge, openBrowserTranslationCache: tcache.openBrowserTranslationCache, tierSupported: translate.tierSupported, fetchDependencies: sysimage.fetchDependencies, SystemImage: sysimage.SystemImage };
     for (const [name, v] of Object.entries(rt0)) if (typeof v !== 'function') throw Object.assign(new Error(`the engine modules disagree: ${name} is not exported by the copy of its module this Worker loaded (a module from another build of the lab, probably an older cached copy): reload the page`), { kind: 'skew', phase: 'start' });
-    return (runtime = { launchSliced: launch.launchSliced, ...sysimage, createBridge: bridge.createBridge, metrics, openBrowserTranslationCache: tcache.openBrowserTranslationCache, memoryStorage: (await import('./runtime/host/host-services.mjs')).memoryStorage, servicesHle: await hostFn('./runtime/host/services-host.mjs', 'servicesHle'), securityHle: await hostFn('./runtime/host/security-host.mjs', 'securityHle'), tierSupported: translate.tierSupported, LIBSYSTEM });
+    return (runtime = { launchSliced: launch.launchSliced, ...sysimage, createBridge: bridge.createBridge, metrics, openBrowserTranslationCache: tcache.openBrowserTranslationCache, memoryStorage: (await import('./runtime/host/host-services.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c')).memoryStorage, servicesHle: await hostFn('./runtime/host/services-host.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c', 'servicesHle'), securityHle: await hostFn('./runtime/host/security-host.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c', 'securityHle'), tierSupported: translate.tierSupported, LIBSYSTEM });
   } catch (error) {
     throw Object.assign(new Error(`the engine modules are not in the page (${error.message}): run lab-ui/tools/sync-binary-engine.sh`), { missing: ['page/engines/binary/runtime (tools/sync-binary-engine.sh)'] });
   }
@@ -124,7 +124,7 @@ const ops = {
     const bundleDir = info?.bundleDir ?? 'App.app', appDir = `${BUNDLE_ROOT}/${bundleDir}`;
     let map;
     if (blobs) { files = await Promise.all(blobs.map(async (b) => ({ path: b.path, bytes: new Uint8Array(await b.blob.arrayBuffer()) }))); }   // a folder: the Files are read here, off the page's thread
-    if (archive) { map = new ArchiveFiles(archive.bytes instanceof Uint8Array ? archive.bytes : new Uint8Array(archive.bytes), archive.prefix, appDir); files = { length: map.size }; }
+    if (archive) { map = new ArchiveFiles(archive.file ?? (archive.bytes instanceof Uint8Array ? archive.bytes : new Uint8Array(archive.bytes)), archive.prefix, appDir); files = { length: map.size }; }
     else { map = new Map(); for (const f of files) map.set(`${appDir}/${f.path}`, f.bytes instanceof Uint8Array ? f.bytes : new Uint8Array(f.bytes)); }
     const exe = info?.executableName; if (!exe || !map.has(`${appDir}/${exe}`)) throw Object.assign(new Error(`the app has no executable ${exe ?? '(CFBundleExecutable)'}`), { missing: [] });
     app = { info, appDir, files: map, executable: `${appDir}/${exe}`, name: info.displayName ?? exe };
@@ -263,7 +263,7 @@ export function blobProblem(blob) {
     const u8 = blob instanceof Uint8Array ? blob : new Uint8Array(blob); if (u8.length < 8) return `${u8.length} bytes`;
     const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength), jl = dv.getUint32(0, true); if (jl < 2 || 4 + jl > u8.length) return 'header length beyond the blob';
     const head = JSON.parse(new TextDecoder().decode(u8.subarray(4, 4 + jl))); if (!head || typeof head !== 'object' || !Array.isArray(head.regions)) return 'no region list';
-    let need = 0; for (const r of head.regions) { if (!r || !Number.isInteger(r.length) || r.length < 0 || !Array.isArray(r.spans)) return 'a region record is malformed'; need += r.length; }
+    let need = 0; for (const r of head.regions) { if (!r || !Number.isInteger(r.length) || r.length < 0 || !Array.isArray(r.spans) || !r.spans.every((sp) => Array.isArray(sp) && Number.isFinite(sp[0]))) return 'a region record is malformed'; need += r.length; }
     return 4 + jl + need > u8.length ? 'regions run past the end of the blob' : null;
   } catch (error) { return `header is not readable (${error.message})`; }
 }

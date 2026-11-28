@@ -3,10 +3,10 @@
 // Timers (dispatch_after, timer sources) use the process clocks. What the lab does not run fails by name; vouchers do not exist (voucher_copy is NULL).
 // Swift jobs (dispatch_async_swift_job) run as libdispatch runs them: the job's metadata is a DispatchClassMetadata whose VTableInvoke (metadata + 48 with
 // ObjC interop: Kind, Opaque, OpaqueObjC[3], VTableType, VTableInvoke) is called with (job, NULL, 0).
-import { tolerate } from './tolerant.js';
-import { APKError } from '../engine/apk-error.js';
-import { BLOCKED } from '../engine/cpu.js';
-import { n, s32, u32 } from './libc.js';
+import { tolerate } from './tolerant.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { APKError } from '../engine/apk-error.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { BLOCKED } from '../engine/cpu.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { n, s32, u32 } from './libc.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
 
 const NOW = 0n, FOREVER = 0xffffffffffffffffn, MONO = 1n << 63n, WALL = 1n << 62n;
 
@@ -21,7 +21,7 @@ export function addDispatch(lib, data, ctx) {
     queues.set(a, { addr: a, label, serial, main, global, workloop, items: [], busy: false, running: 0, barrierActive: false, inactive, suspended: 0, qos, rel, context: 0, specific: new Map() }); return a; };
   const queueOf = (p, q) => { const Q = queues.get(Number(q)); if (!Q) throw new APKError(`dispatch: 0x${Number(q).toString(16)} is not a dispatch queue the lab made (${p.describe(Number(q))})`, { kind: 'libsystem-dispatch' }); return Q; };
   data._dispatch_main_q = p => { const a = p.malloc(256); p.memory.fill(a, 0, 256); newQueue(p, 'com.apple.main-thread', { main: true, at: a }); ctx.mainQueue = a; return a; };
-  data._dispatch_queue_attr_concurrent = p => { const a = p.malloc(64); p.memory.fill(a, 0, 64); ctx.concurrentAttr = a; return a; };
+  data._dispatch_queue_attr_concurrent = p => { const a = p.malloc(64); p.memory.fill(a, 0, 64); ctx.osObject(p, a, 'OS_dispatch_queue_attr'); ctx.concurrentAttr = a; return a; };   // queue attributes are immortal OS objects of class OS_dispatch_queue_attr, as libdispatch's (measured on macOS)
   const mainQueue = p => ctx.mainQueue ?? p.dyld.hle.get('/usr/lib/libSystem.B.dylib').lookup('__dispatch_main_q');
   // the global (root) queues, one per QoS class; the old priorities name the same queues. The default one reports QOS_CLASS_UNSPECIFIED, as libdispatch's does.
   const ROOTS = { 0x21: 'user-interactive', 0x19: 'user-initiated', 0x15: 'default', 0x11: 'utility', 0x09: 'background' }, PRIORITIES = { 2: 0x19, 0: 0x15, [-2]: 0x11, [-32768]: 0x09 };
@@ -34,13 +34,13 @@ export function addDispatch(lib, data, ctx) {
   const attrOf = (p, a) => { if (!a) return { concurrent: false, qos: 0, rel: 0, inactive: false, freq: 0 }; if (a === ctx.concurrentAttr) return { concurrent: true, qos: 0, rel: 0, inactive: false, freq: 0 };
     const r = attrs.get(a); if (!r) throw new APKError(`dispatch: 0x${a.toString(16)} is not a queue attribute (${p.describe(a)})`, { kind: 'libsystem-dispatch' }); return r; };
   const internAttr = (p, info) => { const key = `${info.concurrent}/${info.qos}/${info.rel}/${info.inactive}/${info.freq}`; if (key === 'false/0/0/false/0') return 0; if (key === 'true/0/0/false/0' && ctx.concurrentAttr) return ctx.concurrentAttr;
-    if (!attrKeys.has(key)) { const a = p.malloc(64); p.memory.fill(a, 0, 64); attrs.set(a, info); attrKeys.set(key, a); } return attrKeys.get(key); };
+    if (!attrKeys.has(key)) { const a = p.malloc(64); p.memory.fill(a, 0, 64); ctx.osObject(p, a, 'OS_dispatch_queue_attr'); attrs.set(a, info); attrKeys.set(key, a); } return attrKeys.get(key); };
   const QOS_CLASSES = new Set([0, 0x21, 0x19, 0x15, 0x11, 0x09]);
   lib.dispatch_queue_attr_make_with_qos_class = (p, c) => { const qos = u32(c, 1), rel = s32(c, 2); if (!QOS_CLASSES.has(qos) || rel > 0 || rel < -15) return 0; return internAttr(p, { ...attrOf(p, n(c, 0)), qos, rel }); };
   lib.dispatch_queue_attr_make_initially_inactive = (p, c) => internAttr(p, { ...attrOf(p, n(c, 0)), inactive: true });
   lib.dispatch_queue_attr_make_with_autorelease_frequency = (p, c) => internAttr(p, { ...attrOf(p, n(c, 0)), freq: u32(c, 1) });
   const createQueue = (p, labelPtr, attr, target = 0) => { const info = attrOf(p, attr), T = target ? queueOf(p, target) : null;
-    return newQueue(p, labelPtr ? p.readString(labelPtr) : '', { serial: !info.concurrent, qos: info.qos || (T ? T.qos : 0), rel: info.qos ? info.rel : T ? T.rel : 0, inactive: info.inactive }); };
+    return newQueue(p, labelPtr ? p.readString(labelPtr) : '', { serial: !info.concurrent, qos: info.qos || (T?.global ? T.qos : 0), rel: info.qos ? info.rel : T?.global ? T.rel : 0, inactive: info.inactive, target: T }); };   // dispatch_queue_get_qos_class: the queue's own attribute, else a global target's class; a custom target's is not reported (measured on macOS: tests/src/dispatch-more.c, launch-sink.mm)
   lib.dispatch_queue_create = (p, c) => createQueue(p, n(c, 0), n(c, 1));
   lib['dispatch_queue_create_with_target$V2'] = lib.dispatch_queue_create_with_target = (p, c) => createQueue(p, n(c, 0), n(c, 1), n(c, 2));
   lib.dispatch_queue_get_qos_class = (p, c) => { const Q = queueOf(p, c.x[0]); if (n(c, 1)) p.memory.writeU32(n(c, 1), Q.main ? 0 : Q.rel); return Q.main ? 0x21 : Q.qos; };
@@ -288,7 +288,7 @@ export function addDispatch(lib, data, ctx) {
   lib.dispatch_group_enter = (p, c) => { groups.get(n(c, 0)).count++; };
   lib.dispatch_group_leave = (p, c) => leave(p, groups.get(n(c, 0)));
   lib.dispatch_group_async_f = (p, c) => { const g = groups.get(n(c, 0)), item = callFn(p, n(c, 3), n(c, 2)); g.count++; enqueue(p, c.x[1], { ...item, after: () => leave(p, g) }); };
-  lib.dispatch_group_async = (p, c) => { const g = groups.get(n(c, 0)), item = blockRun(p, n(c, 2)); g.count++; enqueue(p, c.x[1], { ...item, after: () => { item.after(); leave(p, g); } }); };
+  lib.dispatch_group_async = (p, c) => { const g = groups.get(n(c, 0)), q = c.x[1], item = blockRun(p, n(c, 2)); g.count++; enqueue(p, q, { ...item, after: () => { item.after(); leave(p, g); } }); };
   lib.dispatch_group_notify_f = (p, c) => { const g = groups.get(n(c, 0)), nfy = { queue: n(c, 1), item: callFn(p, n(c, 3), n(c, 2)) }; if (!g.count) enqueue(p, nfy.queue, nfy.item); else g.notify.push(nfy); };
   lib.dispatch_group_notify = (p, c) => { const g = groups.get(n(c, 0)), nfy = { queue: n(c, 1), item: blockRun(p, n(c, 2)) }; if (!g.count) enqueue(p, nfy.queue, nfy.item); else g.notify.push(nfy); };
   // the deadline is fixed at the first entry: a retried wait keeps it
@@ -301,7 +301,7 @@ export function addDispatch(lib, data, ctx) {
   const datas = new Map();   // address -> { leaves: [leaf address], size, ptr (leaves only) }
   const newData = (p, info) => { const a = p.malloc(64); p.memory.fill(a, 0, 64); ctx.osObject(p, a, 'OS_dispatch_data'); datas.set(a, info); return a; };
   const leaf = (p, ptr, size) => { const a = newData(p, { leaves: [], size, ptr }); datas.get(a).leaves.push(a); return a; };
-  let empty = 0; const emptyData = p => { if (!empty) { empty = p.malloc(64); p.memory.fill(empty, 0, 64); ctx.osObject(p, empty, 'OS_dispatch_data'); datas.set(empty, { leaves: [], size: 0 }); } return empty; };
+  let empty = 0; const emptyData = p => { if (!empty) { empty = p.malloc(64); p.memory.fill(empty, 0, 64); ctx.osObject(p, empty, 'OS_dispatch_data_empty'); datas.set(empty, { leaves: [], size: 0 }); } return empty; };
   data._dispatch_data_empty = p => emptyData(p);
   const markers = new Map();   // the DISPATCH_DATA_DESTRUCTOR_* values: global blocks that only mark the kind (libdispatch's crash if called)
   for (const kind of ['free', 'munmap', 'none', 'vm_deallocate', 'inline']) data[`_dispatch_data_destructor_${kind}`] = p => {

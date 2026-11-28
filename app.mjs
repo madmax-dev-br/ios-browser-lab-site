@@ -1,29 +1,29 @@
 // The iOS Browser Lab page: wires the controls, the device view, the dock panels, input of an .ipa / .app / folder, and the engines (engine-api.mjs).
 // Structure and behaviour follow the Android lab's src/app.js; everything runs in this browser and the page makes no request beyond its own origin.
-import { initCollapsibleSections } from './lib/panel-sections.js';
-import { initHelpTips } from './lib/help-tips.js';
-import { initControlPanelUI } from './lib/control-panel-ui.js';
-import { createToolDock } from './lib/tool-dock.js';
-import { createDeviceZoom } from './lib/device-zoom.js';
-import { createDeviceFullscreen } from './lib/device-fullscreen.js';
-import { createModalHost } from './lib/lab-modal.js';
-import { DEVICES, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs';
-import { createDeviceView } from './device-view.mjs';
-import { createEngines, EngineUnavailable, PROTOCOL } from './engine-api.mjs';
-import { parseRedirects } from './engines/binary/net-transport.mjs';
-import { filesFromEntry, BundleError } from './ios/bundle.mjs';
-import { createAnalysisClient } from './analysis-client.mjs';
-import { setImageAssets } from './engines/source-dev/host/image-painter.mjs';
-import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs';
-import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs';
-import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs';
-import { diagnosticsSummary, isDataStop } from './diagnostics-summary.mjs';
-import * as installedApps from './installed-apps.mjs';
-import { createHomeScreen } from './home-screen.mjs';
-import { createNetRulesPanel } from './net-rules-panel.mjs';
-import { createWebViews } from './web-views.mjs';
-import { createShareRequests } from './share-requests.mjs';
-import { createServicesUI } from './services-ui.mjs';
+import { initCollapsibleSections } from './lib/panel-sections.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { initHelpTips } from './lib/help-tips.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { initControlPanelUI } from './lib/control-panel-ui.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { createToolDock } from './lib/tool-dock.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { createDeviceZoom } from './lib/device-zoom.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { createModalHost } from './lib/lab-modal.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { DEVICES, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { createDeviceView } from './device-view.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { createEngines, EngineUnavailable, PROTOCOL } from './engine-api.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { parseRedirects } from './engines/binary/net-transport.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { createAnalysisClient } from './analysis-client.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { diagnosticsSummary, isDataStop, shortUrls, withoutIdentity } from './diagnostics-summary.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import * as installedApps from './installed-apps.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { createHomeScreen } from './home-screen.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { createNetRulesPanel } from './net-rules-panel.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { createWebViews } from './web-views.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { createShareRequests } from './share-requests.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { createServicesUI } from './services-ui.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = 'iosweb-lab', PERMS_KEY = 'iosweb-permissions';
@@ -80,6 +80,7 @@ function renderDiagSummary() {
 }
 /** Diagnostics: the tab where the site has it, else the summary in Controls › Execution. */
 function openDiagnostics() { if (!$('diagnostics').hidden) { toolDock.open('diagnostics'); return; } const g = $('cp-sec-run'); g.open = true; $('control-panel').open = true; $('cp-sub-diagsum').scrollIntoView({ block: 'nearest' }); }
+$('diag-copy-anon').addEventListener('click', async () => { try { await navigator.clipboard.writeText(withoutIdentity(state.diagText, state.info)); $('diag-copy-status').textContent = 'Copied without the app\'s identity.'; } catch { $('diag-copy-status').textContent = 'The browser refused the clipboard.'; } });
 $('diag-copy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(state.diagText); $('diag-copy-status').textContent = 'Copied.'; } catch { const r = document.createRange(); r.selectNodeContents($('diag-summary')); getSelection().removeAllRanges(); getSelection().addRange(r); $('diag-copy-status').textContent = 'The browser refused the clipboard: the text is selected, copy it with the keyboard.'; } });
 $('diag-download').addEventListener('click', () => { renderDiagSummary(); download(`ios-lab-diagnostics-${(state.info?.bundleId ?? 'run').replace(/[^A-Za-z0-9._-]+/g, '_')}.txt`, `${state.diagText}\n`); });
 const HOME = '/private/var/mobile/Containers/Data/Application/00000000-0000-4000-8000-000000000001';
@@ -554,8 +555,8 @@ function fail({ message, phase: rawPhase, kind, where, stack, image, sentence, s
   state.failure = failure; trace.append(`FAILED (${failure.phase}): ${failure.sentence}${message ? ` — ${String(message).split('\n')[0].slice(0, 200)}` : ''}`);
   $('boot-overlay').hidden = true; clearTimeout(state.watchdog);
   const named = /unresolved symbol (\S+) from (\S+)/.exec(message ?? '');
-  showStop(failure.sentence, `Phase: ${failure.phase}\n\n${named ? `symbol  ${named[1]}\nlibrary ${named[2]}\n\n` : ''}${message ?? ''}${where ? `\n\nat ${where}` : ''}${stack ? `\n\n${String(stack).split('\n').slice(0, 8).join('\n')}` : ''}${isDataStop({ kind, message }) ? '\n\nA missing DATA symbol: tolerant mode cannot help with data imports (there is no neutral value to read); the library that defines it is what is missing.' : ''}`);
-  $('stop-copy').hidden = false; $('stop-diagnostics').hidden = false; $('ios-stop').dataset.failure = '1';
+  showStop(failure.sentence, `Phase: ${failure.phase}\n\n${named ? `symbol  ${named[1]}\nlibrary ${named[2]}\n\n` : ''}${shortUrls(message ?? '')}${where ? `\n\nat ${shortUrls(where)}` : ''}${stack ? `\n\n${shortUrls(String(stack).split('\n').slice(0, 8).join('\n'))}` : ''}${isDataStop({ kind, message }) ? '\n\nA missing DATA symbol: tolerant mode cannot help with data imports (there is no neutral value to read); the library that defines it is what is missing.' : ''}`);
+  $('stop-copy').hidden = false; $('stop-copy-anon').hidden = false; $('stop-diagnostics').hidden = false; $('ios-stop').dataset.failure = '1';
   $('stop-reload').hidden = !(kind === 'skew' || kind === 'host-entry');
   loadImageFiles().then(() => renderDiagSummary());
   renderDiagSummary();
@@ -572,8 +573,9 @@ $('stop-copy').addEventListener('click', async (event) => {
 });
 $('stop-diagnostics').addEventListener('click', () => openDiagnostics());
 $('stop-reload').addEventListener('click', () => location.reload());
+$('stop-copy-anon').addEventListener('click', async (event) => { const button = event.currentTarget; renderDiagSummary(); try { await navigator.clipboard.writeText(withoutIdentity(state.diagText ?? '', state.info)); button.textContent = 'Copied without the identity'; } catch { openDiagnostics(); button.textContent = 'Use Copy without the app\'s identity in Controls'; } setTimeout(() => { button.textContent = 'Copy without the app\'s identity'; }, 2500); });
 function showStop(title, detail) { $('ios-home-text').textContent = title; $('ios-stop').textContent = detail; $('ios-stop').hidden = false; $('ios-stop-actions').hidden = false; $('stop-reopen').hidden = !state.info?.canRun; view.showApp(false); homeScreen.sync(); $('ios-home-text').hidden = false; }
-function clearStop() { $('stop-reload').hidden = true; $('stop-copy').hidden = true; $('stop-diagnostics').hidden = true; delete $('ios-stop').dataset.failure; $('ios-stop').hidden = true; $('ios-stop').textContent = ''; $('ios-stop-actions').hidden = true; setHomeText(); homeScreen.sync(); }
+function clearStop() { $('stop-reload').hidden = true; $('stop-copy-anon').hidden = true; $('stop-copy').hidden = true; $('stop-diagnostics').hidden = true; delete $('ios-stop').dataset.failure; $('ios-stop').hidden = true; $('ios-stop').textContent = ''; $('ios-stop-actions').hidden = true; setHomeText(); homeScreen.sync(); }
 async function stopEngine() {
   if (!state.engine) return;
   const engine = state.engine; state.running = false;
@@ -593,7 +595,7 @@ async function run() {
   try {
     const avail = await engine.available();
     if (!avail.ok) throw new EngineUnavailable(engine.label, avail.missing, avail.unreachable);
-    if (choice === 'binary' && !engine.worker) { await state.tabs; const q = new URLSearchParams(new URLSearchParams(location.search).get('engine-query') ?? ''); if (state.build?.revision) q.set('b', state.build.revision); engine.urlSearch = q.toString() ? `?${q}` : ''; }   // the Worker's URL carries the build it belongs to
+    if (choice === 'binary' && !engine.worker) { await state.tabs; const q = new URLSearchParams(new URLSearchParams(location.search).get('engine-query') ?? ''); if (state.pageBuild ?? state.build?.revision) q.set('b', state.pageBuild ?? state.build.revision); engine.urlSearch = q.toString() ? `?${q}` : ''; }   // the Worker's URL carries the build it belongs to
     state.engine = engine; bindEngine(engine);
     // a Worker that sends nothing for a long time while the app starts is reported, not waited for (the page's own clock; state.watchdogMs, 45 s)
     clearTimeout(state.watchdog); const guard = () => { if (!state.busy || view.hasFrame) return; const quiet = performance.now() - (engine.lastMessageAt ?? performance.now()); if (quiet > (state.watchdogMs ?? 45000)) { state.watchdogFired = true; trace.append(`the engine sent nothing for ${(quiet / 1000).toFixed(0)} s while starting`); engine.stop().catch(() => {}); fail({ message: `The engine Worker sent nothing for ${(quiet / 1000).toFixed(0)} s while the app was starting (it died or never answered).`, phase: 'engine' }); state.busy = false; updateRunButton(); } else state.watchdog = setTimeout(guard, 1000); }; state.watchdog = setTimeout(guard, 1000);
@@ -612,7 +614,7 @@ async function run() {
 /** Version skew: a tab that holds an older copy of the lab than the site now serves, or a Worker or stored format from another build, stops by name ("reload") instead of running a mix. */
 async function verifyBuild(engine) {
   await state.tabs;   // build-info.json (read at page load; present on a published site only)
-  const mine = state.build?.revision ?? null, skew = (message) => Object.assign(new Error(message), { kind: 'skew', phase: 'start' });
+  const mine = state.pageBuild ?? state.build?.revision ?? null, skew = (message) => Object.assign(new Error(message), { kind: 'skew', phase: 'start' });
   if (mine) { const fresh = await fetch(new URL('./build-info.json', location.href), { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null); if (fresh?.revision && fresh.revision !== mine) throw skew(`this tab was loaded as build ${mine} and the site now serves build ${fresh.revision}`); }
   const h = await engine.call('hello').catch((error) => { throw /no operation hello/.test(error?.message ?? '') ? skew('the engine Worker is an older copy: it does not know the start-up handshake') : error; });
   if (h.protocol !== PROTOCOL) throw skew(`the page speaks protocol ${PROTOCOL} and the engine Worker ${h.protocol} (an older cached copy of one of them)`);
@@ -623,7 +625,7 @@ async function verifyBuild(engine) {
 async function runBinary(engine) {
   await verifyBuild(engine);
   state.runGeom = geometryFor(state.settings);
-  if (state.bundle.handOver) { const { bytes, prefix, transfer } = await state.bundle.handOver(); await engine.loadApp({ info: state.info, archive: { bytes, prefix } }, transfer); }   // the archive moves to the Worker, which reads each file from it when asked; the page reads the File again if it needs a file later
+  if (state.bundle.handOver) { const { bytes, file, prefix, transfer } = await state.bundle.handOver(); await engine.loadApp({ info: state.info, archive: { bytes, file, prefix } }, transfer); }   // the archive moves to the Worker, which reads each file from it when asked; the page reads the File again if it needs a file later
   else if (Array.isArray(state.openInput)) {   // a folder: the engine Worker reads each File itself (no byte passes through this thread)
     const rel0 = state.bundle.paths()[0], first = state.openInput.find((f) => f.path === rel0 || f.path.endsWith(`/${rel0}`)), prefix = first ? first.path.slice(0, first.path.length - rel0.length) : '', byPath = new Map(state.openInput.map((f) => [f.path, f.file]));
     await engine.loadApp({ info: state.info, blobs: state.bundle.paths().map((path) => ({ path, blob: byPath.get(`${prefix}${path}`) })).filter((b) => b.blob) });
@@ -678,10 +680,13 @@ refreshFiles(); showInfo(null);
 state.tabs = fetch(new URL('./build-info.json', location.href), { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null).then((info) => {
   const tabs = { examples: info?.tabs?.examples ?? true, diagnostics: info?.tabs?.diagnostics ?? true };
   for (const [name, id] of Object.entries(OPTIONAL_TABS)) { if (tabs[name]) $(id).hidden = false; else { $(id).hidden = true; $('tool-dock').querySelector(`[data-tool="${name}"]`)?.remove(); } }
-  state.build = info; renderDiagSummary(); $('licenses-nav').hidden = !info; state.tabsShown = tabs; document.documentElement.dataset.tabs = Object.entries(tabs).filter(([, v]) => v).map(([k]) => k).join(' ');
+  state.build = info; renderDiagSummary(); checkPageBuild(); $('licenses-nav').hidden = !info; state.tabsShown = tabs; document.documentElement.dataset.tabs = Object.entries(tabs).filter(([, v]) => v).map(([k]) => k).join(' ');
   examples.refresh({ published: tabs.examples && info?.examples !== false });
   return tabs;
 });
+/** The build this page's own files belong to (stamped on index.html by tools/version-modules.mjs) against the build the site serves NOW: a tab, or a cached index.html, from an older deploy is told so at once. */
+state.pageBuild = document.querySelector('meta[name="lab-build"]')?.content ?? null;
+function checkPageBuild() { if (state.pageBuild && state.build?.revision && state.pageBuild !== state.build.revision) fail({ kind: 'skew', phase: 'start', message: `this page is build ${state.pageBuild} and the site now serves build ${state.build.revision}` }); }
 // the start-up check of the engine; opening an app waits for it, so the two never compete (a large bundle read while the manifest request is in flight)
 state.availability = engines.binary.available().then((a) => { trace.append(a.ok ? 'Binary engine module found.' : a.unreachable ? `Could not reach ${a.unreachable.url}: ${a.unreachable.reason} (Run asks again)` : `Binary engine not available yet: ${a.missing.length} pieces missing (see Run).`); return a; }).finally(() => { state.availability = null; });
 // what this site serves: a system image of the release configuration only (the public site) leaves the Debug SwiftUI option out (a debug run would fetch files that are

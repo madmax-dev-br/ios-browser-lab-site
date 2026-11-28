@@ -1,9 +1,9 @@
 // libSystem's C library at the symbol boundary (libsystem_c, libsystem_malloc, libsystem_platform, libsystem_kernel's file calls): lab functions the guest
 // calls through real-code stubs. Layouts are Darwin arm64's (FILE, jmp_buf, _RuneLocale, struct stat, struct timespec). Anything not here is an unresolved
 // import that stops by name when called.
-import { APKError } from '../engine/apk-error.js';
-import { formatC, slots, varargs, latinToBytes } from './format.js';
-import { parseCFloat, roundBinary, bitsToNumber, BINARY32, BINARY64 } from '../engine/strtod.js';
+import { APKError } from '../engine/apk-error.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { formatC, slots, varargs, latinToBytes } from './format.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { parseCFloat, roundBinary, bitsToNumber, BINARY32, BINARY64 } from '../engine/strtod.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
 
 export class ProcessExit extends Error { constructor(status) { super(`exit(${status})`); this.status = status; } }
 

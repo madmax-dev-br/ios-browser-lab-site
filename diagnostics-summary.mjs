@@ -13,8 +13,18 @@ export function scrubPaths(text) {
 export const isDataStop = (stop) => /data/i.test(stop?.kind ?? '') || /data (import|symbol)/i.test(stop?.message ?? '');
 
 /** One line of a JS stack as `at fn (module.mjs:line:col)`: the site's address and any path of the machine are cut, the module name and line are kept. */
-export function shortStack(line) {
-  return String(line).trim().replace(/\(?(?:https?|file|blob):\/\/[^\s)]*?([^/\s)?:]+\.(?:mjs|js))(?:\?[^\s):]*)?(:\d+(?::\d+)?)\)?/g, (m, f, pos) => (m.startsWith('(') ? `(${f}${pos})` : `${f}${pos}`));
+/** The summary without the app's identity, for pasting somewhere public: its display name, CFBundleName, bundle id, executable name and bundle directory name (and any path component equal to one of them) become <app>. */
+export function withoutIdentity(text, info) {
+  const names = new Set(); const add = (v) => { if (typeof v === 'string' && v.trim().length >= 2) { names.add(v.trim()); if (v.endsWith('.app')) names.add(v.slice(0, -4)); } };
+  add(info?.displayName); add(info?.bundleName); add(info?.bundleId); add(info?.executableName); add(info?.bundleDir); add(info?.name);
+  let out = String(text ?? ''); const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  for (const n of [...names].sort((a, b) => b.length - a.length)) out = out.replace(new RegExp(`(?<![A-Za-z0-9_])${esc(n)}(?![A-Za-z0-9_])`, 'g'), '<app>');
+  return out;
+}
+/** Any module URL in a text cut to `file.mjs:line:col` (the site's address and path never show). */
+export function shortUrls(text) { return String(text ?? '').split('\n').map((l) => shortStack(l, true)).join('\n'); }
+export function shortStack(line, keepIndent = false) {
+  return (keepIndent ? String(line) : String(line).trim()).replace(/\(?(?:https?|file|blob):\/\/[^\s)]*?([^/\s)?:]+\.(?:mjs|js))(?:\?[^\s):]*)?(:\d+(?::\d+)?)\)?/g, (m, f, pos) => (m.startsWith('(') ? `(${f}${pos})` : `${f}${pos}`));
 }
 /** The browser's name and version only. */
 export function browserName(nav = globalThis.navigator) {
@@ -35,7 +45,7 @@ export function diagnosticsSummary({ rules = null, installed = null, info, repor
     L.push(`FAILED: ${failure.sentence}`);
     L.push(`  phase: ${failure.phase}${failure.kind ? `; kind: ${failure.kind}` : ''}${failure.image ? `; image: ${failure.image}` : ''}${failure.where ? `; at ${failure.where}` : ''}`);
     if (failure.step) L.push(`  last Worker step: ${failure.step}`);
-    if (failure.detail) L.push(`  stopped at: ${String(failure.detail).split('\n').slice(0, 12).join('\n         ')}`);
+    if (failure.detail) L.push(`  stopped at: ${shortUrls(failure.detail).split('\n').slice(0, 12).join('\n         ')}`);
     if (failure.stack) L.push(`  JS stack (internal error):\n${String(failure.stack).split('\n').slice(0, 16).map((l) => `    ${shortStack(l)}`).join('\n')}`);
   }
   if (info) {

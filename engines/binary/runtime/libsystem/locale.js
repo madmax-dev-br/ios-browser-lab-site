@@ -2,9 +2,9 @@
 // MB_CUR_MAX 1, byte b <-> wchar_t b for all 256 values (as FreeBSD's none.c). A locale_t is a handle the lab hands out; newlocale of any other name fails
 // with ENOENT, as a device without that locale would. The *_l functions run their C-locale counterparts. Also __ulock_wait/__ulock_wake (the kernel's
 // address wait that libc++'s atomic wait and os_unfair_lock use) and __chkstk_darwin.
-import { APKError } from '../engine/apk-error.js';
-import { BLOCKED } from '../engine/cpu.js';
-import { n, s32, u32, setErrno, E } from './libc.js';
+import { APKError } from '../engine/apk-error.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { BLOCKED } from '../engine/cpu.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { n, s32, u32, setErrno, E } from './libc.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
 
 export function addLocale(lib, data, ctx) {
   let cLocale = 0; const handle = p => cLocale ||= (() => { const h = p.malloc(64); p.memory.fill(h, 0, 64); return h; })();

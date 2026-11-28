@@ -5,16 +5,16 @@
 //   launchSliced(options)    async: main runs in slices of instructions with the embedder's turn between them (a browser Worker handles messages there); the
 //                            main thread is suspendable, so its waits (dispatch_main, a mutex, a join) return to the embedder, which runs the other threads
 //                            and sleeps (a timer, not a spin) until the wait can end. Same start-up code, same result record.
-import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js';
-import { APKError } from '../engine/apk-error.js';
-import { RETURN_SENTINEL } from '../engine/cpu.js';
-import { MachProcess } from './process.js';
-import { VirtualClock } from '../engine/clock.js';
-import { Dyld, asBytes } from './dyld.js';
-import { parseMachO } from './macho.js';
-import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js';
-import { ProcessExit } from '../libsystem/libc.js';
-import { provenance } from './provenance.js';
+import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { APKError } from '../engine/apk-error.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { RETURN_SENTINEL } from '../engine/cpu.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { MachProcess } from './process.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { VirtualClock } from '../engine/clock.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { Dyld, asBytes } from './dyld.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { parseMachO } from './macho.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { ProcessExit } from '../libsystem/libc.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { provenance } from './provenance.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
 
 /** The persistent translation cache provider for runs that do not pass one: { load(executable) -> Uint8Array | null, save(executable, Uint8Array) }. */
 let defaultTranslationCache = null, defaultClock = null;

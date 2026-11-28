@@ -3,8 +3,8 @@
 // character above 0xff is no digit, sign or space and ends the number), swprintf / vswprintf (Apple's: the wide format is converted to bytes, formatted by
 // printf, converted back; EILSEQ for a character the encoding lacks, EOVERFLOW when the result does not fit), the stream functions (fputwc, getwc, ungetwc),
 // wcstombs, and sscanf_l. Checked against macOS by tests/src/wide.c.
-import { n, s32, u32, setErrno } from './libc.js';
-import { formatC, slots, varargs, latinToBytes, EncodingError } from './format.js';
+import { n, s32, u32, setErrno } from './libc.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { formatC, slots, varargs, latinToBytes, EncodingError } from './format.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
 
 const EILSEQ = 92, EOVERFLOW = 84, WEOF = 0xffffffffn;
 

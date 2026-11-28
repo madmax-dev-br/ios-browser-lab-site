@@ -1,32 +1,32 @@
 // The lab's libSystem.B.dylib (and the /usr/lib/system/* libraries it re-exports): an HLE image whose exports are lab functions (reached through real-code stubs)
 // and data objects. createLibSystem returns { name, lookup(symbol) }: the address for a Mach-O symbol name (leading underscore), or null when the lab lacks it,
 // so the loader records it as unresolved (it then traps by name when called).
-import { APKError } from '../engine/apk-error.js';
-import { addLibc, n, s32, u32 } from './libc.js';
-import { addStdio } from './stdio.js';
-import { addPthread } from './pthread.js';
-import { addMach } from './mach.js';
-import { addMath } from './math.js';
-import { addBlocks } from './blocks.js';
-import { addDyldApi } from '../macho/dyld-api.js';
-import { addOsLog } from './oslog.js';
-import { addLocale } from './locale.js';
-import { addDispatch } from './dispatch.js';
-import { addMachPorts } from './mach-ports.js';
-import { addExtra } from './extra.js';
-import { DEFAULT_DEVICE } from './device.js';
-import { addOsObjects } from './os-objects.js';
-import { addContainer } from './container.js';
-import { addPipes } from './pipes.js';
-import { addPosixMore } from './posix-more.js';
-import { addMallocZones } from './malloc-zones.js';
-import { addWorkgroups } from './workgroups.js';
-import { addTimeFormat } from './time-format.js';
-import { addWide } from './wide.js';
-import { addFsTree } from './fs-tree.js';
-import { addSystemMisc } from './system-misc.js';
-import { addSockets } from './sockets.js';
-import { addRandomFamily } from './random-family.js';
+import { APKError } from '../engine/apk-error.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { addLibc, n, s32, u32 } from './libc.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { addStdio } from './stdio.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { addPthread } from './pthread.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { addMach } from './mach.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { addMath } from './math.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { addBlocks } from './blocks.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { addDyldApi } from '../macho/dyld-api.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { addOsLog } from './oslog.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { addLocale } from './locale.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { addDispatch } from './dispatch.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { addMachPorts } from './mach-ports.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { addExtra } from './extra.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { DEFAULT_DEVICE } from './device.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { addOsObjects } from './os-objects.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { addContainer } from './container.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { addPipes } from './pipes.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { addPosixMore } from './posix-more.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { addMallocZones } from './malloc-zones.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { addWorkgroups } from './workgroups.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { addTimeFormat } from './time-format.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { addWide } from './wide.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { addFsTree } from './fs-tree.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { addSystemMisc } from './system-misc.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { addSockets } from './sockets.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { addRandomFamily } from './random-family.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
 
 export const LIBSYSTEM = '/usr/lib/libSystem.B.dylib';
 

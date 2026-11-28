@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en">
-<head>
+<head><meta name="lab-build" content="8a011bd0c73c5c8db66a3c41c41d80d76a32066c">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="dark light">
@@ -196,7 +196,7 @@
               </section>
               <section class="cp-sub" id="cp-sub-diagsum" aria-labelledby="cp-diagsum-title" data-keywords="diagnostics summary copy report send failed"><h4 class="cp-subtitle" id="cp-diagsum-title">Diagnostics summary<span id="diag-summary-badge" class="cp-badge">no run</span></h4>
                 <p class="cp-note">What the last run did and where it stopped, in one text to copy and send: the lab build, the browser, the engine mode, the app's platform, its libraries by state, unresolved imports per library, the missing functions it called, tolerant stubs, memory and downloads. It holds nothing of this computer beyond the browser's name and version.</p>
-                <div class="diag-summary-actions"><button id="diag-copy" class="cp-button" type="button">Copy</button><button id="diag-download" class="cp-button" type="button">Download as text</button><span id="diag-copy-status" class="cp-note" role="status" aria-live="polite"></span></div>
+                <div class="diag-summary-actions"><button id="diag-copy" class="cp-button" type="button">Copy</button><button id="diag-copy-anon" class="cp-button" type="button" title="The same text with the app's name, bundle id and executable name replaced by &lt;app&gt;: for pasting somewhere public">Copy without the app's identity</button><button id="diag-download" class="cp-button" type="button">Download as text</button><span id="diag-copy-status" class="cp-note" role="status" aria-live="polite"></span></div>
                 <pre id="diag-summary" class="diag-summary" tabindex="0" aria-label="Diagnostics summary"></pre>
               </section>
               <div class="cp-reset" id="cp-reset">
@@ -232,7 +232,7 @@
                     <div id="ios-device" class="ios-device" hidden>
             <div id="ios-screen" class="ios-screen">
               <div id="ios-content" class="ios-content"><canvas id="ios-canvas" class="ios-canvas" aria-label="The app's screen"></canvas></div>
-              <div id="ios-home" class="ios-home"><div id="ios-springboard" class="ios-springboard" role="list" aria-label="Installed apps" hidden></div><p id="ios-home-text">Drop an .ipa here to open it</p><pre id="ios-stop" class="ios-stop" role="alert" hidden></pre><div id="ios-stop-actions" class="ios-stop-actions" hidden><button id="stop-reload" type="button" class="primary" hidden>Reload the page</button><button id="stop-copy" type="button" class="primary" hidden>Copy diagnostics</button><button id="stop-diagnostics" type="button" hidden>Open diagnostics</button><button id="stop-home" type="button">Back to home</button><button id="stop-reopen" type="button">Open again</button></div></div>
+              <div id="ios-home" class="ios-home"><div id="ios-springboard" class="ios-springboard" role="list" aria-label="Installed apps" hidden></div><p id="ios-home-text">Drop an .ipa here to open it</p><pre id="ios-stop" class="ios-stop" role="alert" hidden></pre><div id="ios-stop-actions" class="ios-stop-actions" hidden><button id="stop-reload" type="button" class="primary" hidden>Reload the page</button><button id="stop-copy" type="button" class="primary" hidden>Copy diagnostics</button><button id="stop-copy-anon" type="button" hidden title="The same text with the app's name, bundle id and executable name replaced by &lt;app&gt;">Copy without the app's identity</button><button id="stop-diagnostics" type="button" hidden>Open diagnostics</button><button id="stop-home" type="button">Back to home</button><button id="stop-reopen" type="button">Open again</button></div></div>
               <div id="boot-overlay" class="ios-launch" hidden role="status" aria-live="polite"><div class="ios-launch-app"><span id="launch-icon" class="sb-icon launch-icon"></span><p id="launch-name" class="ios-launch-name"></p></div><div class="ios-launch-status"><p id="boot-caption" class="ios-boot-caption">Starting…</p><div id="boot-download" class="ios-boot-download" hidden><div class="ios-boot-track"><i id="boot-download-bar"></i></div><p id="boot-download-text" class="ios-boot-download-text"></p></div></div></div>
               <div id="ios-safe-overlay" class="ios-safe-overlay" aria-hidden="true" hidden></div>
               <div id="ios-fps" class="ios-fps" aria-hidden="true" hidden></div>
@@ -282,6 +282,6 @@
     </div>
     <div class="tool-dock-bar" role="toolbar" aria-label="Diagnostic tools"></div>
   </div>
-  <script type="module" src="./app.mjs"></script>
+  <script type="module" src="./app.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c"></script>
 </body>
 </html>

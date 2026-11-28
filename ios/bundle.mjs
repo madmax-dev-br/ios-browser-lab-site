@@ -8,7 +8,8 @@
 //   bundle.paths()     every file path, sorted
 //   bundle.has(path), bundle.size(path), await bundle.read(path) -> Uint8Array
 //   bundle.warnings    notes (a second .app in the archive, ...)
-import { ZipArchive } from '../lib/zip-archive.js';
+import { ZipArchive } from '../lib/zip-archive.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { FileZipArchive, rangeReadingAvailable } from '../lib/zip-file.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
 
 export class BundleError extends Error { constructor(message, code = 'bad-input') { super(message); this.name = 'BundleError'; this.code = code; } }
 
@@ -77,7 +78,7 @@ export function bundleFromZip(bytes, source = { name: 'app.ipa', size: bytes.len
     if (!n.startsWith(root.prefix) || n.includes('/__MACOSX/')) continue;
     const e = archive.entries.get(n), rel = n.slice(root.prefix.length);
     entries.set(rel, { size: e.size, read: async () => (await current()).extract(n, Math.min(MAX_FILE, Math.max(e.size, 0) + 1)),
-      head: async (k) => { const a = await current(), r = a.entryRange(n); return r.stored ? a.reader.bytes.slice(r.start, r.start + Math.min(k, r.length)) : (await a.extract(n, Math.min(MAX_FILE, Math.max(e.size, 0) + 1))).subarray(0, k); } });
+      head: async (k) => { const a = await current(), r = a.entryRange(n); return r.stored ? a.rangeBytes(r.start, Math.min(k, r.length)).slice() : (await a.extract(n, Math.min(MAX_FILE, Math.max(e.size, 0) + 1))).subarray(0, k); } });
   }
   const kind = root.prefix.startsWith('Payload/') ? 'ipa' : 'zip';
   const warnings = others.map((o) => `The archive holds another app directory (${o.name}); the first one, ${root.name}, is used.`);
@@ -90,6 +91,23 @@ export function bundleFromZip(bytes, source = { name: 'app.ipa', size: bytes.len
     return { bytes, prefix: root.prefix, transfer: [bytes.buffer] };
   };
   bundle.archive = { bytes, prefix: root.prefix };   // the binary engine reads the files from the archive itself (engines/binary/archive-files.mjs)
+  return bundle;
+}
+
+/** An .ipa or a zipped .app read BY RANGE from its File (a Worker): no buffer of the archive exists, so it may be larger than 1 GiB (ZIP64 too). handOver gives the engine the File itself. */
+export function bundleFromZipFile(file) {
+  let archive; try { archive = new FileZipArchive(file); } catch (error) { throw new BundleError(`Not a readable ZIP archive: ${error.message}`, 'not-zip'); }
+  const names = [...archive.entries.keys()].filter((n) => !n.endsWith('/')), { root, others } = findAppRoot(names);
+  if (!root) throw new BundleError(`The archive has no <Name>.app directory (an .ipa holds Payload/<Name>.app/; a zipped app holds <Name>.app/). Entries seen: ${names.slice(0, 5).join(', ') || 'none'}`, 'no-app');
+  const entries = new Map();
+  for (const n of names) {
+    if (!n.startsWith(root.prefix) || n.includes('/__MACOSX/')) continue;
+    const e = archive.entries.get(n), rel = n.slice(root.prefix.length);
+    entries.set(rel, { size: e.size, read: async () => archive.extract(n, Math.min(MAX_FILE, Math.max(e.size, 0) + 1)), head: async (k) => { const r = archive.entryRange(n); return r.stored ? archive.rangeBytes(r.start, Math.min(k, r.length)) : (await archive.extract(n, Math.min(MAX_FILE, Math.max(e.size, 0) + 1))).subarray(0, k); } });
+  }
+  const bundle = new Bundle({ name: root.name, kind: root.prefix.startsWith('Payload/') ? 'ipa' : 'zip', source: { name: file.name ?? 'app.ipa', size: file.size }, entries, warnings: others.map((o) => `The archive holds another app directory (${o.name}); the first one, ${root.name}, is used.`) });
+  bundle.handOver = async () => ({ bytes: null, file, prefix: root.prefix, transfer: [] });
+  bundle.archive = { prefix: root.prefix, byRange: true, zip64: archive.zip64 };
   return bundle;
 }
 
@@ -143,9 +161,12 @@ export async function readFileBytes(file, onProgress = null) {
   for (;;) { const { done, value } = await reader.read(); if (done) break; out.set(value, at); at += value.length; if (at - reported >= 8 * 1048576) { reported = at; onProgress({ phase: 'read', bytes: at, total: file.size }); } }
   onProgress({ phase: 'read', bytes: at, total: file.size }); return at === out.length ? out : out.subarray(0, at);
 }
+let RANGE_THRESHOLD = 512 * 1024 * 1024;   // above this an archive is read by range (below it, one buffer is faster)
+export const setRangeThreshold = (n) => { RANGE_THRESHOLD = n; };   // tests force the range path on a small archive
 export async function openInput(input, { onProgress = null } = {}) {
   if (Array.isArray(input)) return bundleFromFiles(input, { name: input[0]?.path.split('/')[0] ?? 'folder', size: 0 });
   if (input && typeof input.arrayBuffer === 'function') {
+    if (input.size > RANGE_THRESHOLD && rangeReadingAvailable()) { const head = new Uint8Array(await input.slice(0, 4).arrayBuffer()); if (head[0] === 0x50 && head[1] === 0x4b) return bundleFromZipFile(input); }   // a very large archive is read by range, never held whole
     const bytes = await readFileBytes(input, onProgress);
     if (isMachO(bytes)) return bundleFromExecutable(bytes, input.name ?? 'program');
     if (!isZip(bytes)) throw new BundleError(`${input.name ?? 'The file'} is neither a ZIP archive nor a Mach-O executable: the lab opens an .ipa, a zipped .app, an .app folder or a command-line Mach-O program`, 'not-zip');

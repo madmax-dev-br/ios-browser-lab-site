@@ -6,10 +6,10 @@
 // entry (a libc or JNI function the lab provides, src/arm64/libc.js, src/arm64/jni.js; code reaches it through the 16-byte stub src/arm64/process.js gives each one): branching there calls the JavaScript body with the AAPCS64 argument
 // registers and returns to X30. An encoding this interpreter does not implement stops the run with an Arm64Unsupported error naming the encoding: nothing is
 // emulated by approximation.
-import { APKError } from './apk-error.js';
-import { executeNeon } from './neon.js';
-import { fma, fmaf } from './fma.js';
-import { DecodeCache, decodeTuning } from './decode-cache.js';
+import { APKError } from './apk-error.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { executeNeon } from './neon.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { fma, fmaf } from './fma.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { DecodeCache, decodeTuning } from './decode-cache.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
 
 export const M64 = (1n << 64n) - 1n, M32 = 0xffffffffn;
 // Top Byte Ignore (macho adaptation): Darwin arm64 user space runs with TCR_EL1.TBI0 set and, on the PAC hardware every iOS 17/18 device has, TBID0 (TBI for data
@@ -104,12 +104,16 @@ export class Arm64Cpu {
   // that called the lab function expects the caller-saved registers to change).
   call(address, args = [], options = {}) {
     const context = this.parked === true ? this.saveContext() : null;
+    // macho adaptation: a call made from a lab function leaves the caller's argument and scratch registers (X0-X18, V0-V7) as they were, so the lab function
+    // reads its own arguments after calling guest code (a block's copy helper, a callback) exactly as before; the callee's result is the return value
+    const args0 = this.x.slice(0, 19), vargs0 = this.vbuf.slice(0, 128);
     const saved = this.beginCall(address, args, options);
     this.nested = (this.nested ?? 0) + 1;   // inside a call made from JavaScript a wait cannot suspend the thread: the waiting host function runs the other threads itself
     let outcome; try { outcome = this.run(RETURN_SENTINEL); } finally { this.nested--; if (context !== null && outcome !== 'done') this.restoreContext(context); }
     if (outcome !== 'done') throw new APKError(`ARM64 interpreter: a native call ended as '${outcome}' (pc 0x${this.pc.toString(16)})`, { kind: 'arm64-threads' });
     const result = this.endCall(saved, options.returns);
     if (context !== null) this.restoreContext(context);
+    else { for (let i = 0; i < 19; i++) this.x[i] = args0[i]; this.vbuf.set(vargs0, 0); }
     return result;
   }
   /** The whole register context (general registers, SP, PC, flags, vector registers, FPCR/FPSR, TPIDR); the exclusive monitor is cleared on restore, as an exception return clears it. */

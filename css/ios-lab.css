@@ -146,3 +146,8 @@
 .sys-alert-buttons button{border:0;border-top:1px solid rgba(60,60,67,.18);background:transparent;padding:11px;font:17px system-ui;color:#007aff;cursor:pointer}.sys-alert-buttons button.primary{font-weight:600}
 .ios-screen .sys-banner{position:absolute;z-index:41;left:8px;right:8px;top:8px;padding:10px 12px;border-radius:18px;background:rgba(245,245,247,.97);color:#000;font:13px/1.35 system-ui;box-shadow:0 4px 18px rgba(0,0,0,.3);display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .sys-banner-body{flex:1 1 100%;cursor:pointer}.sys-banner button{border:0;border-radius:8px;background:#e5e5ea;padding:4px 10px;font:12px system-ui;cursor:pointer}
+/* the splash text must be readable on the splash's own background in both appearances (the page theme's colour for #boot-overlay would otherwise win: light gray on white) */
+#boot-overlay .ios-launch-name,#boot-overlay .ios-boot-caption,#boot-overlay .ios-boot-download-text{color:var(--launch-fg,#1c1c1e);opacity:1}
+#boot-overlay .ios-boot-download-text,#boot-overlay .ios-boot-caption{font-weight:500}
+#boot-overlay .ios-boot-track{background:rgba(60,60,67,.28)}
+#boot-overlay.dark .ios-boot-track{background:rgba(235,235,245,.32)}

@@ -1,13 +1,14 @@
 // The page's side of the helper Worker (analysis-worker.mjs): opens an app there and returns its analysis, icon, launch colours and a Bundle whose files are read from the helper on demand. If the helper cannot be
 // started (no module Workers, a blocked script) the same work runs on the main thread, as it did before, and says so.
-import { Bundle, BundleError, openInput } from './ios/bundle.mjs';
+import { Bundle, BundleError, openInput } from './ios/bundle.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
 
 export function createAnalysisClient({ onProgress = () => {}, note = () => {} } = {}) {
   let worker = null, failed = false, nextId = 1; const pending = new Map();
   const spawn = () => {
     if (worker || failed) return worker;
     try {
-      worker = new Worker(new URL('./analysis-worker.mjs', import.meta.url), { type: 'module', name: 'analysis' });
+      const rt = new URLSearchParams(location.search).get('range-threshold'), url = new URL('./analysis-worker.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c', import.meta.url); if (rt !== null) url.searchParams.set('rt', rt); const b = document.querySelector('meta[name="lab-build"]')?.content; if (b) url.searchParams.set('b', b);   // dev switch: ?range-threshold=0 reads every archive by range
+      worker = new Worker(url, { type: 'module', name: 'analysis' });
       worker.onmessage = ({ data }) => {
         if (data?.event === 'progress') { onProgress(data); return; }
         const p = pending.get(data?.id); if (!p) return; pending.delete(data.id);
@@ -26,13 +27,13 @@ export function createAnalysisClient({ onProgress = () => {}, note = () => {} } 
           const r = await call('open', { input });
           const entries = new Map(r.entries.map(([path, size]) => [path, { size, read: async () => (await call('read', { path })).bytes, head: async (n) => (await call('head', { path, n })).bytes }]));
           const bundle = new Bundle({ name: r.name, kind: r.kind, source: r.source, entries, warnings: r.warnings });
-          bundle.handOver = r.prefix ? async () => { const h = await call('handOver'); return { bytes: h.bytes, prefix: h.prefix, transfer: [h.bytes.buffer] }; } : null;
+          bundle.handOver = r.prefix ? async () => { const h = await call('handOver'); return { bytes: h.bytes ?? null, file: h.file ?? null, prefix: h.prefix, transfer: h.bytes ? [h.bytes.buffer] : [] }; } : null;
           if (!bundle.handOver) delete bundle.handOver;
           bundle.archive = r.prefix ? { prefix: r.prefix } : undefined;
           return { bundle, info: r.info, styles: r.styles, icon: r.iconBlob ? { blob: r.iconBlob, from: r.iconFrom } : null, where: 'helper Worker' };
         } catch (error) { if (error?.message !== 'no helper' && !/analysis helper failed/.test(error?.message ?? '')) throw error; }
       }
-      const { analyzeBundle } = await import('./ios/analyze.mjs'), { readAppIcon } = await import('./ios/app-icon.mjs'), { launchStyles } = await import('./ios/launch-style.mjs');
+      const { analyzeBundle } = await import('./ios/analyze.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c'), { readAppIcon } = await import('./ios/app-icon.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c'), { launchStyles } = await import('./ios/launch-style.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c');
       const bundle = await openInput(input, { onProgress }), info = await analyzeBundle(bundle);
       return { bundle, info, styles: await launchStyles(bundle).catch(() => null), icon: await readAppIcon(bundle).catch(() => null), where: 'main thread' };
     },

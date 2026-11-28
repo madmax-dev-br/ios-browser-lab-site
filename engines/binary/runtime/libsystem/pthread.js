@@ -1,10 +1,10 @@
 // libpthread, os_unfair_lock and the once primitives of the lab's libSystem, over the engine's green threads (engine/threads.js).
 // Darwin layouts: pthread_mutex_t / pthread_cond_t / pthread_rwlock_t / pthread_once_t start with a 64-bit signature (the static initializers' values);
 // the lab keeps its state in the opaque bytes after it. pthread keys are TSD slots (TPIDRRO_EL0 + 8 * key), so inline TSD reads see the same values.
-import { tolerate } from './tolerant.js';
-import { APKError } from '../engine/apk-error.js';
-import { BLOCKED } from '../engine/cpu.js';
-import { n, s32, u32, E } from './libc.js';
+import { tolerate } from './tolerant.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { APKError } from '../engine/apk-error.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { BLOCKED } from '../engine/cpu.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { n, s32, u32, E } from './libc.js?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
 
 const SIG = { MUTEX_INIT: 0x32AAABA7, RMUTEX_INIT: 0x32AAABA1, EMUTEX_INIT: 0x32AAABA2, FFMUTEX_INIT: 0x32AAABA3, MUTEX: 0x4D555458, COND_INIT: 0x3CB0B1BB, COND: 0x434F4E44, ONCE_INIT: 0x30B1BCBA, ONCE: 0x4F4E4345, RWLOCK_INIT: 0x2DA8B3B4, RWLOCK: 0x52574C4B };
 const TYPE = { NORMAL: 0, ERRORCHECK: 1, RECURSIVE: 2 };
@@ -14,7 +14,7 @@ export function addPthread(lib, data, ctx) {
   const T = p => p.threads;
   // ---- threads
   lib.pthread_create = (p, c) => {
-    const out = n(c, 0), attr = attrOf(p, n(c, 1)), start = n(c, 2), arg = n(c, 3), self = T(p).create(start, arg, attr.stack), rec = T(p).byPthread(self); if (attr.detached) rec.detached = true;
+    const out = n(c, 0), attr = attrOf(p, n(c, 1)), start = n(c, 2), arg = n(c, 3), self = T(p).create(start, arg, attr.stack), rec = T(p).byPthread(self); if (attr.detached) rec.detached = true; if (attr.qos) { rec.qos = attr.qos; rec.qosRel = attr.qosRel; }
     p.memory.writePtr(rec.tp, self); rec.cpu.tpidrro = BigInt(rec.tp);   // tsd[0] = pthread_self
     p.memory.writePtr(out, self); return 0;
   };
@@ -36,7 +36,7 @@ export function addPthread(lib, data, ctx) {
   // The stack size and the detach state are applied by pthread_create; the scheduling attributes (scope, policy, priority, inheritance, QoS) are accepted
   // and not applied (libsystem/tolerant.js: they only change timing). Defaults as iOS: a 512 KiB stack for a secondary thread, a 16 KiB guard.
   const ATTR_SIG = 0x54484441, DEFAULT_STACK = 512 * 1024;
-  const attrOf = (p, a) => { const mem = p.memory; if (!a || mem.readU32(a) !== ATTR_SIG) return { detached: false, stack: DEFAULT_STACK, guard: 0x4000 }; return { detached: mem.readU32(a + 8) === 2, stack: Number(mem.read64(a + 16)), guard: Number(mem.read64(a + 24)) }; };
+  const attrOf = (p, a) => { const mem = p.memory; if (!a || mem.readU32(a) !== ATTR_SIG) return { detached: false, stack: DEFAULT_STACK, guard: 0x4000, qos: 0, qosRel: 0 }; return { detached: mem.readU32(a + 8) === 2, stack: Number(mem.read64(a + 16)), guard: Number(mem.read64(a + 24)), qos: mem.readU32(a + 32), qosRel: mem.readU32(a + 36) | 0 }; };
   lib.pthread_attr_init = (p, c) => { const a = n(c, 0), mem = p.memory; mem.fill(a, 0, 64); mem.writeU32(a, ATTR_SIG); mem.writeU32(a + 8, 1); mem.write64(a + 16, BigInt(DEFAULT_STACK)); mem.write64(a + 24, 0x4000n); return 0; };
   lib.pthread_attr_destroy = (p, c) => { p.memory.writeU32(n(c, 0), 0); return 0; };
   lib.pthread_attr_setdetachstate = (p, c) => { const v = s32(c, 1); if (v !== 1 && v !== 2) return E.INVAL; p.memory.writeU32(n(c, 0) + 8, v); return 0; };   // PTHREAD_CREATE_JOINABLE 1, DETACHED 2
@@ -45,10 +45,17 @@ export function addPthread(lib, data, ctx) {
   lib.pthread_attr_getstacksize = (p, c) => { p.memory.write64(n(c, 1), BigInt(attrOf(p, n(c, 0)).stack)); return 0; };
   lib.pthread_attr_setguardsize = (p, c) => { p.memory.write64(n(c, 0) + 24, BigInt(n(c, 1))); return 0; };
   lib.pthread_attr_getguardsize = (p, c) => { p.memory.write64(n(c, 1), BigInt(attrOf(p, n(c, 0)).guard)); return 0; };
-  for (const name of ['pthread_attr_setscope', 'pthread_attr_setschedparam', 'pthread_attr_setschedpolicy', 'pthread_attr_setinheritsched', 'pthread_attr_set_qos_class_np'])
+  for (const name of ['pthread_attr_setscope', 'pthread_attr_setschedparam', 'pthread_attr_setschedpolicy', 'pthread_attr_setinheritsched'])
     lib[name] = p => { tolerate(p, 'thread scheduling', name); return 0; };
-  lib.pthread_set_qos_class_self_np = p => { tolerate(p, 'thread scheduling', 'pthread_set_qos_class_self_np'); return 0; };
-  lib.qos_class_self = () => 0x15;   // QOS_CLASS_DEFAULT
+  // QoS classes: recorded and answered as Darwin's (attributes at offset 32/36 of the lab's pthread_attr_t, threads, the main thread user-interactive, a dispatch
+  // block its queue's class); the lab's scheduler does not order threads by them (the tolerated note "thread scheduling", once per process)
+  const QOS = new Set([0x21, 0x19, 0x15, 0x11, 0x09, 0x00]), qosOk = (q, r) => QOS.has(q) && r <= 0 && r >= -15;
+  lib.pthread_attr_set_qos_class_np = (p, c) => { const a = n(c, 0), q = u32(c, 1), r = s32(c, 2); if (!qosOk(q, r) || p.memory.readU32(a) !== ATTR_SIG) return E.INVAL; tolerate(p, 'thread scheduling', 'pthread_attr_set_qos_class_np'); p.memory.writeU32(a + 32, q); p.memory.writeU32(a + 36, r >>> 0); return 0; };
+  lib.pthread_attr_get_qos_class_np = (p, c) => { const a = attrOf(p, n(c, 0)); if (n(c, 1)) p.memory.writeU32(n(c, 1), a.qos); if (n(c, 2)) p.memory.writeU32(n(c, 2), a.qosRel >>> 0); return 0; };
+  const threadQos = (p, rec) => { const Q = rec.dispatchQueue; if (Q && !Q.main) return [Q.qos || 0x15, Q.qos ? Q.rel : 0]; return rec.qos !== undefined ? [rec.qos, rec.qosRel ?? 0] : rec.main ? [0x21, 0] : [0x15, 0]; };
+  lib.pthread_set_qos_class_self_np = (p, c) => { const q = u32(c, 0), r = s32(c, 1); if (!qosOk(q, r)) return E.INVAL; tolerate(p, 'thread scheduling', 'pthread_set_qos_class_self_np'); const t = T(p).current; t.qos = q; t.qosRel = r; return 0; };
+  lib.pthread_get_qos_class_np = (p, c) => { const rec = T(p).byPthread(c.x[0]) ?? T(p).current, [q, r] = threadQos(p, rec); if (n(c, 1)) p.memory.writeU32(n(c, 1), q); if (n(c, 2)) p.memory.writeU32(n(c, 2), r >>> 0); return 0; };
+  lib.qos_class_self = p => threadQos(p, T(p).current)[0];
   lib.qos_class_main = () => 0x21;   // QOS_CLASS_USER_INTERACTIVE
 
   // ---- keys: TSD slots

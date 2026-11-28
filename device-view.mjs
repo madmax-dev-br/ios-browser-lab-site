@@ -1,9 +1,9 @@
 // The device view: the iPhone frame on the preview stage, its system bars, the canvas the engine's frames are painted on, and input.
 // It is the iOS counterpart of the Android page's src/device-view.js: the whole device is scaled to the stage with a CSS transform (fitDevice), the screen is in points,
 // pointer and wheel events are converted to points and given to the engine, and the page (not the app) draws the status bar and the home indicator.
-import { paint } from './engines/source-dev/host/canvas-painter.mjs';
-import { geometryFor } from './devices.mjs';
-import { layoutStatusBar, drawStatusBar, clockText } from './ios/status-bar.mjs';
+import { paint } from './engines/source-dev/host/canvas-painter.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { geometryFor } from './devices.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { layoutStatusBar, drawStatusBar, clockText } from './ios/status-bar.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
 
 export function createDeviceView({ $, deviceState, input }) {
   const device = $('ios-device'), screen = $('ios-screen'), canvas = $('ios-canvas'), home = $('ios-home'), stage = $('preview-stage');

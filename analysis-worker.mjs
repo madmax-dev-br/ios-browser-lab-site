@@ -3,12 +3,12 @@
 // archive's bytes (handed to the engine Worker by transfer, no copy) when it needs them.
 //   page -> helper  { id, op: 'open', input } | { id, op: 'read', path } | { id, op: 'head', path, n } | { id, op: 'handOver' }
 //   helper -> page  { id, ok, value } | { event: 'progress', ... }
-import { openInput, BundleError } from './ios/bundle.mjs';
-import { analyzeBundle } from './ios/analyze.mjs';
-import { readAppIcon } from './ios/app-icon.mjs';
-import { launchStyles } from './ios/launch-style.mjs';
+import { openInput, BundleError, setRangeThreshold } from './ios/bundle.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { analyzeBundle } from './ios/analyze.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { readAppIcon } from './ios/app-icon.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
+import { launchStyles } from './ios/launch-style.mjs?b=8a011bd0c73c5c8db66a3c41c41d80d76a32066c';
 
-let bundle = null;
+let bundle = null; { const t = new URLSearchParams(self.location.search).get('rt'); if (t !== null) setRangeThreshold(Number(t)); }
 const progress = (p) => postMessage({ event: 'progress', ...p });
 const ops = {
   async open({ input }) {
@@ -21,7 +21,7 @@ const ops = {
   },
   async read({ path }) { const bytes = await bundle.read(path); return { bytes, transfer: [bytes.buffer] }; },
   async head({ path, n }) { const bytes = await bundle.readHead(path, n); return { bytes, transfer: [bytes.buffer] }; },
-  async handOver() { if (!bundle?.handOver) return null; const h = await bundle.handOver(); return { bytes: h.bytes, prefix: h.prefix, transfer: h.transfer }; },
+  async handOver() { if (!bundle?.handOver) return null; const h = await bundle.handOver(); return { bytes: h.bytes ?? null, file: h.file ?? null, prefix: h.prefix, transfer: h.transfer ?? [] }; },
 };
 self.onmessage = async ({ data: { id, op, ...args } }) => {
   try { const r = await ops[op](args), transfer = r?.transfer ?? []; if (r && 'transfer' in r) delete r.transfer; postMessage({ id, ok: true, value: r }, transfer); }
