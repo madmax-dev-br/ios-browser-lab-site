@@ -49,6 +49,13 @@ export function selectArm64(bytes) {
 
 /** Parses a thin arm64 Mach-O image. */
 export function parseMachO(fileBytes, path = '?') {
+  try { return parseMachOInner(fileBytes, path); }
+  catch (error) {   // a read past the end of the file or of a table (a DataView RangeError) is a malformed or truncated file, named
+    if (error instanceof RangeError) throw new APKError(`Mach-O: ${path} is truncated or malformed (${error.message}; ${fileBytes?.length ?? '?'} bytes)`, { kind: 'macho-format' });
+    throw error;
+  }
+}
+function parseMachOInner(fileBytes, path) {
   const { bytes, fatOffset } = selectArm64(fileBytes);
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const u32 = o => dv.getUint32(o, true), u64 = o => Number(dv.getBigUint64(o, true));
@@ -57,9 +64,11 @@ export function parseMachO(fileBytes, path = '?') {
   if (cputype !== CPU_TYPE_ARM64) throw new APKError(`Mach-O: ${path} is for cputype 0x${cputype.toString(16)}, not arm64`, { kind: 'macho-arch' });
   if (cpusubtype === CPU_SUBTYPE_ARM64E) throw new APKError(`Mach-O: ${path} is arm64e (pointer authentication); only arm64 is run`, { kind: 'macho-arch' });
   const m = { path, bytes, fatOffset, filetype: u32(12), flags: u32(24), segments: [], sections: [], dylibs: [], rpaths: [], commands: [], unknownCommands: [] };
-  const ncmds = u32(16); let o = 32;
+  const ncmds = u32(16), sizeofcmds = u32(20); let o = 32;
+  if (32 + sizeofcmds > bytes.length) throw new APKError(`Mach-O: ${path}: its load commands (${sizeofcmds} bytes) run past the end of the file (${bytes.length} bytes): truncated`, { kind: 'macho-format' });
   for (let i = 0; i < ncmds; i++) {
     const cmd = u32(o), size = u32(o + 4);
+    if (size < 8 || o + size > 32 + sizeofcmds) throw new APKError(`Mach-O: ${path}: load command ${i} of ${ncmds} (0x${cmd.toString(16)}) has size ${size} at offset ${o}, outside the ${sizeofcmds} bytes of load commands`, { kind: 'macho-format' });
     m.commands.push(LC_NAME[cmd] ?? `0x${cmd.toString(16)}`);
     switch (cmd) {
       case LC.SEGMENT_64: {

@@ -10,7 +10,7 @@ import { APKError } from '../engine/apk-error.js';
 import { RETURN_SENTINEL } from '../engine/cpu.js';
 import { MachProcess } from './process.js';
 import { VirtualClock } from '../engine/clock.js';
-import { Dyld } from './dyld.js';
+import { Dyld, asBytes } from './dyld.js';
 import { parseMachO } from './macho.js';
 import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js';
 import { ProcessExit } from '../libsystem/libc.js';
@@ -117,9 +117,12 @@ export function diagnostics(result, process, dyld, error) {
 /** The run's mode and the main executable's platform, recorded before anything is loaded, so a run that fails at once still reports them; and the
  *  launcher's own phase ('prepare': the process, libSystem and the embedder's host libraries), for an internal error before the loader starts. */
 function beforeLoading(options, result) {
+  result.phase = 'launch arguments';
+  if (!options || typeof options !== 'object') throw new APKError(`launch: no options (${options === null ? 'null' : typeof options}): the embedder must pass { executable, vfs, ... }`, { kind: 'embedder', phase: 'launch arguments' });
+  try { options.log?.(`engine: ${ENGINE_REPORT} (launch.js)`); } catch { /* the embedder's log */ }
   result.mode = options.tolerant === true ? 'tolerant' : 'strict'; result.phase = 'prepare';
   try {
-    const bytes = options.fetchImage ? null : options.vfs?.(options.executable);
+    const bytes = options.fetchImage || typeof options.executable !== 'string' ? null : asBytes(options.vfs?.(options.executable), options.executable);
     const b = bytes ? parseMachO(bytes, options.executable).build : null;
     result.platform = b ? { platform: b.platform, name: b.platformName, minos: b.minos, sdk: b.sdk } : null;
   } catch (error) { result.platform = null; result.platformError = error.message; }   // the loader reports a bad header by name when it reads it
@@ -133,6 +136,24 @@ function internalError(error, result) {
   const e = new APKError(`internal engine error in ${phase}${image ? ` (image ${image})` : ''}: ${error?.name ?? 'Error'}: ${error?.message ?? String(error)}${where ? ` at ${where}` : ''}`,
     { kind: 'internal', phase, image, at: where, stack: frames.slice(0, 12).join('\n'), original: error?.name ?? null });
   return e;
+}
+/** finish(), which must never throw: an exception inside it (a report field the engine could not build) is reported with the run's own error, never instead of it. */
+function finishSafe(result, error) {
+  try { return finish(result, error); }
+  catch (inner) {
+    const first = result.error ?? error, e = internalError(inner, { ...result, phase: 'report' });
+    e.message += first ? `; the run's own error: ${first.message ?? String(first)}` : '';
+    if (first?.details) e.details.runError = { kind: first.details.kind ?? null, message: String(first.message ?? first).slice(0, 600), phase: first.details.phase ?? null, at: first.details.at ?? null, stack: first.details.stack ?? null };
+    return { ...result, process: undefined, dyld: undefined, ctx: undefined, t0: undefined, error: e, status: null, steps: 0, wallMs: performance.now() - (result.t0 ?? performance.now()),
+      unresolved: [], notes: { flat: [], weak: [] }, events: [], tolerated: [], refused: [], sysctlMisses: [], signposts: [],
+      diagnostics: { mode: result.mode ?? 'strict', platform: result.platform ?? null, libraries: [], libraryCounts: {}, unresolved: [], unresolvedTotal: 0, unresolvedByKind: [], missingHits: [], ignoredClasses: [], ignoredCategories: [], tolerantClasses: [], tolerantStubs: [], tolerantStubCalls: 0, tolerantStubsNotListed: 0,
+        stop: { kind: 'internal', symbol: null, library: null, message: e.message.slice(0, 600), phase: 'report', image: null, at: e.details.at, stack: e.details.stack }, exitStatus: null, stoppedByEmbedder: false } };
+  }
+}
+/** The last resort of launch()/launchSliced(): an exception before the run's record existed (bad options). Still a report, never a throw. */
+function lastResort(error, options) {
+  const result = { process: null, dyld: null, status: null, error: null, steps: 0, wallMs: 0, loadMs: 0, t0: performance.now(), engineReport: ENGINE_REPORT, phase: 'launch arguments', mode: options?.tolerant === true ? 'tolerant' : 'strict', platform: null };
+  return finishSafe(result, error);
 }
 function finish(result, error) {
   if (error && !(error instanceof ProcessExit) && !(error instanceof StopRequested) && !(error instanceof APKError)) error = internalError(error, result);
@@ -158,16 +179,21 @@ function finish(result, error) {
 }
 export const stepsOf = process => [...process.threads.threads.values()].reduce((sum, t) => sum + t.cpu.steps, 0);
 
+/** Which launcher produced a report (the page prints it): a trace without it came from an older launch.js. */
+export const ENGINE_REPORT = 'macho-report-3';
 export function launch(options) {
-  const result = { process: null, dyld: null, status: null, error: null, steps: 0, wallMs: 0, loadMs: 0, t0: performance.now() };
-  beforeLoading(options, result);
+  try { return launchInner(options); } catch (error) { return lastResort(error, options); }
+}
+function launchInner(options) {
+  const result = { process: null, dyld: null, status: null, error: null, steps: 0, wallMs: 0, loadMs: 0, t0: performance.now(), engineReport: ENGINE_REPORT };
   try {
+    beforeLoading(options, result);
     const { entry, mainArgs } = start(options, result);
     result.entered = true; const status = Number(BigInt.asIntN(32, result.process.call(entry, mainArgs)));
     result.ctx.runExitHandlers(result.process);
     result.status = status;
-    return finish(result, null);
-  } catch (error) { return finish(result, error); }
+    return finishSafe(result, null);
+  } catch (error) { return finishSafe(result, error); }
 }
 
 /** A macrotask turn that lets a Worker's message queue run (MessageChannel: no 4 ms clamp as nested timers have). */
@@ -185,11 +211,14 @@ export function makeYield() {
  * Returns launch()'s record plus { stopped, slices, maxSliceMs, waits, idleMs }. Initializers and the guest's calls into the lab and back run inside one slice.
  */
 export async function launchSliced(options) {
+  try { return await launchSlicedInner(options); } catch (error) { return lastResort(error, options); }
+}
+async function launchSlicedInner(options) {
+  const result = { process: null, dyld: null, status: null, error: null, stopped: false, steps: 0, wallMs: 0, loadMs: 0, slices: 0, maxSliceMs: 0, waits: 0, idleMs: 0, t0: performance.now(), engineReport: ENGINE_REPORT };
+  try {
+  beforeLoading(options, result);
   const { yieldNow = typeof setImmediate === 'function' ? () => new Promise(r => setImmediate(r)) : makeYield(),
     shouldStop = () => false, onProgress = () => {}, progressMs = 400, sliceMs = 25 } = options;
-  const result = { process: null, dyld: null, status: null, error: null, stopped: false, steps: 0, wallMs: 0, loadMs: 0, slices: 0, maxSliceMs: 0, waits: 0, idleMs: 0, t0: performance.now() };
-  beforeLoading(options, result);
-  try {
     // fetchImage(path) -> Promise: the embedder brings one file's bytes when the loader reaches it (and fetchImage.prefetch?.(paths) hears which files come
     // next), so it need not hold every library before the launch; the loader maps each one and releases its bytes (NOTES-FOR-LAB-UI.md)
     const s = prepare(options, result); result.phase = null;
@@ -260,6 +289,6 @@ export async function launchSliced(options) {
     const status = Number(BigInt.asIntN(32, cpu.endCall(saved)));
     result.ctx.runExitHandlers(process);
     result.status = status;
-    return finish(result, null);
-  } catch (error) { return finish(result, error); }
+    return finishSafe(result, null);
+  } catch (error) { return finishSafe(result, error); }
 }

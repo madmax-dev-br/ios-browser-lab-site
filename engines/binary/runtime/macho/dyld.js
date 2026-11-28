@@ -34,6 +34,17 @@ export function overlayAlias(name) {
   const m = /^\/usr\/lib\/swift\/libswift([A-Za-z]\w*)\.dylib$/.exec(name);
   return m ? { targets: [framework(m[1])], why: `the thin re-export stub of ${m[1]}.framework (current iOS keeps the overlay's Swift API in the framework)` } : null;
 }
+/** What an embedder's vfs(path) returned, as the Uint8Array the loader reads: a Uint8Array (any view: a subarray at any offset of any buffer, resizable or
+ *  shared), another typed array or DataView (its bytes), an ArrayBuffer or SharedArrayBuffer; null or undefined is "no such file". Anything else (a Promise,
+ *  a lazily produced object, a string) is refused by name: the loader reads synchronously (an embedder that brings files later uses fetchImage). */
+export function asBytes(value, path) {
+  if (value === null || value === undefined) return null;
+  if (value instanceof Uint8Array) return value;
+  if (ArrayBuffer.isView(value)) return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+  if (value instanceof ArrayBuffer || (typeof SharedArrayBuffer === 'function' && value instanceof SharedArrayBuffer)) return new Uint8Array(value);
+  const what = typeof value?.then === 'function' ? 'a Promise (the loader reads synchronously: bring the file first, or launch with fetchImage)' : typeof value === 'object' ? `an object (${value.constructor?.name ?? 'no constructor'}) that is not bytes` : `a ${typeof value}`;
+  throw new APKError(`dyld: the embedder's file system returned ${what} for ${path}`, { kind: 'embedder', path });
+}
 export class Dyld {
   static linkeditInPlace = true;   // compact(): read __LINKEDIT from the guest mapping (false: the earlier copy, kept for A/B measurements)
   /**
@@ -119,8 +130,8 @@ export class Dyld {
     // bundle dereferenced the links) is that image. A distinct file with the same bytes is a distinct image, as on a device.
     const real = this.identity?.(path);
     if (real) { const same = this.images.find(i => i.identity === real); if (same) return this.alias(path, same, 'the same file'); }
-    const bytes = this.vfs(path);
-    if (!bytes) throw new APKError(`dyld: cannot read ${path}`, { kind: 'dyld-missing' });
+    const bytes = asBytes(this.vfs(path), path);
+    if (!bytes || bytes.length === 0) throw new APKError(`dyld: cannot read ${path}${bytes ? ' (the file is empty)' : ''}`, { kind: 'dyld-missing' });
     const m = parseMachO(bytes, path);
     if (m.encryption && m.encryption.cryptid !== 0) throw new APKError(`dyld: ${path} is encrypted (LC_ENCRYPTION_INFO_64 cryptid ${m.encryption.cryptid}: an App Store FairPlay binary); the lab runs only unencrypted developer builds and never decrypts`, { kind: 'macho-encrypted' });
     if (main && m.filetype !== MH.EXECUTE) throw new APKError(`dyld: ${path} is not an executable (filetype ${m.filetype})`, { kind: 'macho-format' });

@@ -114,10 +114,15 @@ export function addDyldApi(lib, data, ctx) {
   const selectors = ctx.selectors ??= new Map();
   const cstrAt = (p, at) => { const m = p.memory, b = m.bytes(at, Math.min(4096, m.size - (at - m.base))); let k = b.indexOf(0); if (k < 0) k = b.length; return String.fromCharCode.apply(null, b.subarray(0, k)); };   // selector names are ASCII
   const uniqueSelrefs = (p, img) => {
-    if (img.selrefsUniqued) return; img.selrefsUniqued = true;
-    const mem = p.memory;
-    for (const sect of img.m.sections) {
-      if (sect.name !== '__objc_selrefs') continue;
+    if (img.selrefsUniqued !== undefined) return;
+    const mem = p.memory, sects = img.m.sections.filter(x => x.name === '__objc_selrefs');
+    // every slot must hold a name inside the guest memory; otherwise the image is left to libobjc's own pass (which reports a bad reference where it reads it)
+    for (const sect of sects) for (let at = sect.addr + img.slide, end = at + sect.size; at + 8 <= end; at += 8) {
+      const ptr = mem.readPtr(at);
+      if (ptr && !mem.contains(ptr, 1)) { img.selrefsUniqued = false; d(p).events.push(`${img.shortName}: a selector reference at 0x${at.toString(16)} points outside the memory (0x${ptr.toString(16)}): its selectors are left to libobjc`); return; }
+    }
+    img.selrefsUniqued = true;
+    for (const sect of sects) {
       for (let at = sect.addr + img.slide, end = at + sect.size; at + 8 <= end; at += 8) {
         const ptr = mem.readPtr(at); if (!ptr) continue;
         const name = cstrAt(p, ptr), sel = selectors.get(name);
