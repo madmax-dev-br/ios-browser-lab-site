@@ -146,7 +146,7 @@ export function addDyldApi(lib, data, ctx) {
       },
       init: img => { if (!init || img.objcInitialized || !hasObjc(img)) return; img.objcInitialized = true; p.call(init, version <= 1 ? [nameOf(p, img), img.base] : [infoOf(p, img)]); },
     };
-    dy.objcCallbacks.mapped([...dy.images]);
+    dy.at?.('objc setup', `${dy.images.length} images (_dyld_objc_register_callbacks)`); dy.objcCallbacks.mapped([...dy.images]);
     for (const img of dy.images) if (img.initialized || img.initializing) dy.objcCallbacks.init(img);
   };
   lib._dyld_objc_notify_register = (p, c) => objc(p, 1, n(c, 0), n(c, 1), n(c, 2));

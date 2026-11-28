@@ -82,7 +82,7 @@ export class Dyld {
   async loadDependenciesStreaming(root, fetch) {
     const queue = [root];
     while (queue.length) {
-      const image = queue.shift(); if (image.depsLoaded) continue; image.depsLoaded = true;
+      const image = queue.shift(); if (image.depsLoaded) continue; image.depsLoaded = true; this.at('resolve', image);
       const plan = image.m.dylibs.map(d => ({ d, resolved: this.resolveInstallName(d.name, image, []) }));
       const wanted = plan.flatMap(({ resolved }) => resolved ? [resolved.path, ...(resolved.also ?? []).map(a => a.path)].filter(Boolean) : []);
       if (wanted.length) fetch.prefetch?.(wanted);
@@ -110,8 +110,11 @@ export class Dyld {
     image.refs = (image.refs ?? 0) + 1;
     return image;
   }
+  /** Where the loader is, for a report of an internal error (launch.js finish): the phase and the image being processed. */
+  at(phase, image) { this.phase = phase; this.currentImage = typeof image === 'string' ? image : image?.path ?? null; }
   loadImage(path, { main = false } = {}) {
     if (this.byPath.has(path)) return this.byPath.get(path);
+    this.at('map', path);
     // one image per file, as dyld: a path that is the same file as a loaded image (a symbolic link: same realpath, or the embedder's alias record when its
     // bundle dereferenced the links) is that image. A distinct file with the same bytes is a distinct image, as on a device.
     const real = this.identity?.(path);
@@ -155,7 +158,7 @@ export class Dyld {
   loadDependencies(root) {
     const queue = [root];
     while (queue.length) {
-      const image = queue.shift(); if (image.depsLoaded) continue; image.depsLoaded = true;
+      const image = queue.shift(); if (image.depsLoaded) continue; image.depsLoaded = true; this.at('resolve', image);
       for (const d of image.m.dylibs) this.addDependency(image, d, this.resolveInstallName(d.name, image, []), queue);
     }
   }
@@ -320,7 +323,7 @@ export class Dyld {
   note(kind, text) { (this.notes ??= { flat: [], weak: [] })[kind].push(text); }
   // ---- fixups
   applyFixups(image) {
-    image.fixed = true;
+    image.fixed = true; this.at('fixups', image);
     const { m } = image, mem = this.process.memory, unslidBase = image.base - image.slide;
     const cache = new Map(), value = (ordinal, name, weak) => { const key = `${ordinal}\0${name}\0${weak}`; if (!cache.has(key)) cache.set(key, this.bindValue(image, ordinal, name, weak)); return cache.get(key); };
     let rebases = 0, binds = 0;
@@ -404,7 +407,7 @@ export class Dyld {
       for (const d of image.deps) if (d.image && d.kind !== 'upward') visit(d.image);
       // what runs now, for a fault report (process.explainAddress): objc's +load methods of the image, then each of its initializers
       const outer = this.running;
-      this.running = `objc's +load methods of ${image.shortName}`; this.objcInit(image);
+      this.running = `objc's +load methods of ${image.shortName}`; this.objcInit(image); this.at('initializers', image);
       for (const fn of this.initializerAddresses(image)) { if (this.verbose) this.log(`dyld: ${image.shortName}: initializer ${this.process.describe(fn)}`); this.running = `the initializer ${this.process.describe(fn)} of ${image.shortName}`; this.process.call(fn, args); }
       this.running = outer;
       image.initialized = true; image.initializing = false;
@@ -420,8 +423,8 @@ export class Dyld {
     for (const cb of this.addImageCallbacks) this.process.call(cb, [image.base, image.slide]);
     this.objcMapped([image]);
   }
-  objcMapped(images) { const cb = this.objcCallbacks; if (!cb?.mapped || !images.length) return; cb.mapped(images); }
-  objcInit(image) { const cb = this.objcCallbacks; if (cb?.init) cb.init(image); }
+  objcMapped(images) { const cb = this.objcCallbacks; if (!cb?.mapped || !images.length) return; this.at('objc setup', images.length === 1 ? images[0] : `${images.length} images`); cb.mapped(images); }
+  objcInit(image) { const cb = this.objcCallbacks; if (cb?.init) { this.at('objc setup', image); cb.init(image); } }
   // ---- queries
   imageAt(address) { return this.images.find(i => address >= i.start && address < i.end) ?? null; }
   // The defined section symbols of an image, sorted by address, for naming an address (dladdr, fault reports, backtraces). Kept compact: an address and

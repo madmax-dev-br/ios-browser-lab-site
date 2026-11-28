@@ -17,7 +17,7 @@ details { margin: .4em 0; } summary { cursor: pointer; } pre { background: var(-
 <body><main>
 <p><a href="./">← back to the lab</a></p>
 <h1>Licenses</h1>
-<p class="muted">Build 4f003fbb1e13. The third-party components this site serves, their licenses and the source of our changes to them. Everything else (the page, its engine and Workers, the CoreGraphics, QuartzCore, CFNetwork and os libraries) is the lab's own work. No GPL or LGPL code, no Apple binary, font or artwork is served. The same list is in <a href="THIRD_PARTY.md">THIRD_PARTY.md</a>.</p>
+<p class="muted">Build 4f8736a501a2. The third-party components this site serves, their licenses and the source of our changes to them. Everything else (the page, its engine and Workers, the CoreGraphics, QuartzCore, CFNetwork and os libraries) is the lab's own work. No GPL or LGPL code, no Apple binary, font or artwork is served. The same list is in <a href="THIRD_PARTY.md">THIRD_PARTY.md</a>.</p>
 <p><b>Apple Public Source License 2.0:</b> Source Code of the Covered Code (objc4, libclosure and the Apple open-source headers they include) is available under the terms of the Apple Public Source License 2.0, from the pinned upstream repositories below, with the source of our modifications and the build in <a href="third-party/apsl/README.md">third-party/apsl/</a>.</p>
 <section id="swift-runtime"><h2>Swift standard library and runtime libraries (swift.org toolchain)</h2>
 <p><a href="https://github.com/swiftlang/swift">https://github.com/swiftlang/swift</a> · swift-6.4.3-RELEASE, commit 51bb1b87378c36f0b1dc9cfbb5491d6bb4af3ac2 · <b>Apache-2.0 WITH Swift-exception</b></p><p>The arm64 iOS dylibs of the swift.org 6.4.3 release toolchain (usr/lib/swift/iphoneos), unmodified; the site serves them stripped of local symbols (strip -x). They keep the Swift project's own code signature.</p>
@@ -20885,6 +20885,13 @@ LibTomCrypt's `LICENSE` text (the Unlicense) is reproduced by `site/third-party.
 | LibTomMath, commit `8bbe83d6b15696444ce8383386b58b9568879ea7`, unpatched | the members the link pulls from `.work/lib/libtommath.a` | Unlicense (`LICENSE` of the tree) |
 | `tests/src/sk-fixtures.h` | synthetic keys and outputs made by Apple's Security for these tests (`tests/tools/gen-sk-fixtures.c`) | test data |
 
+## Data installed with Security.framework
+
+| data | file | license |
+|---|---|---|
+| Mozilla's CA list (NSS certdata.txt) as extracted by the curl project, https://curl.se/ca/cacert-2026-11-05.pem, SHA-256 pinned in `upstream-sources.json` | `System/Library/Frameworks/Security.framework/lab-mozilla-anchors.der` (the 118 certificates as concatenated DER, written by `build-security.sh`) | MPL-2.0 (data), admitted by the owner's trust-anchor decision of 2026-11-27 |
+| `tests/src/chain-fixtures.h`, `anchor-fixtures.h` | synthetic certificates made here with OpenSSL (development tool, not shipped); two roots copied from the pinned list | test data; the two roots MPL-2.0 data |
+
 ## Read, not compiled
 
 - Apple's CommonCrypto, https://github.com/apple-oss-distributions/CommonCrypto, tag `CommonCrypto-600035` (APSL-2.0,
@@ -20956,6 +20963,13 @@ LibTomCrypt's `LICENSE` text (the Unlicense) is reproduced by `site/third-party.
 | LibTomCrypt (above) | RSA (`src/pk/rsa/`), ECC (`src/pk/ecc/`), PKCS #1 (`src/pk/pkcs1/`), DER (`src/pk/asn1/der/`), the SHA hashes, HMAC, the descriptor and math glue: the members the link pulls (`.work/exports/security.map`) | Unlicense |
 | LibTomMath, commit `8bbe83d6b15696444ce8383386b58b9568879ea7`, unpatched | the members the link pulls from `.work/lib/libtommath.a` | Unlicense (`LICENSE` of the tree) |
 | `tests/src/sk-fixtures.h` | synthetic keys and outputs made by Apple's Security for these tests (`tests/tools/gen-sk-fixtures.c`) | test data |
+
+## Data installed with Security.framework
+
+| data | file | license |
+|---|---|---|
+| Mozilla's CA list (NSS certdata.txt) as extracted by the curl project, https://curl.se/ca/cacert-2026-11-05.pem, SHA-256 pinned in `upstream-sources.json` | `System/Library/Frameworks/Security.framework/lab-mozilla-anchors.der` (the 118 certificates as concatenated DER, written by `build-security.sh`) | MPL-2.0 (data), admitted by the owner's trust-anchor decision of 2026-11-27 |
+| `tests/src/chain-fixtures.h`, `anchor-fixtures.h` | synthetic certificates made here with OpenSSL (development tool, not shipped); two roots copied from the pinned list | test data; the two roots MPL-2.0 data |
 
 ## Read, not compiled
 
@@ -21369,6 +21383,65 @@ LibTomCrypt's `LICENSE` text (the Unlicense) is reproduced by `site/third-party.
 | LibTomCrypt (above) | RSA (`src/pk/rsa/`), ECC (`src/pk/ecc/`), PKCS #1 (`src/pk/pkcs1/`), DER (`src/pk/asn1/der/`), the SHA hashes, HMAC, the descriptor and math glue: the members the link pulls (`.work/exports/security.map`) | Unlicense |
 | LibTomMath, commit `8bbe83d6b15696444ce8383386b58b9568879ea7`, unpatched | the members the link pulls from `.work/lib/libtommath.a` | Unlicense (`LICENSE` of the tree) |
 | `tests/src/sk-fixtures.h` | synthetic keys and outputs made by Apple's Security for these tests (`tests/tools/gen-sk-fixtures.c`) | test data |
+
+## Data installed with Security.framework
+
+| data | file | license |
+|---|---|---|
+| Mozilla's CA list (NSS certdata.txt) as extracted by the curl project, https://curl.se/ca/cacert-2026-11-05.pem, SHA-256 pinned in `upstream-sources.json` | `System/Library/Frameworks/Security.framework/lab-mozilla-anchors.der` (the 118 certificates as concatenated DER, written by `build-security.sh`) | MPL-2.0 (data), admitted by the owner's trust-anchor decision of 2026-11-27 |
+| `tests/src/chain-fixtures.h`, `anchor-fixtures.h` | synthetic certificates made here with OpenSSL (development tool, not shipped); two roots copied from the pinned list | test data; the two roots MPL-2.0 data |
+
+## Read, not compiled
+
+- Apple's CommonCrypto, https://github.com/apple-oss-distributions/CommonCrypto, tag `CommonCrypto-600035` (APSL-2.0,
+  file headers read), fetched into `.work/ref/` only for reading: `lib/CommonCryptor.c` and
+  `lib/corecryptoSymmetricBridge.c` (the buffering of CCCryptorUpdate, the output lengths and status codes),
+  `lib/CommonHMAC.c`, `lib/CommonKeyDerivation.c`, `lib/CommonSymmetricKeywrap.c`, `lib/CommonRandom.c`,
+  `lib/CommonDigest.c` (the parameter checks and the context layouts). The lab's code is written here; where its
+  structure follows those files (CCCryptor.c's block_update) it says so. APSL-2.0 is admitted by CLAUDE.md in any case.
+- The public standards: RFC 1319, 1320, 1321 (MD2, MD4, MD5), FIPS 180-4 (SHA-1, SHA-2), RFC 2104 (HMAC), RFC 8018
+  (PBKDF2), RFC 3394 (AES key wrap), NIST SP 800-38A (modes).
+
+- Apple's Security-61901.120.67, sparse clone in `.work/ref/Security` (`OSX/sec/Security`, `OSX/utilities`,
+  `keychain/securityd`), read for the keychain rules (`SecDbQuery.c`, `SecItemServer.c`, `SecKeybagSupport.c`,
+  `SecItem.m`) and `base/SecBasePriv.h` (the private error codes).
+
+</pre></details>
+</section>
+<section id="mozilla-ca"><h2>Mozilla CA certificate list (data)</h2>
+<p><a href="https://curl.se/docs/caextract.html">https://curl.se/docs/caextract.html</a> · 2026-11-05, archive SHA-256 427c064216761a1e72a8b30f0d954d08cb6e4435a82091fb865afd20c8497285 · <b>MPL-2.0 (data)</b></p><p>The root certificates of Mozilla's CA list, unmodified, concatenated in DER as the virtual device's trust anchors; certificate validation itself is the lab's own code (ios-binary/security).</p>
+<p class="files">Served as: <code>engines/binary/runtime/system-image/System/Library/Frameworks/Security.framework/lab-mozilla-anchors.der</code></p>
+<details><summary>LICENSES.md</summary><pre># Licenses of what this front compiles
+
+Only permissively licensed code is compiled into the libraries this front builds. Apple's binaries never run in the lab:
+Apple's CommonCrypto runs only on the development Mac, natively, as the test oracle (`tests/build.sh --oracle`).
+
+## /usr/lib/system/libcommonCrypto.dylib
+
+| source | files compiled into the dylib | license |
+|---|---|---|
+| this repository: `src/commoncrypto/CCDigest.c`, `CCHmac.c`, `CCCryptor.c`, `CCCryptorGCM.c` (GCM written here), `CCKeyDerivation.c`, `cc_internal.h`, `cc_cryptor.h`, `src/ltc-config.h` | all | the repository's own |
+| LibTomCrypt, https://github.com/libtom/libtomcrypt, commit `1f55ecf7951e3a7d35c03d13faee44f28fed7005` (pinned with its archive's SHA-256 in `upstream-sources.json`), unpatched | `src/ciphers/aes/aes.c`, `aes_desc.c` (with `aes_tab.c` included by it), `src/ciphers/des.c`, `cast5.c`, `rc2.c`, `blowfish.c`, `src/modes/ecb/ecb_start.c`, `ecb_encrypt.c`, `ecb_decrypt.c`, `ecb_done.c`, `src/modes/xts/xts_init.c`, `xts_encrypt.c`, `xts_decrypt.c`, `xts_mult_x.c`, `src/misc/crypt/crypt_argchk.c`, `crypt_cipher_descriptor.c`, `crypt_cipher_is_valid.c`, `crypt_register_cipher.c`, `src/misc/zeromem.c`, the CCM mode `src/encauth/ccm/ccm_init.c`, `ccm_add_nonce.c`, `ccm_add_aad.c`, `ccm_process.c`, `ccm_done.c`, and the headers of `src/headers/` (the members the link pulls from `.work/lib/libtomcrypt.a`, read from the link map `.work/exports/commoncrypto.map`) | Unlicense ("The LibTom license", `LICENSE` of the tree). Checked: every `.c` and `.h` of the pinned tree carries `SPDX-License-Identifier: Unlicense` (`grep -L` over the tree finds none without it) |
+
+LibTomCrypt's `LICENSE` text (the Unlicense) is reproduced by `site/third-party.json` from `.work/src/libtomcrypt/LICENSE`.
+
+## /System/Library/Frameworks/Security.framework/Security
+
+| source | files | license |
+|---|---|---|
+| this repository: `src/Security/SecBase.c`, `SecItem.c`, `SecInternal.h` | written here; `SecBase.c`'s `lab_sec_error` adapts the chaining rules of Apple's `OSX/utilities/SecCFError.c`; `SecItem.c` encodes the class schema of Apple's `keychain/securityd/SecItemSchema.c` (attribute names and flags) | the repository's own, with those parts derived from APSL-2.0 sources |
+| Apple Security-61901.120.67 (https://github.com/apple-oss-distributions/Security, APSL-2.0), adapted to C: `src/Security/SecAccessControl.c` from `OSX/sec/Security/SecAccessControl.m` | the creation rules, error messages, constraint dictionary and description | APSL-2.0 (admitted by CLAUDE.md); the file says so in its header |
+| `src/Security/SecConstants.c` (generated by `tools/gen-constants.sh`) | the names of the SDK's public headers and the string values Apple's library has (read on macOS); `kSecUseUserIndependentKeychain`'s value from `OSX/sec/Security/SecItemConstants.c` (APSL-2.0) | facts (names and values of a public interface) |
+| LibTomCrypt (above) | RSA (`src/pk/rsa/`), ECC (`src/pk/ecc/`), PKCS #1 (`src/pk/pkcs1/`), DER (`src/pk/asn1/der/`), the SHA hashes, HMAC, the descriptor and math glue: the members the link pulls (`.work/exports/security.map`) | Unlicense |
+| LibTomMath, commit `8bbe83d6b15696444ce8383386b58b9568879ea7`, unpatched | the members the link pulls from `.work/lib/libtommath.a` | Unlicense (`LICENSE` of the tree) |
+| `tests/src/sk-fixtures.h` | synthetic keys and outputs made by Apple's Security for these tests (`tests/tools/gen-sk-fixtures.c`) | test data |
+
+## Data installed with Security.framework
+
+| data | file | license |
+|---|---|---|
+| Mozilla's CA list (NSS certdata.txt) as extracted by the curl project, https://curl.se/ca/cacert-2026-11-05.pem, SHA-256 pinned in `upstream-sources.json` | `System/Library/Frameworks/Security.framework/lab-mozilla-anchors.der` (the 118 certificates as concatenated DER, written by `build-security.sh`) | MPL-2.0 (data), admitted by the owner's trust-anchor decision of 2026-11-27 |
+| `tests/src/chain-fixtures.h`, `anchor-fixtures.h` | synthetic certificates made here with OpenSSL (development tool, not shipped); two roots copied from the pinned list | test data; the two roots MPL-2.0 data |
 
 ## Read, not compiled
 

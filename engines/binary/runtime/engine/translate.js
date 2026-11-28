@@ -35,8 +35,8 @@ const F0 = 54, F1 = 55, G0 = 56, G1 = 57;
 const EXIT = 0, TOP = 1;   // label positions
 const M32 = 0xffffffffn, M64 = (1n << 64n) - 1n, MIN64 = -(1n << 63n);
 // region shape and hotness (macho adaptation: tunable, see TUNING.md / tools/stats.mjs; the defaults are the Android lab's)
-export const TIER_VERSION = 'macho-tier-4';   // bump when the emitted code changes: a persistent cache from another version is never used
-export const tierTuning = { chain: true, host: true, threshold: 64, window: 32 * 1024, maxInsns: 1500, maxBlocks: 40, executedOnly: true, batch: 16 };   // batch (macho adaptation): regions per wasm module (1: one module each)   // measured (tools/perf.mjs): the Android defaults were threshold 32, maxBlocks 160, executedOnly false   // executedOnly: a region takes only the blocks the interpreter already ran (their start is in the decode cache)
+export const TIER_VERSION = 'macho-tier-5';   // bump when the emitted code changes: a persistent cache from another version is never used
+export const tierTuning = { chain: true, host: true, resume: true, threshold: 64, window: 32 * 1024, maxInsns: 1500, maxBlocks: 40, executedOnly: true, batch: 16 };   // batch (macho adaptation): regions per wasm module (1: one module each)   // measured (tools/perf.mjs): the Android defaults were threshold 32, maxBlocks 160, executedOnly false   // executedOnly: a region takes only the blocks the interpreter already ran (their start is in the decode cache)
 
 const bit = (word, n) => (word >>> n) & 1, field = (word, lo, width) => (word >>> lo) & ((1 << width) - 1);
 const signExtend = (value, bits) => (value << (32 - bits)) >> (32 - bits);
@@ -447,6 +447,7 @@ function loadStore(e, word, at) {
   if (cls === 0b101) return pair(e, word);
   if (cls === 0b111) return single(e, word);
   if (cls === 0b001 && v && (word & 0xbf000000) === 0x0c000000) return structures(e, word);
+  if (cls === 0b001 && v && (word & 0xbf000000) === 0x0d000000) return singleStructure(e, word);
   return null;   // single-structure SIMD loads and stores, LDAPR/STLUR, memory tagging: the interpreter
 }
 function literal(e, word, at) {
@@ -705,6 +706,7 @@ function simdData(e, word) {
   if (top5 === 0b01110) {
     if (bit(word, 21) && bit(word, 10)) return threeSameV(e, word, q, u, rd, rn, rm);
     if (bit(word, 21) && field(word, 10, 2) === 0b10 && field(word, 17, 4) === 0) return twoRegMiscV(e, word, q, u, rd, rn);
+    if (bit(word, 21) && field(word, 10, 2) === 0 && field(word, 12, 4) === 0b1110 && !u && field(word, 22, 2) === 0) return pmull8(e, q, rd, rn, rm);
     if (bit(word, 21)) return null;
     if (bit(word, 10) && field(word, 11, 4) === 0 && !u && !bit(word, 15)) {   // DUP (element)
       const imm5 = field(word, 16, 5), shift = elemShift(imm5), index = imm5 >> (shift + 1);
@@ -830,7 +832,26 @@ function shiftImmediateV(e, word, q, u, rd, rn) {   // SHL, SSHR, USHR, SSRA, US
   if (key === '010') return vwrite(e, rd, q, () => { vread(e, rn).i32(left).simdOp(V.shl[size]); });
   if (key === '00' || key === '10') return vwrite(e, rd, q, () => shifted(key === '00'));
   if (key === '02' || key === '12') return vwrite(e, rd, q, () => { vread(e, rd); shifted(key === '02'); e.simdOp(V.add[size]); });
+  if (key === '110' || key === '18') {   // SLI / SRI: the shifted Vn, and the bits of Vd the shift leaves (neon.js shiftImmediate)
+    const mask = (1n << BigInt(esize)) - 1n, keep = key === '110' ? ~(mask << BigInt(left)) & mask : right >= esize ? mask : ~(mask >> BigInt(right)) & mask;
+    let wide = 0n; for (let i = 0; i < 128; i += esize) wide |= keep << BigInt(i);
+    if (key === '18' && right >= esize) return vwrite(e, rd, q, () => { vread(e, rd); });
+    return vwrite(e, rd, q, () => { vread(e, rd).v128(bytesOf(wide)).simdOp(V.and); vread(e, rn).i32(key === '110' ? left : right).simdOp(key === '110' ? V.shl[size] : V.shr_u[size]); e.simdOp(V.or); });
+  }
   return null;
+}
+// PMULL / PMULL2 (8-bit polynomial multiply long): the low (Q = 0) or high (Q = 1) eight bytes of Vn and Vm widened to 16-bit lanes; the product is the XOR of
+// Vm's lanes shifted left by k wherever bit k of Vn's lane is set, k = 0..7 (neon.js threeDifferent). 64-bit PMULL (the crypto extension) stays the interpreter's.
+function pmull8(e, q, rd, rn, rm) {
+  const widen = q ? 138 : 137;   // i16x8.extend_high_i8x16_u / extend_low_i8x16_u
+  const ONE = new Array(16).fill(0).map((_, i) => (i & 1 ? 0 : 1));
+  e.get(P_S);
+  for (let k = 0; k < 8; k++) {
+    vread(e, rn).simdOp(widen); if (k) e.i32(k).simdOp(V.shr_u[1]); e.v128(ONE).simdOp(V.and).simdOp(V.neg[1]);   // 0xffff where bit k of a is set
+    vread(e, rm).simdOp(widen); if (k) e.i32(k).simdOp(V.shl[1]); e.simdOp(V.and);
+    if (k) e.simdOp(V.xor);
+  }
+  e.simd(SIMD.v128_store, 1, vreg(rd)); return OK;
 }
 function modifiedImmediate(e, word, q, rd) {   // MOVI / MVNI / ORR / BIC (vector, immediate), FMOV (vector, immediate): Arm64Cpu.simdVector's constants
   const op = bit(word, 29), cmode = field(word, 12, 4), imm8 = (field(word, 16, 3) << 5) | field(word, 5, 5), rep = (v, esize) => replicate(BigInt(v >>> 0), esize);
@@ -854,6 +875,31 @@ function modifiedImmediate(e, word, q, rd) {   // MOVI / MVNI / ORR / BIC (vecto
   }
   if (op && cmode !== 14) imm64 = ~imm64 & M64;
   return vwrite(e, rd, q, () => { e.v128(bytesOf(imm64 | (imm64 << 64n))); });
+}
+// LD1-LD4 / ST1-ST4 (single structure, one lane) and LD1R-LD4R (load and replicate), with post-index: neon.js structures' single-structure branch
+function singleStructure(e, word) {
+  const q = bit(word, 30), l = bit(word, 22), post = bit(word, 23), rm = field(word, 16, 5), opcode = field(word, 12, 4), size = field(word, 10, 2), rn = field(word, 5, 5), rt = word & 31;
+  if (!post && rm !== 0) return null;
+  const opc = opcode >> 1, selem = ((opc & 1) << 1 | bit(word, 21)) + 1, scale = opc >> 1, s = bit(word, 12);
+  let eb, index;
+  if (scale === 3) { if (!l || s) return null; eb = 1 << size; }
+  else if (scale === 2) { if (size > 1 || (size === 1 && s)) return null; eb = size ? 8 : 4; index = size ? q : (q << 1) | s; }
+  else if (scale === 1) { if (size & 1) return null; eb = 2; index = (q << 2) | (s << 1) | (size >> 1); }
+  else { eb = 1; index = (q << 3) | (s << 2) | size; }
+  const total = selem * eb, shift = Math.log2(eb), [load, store] = [[OP.i64_load8_u, OP.i64_store8], [OP.i64_load16_u, OP.i64_store16], [OP.i64_load32_u, OP.i64_store32], [OP.i64_load, OP.i64_store]][shift];
+  e.xsp(rn).tee(T1).access(total, !l);
+  for (let r = 0; r < selem; r++) {
+    const reg = (rt + r) % 32;
+    if (scale === 3) { vwrite(e, reg, q, () => { e.get(TO).mem(load, 0, 4096 + r * eb); if (shift < 3) e.op(OP.i32_wrap_i64); e.simdOp(V.splat[shift]); }); continue; }
+    const lane = vreg(reg) + index * eb;
+    if (l) e.get(P_S).get(TO).mem(load, 0, 4096 + r * eb).mem(store, 1, lane); else e.get(TO).get(P_S).mem(load, 1, lane).mem(store, 0, 4096 + r * eb);
+  }
+  if (post) {
+    if (rm === 31) e.get(T1).i64(total).op(OP.i64_add);
+    else { e.x(rm).i64(1n << 52n).op(OP.i64_ge_u).bailIf(); e.get(T1).x(rm).op(OP.i64_add); }
+    e.setxsp(rn);
+  }
+  return OK;
 }
 function structures(e, word) {   // LD1-LD4 / ST1-ST4 (multiple structures), with post-index
   const q = bit(word, 30), l = bit(word, 22), post = bit(word, 23), rm = field(word, 16, 5), opcode = field(word, 12, 4), size = field(word, 10, 2), rn = field(word, 5, 5), rt = word & 31;
@@ -893,7 +939,10 @@ function discover(tier, entry) {
       if (scanned.has(pc) || !mem.contains(pc, 4) || scanned.size >= MAX_INSNS) break;
       const word = mem.fetch32(pc), info = classify(tier.base, word, pc);
       scanned.set(pc, { word, info });
-      if (!info) break;
+      if (!info) {   // resume (macho adaptation): the instruction after one the tier refuses starts a block, so the interpreter runs only that one instruction (cpu.js run)
+        const t = pc + 4; if (tierTuning.resume && near(t) && !leaders.has(t) && (!executed || executed.ran(t - mem.base))) { leaders.add(t); work.push(t); }
+        break;
+      }
       if (info.kind === 'op') { pc += 4; continue; }
       const next = [];
       if (info.kind === 'jump') next.push(info.target); else if (info.kind === 'cond') next.push(info.target, pc + 4); else if (info.kind === 'call') next.push(info.target, pc + 4);   // a call: the callee and the return point
@@ -1200,7 +1249,7 @@ export class Arm64Tier {
         if (allowed <= 0) break;
         i32[cntAt] = 0; const npc = e.fn(S, e.index, allowed), n = i32[cntAt];
         total += n; cpu.steps += n; mask |= e.region.writeMask; cpu.pc = npc;
-        if (i32[reasonAt] !== 0) { this.noteBail(npc); break; }
+        if (i32[reasonAt] !== 0) { this.noteBail(npc); if (tierTuning.resume) cpu.tierResume = npc; break; }   // the interpreter runs that instruction, then enters again after it (cpu.js run)
         if (npc === stopAt) break;
         e = this.entryAt(cpu, npc);
         if (e === undefined || e.fn === null) break;

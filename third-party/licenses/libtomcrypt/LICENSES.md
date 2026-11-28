@@ -23,6 +23,13 @@ LibTomCrypt's `LICENSE` text (the Unlicense) is reproduced by `site/third-party.
 | LibTomMath, commit `8bbe83d6b15696444ce8383386b58b9568879ea7`, unpatched | the members the link pulls from `.work/lib/libtommath.a` | Unlicense (`LICENSE` of the tree) |
 | `tests/src/sk-fixtures.h` | synthetic keys and outputs made by Apple's Security for these tests (`tests/tools/gen-sk-fixtures.c`) | test data |
 
+## Data installed with Security.framework
+
+| data | file | license |
+|---|---|---|
+| Mozilla's CA list (NSS certdata.txt) as extracted by the curl project, https://curl.se/ca/cacert-2026-11-05.pem, SHA-256 pinned in `upstream-sources.json` | `System/Library/Frameworks/Security.framework/lab-mozilla-anchors.der` (the 118 certificates as concatenated DER, written by `build-security.sh`) | MPL-2.0 (data), admitted by the owner's trust-anchor decision of 2026-11-27 |
+| `tests/src/chain-fixtures.h`, `anchor-fixtures.h` | synthetic certificates made here with OpenSSL (development tool, not shipped); two roots copied from the pinned list | test data; the two roots MPL-2.0 data |
+
 ## Read, not compiled
 
 - Apple's CommonCrypto, https://github.com/apple-oss-distributions/CommonCrypto, tag `CommonCrypto-600035` (APSL-2.0,

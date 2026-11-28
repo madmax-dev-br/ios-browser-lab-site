@@ -55,7 +55,7 @@ export class Arm64Cpu {
     this.x = new Array(32).fill(0n);   // x[31] is SP
     this.vbuf = new Uint8Array(32 * 16); this.vview = new DataView(this.vbuf.buffer);
     this.n = false; this.z = false; this.c = false; this.v = false;
-    this.pc = 0; this.tpidr = 0n; this.fpcr = 0n; this.fpsr = 0n; this.steps = 0; this.exclusive = null;
+    this.pc = 0; this.tpidr = 0n; this.fpcr = 0n; this.fpsr = 0n; this.steps = 0; this.exclusive = null; this.tierResume = -1;
     // The runaway guard (runaway()): a device has no instruction budget. Code that can be preempted (a native thread in its slices, a Java thread's native call that parks
     // between quanta: src/arm64/threads.js) is never stopped by an instruction count; a call made synchronously from JavaScript (nested > 0: the main thread's native
     // methods, JNI_OnLoad, a call nested in a JNI callback) cannot be preempted, and when no wall-clock limit watches it (`watched()`, the operation monitor: the main
@@ -154,6 +154,7 @@ export class Arm64Cpu {
           steps[i](this);
           if (this.svcBlocked) { this.svcBlocked = false; return 'blocked'; }
           if (this.pc !== at + 4) { if (tier !== undefined && this.pc < HOST_BASE && this.pc !== stopAt) left -= tier.enter(this, stopAt, left); break; }
+          if (at === this.tierResume) { this.tierResume = -1; if (tier !== undefined && this.pc !== stopAt) { const k = tier.enter(this, stopAt, left); if (k > 0) { left -= k; break; } } }   // after an instruction the tier refused (translate.js resume)
           if (cache.epoch !== epoch || this.pc === stopAt) break;   // the block's page was written (its code may have changed), or the caller's stop address
         }
         continue;
@@ -167,7 +168,7 @@ export class Arm64Cpu {
       this.pc += 4;
       step(this);
       if (this.svcBlocked) { this.svcBlocked = false; return 'blocked'; }
-      if (tier !== undefined && this.pc !== at + 4 && this.pc < HOST_BASE && this.pc !== stopAt) left -= tier.enter(this, stopAt, left);
+      if (tier !== undefined && (this.pc !== at + 4 || at === this.tierResume) && this.pc < HOST_BASE && this.pc !== stopAt) { if (at === this.tierResume) this.tierResume = -1; left -= tier.enter(this, stopAt, left); }
     }
     return 'done';
   }
