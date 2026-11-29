@@ -19,13 +19,13 @@ const BUNDLE_ROOT = '/private/var/containers/Bundle/Application/00000000-0000-40
 const HOME = '/private/var/mobile/Containers/Data/Application/00000000-0000-4000-8000-000000000001';
 const safeOf = (c) => [c.safeArea.top, c.safeArea.leading, c.safeArea.bottom, c.safeArea.trailing];
 const clockOf = (timeStamp, origin) => (origin + timeStamp) - performance.timeOrigin;   // the page's event time on this Worker's clock
-import { loadContainer, saveContainer, persistable, treeOf, loadKV, saveKV, kvNode } from './container-store.mjs?b=a2f0c775ea2bfeb910e941e42044f9744c91f9a6';
-import { createFetchTransport } from './net-transport.mjs?b=a2f0c775ea2bfeb910e941e42044f9744c91f9a6';
-import { createWebSocketTransport } from './ws-transport.mjs?b=a2f0c775ea2bfeb910e941e42044f9744c91f9a6';
-import { webAuthenticationHle } from './web-auth-host.mjs?b=a2f0c775ea2bfeb910e941e42044f9744c91f9a6';
-import { groupByReason } from './import-reasons.mjs?b=a2f0c775ea2bfeb910e941e42044f9744c91f9a6';
-import { loadSystemChecked, saveSystem, emptySystem, loadContainerChecked, FORMAT, storageStatus } from './container-store.mjs?b=a2f0c775ea2bfeb910e941e42044f9744c91f9a6';
-import { ArchiveFiles, BlobFiles } from './archive-files.mjs?b=a2f0c775ea2bfeb910e941e42044f9744c91f9a6';
+import { loadContainer, saveContainer, persistable, treeOf, loadKV, saveKV, kvNode } from './container-store.mjs?b=1501ac6de2bc13cf426ed7818538cc5f9b4263d8';
+import { createFetchTransport } from './net-transport.mjs?b=1501ac6de2bc13cf426ed7818538cc5f9b4263d8';
+import { createWebSocketTransport } from './ws-transport.mjs?b=1501ac6de2bc13cf426ed7818538cc5f9b4263d8';
+import { webAuthenticationHle } from './web-auth-host.mjs?b=1501ac6de2bc13cf426ed7818538cc5f9b4263d8';
+import { groupByReason } from './import-reasons.mjs?b=1501ac6de2bc13cf426ed7818538cc5f9b4263d8';
+import { loadSystemChecked, saveSystem, emptySystem, loadContainerChecked, FORMAT, storageStatus } from './container-store.mjs?b=1501ac6de2bc13cf426ed7818538cc5f9b4263d8';
+import { ArchiveFiles, BlobFiles } from './archive-files.mjs?b=1501ac6de2bc13cf426ed7818538cc5f9b4263d8';
 let lastStderr = '', ignoredKeys = 0, phase = 'loading images';
 let step = 'idle';   // the last step the Worker reached: every failure report names it
 const at = (name) => { step = name; };
@@ -72,11 +72,11 @@ async function hostFn(path, name) { const f = (await import(path))[name]; if (ty
 async function loadRuntime() {
   if (runtime) return runtime;
   try {
-    const [launch, sysimage, translate, bridge, metrics, tcache] = await Promise.all([import('./runtime/macho/launch.js?b=a2f0c775ea2bfeb910e941e42044f9744c91f9a6'), import('./sysimage.mjs?b=a2f0c775ea2bfeb910e941e42044f9744c91f9a6'), import('./runtime/engine/translate.js?b=a2f0c775ea2bfeb910e941e42044f9744c91f9a6'), import('./bridge.mjs?b=a2f0c775ea2bfeb910e941e42044f9744c91f9a6'), import('../source-dev/host/text-metrics.mjs?b=a2f0c775ea2bfeb910e941e42044f9744c91f9a6'), import('./runtime/macho/tcache-browser.js?b=a2f0c775ea2bfeb910e941e42044f9744c91f9a6')]);
-    const { LIBSYSTEM } = await import('./runtime/libsystem/index.js?b=a2f0c775ea2bfeb910e941e42044f9744c91f9a6');
+    const [launch, sysimage, translate, bridge, metrics, tcache] = await Promise.all([import('./runtime/macho/launch.js?b=1501ac6de2bc13cf426ed7818538cc5f9b4263d8'), import('./sysimage.mjs?b=1501ac6de2bc13cf426ed7818538cc5f9b4263d8'), import('./runtime/engine/translate.js?b=1501ac6de2bc13cf426ed7818538cc5f9b4263d8'), import('./bridge.mjs?b=1501ac6de2bc13cf426ed7818538cc5f9b4263d8'), import('../source-dev/host/text-metrics.mjs?b=1501ac6de2bc13cf426ed7818538cc5f9b4263d8'), import('./runtime/macho/tcache-browser.js?b=1501ac6de2bc13cf426ed7818538cc5f9b4263d8')]);
+    const { LIBSYSTEM } = await import('./runtime/libsystem/index.js?b=1501ac6de2bc13cf426ed7818538cc5f9b4263d8');
     const rt0 = { launchSliced: launch.launchSliced, createBridge: bridge.createBridge, openBrowserTranslationCache: tcache.openBrowserTranslationCache, tierSupported: translate.tierSupported, fetchDependencies: sysimage.fetchDependencies, SystemImage: sysimage.SystemImage };
     for (const [name, v] of Object.entries(rt0)) if (typeof v !== 'function') throw Object.assign(new Error(`the engine modules disagree: ${name} is not exported by the copy of its module this Worker loaded (a module from another build of the lab, probably an older cached copy): reload the page`), { kind: 'skew', phase: 'start' });
-    return (runtime = { launchSliced: launch.launchSliced, analyzeImports: launch.analyzeImports, formatImportAnalysis: launch.formatImportAnalysis, ...sysimage, createBridge: bridge.createBridge, metrics, openBrowserTranslationCache: tcache.openBrowserTranslationCache, memoryStorage: (await import('./runtime/host/host-services.mjs?b=a2f0c775ea2bfeb910e941e42044f9744c91f9a6')).memoryStorage, servicesHle: await hostFn('./runtime/host/services-host.mjs?b=a2f0c775ea2bfeb910e941e42044f9744c91f9a6', 'servicesHle'), securityHle: await hostFn('./runtime/host/security-host.mjs?b=a2f0c775ea2bfeb910e941e42044f9744c91f9a6', 'securityHle'), sysframeworksHle: await hostFn('./runtime/host/sysframeworks-host.mjs?b=a2f0c775ea2bfeb910e941e42044f9744c91f9a6', 'sysframeworksHle').catch(() => null), tierSupported: translate.tierSupported, LIBSYSTEM });
+    return (runtime = { launchSliced: launch.launchSliced, analyzeImports: launch.analyzeImports, formatImportAnalysis: launch.formatImportAnalysis, ...sysimage, createBridge: bridge.createBridge, metrics, openBrowserTranslationCache: tcache.openBrowserTranslationCache, memoryStorage: (await import('./runtime/host/host-services.mjs?b=1501ac6de2bc13cf426ed7818538cc5f9b4263d8')).memoryStorage, servicesHle: await hostFn('./runtime/host/services-host.mjs?b=1501ac6de2bc13cf426ed7818538cc5f9b4263d8', 'servicesHle'), securityHle: await hostFn('./runtime/host/security-host.mjs?b=1501ac6de2bc13cf426ed7818538cc5f9b4263d8', 'securityHle'), sysframeworksHle: await hostFn('./runtime/host/sysframeworks-host.mjs?b=1501ac6de2bc13cf426ed7818538cc5f9b4263d8', 'sysframeworksHle').catch(() => null), tierSupported: translate.tierSupported, LIBSYSTEM });
   } catch (error) {
     throw Object.assign(new Error(`the engine modules are not in the page (${error.message}): run lab-ui/tools/sync-binary-engine.sh`), { missing: ['page/engines/binary/runtime (tools/sync-binary-engine.sh)'] });
   }
@@ -139,6 +139,7 @@ const ops = {
     if (blobs) { map = new BlobFiles(blobs, appDir); files = { length: map.size }; }   // a folder: each File is read here, when asked for, off the page's thread
     else if (archive) { map = new ArchiveFiles(archive.file ?? (archive.bytes instanceof Uint8Array ? archive.bytes : new Uint8Array(archive.bytes)), archive.prefix, appDir, { preloaded: archive.preloaded, onInflate: archive.keep === false ? null : (path, e, bytes) => { const copy = bytes.slice(); send('inflated', { path, crc: e.crc, size: e.size, bytes: copy }, [copy.buffer]); } }); files = { length: map.size }; }   // the page keeps what a Run inflates, for the next Run of the same app (the Worker is stopped between Runs)
     else { map = new Map(); for (const f of files) map.set(`${appDir}/${f.path}`, f.bytes instanceof Uint8Array ? f.bytes : new Uint8Array(f.bytes)); }
+    if (map instanceof ArchiveFiles) map.native = !disabled.includes('appinflate');   // the app's deflated binaries expanded by the browser's deflate (archive-files.mjs ensure); ?disable=appinflate keeps the CPU path
     const exe = info?.executableName; if (!exe || !map.has(`${appDir}/${exe}`)) throw Object.assign(new Error(`the app has no executable ${exe ?? '(CFBundleExecutable)'}`), { missing: [] });
     app = { info, appDir, files: map, executable: `${appDir}/${exe}`, name: info.displayName ?? exe };
     send('state', { state: 'loading', text: `Loaded ${app.name} (${files.length} files)` });
@@ -159,6 +160,11 @@ const ops = {
     const encodings = { br: !disabled.includes('br'), gz: !disabled.includes('gz') }, nativeDecompression = !disabled.includes('decompression');   // dev switches: the plain paths
     const image = new rt.SystemImage(base, { encodings, nativeDecompression, onEvent: trace, onProgress: (p) => { send('download', p); send('state', { state: 'starting', text: `Downloading the system image · ${mib(p.received)} of ${mib(p.total)} (${p.done} of ${p.files} files)` }); } });
     at('start: system image manifest'); send('state', { state: 'starting', text: 'Reading the system image manifest…' }); await image.init(deviceConfig?.swiftuiConfig === 'debug' ? 'debug' : 'release');
+    // reads that do not depend on the app's dependencies start now and are awaited where they are used: the key-value store, the stored permissions and keychain,
+    // the data container (IndexedDB) and the translation cache (Cache API) overlap with the dependency walk instead of following it one after another
+    const early = (fn) => { const p = Promise.resolve().then(fn); p.catch(() => {}); return p; }, earlyId = app.info?.bundleId ?? null, earlyKeep = deviceConfig?.keepContainer !== false && !!earlyId;
+    const kvEarly = early(() => (earlyKeep ? loadKV(earlyId) : {})), sysEarly = early(() => (earlyKeep ? loadSystemChecked(earlyId) : { system: emptySystem(), notes: [] }));
+    const containerEarly = early(() => (earlyKeep ? loadContainerChecked(earlyId) : { snapshot: null, notes: [] })), tcacheEarly = early(() => (deviceConfig?.translationCache === false ? null : rt.openBrowserTranslationCache(app.executable)));
     const tFetch = performance.now();
     at('start: dependencies (system image files the app links)'); const fetched = await rt.fetchDependencies({ image, appFiles: app.files, executable: app.executable, hleNames: [rt.LIBSYSTEM], alwaysLoad: ['/usr/lib/system/libunwind.dylib', '/usr/lib/system/libsystem_blocks.dylib', '/usr/lib/system/libcommonCrypto.dylib'] });
     at('start: files read by earlier runs'); const warmed = await image.warmOnDemand();   // the on-demand files (ICU items) earlier runs read, from the Cache API only
@@ -177,12 +183,12 @@ const ops = {
     const g = deviceConfig ?? { widthPt: 402, heightPt: 874, scale: 3, appearance: 'light', safeArea: { top: 62, leading: 0, bottom: 34, trailing: 0 } };
     trace(`input path: messages (an idle guest waits on a timer and returns to this message loop; ${stopFlag ? 'cross-origin isolated: the Atomics stop flag is also available' : 'no SharedArrayBuffer needed'})`);
     trace(`SwiftUI image: ${image.config}${image.config === 'release' ? ' (optimized build)' : ' (debug build)'}`);
-    const carBytes = app.files.get(`${app.appDir}/Assets.car`) ?? null;
-    at('start: key-value store'); const kv0 = deviceConfig?.keepContainer !== false && app.info?.bundleId ? await loadKV(app.info.bundleId) : {}, storage = rt.memoryStorage(kv0);   // @AppStorage's host key-value store, kept per bundle id
+    const carPath = `${app.appDir}/Assets.car`, carBytes = (typeof app.files.ensure === 'function' && app.files.has(carPath) ? await app.files.ensure(carPath) : app.files.get(carPath)) ?? null;
+    at('start: key-value store'); const kv0 = await kvEarly, storage = rt.memoryStorage(kv0);   // @AppStorage's host key-value store, kept per bundle id
 
     // the device services' host (services/HOST-CONTRACT.md) and the keychain (security/HOST-CONTRACT.md): every permission prompt goes to the page, the choice is stored per app beside the container
     // and shown in the Device panel; nothing is pre-granted. Without a kept container (Controls) the choices live for this run only.
-    at('start: stored permissions and keychain'); sysBundle = app.info?.bundleId ?? null; sysKeep = deviceConfig?.keepContainer !== false && !!sysBundle; const sysLoaded = sysKeep ? await loadSystemChecked(sysBundle) : { system: emptySystem(), notes: [] }; sys = sysLoaded.system; for (const n of sysLoaded.notes) trace(`stored data: ${n}`); runOnly = {}; prompts.clear(); notifications.clear();
+    at('start: stored permissions and keychain'); sysBundle = app.info?.bundleId ?? null; sysKeep = deviceConfig?.keepContainer !== false && !!sysBundle; const sysLoaded = await sysEarly; sys = sysLoaded.system; for (const n of sysLoaded.notes) trace(`stored data: ${n}`); runOnly = {}; prompts.clear(); notifications.clear();
     const servicesEvent = (kind, detail) => { const e = { kind, ...detail }; send('services', e); };
     const permissions = {
       status: (service) => runOnly[service] ?? sys.permissions[service] ?? null,
@@ -216,9 +222,9 @@ const ops = {
       steps: (p) => [...p.threads.threads.values()].reduce((a, t) => a + t.cpu.steps, 0), onPhase: (name, p) => { phase = name; const steps = [...p.threads.threads.values()].reduce((a, t) => a + t.cpu.steps, 0); trace(`boot: ${name} at ${steps} instructions, ${(performance.now() - t0).toFixed(0)} ms after Run`); send('state', { state: 'running', text: `${name} · ${(steps / 1e6).toFixed(1)} M instructions` }); } });
     // the app's data container (IndexedDB, per bundle id) and the persistent translation cache (Cache API, per executable): both are read before the launch, which is synchronous
     const bundleId = app.info?.bundleId ?? null, keep = deviceConfig?.keepContainer !== false && bundleId;
-    at('start: app data container'); const containerLoaded = keep ? await loadContainerChecked(bundleId) : { snapshot: null, notes: [] }, snapshot = containerLoaded.snapshot; for (const n of containerLoaded.notes) trace(`stored data: ${n}`);
+    at('start: app data container'); const containerLoaded = await containerEarly, snapshot = containerLoaded.snapshot; for (const n of containerLoaded.notes) trace(`stored data: ${n}`);
     if (!storageStatus.ok) trace(`app data storage is unavailable in this browser context (${storageStatus.error}): the run goes on without restoring or keeping its container, permissions and keychain`);
-    at('start: translation cache'); const translationCache = deviceConfig?.translationCache === false ? null : guardTranslationCache(await rt.openBrowserTranslationCache(app.executable), app.executable);
+    at('start: translation cache'); const tcacheOpened = await tcacheEarly, translationCache = tcacheOpened === null ? null : guardTranslationCache(tcacheOpened, app.executable);
     const args = Array.isArray(deviceConfig?.launchArgs) ? deviceConfig.launchArgs : [];
     trace(`launch arguments: ${args.length ? JSON.stringify(args) : 'none'}; container: ${keep ? (snapshot ? `restored (${Object.keys(snapshot).length} entries)` : 'empty') : 'not kept'}; translation cache: ${translationCache ? 'enabled' : 'off'}`);
     const tolerant = deviceConfig?.tolerate === 'report';
@@ -318,6 +324,20 @@ export function blobProblem(blob) {
     return 4 + jl + need > u8.length ? 'regions run past the end of the blob' : null;
   } catch (error) { return `header is not readable (${error.message})`; }
 }
+/** The key of an import analysis: this lab build (?b=), the executable and every app file's CRC-32 and size from the archive's directory (no hashing of the
+ *  files). Null when it cannot be told the same: a local page without a build id, a folder import, no Cache API, or ?disable=importsmemo. */
+async function importsMemoKey(files) {
+  const build = options.get('b'); if (!build || !(files instanceof ArchiveFiles) || typeof caches === 'undefined' || disabled.includes('importsmemo')) return null;
+  try {
+    const parts = [build, app.executable]; for (const path of [...files.keys()].sort()) { const e = files.zip.entries.get(files.names.get(path)); parts.push(`${path}:${e.crc}:${e.size}`); }
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(parts.join('\n'))));
+    return `https://lab.invalid/imports/${[...digest].map((b) => b.toString(16).padStart(2, '0')).join('')}`;
+  } catch { return null; }
+}
+const IMPORTS_CACHE = 'lab-import-analysis-v1';
+async function importsMemoRead(key) { try { const r = await (await caches.open(IMPORTS_CACHE)).match(key); return r ? await r.json() : null; } catch { return null; } }
+function importsMemoWrite(key, analysis) { caches.open(IMPORTS_CACHE).then((c) => c.put(key, new Response(JSON.stringify(analysis), { headers: { 'Content-Type': 'application/json' } }))).catch(() => {}); }
+
 function guardTranslationCache(cache, executable) {
   if (!cache) return cache;
   return { ...cache, load(exe) {
@@ -382,13 +402,19 @@ at('execute: virtual file system over the app files'); if (options.get('inject')
     if (exeSize > maxMib * 1048576) { trace(`imports not analysed before the run: the executable is ${mib(exeSize)} (limit ${maxMib} MiB)`); send('importAnalysis', { skipped: `the executable is ${mib(exeSize)}`, ms: 0 }); }
     else {
       try {
+        // an earlier run of this same build over these same app files (CRC-32 and size of every entry, read from the archive's directory) already analysed them:
+        // the stored result is sent as it was (Cache API); the lab's build id is part of the key, so a new build analyses again. ?disable=importsmemo always analyses.
+        const memoKey = await importsMemoKey(files), memo = memoKey ? await importsMemoRead(memoKey) : null;
+        if (memo) { const ms = Math.round(performance.now() - t0i); send('importAnalysis', { ...memo, readMs: ms, memo: true }); trace(`imports: the analysis of an earlier run of this build over the same app files, read in ${ms} ms (it took ${memo.ms} ms): ${memo.total} the lab does not provide in the app's own images`); }
+        else {
         at('execute: analysing the imports the lab lacks (no guest code)');
         const probe = rt.createBridge({ surface: { width: 402, height: 874, scale: 3, scheme: 'light', safe: { top: 0, left: 0, bottom: 0, right: 0 } }, textMetrics: rt.metrics.fakeTextMetrics, send: () => {}, trace: () => {}, languages: ['en'] });
         const avfs = Object.assign((...a) => vfs(...a), vfs, { release: () => {} }), a = rt.analyzeImports({ executable: app.executable, vfs: avfs, isDir, env: { HOME }, extraHle: checkedHles([...(probe.hles ?? [probe.hle]), ...state.servicesHles]), network: state.network });
-        const { missingLibSystemSymbol } = await import('./runtime/libsystem/unavailable.js?b=a2f0c775ea2bfeb910e941e42044f9744c91f9a6').catch(() => ({}));   // why each missing libSystem function is missing (engine c9b61f7); absent in an older runtime
+        const { missingLibSystemSymbol } = await import('./runtime/libsystem/unavailable.js?b=1501ac6de2bc13cf426ed7818538cc5f9b4263d8').catch(() => ({}));   // why each missing libSystem function is missing (engine c9b61f7); absent in an older runtime
         const cap = (l) => (l.length > 80 ? [...l.slice(0, 80), `… +${l.length - 80} more`] : l), ms = Math.round(performance.now() - t0i);
-        send('importAnalysis', { ms, total: a.total, executable: app.executable.slice(app.executable.lastIndexOf('/') + 1), lines: rt.formatImportAnalysis(a, { limit: 12 }), images: a.images.map((i) => ({ image: i.image, inBundle: i.inBundle, total: i.total, libraries: i.libraries.map((l) => ({ library: l.library, ...(missingLibSystemSymbol && /\/libSystem\.B\.dylib$/.test(l.library) && (l.functions.length || l.data.length) ? { reasons: groupByReason([...l.functions, ...l.data], missingLibSystemSymbol) } : {}), functions: cap(l.functions), data: cap(l.data), classes: cap(l.classes), counts: { functions: l.functions.length, data: l.data.length, classes: l.classes.length } })) })) });
+        const analysis = { ms, total: a.total, executable: app.executable.slice(app.executable.lastIndexOf('/') + 1), lines: rt.formatImportAnalysis(a, { limit: 12 }), images: a.images.map((i) => ({ image: i.image, inBundle: i.inBundle, total: i.total, libraries: i.libraries.map((l) => ({ library: l.library, ...(missingLibSystemSymbol && /\/libSystem\.B\.dylib$/.test(l.library) && (l.functions.length || l.data.length) ? { reasons: groupByReason([...l.functions, ...l.data], missingLibSystemSymbol) } : {}), functions: cap(l.functions), data: cap(l.data), classes: cap(l.classes), counts: { functions: l.functions.length, data: l.data.length, classes: l.classes.length } })) })) }; send('importAnalysis', analysis); if (memoKey) importsMemoWrite(memoKey, analysis);
         trace(`imports analysed before the run in ${ms} ms: ${a.total} the lab does not provide in the app's own images`);
+        }
       } catch (error) { trace(`imports not analysed before the run: ${error?.message ?? error}`); send('importAnalysis', { skipped: String(error?.message ?? error).split('\n')[0], ms: Math.round(performance.now() - t0i) }); }
     }
   }
@@ -431,10 +457,10 @@ at('execute: virtual file system over the app files'); if (options.get('inject')
   await image.recordOnDemand();
   const tcn = result.translationCacheRegions;
   extra.push(`translation cache: ${state.translationCache ? (tcn ? `warm (${tcn} regions imported${result.translationCacheLoadMs ? ` in ${result.translationCacheLoadMs.toFixed(0)} ms` : ''})` : 'cold (nothing to import; written back after this run)') : 'off'}`);
-  let deviceIdentity = null; try { const d = (await import('./runtime/libsystem/device.js?b=a2f0c775ea2bfeb910e941e42044f9744c91f9a6')).DEFAULT_DEVICE; deviceIdentity = { osVersion: d.osVersion, osBuild: d.osBuild, machine: d.machine, cpuCount: d.cpuCount, memoryBytes: Number(d.memoryBytes), appMemoryLimitBytes: Number(d.appMemoryLimitBytes), pageSize: d.pageSize, diskBytes: Number(d.diskBytes), diskFreeBytes: Number(d.diskFreeBytes) }; } catch { /* a runtime without device.js */ }   // the ONE device identity (macho/libsystem/device.js), as the app sees it
+  let deviceIdentity = null; try { const d = (await import('./runtime/libsystem/device.js?b=1501ac6de2bc13cf426ed7818538cc5f9b4263d8')).DEFAULT_DEVICE; deviceIdentity = { osVersion: d.osVersion, osBuild: d.osBuild, machine: d.machine, cpuCount: d.cpuCount, memoryBytes: Number(d.memoryBytes), appMemoryLimitBytes: Number(d.appMemoryLimitBytes), pageSize: d.pageSize, diskBytes: Number(d.diskBytes), diskFreeBytes: Number(d.diskFreeBytes) }; } catch { /* a runtime without device.js */ }   // the ONE device identity (macho/libsystem/device.js), as the app sees it
   if (deviceIdentity) extra.push(`device identity: iOS ${deviceIdentity.osVersion} (${deviceIdentity.osBuild}), ${deviceIdentity.machine}, ${deviceIdentity.cpuCount} CPUs, memory ${(deviceIdentity.memoryBytes / 1073741824).toFixed(2)} GiB, app memory limit ${(deviceIdentity.appMemoryLimitBytes / 1073741824).toFixed(2)} GiB (appMemoryLimitBytes ${deviceIdentity.appMemoryLimitBytes})`);
   if (releasedBytes) extra.push(`app files released after mapping: ${mib(releasedBytes)} (${released.size} images)${files.stats?.rereads ? `; read again afterwards: ${files.stats.rereads} (${mib(files.stats.bytesReread)})` : ''}`);
-  if (files.stats) extra.push(`app files read from the archive on demand: ${files.stats.stored} stored (views, no copy), ${files.stats.inflated} expanded (${mib(files.stats.bytesExpanded)}) of ${files.size}`);
+  if (files.stats) extra.push(`app files read from the archive on demand: ${files.stats.stored} stored (views, no copy), ${files.stats.inflated} expanded (${mib(files.stats.bytesExpanded)}${files.stats.inflatedNative ? `; ${files.stats.inflatedNative} by the browser's deflate${files.stats.inflated > files.stats.inflatedNative ? `, ${files.stats.inflated - files.stats.inflatedNative} by the page's inflate` : ''}` : files.native === false ? '; by the page\'s inflate (?disable=appinflate)' : ''}) of ${files.size}`);
   const s = image.stats;
   extra.push(`system image: ${s.networkFiles} files / ${mib(s.networkBytes)} from the network (${mib(s.transferBytes)} transferred), ${s.cacheFiles} files / ${mib(s.cacheBytes)} from the Cache API${s.syncFetches.length ? `; fetched while running: ${s.syncFetches.length} (${s.syncFetches.slice(0, 6).map((f) => f.path.split('/').pop()).join(', ')}${s.syncFetches.length > 6 ? ', …' : ''})` : ''}${s.fallbacks.length ? `; fallbacks: ${s.fallbacks.slice(0, 4).join('; ')}` : ''}${s.cacheAvailable ? '' : ' (the Cache API is not available here)'}`);
   { const n = state.bridge.networkLog?.length ?? 0; if (n) extra.push(`network: ${n} requests (Network panel)`); }

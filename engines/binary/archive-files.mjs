@@ -2,14 +2,16 @@
 // map answers each path when the loader or the app reads it. A stored (uncompressed) entry is a view of the archive (no copy), checked against its CRC-32 the
 // first time; a deflated one is expanded on its first read (and checked) and kept. A large bundle whose embedded frameworks the app never loads costs only
 // the archive's own bytes. Same interface as the Map of path -> bytes it replaces (has, get, set, keys, size).
-import { ZipArchive } from '../../lib/zip-archive.js?b=a2f0c775ea2bfeb910e941e42044f9744c91f9a6';
-import { FileZipArchive } from '../../lib/zip-file.js?b=a2f0c775ea2bfeb910e941e42044f9744c91f9a6';
-import { crc32 } from '../../lib/zip-entry.js?b=a2f0c775ea2bfeb910e941e42044f9744c91f9a6';
+import { ZipArchive } from '../../lib/zip-archive.js?b=1501ac6de2bc13cf426ed7818538cc5f9b4263d8';
+import { FileZipArchive } from '../../lib/zip-file.js?b=1501ac6de2bc13cf426ed7818538cc5f9b4263d8';
+import { crc32, inflateEntry } from '../../lib/zip-entry.js?b=1501ac6de2bc13cf426ed7818538cc5f9b4263d8';
+
+const INFLATE_SLOTS = 4;   // native expansions at once: each holds its compressed view and its output (a large app's binaries are tens to hundreds of MiB)
 
 export class ArchiveFiles {
   /** `bytes`: the archive; `prefix`: the app directory's path in it (Payload/<Name>.app/); `base`: the virtual path the app directory is mounted at. */
   constructor(bytes, prefix, base, { preloaded = null, onInflate = null } = {}) {   // `preloaded`: files an earlier Run of this app inflated, kept by the page: [{ path, crc, size, bytes }] (used only when the archive's own entry has the same CRC-32 and size); `onInflate(path, bytes)` hands each newly inflated file to the page for the next Run
-    this.preloaded = new Map((preloaded ?? []).map((f) => [f.path, f])); this.onInflate = onInflate;   // `bytes`: the archive in memory (Uint8Array), or a File read by range (an archive over 1 GiB)
+    this.preloaded = new Map((preloaded ?? []).map((f) => [f.path, f])); this.onInflate = onInflate; this.native = true;   // `bytes`: the archive in memory (Uint8Array), or a File read by range (an archive over 1 GiB)
     this.zip = typeof bytes?.byteLength === 'number' && !(bytes instanceof Blob) ? new ZipArchive(bytes) : new FileZipArchive(bytes); this.names = new Map(); this.cache = new Map(); this.overrides = new Map(); this.stats = { stored: 0, inflated: 0, bytesExpanded: 0 };
     for (const n of this.zip.entries.keys()) if (n.startsWith(prefix) && !n.endsWith('/') && !n.includes('/__MACOSX/')) this.names.set(`${base}/${n.slice(prefix.length)}`, n);
   }
@@ -35,6 +37,31 @@ export class ArchiveFiles {
     this.cache.set(path, bytes); if (this.dropped?.has(path)) { this.stats.rereads = (this.stats.rereads ?? 0) + 1; this.stats.bytesReread = (this.stats.bytesReread ?? 0) + bytes.length; this.onReread?.(path, bytes.length); }
     return bytes;
   }
+  /** The same bytes as get(path), expanded with the browser's native deflate (DecompressionStream, off this thread) when the entry is deflated and `native` is on,
+   *  so the dependency walk expands several of the app's binaries at once while the system image's reads go on; at most INFLATE_SLOTS at a time. The CPU
+   *  path (get: lib/inflate.js) answers when native is off (?disable=appinflate), the browser has no DecompressionStream, or the entry is stored or kept.
+   *  Both paths check the entry's CRC-32 and size, so the bytes are the same. */
+  async ensure(path) {
+    if (this.overrides.has(path) || this.cache.has(path)) return this.get(path);
+    const name = this.names.get(path); if (!name) return undefined;
+    const e = this.zip.entries.get(name), range = this.zip.entryRange(name), pre = this.preloaded.get(path);
+    if (range.stored || !this.native || typeof DecompressionStream !== 'function' || (pre && pre.crc === e.crc && pre.size === e.size)) return this.get(path);
+    const pending = (this.pending ??= new Map()).get(path); if (pending) return pending;
+    const job = (async () => {
+      await this.slot();
+      try {
+        if (this.cache.has(path)) return this.cache.get(path);
+        const bytes = await inflateEntry(this.zip.rangeBytes(range.start, range.length), { name, size: e.size, limit: e.size + 1 });
+        if (bytes.length !== e.size || crc32(bytes) !== e.crc) throw new Error(`the archive entry ${name} does not match its CRC-32`);
+        if (this.cache.has(path)) return this.cache.get(path);   // the CPU path expanded it meanwhile (a synchronous read during the walk)
+        this.cache.set(path, bytes); this.stats.inflated++; this.stats.inflatedNative = (this.stats.inflatedNative ?? 0) + 1; this.stats.bytesExpanded += bytes.length; this.onInflate?.(path, e, bytes);
+        return bytes;
+      } finally { this.unslot(); this.pending.delete(path); }
+    })();
+    this.pending.set(path, job); return job;
+  }
+  slot() { this.busy ??= 0; if (this.busy < INFLATE_SLOTS) { this.busy++; return Promise.resolve(); } return new Promise((resolve) => (this.waiting ??= []).push(resolve)); }
+  unslot() { const next = this.waiting?.shift(); if (next) next(); else this.busy--; }
   /** dyld released the image (vfs.release): the expanded copy is dropped; `exists` and `list` still answer, and a later read expands the entry from the archive again (counted in stats.rereads). */
   drop(path) { if (!this.names.has(path)) return 0; const n = this.cache.get(path)?.length ?? 0; this.cache.delete(path); this.overrides.delete(path); (this.dropped ??= new Set()).add(path); return this.cache.has(path) ? 0 : this.sizeOf(path); }
   set(path, bytes) { this.cache.delete(path); this.overrides.set(path, bytes); return this; }

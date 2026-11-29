@@ -1,7 +1,7 @@
 // The text of Controls › Execution › Diagnostics summary: what the last run did and where it stopped, in one text the visitor copies and sends.
 // It names nothing of the visitor's machine beyond the browser's name and version, and any host path that reaches it is cut (scrubPaths).
 
-import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=a2f0c775ea2bfeb910e941e42044f9744c91f9a6';
+import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=1501ac6de2bc13cf426ed7818538cc5f9b4263d8';
 
 /** What an end message adds to the stop it repeats (the last line the app wrote to stderr before abort(), as the Worker appends it):
  *  printed after 'as in "stopped at" above', so the reason of an uncaught exception is never hidden. */
@@ -53,7 +53,7 @@ export function bundleImageNames({ importAnalysis = null, info = null } = {}) {
 export function importAnalysisLines(a, { limit = 12 } = {}) {
   if (!a) return [];
   if (a.skipped) return [`what the app imports that the lab does not provide: not analysed before the run (${a.skipped})`];
-  const L = [`what the app imports that the lab does not provide (found before the run, no guest code run, ${a.ms} ms; strict mode stops at the first one used): ${a.total} in the app's own images`];
+  const L = [`what the app imports that the lab does not provide (found before the run, no guest code run, ${a.memo ? `the analysis of an earlier run of this build over the same app files, read in ${a.readMs} ms` : `${a.ms} ms`}; strict mode stops at the first one used): ${a.total} in the app's own images`];
   for (const img of a.images ?? []) {
     L.push(`  ${img.image}${img.inBundle ? '' : ' (a system image)'}: ${img.total}`);
     for (const l of img.libraries) {

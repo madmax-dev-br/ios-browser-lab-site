@@ -7,9 +7,28 @@
 
 export const SYSTEM_VERSION = '27.0';   // measured (UIDevice.systemVersion of the simulator); the virtual device's fixed identity
 
+// Screens (points, scale) are Apple's published logical resolutions. Safe-area insets and corner radii are measured for the iPhone 17 only; for the
+// others they follow the measured device of the same screen class (Dynamic Island 62 pt on the 402/440 pt screens as measured, 59 pt on the 393/430 pt ones,
+// notch 47 pt, Home button 20 pt) and are estimates (`measured: false`) until each is measured on the iOS Simulator reference.
+const island = (id, name, width, height, top = 62) => ({ id, name, width, height, scale: 3, safeArea: { top, leading: 0, bottom: 34, trailing: 0 }, cornerRadius: 55, island: true, measured: false });
+const notch = (id, name, width, height, top = 47) => ({ id, name, width, height, scale: 3, safeArea: { top, leading: 0, bottom: 34, trailing: 0 }, cornerRadius: 47, island: false, measured: false });
 export const DEVICES = Object.freeze([
   { id: 'iphone-17', name: 'iPhone 17', width: 402, height: 874, scale: 3, safeArea: { top: 62, leading: 0, bottom: 34, trailing: 0 }, cornerRadius: 55, island: true, measured: true },
-  { id: 'iphone-17-pro-max', name: 'iPhone 17 Pro Max', width: 440, height: 956, scale: 3, safeArea: { top: 62, leading: 0, bottom: 34, trailing: 0 }, cornerRadius: 55, island: true, measured: false },
+  island('iphone-17-pro', 'iPhone 17 Pro', 402, 874),
+  island('iphone-17-pro-max', 'iPhone 17 Pro Max', 440, 956),
+  island('iphone-air', 'iPhone Air', 420, 912),
+  notch('iphone-16e', 'iPhone 16e', 390, 844),
+  island('iphone-16', 'iPhone 16', 393, 852, 59),
+  island('iphone-16-plus', 'iPhone 16 Plus', 430, 932, 59),
+  island('iphone-16-pro', 'iPhone 16 Pro', 402, 874),
+  island('iphone-16-pro-max', 'iPhone 16 Pro Max', 440, 956),
+  island('iphone-15', 'iPhone 15', 393, 852, 59),
+  island('iphone-15-plus', 'iPhone 15 Plus', 430, 932, 59),
+  island('iphone-15-pro', 'iPhone 15 Pro', 393, 852, 59),
+  island('iphone-15-pro-max', 'iPhone 15 Pro Max', 430, 932, 59),
+  notch('iphone-14', 'iPhone 14', 390, 844),
+  notch('iphone-14-plus', 'iPhone 14 Plus', 428, 926),
+  notch('iphone-13-mini', 'iPhone 13 mini', 375, 812, 50),
   { id: 'iphone-se', name: 'iPhone SE (3rd generation)', width: 375, height: 667, scale: 2, safeArea: { top: 20, leading: 0, bottom: 0, trailing: 0 }, cornerRadius: 0, island: false, home: false, measured: false },
 ]);
 

@@ -9,27 +9,229 @@
   <style>@import url("./css/styles.css") layer(legacy);</style>
   <link rel="stylesheet" href="./css/lab-tokens.css">
   <link rel="stylesheet" href="./css/lab-theme.css">
-  <style>main{max-width:760px;margin:0 auto;padding:32px 20px;line-height:1.55}h1,h2{margin:1.2em 0 .4em}code{font-size:.92em}</style>
+  <style>
+    main{max-width:820px;margin:0 auto;padding:32px 20px 64px;line-height:1.6}
+    h1,h2,h3{margin:1.3em 0 .4em;line-height:1.25}
+    h2{padding-top:.6em;border-top:1px solid var(--line)}
+    h3{font-size:1.02em}
+    code{font-size:.9em}
+    .lede{font-size:1.06em;color:var(--ink)}
+    .muted{color:var(--muted)}
+    nav.toc{margin:1.2em 0 .4em;padding:12px 16px;border:1px solid var(--line);border-radius:var(--r-panel,12px);background:var(--surface)}
+    nav.toc ol{margin:.2em 0 0;padding-left:1.3em;columns:2;column-gap:28px}
+    nav.toc li{break-inside:avoid;margin:.1em 0}
+    @media (max-width:640px){nav.toc ol{columns:1}}
+    table{border-collapse:collapse;width:100%;margin:.6em 0 1em;font-size:.93em}
+    th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+    th{color:var(--muted);font-weight:600}
+    figure{margin:1.2em 0;padding:14px;border:1px solid var(--line);border-radius:var(--r-panel,12px);background:var(--surface)}
+    figcaption{margin-top:8px;font-size:.9em;color:var(--muted)}
+    svg.diagram{width:100%;height:auto;display:block}
+    svg.diagram text{font-family:var(--sans,system-ui);fill:var(--ink)}
+    svg.diagram .small{font-size:11px;fill:var(--muted)}
+    svg.diagram .lane-title{font-size:13px;font-weight:600}
+    svg.diagram .box{fill:var(--surface-2);stroke:var(--line-strong,var(--line))}
+    svg.diagram .page{fill:var(--lane-page-soft);stroke:var(--lane-page)}
+    svg.diagram .vm{fill:var(--lane-vm-soft);stroke:var(--lane-vm)}
+    svg.diagram .wasm{fill:var(--lane-wasm-soft);stroke:var(--lane-wasm)}
+    svg.diagram .arrow{stroke:var(--muted);fill:none;stroke-width:1.4}
+    svg.diagram .head{fill:var(--muted)}
+    ol.steps>li{margin:.35em 0}
+  </style>
 </head>
 <body>
   <header class="topbar"><a href="./" class="brand"><svg class="brand-icon" aria-hidden="true" viewBox="0 0 384 512" width="20" height="26"><path fill="currentColor" d="M318.7 268.7c-.2-36.7 16.4-64.4 50-84.8-18.8-26.9-47.2-41.7-84.7-44.6-35.5-2.8-74.3 20.7-88.5 20.7-15 0-49.4-19.7-76.4-19.7C63.3 141.2 4 184.8 4 273.5q0 39.3 14.4 81.2c12.8 36.7 59 126.7 107.2 125.2 25.2-.6 43-17.9 75.8-17.9 31.8 0 48.3 17.9 76.4 17.9 48.6-.7 90.4-82.5 102.6-119.3-65.2-30.7-61.7-90-61.7-91.9zm-56.6-164.2c27.3-32.4 24.8-61.9 24-72.5-24.1 1.4-52 16.4-67.9 34.9-17.5 19.8-27.8 44.3-25.6 71.9 26.1 2 49.9-11.4 69.5-34.3z"/></svg><span>iOS <b>Browser Lab</b></span></a><span class="beta">Experimental</span></header>
   <main>
     <h1>How the iOS lab works</h1>
-    <p>The page runs an iOS developer build (an <code>.ipa</code>, a zipped <code>.app</code> or an <code>.app</code> folder, arm64, not encrypted) inside this browser. The app's own compiled code runs as it is: nothing is sent to a server, nothing is installed, and no Apple binary, font or artwork is used. It needs no GPU and no special page headers: a static page and its Workers.</p>
-    <h2 id="engines">The binary engine</h2>
+    <p class="lede">The page runs an iOS developer build (an <code>.ipa</code>, a zipped <code>.app</code> or an <code>.app</code> folder, arm64, not encrypted) inside this browser. The app's own compiled ARM code runs as it is, instruction by instruction, on a virtual iPhone written for the lab. Nothing is sent to a server, nothing is installed, no simulator or virtual machine runs behind it, and no Apple binary, font or artwork is used. It needs no GPU and no special page headers: a static page and its Workers.</p>
+
+    <nav class="toc" aria-label="On this page"><b>On this page</b>
+      <ol>
+        <li><a href="#overview">The whole picture</a></li>
+        <li><a href="#run">What happens when you press Run</a></li>
+        <li><a href="#page">The page and its Workers</a></li>
+        <li><a href="#engines">The CPU</a></li>
+        <li><a href="#memory">Memory, threads and time</a></li>
+        <li><a href="#loader">Loading: Mach-O and dyld</a></li>
+        <li><a href="#modes">Strict and tolerant mode</a></li>
+        <li><a href="#libsystem">libSystem and the device</a></li>
+        <li><a href="#image">The system image</a></li>
+        <li><a href="#screen">The screen: SwiftUI and UIKit</a></li>
+        <li><a href="#input">Touch, keyboard and text</a></li>
+        <li><a href="#network">Network and web views</a></li>
+        <li><a href="#storage">Storage</a></li>
+        <li><a href="#diagnostics">Diagnostics</a></li>
+        <li><a href="#refused">What is refused, by name</a></li>
+        <li><a href="#checked">How it is checked</a></li>
+        <li><a href="#site">How this site is built</a></li>
+      </ol>
+    </nav>
+
+    <h2 id="overview">The whole picture</h2>
+    <p>Three pieces work together: the <b>page</b> (what you see, on the browser's main thread), the <b>engine Worker</b> (the whole virtual iPhone: CPU, memory, loader and operating system, on a background thread), and the <b>system image</b> (the libraries an iOS app links against, built for arm64 iOS from open source and from code written here, fetched from this site when an app needs them).</p>
+    <figure>
+      <svg class="diagram" viewBox="0 0 780 360" role="img" aria-labelledby="dg-title dg-desc">
+        <title id="dg-title">Architecture of the iOS Browser Lab</title>
+        <desc id="dg-desc">The page on the main thread sends the app and input to the engine Worker. The Worker runs the app's ARM code on an interpreter and a WebAssembly translator, over a Mach-O loader, the lab's libSystem and the system libraries fetched from the site and kept in Cache Storage. Frames go back to the page as drawing operations painted on a canvas.</desc>
+        <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head" d="M0,0 L10,5 L0,10 z"/></marker></defs>
+        <!-- page lane -->
+        <rect class="page" x="10" y="10" width="200" height="340" rx="12"/>
+        <text class="lane-title" x="24" y="34">Page (main thread)</text>
+        <rect class="box" x="24" y="50" width="172" height="44" rx="8"/><text x="36" y="70">Open app, analyze</text><text class="small" x="36" y="85">Info.plist, Mach-O, refusals</text>
+        <rect class="box" x="24" y="106" width="172" height="44" rx="8"/><text x="36" y="126">Device view</text><text class="small" x="36" y="141">canvas, status bar, input</text>
+        <rect class="box" x="24" y="162" width="172" height="44" rx="8"/><text x="36" y="182">Panels</text><text class="small" x="36" y="197">log, console, network, summary</text>
+        <rect class="box" x="24" y="218" width="172" height="44" rx="8"/><text x="36" y="238">Web views</text><text class="small" x="36" y="253">sandboxed iframes</text>
+        <rect class="box" x="24" y="274" width="172" height="62" rx="8"/><text x="36" y="294">IndexedDB</text><text class="small" x="36" y="309">installed apps, app data,</text><text class="small" x="36" y="323">keychain, settings</text>
+        <!-- worker lane -->
+        <rect class="vm" x="250" y="10" width="310" height="340" rx="12"/>
+        <text class="lane-title" x="264" y="34">Engine Worker (the virtual iPhone)</text>
+        <rect class="box" x="264" y="50" width="282" height="44" rx="8"/><text x="276" y="70">App's ARM64 code</text><text class="small" x="276" y="85">its executable and embedded frameworks, unchanged</text>
+        <rect class="box" x="264" y="106" width="136" height="58" rx="8"/><text x="276" y="126">Interpreter</text><text class="small" x="276" y="141">every instruction,</text><text class="small" x="276" y="155">decoded once</text>
+        <rect class="wasm" x="410" y="106" width="136" height="58" rx="8"/><text x="422" y="126">Translator</text><text class="small" x="422" y="141">hot code to</text><text class="small" x="422" y="155">WebAssembly</text>
+        <rect class="box" x="264" y="176" width="282" height="44" rx="8"/><text x="276" y="196">Mach-O loader and dyld</text><text class="small" x="276" y="211">map, fix up, bind lazily, initializers</text>
+        <rect class="box" x="264" y="232" width="282" height="44" rx="8"/><text x="276" y="252">libSystem (the lab's own)</text><text class="small" x="276" y="267">files, threads, dispatch, Mach, time, logging</text>
+        <rect class="box" x="264" y="288" width="282" height="48" rx="8"/><text x="276" y="308">System libraries (arm64 Mach-O)</text><text class="small" x="276" y="323">objc, Swift, Foundation, SwiftUI, UIKit, ...</text>
+        <!-- site lane -->
+        <rect class="box" x="600" y="10" width="170" height="160" rx="12"/>
+        <text class="lane-title" x="614" y="34">This site</text>
+        <text class="small" x="614" y="56">page and engine modules</text>
+        <text class="small" x="614" y="72">system image, per library,</text>
+        <text class="small" x="614" y="86">compressed, checked by</text>
+        <text class="small" x="614" y="100">SHA-256</text>
+        <text class="small" x="614" y="122">locale data on demand</text>
+        <rect class="box" x="600" y="190" width="170" height="80" rx="12"/>
+        <text class="lane-title" x="614" y="214">Cache Storage</text>
+        <text class="small" x="614" y="236">system libraries</text>
+        <text class="small" x="614" y="252">translated code</text>
+        <!-- arrows -->
+        <path class="arrow" d="M196 72 H262" marker-end="url(#ah)"/><text class="small" x="204" y="66">app files</text>
+        <path class="arrow" d="M262 140 C230 140 230 128 198 128" marker-end="url(#ah)"/><text class="small" x="204" y="150">frames</text>
+        <path class="arrow" d="M198 118 C228 118 232 104 262 100" marker-end="url(#ah)"/><text class="small" x="208" y="104">input</text>
+        <path class="arrow" d="M598 90 H548" marker-end="url(#ah)"/>
+        <path class="arrow" d="M685 172 V188" marker-end="url(#ah)"/>
+        <path class="arrow" d="M598 236 C575 236 570 300 548 306" marker-end="url(#ah)"/>
+        <path class="arrow" d="M405 94 V104" marker-end="url(#ah)"/>
+      </svg>
+      <figcaption>The page never runs app code; the Worker never touches the page's DOM. They talk only by messages.</figcaption>
+    </figure>
+
+    <h2 id="run">What happens when you press Run</h2>
+    <ol class="steps">
+      <li><b>Open.</b> The archive is read on the page (a helper Worker does the heavy reading). Info.plist and the Mach-O headers give the name, bundle id, versions, minimum iOS, device family and platform. An encrypted binary or one the lab cannot run is refused here, by name, before anything runs. A valid app is kept in this browser (IndexedDB) so it appears on the home screen next time.</li>
+      <li><b>Import analysis.</b> Before any app code runs, a throw-away process maps the app and binds every import. The summary lists, per image and per library, every function, data symbol and class the app imports that the lab does not provide. These are the places where the app could stop.</li>
+      <li><b>Dependencies.</b> The Worker walks the app's load commands and fetches the system libraries it links, level by level, from this site or from Cache Storage. Each file is decompressed in the browser and checked against its size and SHA-256.</li>
+      <li><b>Load.</b> The loader maps the app, its embedded frameworks and the system libraries into one address space, applies the fixups and binds the imports. It restores the app's data container and opens the translation cache from earlier runs.</li>
+      <li><b>Start-up.</b> libSystem's initializers run, then the Objective-C runtime, then each image's initializers and <code>+load</code> methods in dyld's order, then the app's <code>main</code>.</li>
+      <li><b>Run.</b> <code>main</code> reaches <code>UIApplicationMain</code> (UIKit life cycle) or a SwiftUI <code>App</code>. The app's run loop asks the page for events, lays out, and sends frames back. The run continues until the app exits, crashes, stops at something the lab does not provide, or you press Stop.</li>
+      <li><b>Report.</b> The run's report, diagnostics and exit come back to the page. The data container and the translated code are saved for the next run, and the Worker is ended.</li>
+    </ol>
+
+    <h2 id="page">The page and its Workers</h2>
     <ul>
-      <li><b>CPU.</b> An AArch64 interpreter, with a translator that compiles code that runs often to WebAssembly. Both do the same thing; the trace says which ran, and a browser without the WebAssembly features the translator needs runs the interpreter.</li>
-      <li><b>Loader.</b> A Mach-O loader and dyld written for the lab map the app, its embedded frameworks and the system libraries it links, and bind them lazily: in strict mode (the default) a missing function, class or selector stops the app by name where it is first used. Tolerant mode, a setting you choose, answers zero/nil instead and lists every such answer in the diagnostics summary.</li>
-      <li><b>System libraries.</b> Open-source code built for arm64 iOS under the names apps link against: Apple's open-source Objective-C runtime and blocks runtime, libc++, the open Swift runtime and standard libraries, CoreFoundation and Foundation from swift-corelibs-foundation and swift-foundation with ICU, OpenSwiftUI with open Combine, CoreGraphics and QuartzCore, and NSURLSession over the browser's <code>fetch</code>. libSystem (files, threads, dispatch, Mach ports, run loops, time, logging) is the lab's own. The licenses are listed in <a href="./licenses.html" id="licenses-link">Licenses</a> where the site carries them.</li>
-      <li><b>One device.</b> Every app sees the same virtual iPhone: one OS version, model and identity, shown on the page and in the trace, never chosen per app.</li>
-      <li><b>Screen.</b> SwiftUI's own graph, layout and display list produce each frame; the page paints it on a 2D canvas. SF Symbols are not shipped: they are drawn as a reported placeholder.</li>
+      <li><b>Main thread.</b> The page's interface: the device view (a canvas sized in device pixels), the status bar and home indicator (drawn by the page from measured metrics), the panels, prompts, and the iframes of web views. It paints frames and forwards input; it never runs app code.</li>
+      <li><b>Analysis Worker.</b> Reads archives, Info.plist, Mach-O headers, icons and launch colors off the main thread. If it cannot start, the same work runs on the main thread and the page says so.</li>
+      <li><b>Engine Worker.</b> One module Worker per run holds the whole virtual iPhone. The page and the Worker exchange plain messages: requests from the page (load, start, stop, pointer, wheel, text input, life cycle, permission answers, ...) and events from the Worker (frame, bitmap, log, trace, network, report, diagnostics, exit, ...). A protocol version and the build id are checked on every start, so a cached older copy is detected.</li>
+      <li><b>Stopping.</b> Stop asks the Worker to end; if it does not answer within 1.5 seconds, the page terminates it. When the page is cross-origin isolated, a shared flag also stops the CPU at its next heartbeat. The Worker is always ended after a run; the app's unpacked files stay on the page (up to 384 MiB) so the next run of the same app starts sooner.</li>
     </ul>
-    <h2>Downloads and storage</h2>
-    <p>The system libraries are fetched from this site the first time an app needs them: only the libraries the app links, compressed where the site serves compressed files (decompressed and checked against their SHA-256 in the browser), and the locale data a run reads. They are kept in this browser's Cache Storage, so a second run downloads almost nothing. The app's data container (UserDefaults, files) and AppStorage values are kept in this browser's IndexedDB, per app, and can be cleared from Controls › Files and data.</p>
-    <h2>Network</h2>
-    <p>Requests the app makes with URLSession go out through the browser's <code>fetch</code> and are listed in the Network panel. The browser's rules apply: a server must allow the page by CORS, some headers cannot be set, and there are no raw sockets. Each such case fails with the error code an iPhone would give and is named in the panel. The page itself sends nothing anywhere: no analytics, no telemetry, no third-party scripts or fonts.</p>
-    <h2>What is refused, by name</h2>
-    <p>FairPlay-encrypted binaries (App Store and TestFlight builds), arm64e-only and x86_64-only binaries, apps built for another platform, and bundles without an executable. An app can also stop at an API the lab does not implement yet: the page says which, and the diagnostics summary (Controls › Execution) holds what to send when reporting it.</p>
+
+    <h2 id="engines">The CPU</h2>
+    <p>The app's machine code is ARM64 (AArch64), and it runs as it is: never patched, stubbed or changed per app.</p>
+    <ul>
+      <li><b>Interpreter.</b> Executes user-mode A64 instructions: integer, floating point, NEON/SIMD, atomics and exclusives. Each instruction address is decoded once into a small function (the decode cache, in straight-line blocks of up to 32 instructions within a 4 KiB page). A write to a page that holds code drops what was decoded there. An encoding the lab does not implement stops the run by name.</li>
+      <li><b>Translator.</b> Code that runs often (a branch target reached 64 times) is grouped into regions of up to 40 blocks and compiled to WebAssembly, 16 regions per module. Translated code does exactly what the interpreter does: exits are precise, nothing traps, and preemption by instruction count is exact. A browser without the WebAssembly features it needs (64-bit memory, multiple memories, SIMD) runs the interpreter alone, and the report says which tier ran and why.</li>
+      <li><b>Translation cache.</b> The translated regions are saved in Cache Storage after a run, with a checksum of the instructions each one came from, and loaded before the next run of the same app. A region whose code changed is discarded; a damaged cache is removed whole and named, never trusted.</li>
+      <li><b>Host functions.</b> The lab's own functions (libSystem, the bridges to the page) sit at reserved addresses. A call there leaves the ARM code and runs JavaScript, then returns with the result in the registers, as a real call would.</li>
+    </ul>
+
+    <h2 id="memory">Memory, threads and time</h2>
+    <ul>
+      <li><b>Memory.</b> One flat address space, as on a 64-bit iPhone: <code>__PAGEZERO</code> below 4 GiB faults, images start at <code>0x100000000</code>, pages are 16 KiB. With the translator it is a 64-bit WebAssembly memory grown in place; without it, a resizable buffer. The heap is the lab's malloc, with Darwin's 16-byte alignment and the malloc zone API.</li>
+      <li><b>Threads.</b> Every <code>pthread</code> has its own registers, stack and thread-local storage. Threads run in short slices interleaved on the Worker's single JavaScript thread, so no SharedArrayBuffer is needed. Mutexes, condition variables, joins and sleeps are real waits; when every thread waits with nothing that could wake it, the run stops and names the deadlock.</li>
+      <li><b>Run loop and the browser.</b> The main thread runs in slices of about 25 ms and yields to the browser between them, so the page stays responsive while the app works. When the app waits for input, network or a timer, the Worker waits too.</li>
+      <li><b>Time.</b> The guest clock is <i>hybrid</i> by default: while the app works, its time advances with the instructions it runs (1 ns each), so results do not depend on how fast your computer is; while every thread waits, it follows real time, so timers and animations keep their pace. A <i>virtual</i> clock (time jumps to the next timer) and the browser's clock can be chosen in Controls › Execution.</li>
+    </ul>
+
+    <h2 id="loader">Loading: Mach-O and dyld</h2>
+    <ul>
+      <li><b>Mach-O.</b> Fat and thin files, every load command an app uses, chained fixups and the older rebase/bind opcodes, thread-local variables, initializers and terminators, exports tries and re-exports.</li>
+      <li><b>dyld.</b> Written for the lab: it builds the dependency graph from load, weak, re-export and upward dependencies, resolves <code>@rpath</code>, <code>@executable_path</code> and <code>@loader_path</code>, binds two-level names, runs initializers bottom-up, and answers the <code>dyld</code> and <code>dlopen</code>/<code>dlsym</code>/<code>dladdr</code> APIs. There is no shared cache: each library is a file of the system image. Loading 300 frameworks takes about a tenth of a second.</li>
+      <li><b>Lazy binding.</b> An import nobody provides is bound to an address that names it. An app that imports something it never calls still runs; a call to it, or a read of a missing data symbol, stops the run there, naming the symbol, its library and the caller.</li>
+    </ul>
+
+    <h2 id="modes">Strict and tolerant mode</h2>
+    <p><b>Strict</b> (the default) stops the app where it first <i>uses</i> a missing library, function, class or selector, and names it. <b>Tolerant</b>, a setting you choose in Controls › Execution, answers such a call with zero or nil instead: a missing function returns 0, a missing class is nil, a missing selector answers nil. Every tolerant answer is counted and listed in the run's report; it is always the neutral zero or nil, never a value chosen to make a check pass. Some things are refused by name in both modes: process creation (<code>fork</code>, <code>exec</code>, <code>posix_spawn</code>), reading a missing data symbol, and anything an app does to protect or decode its own data. A few answers the lab gives on purpose and records, such as CPU time read from the monotonic clock, are listed in the summary's notes.</p>
+
+    <h2 id="libsystem">libSystem and the device</h2>
+    <ul>
+      <li><b>libSystem.</b> The C library and the operating system layer are the lab's own, written as host functions: files in the app's sandbox, <code>pthread</code>, Grand Central Dispatch, Mach ports and the Mach calls apps make, run-loop sources, <code>os_log</code> and signposts, locale and time formatting, signals, sockets over the browser's network, notify, random numbers and more. Real arm64 sub-libraries from open source sit beside it where that is the better source: libunwind, the blocks runtime, CommonCrypto, POSIX regular expressions from Apple's open libc, and C99 complex math from FreeBSD. Families that cannot exist in a browser (process control, XPC services, kernel extensions) are refused by name with their reason.</li>
+      <li><b>One device.</b> Every value an app can observe about the device comes from one place and is the same for every app: iOS 27.2 (build 24B0LAB), an iPhone with 4 CPUs and 4 GiB of memory, a 3 GiB app memory limit, 16 KiB pages, a 24 MHz timebase, a 64 GiB disk, one time zone, fixed identifiers. It is shown on the page and in every report, and it never changes in response to what an app checks.</li>
+    </ul>
+
+    <h2 id="image">The system image</h2>
+    <p>Every library is a real arm64 Mach-O file built for iOS under the install name apps link against, so the app's binary binds to it exactly as on an iPhone. Where Apple publishes the source, the lab builds it; where it does not, the API is written here from Apple's documentation and public headers, and checked against a Mac running the same test.</p>
+    <table>
+      <thead><tr><th>Part</th><th>Provides</th><th>Built from</th></tr></thead>
+      <tbody>
+        <tr><td>Objective-C</td><td>libobjc, the blocks runtime, libunwind, libc++abi</td><td>Apple's open-source objc4 and libclosure; LLVM</td></tr>
+        <tr><td>C++</td><td>libc++</td><td>LLVM</td></tr>
+        <tr><td>Swift</td><td>libswiftCore and the standard libraries, Swift overlays</td><td>The open Swift sources, with a faster conformance lookup</td></tr>
+        <tr><td>Foundation</td><td>CoreFoundation, Foundation, CFNetwork, ICU</td><td>swift-corelibs-foundation's CoreFoundation with Objective-C bridging, swift-foundation under the Foundation name, the Objective-C classes and CFNetwork written here (URL loading over the browser), ICU</td></tr>
+        <tr><td>SwiftUI</td><td>SwiftUI, Combine, CoreGraphics, QuartzCore</td><td>OpenSwiftUI built for arm64 under Apple's ABI name, with the components written here; open Combine, CoreGraphics and QuartzCore</td></tr>
+        <tr><td>UIKit</td><td>UIKit and its Swift overlay</td><td>Written here in Objective-C from Apple's documentation: views, Auto Layout, controllers, navigation and tab bars, tables and collections, text input, gestures, alerts</td></tr>
+        <tr><td>Images, data, security</td><td>ImageIO, zlib, SQLite, libcompression, libxml2, Security, CommonCrypto, CryptoKit</td><td>libpng, libjpeg-turbo, giflib, zlib, SQLite, bzip2, libxml2, LibTomCrypt, swift-crypto; the rest written here, with real certificate validation</td></tr>
+        <tr><td>System frameworks</td><td>An image for every public framework of the SDK (Core Data with in-memory and SQLite stores, SwiftData, AVFoundation objects, StoreKit, MapKit, Vision, ...)</td><td>Written here; each API is implemented, answers what Apple documents for a device without that feature, or stops by name</td></tr>
+      </tbody>
+    </table>
+    <p>For the site, each library is stripped and compressed. The page fetches only what the app links, the first time it needs it, and keeps it in Cache Storage, so a second run downloads almost nothing. Locale data (ICU) is split so that only the items a run reads are fetched. Licenses are listed in <a href="./licenses.html" id="licenses-link">Licenses</a>.</p>
+
+    <h2 id="screen">The screen: SwiftUI and UIKit</h2>
+    <ul>
+      <li><b>SwiftUI.</b> SwiftUI's own view graph, layout and display list produce each frame inside the app's process. The display list is turned into drawing operations (shapes, paths, text, gradients, images, layers with opacity, blend modes, filters, shadows and masks) and sent to the page, which paints them on a 2D canvas. Text is measured by the browser's fonts. What the painter cannot paint is reported by name in the frame's unsupported list.</li>
+      <li><b>UIKit.</b> The lab's UIKit lays out the view hierarchy, runs Auto Layout with its own constraint solver, draws views, bars, cells and controls, and sends its frames through the same painter. SwiftUI hosted inside UIKit (<code>UIHostingController</code>) is drawn into the same frame.</li>
+      <li><b>Measured on the iPhone reference.</b> Sizes, fonts, colors and spacings Apple does not document (bars, lists, controls, sheets, alerts) are measured on the iOS Simulator and marked as measured in the code; anything not yet measured is marked so.</li>
+      <li><b>System materials.</b> SF Symbols are not shipped: they are drawn as a reported placeholder. Liquid Glass and other system materials are drawn as their measured opaque result in their shape, without blurring what is behind them, and reported.</li>
+      <li><b>Images and assets.</b> Asset catalogs (<code>Assets.car</code>) are read by the lab; bitmaps are decoded once and sent to the page as image bitmaps.</li>
+    </ul>
+
+    <h2 id="input">Touch, keyboard and text</h2>
+    <ul>
+      <li>Pointer events on the device view become touches in points (up to five; Alt adds a mirrored second touch, Alt+Shift a pinch). The wheel scrolls.</li>
+      <li>Events are queued in the Worker and read by the app's run loop. Moves of the same touch that arrive between two reads are merged into the last one, so a fast drag never piles up work; downs and ups are never dropped.</li>
+      <li>Typing goes through a real, transparent text field the page places over the app's field, so the browser's keyboard, input methods and autocorrection work; the text reaches the app as UIKit text input.</li>
+    </ul>
+
+    <h2 id="network">Network and web views</h2>
+    <ul>
+      <li><b>URLSession</b> requests go out through the browser's <code>fetch</code> and are listed in the Network panel. The browser's rules apply: a server must allow the page by CORS, some headers cannot be set, cookies of other sites are not shared. Each such case fails with the error code an iPhone would give and is named in the panel. Rules in Controls › Network can redirect a host, answer a request with a mock, or block it. WebSockets use the browser's WebSocket.</li>
+      <li><b>Web views.</b> WebKit is not built into the lab. A <code>WKWebView</code> is shown by this browser in a sandboxed iframe placed where the view is; what an iframe cannot do (script bridges, shared cookies, sites that refuse to be framed) fails by name. Opening a link outside the app asks you first.</li>
+      <li>The page itself sends nothing anywhere: no analytics, no telemetry, no update checks, no third-party scripts or fonts.</li>
+    </ul>
+
+    <h2 id="storage">Storage</h2>
+    <ul>
+      <li><b>App data.</b> The app's sandbox (Documents, Library, Preferences, Caches, tmp) lives in memory while it runs and is saved per app in this browser's IndexedDB after the run, with <code>@AppStorage</code> values, permission choices and the app's keychain items. Keep app data is on by default; Controls › Files and data clears it.</li>
+      <li><b>Installed apps.</b> Opened apps are kept in IndexedDB and shown on the home screen until you remove them.</li>
+      <li><b>Cache Storage.</b> System libraries and translated code, keyed by their content.</li>
+      <li><b>Device services.</b> Permission prompts (photos, location, notifications, ...) appear on the page; nothing is granted in advance. Notifications appear as banners.</li>
+    </ul>
+
+    <h2 id="diagnostics">Diagnostics</h2>
+    <p>Controls › Execution › Diagnostics summary is one text to copy and send when an app does not run. It opens with the result (what stopped, where, and what the mode can do about it), then the next likely stops, the import analysis, the libraries and how each was found, the tolerant answers, the device identity, the timings and the end of the execution log. A crash names its place by image and function; an abort names the crash message, such as an uncaught Objective-C exception's name and reason; a fault at a small address says where the NULL most likely came from. Paths of your machine are removed, and a copy without the app's identity replaces its names with <code>&lt;app&gt;</code>. A detailed crash report (registers, memory near each pointer, every thread) can be turned on as a debug setting.</p>
+
+    <h2 id="refused">What is refused, by name</h2>
+    <p>FairPlay-encrypted binaries (App Store and TestFlight builds), arm64e-only and x86_64-only binaries, apps built for another platform than iOS or the iOS Simulator, and bundles without an executable. An app can also stop at an API the lab does not implement yet: the page says which, and the diagnostics summary holds what to send when reporting it.</p>
+
+    <h2 id="checked">How it is checked</h2>
+    <ul>
+      <li><b>Against a Mac.</b> Each part has test programs written here, built twice from the same source: for the lab and for macOS. The macOS build runs with Apple's real frameworks and its output is the expected result; the lab's output must match it line by line.</li>
+      <li><b>Against the iPhone reference.</b> Synthetic apps of real-app shape (tab bars, navigation, SwiftUI hosted in UIKit, Core Data, localization, embedded frameworks) are built once and run both on the iOS Simulator and in this page, in light and dark mode, with real clicks, drags and typing. Their printed traces must be equal and their screens must match within a tolerance.</li>
+      <li><b>Two routes to SwiftUI.</b> The same SwiftUI sources also build to WebAssembly directly (a development engine); comparing both routes separates a gap in the shared SwiftUI code from a gap in the binary route.</li>
+      <li><b>No faked success.</b> Nothing on screen is hard-coded: every pixel comes from the app's own code and the libraries' own graph, layout and display list.</li>
+    </ul>
+
+    <h2 id="site">How this site is built</h2>
+    <p>The site is built from a committed revision only, in a clean directory with a neutral home folder and toolchain, so nothing of the build machine can enter it. Every module URL carries the build id. Before publishing, a privacy check reads every file and every member of every archive in the site for personal or machine data, the third-party notices are generated from what was built, and a visitor check opens the site in a fresh browser, runs example apps and requires no error and no missing file. The build id is shown at the top of the diagnostics summary.</p>
+    <p class="muted">Some numbers measured on the lab's own test apps: a SwiftUI counter app reaches its first frame in about 1.2 s on a first visit and 0.7 s afterwards; a large synthetic app runs its first 220 million instructions in about 1 to 1.4 s; with the translation cache warm, almost all of a run's instructions execute as WebAssembly.</p>
   </main>
   <script>fetch('./licenses.html', { method: 'HEAD' }).then((r) => { if (!r.ok) document.getElementById('licenses-link').replaceWith('Licenses (on the published site)'); }).catch(() => {});</script>
 </body>

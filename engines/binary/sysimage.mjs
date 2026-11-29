@@ -11,8 +11,8 @@
 // dlopen of a path chosen at run time, a symbol sidecar when an address is named) uses a synchronous XMLHttpRequest, which a Worker may use, decoded and checked
 // in-line (sync-codec.mjs); that is recorded in stats.syncFetches, written to the Cache API, and the on-demand files a run read are fetched from the cache
 // before the next run starts (a warm run asks the network for nothing).
-import { selectArm64 } from './runtime/macho/macho.js?b=a2f0c775ea2bfeb910e941e42044f9744c91f9a6';
-import { gunzip, sha256Hex } from './sync-codec.mjs?b=a2f0c775ea2bfeb910e941e42044f9744c91f9a6';
+import { selectArm64 } from './runtime/macho/macho.js?b=1501ac6de2bc13cf426ed7818538cc5f9b4263d8';
+import { gunzip, sha256Hex } from './sync-codec.mjs?b=1501ac6de2bc13cf426ed7818538cc5f9b4263d8';
 
 const CACHE_NAME = 'ios-lab-system-image-v1';
 const LC_LOAD_DYLIB = 0xc, LC_ID_DYLIB = 0xd, LC_RPATH = 0x8000001c, DEP_KINDS = { 0xc: 'load', 0x80000018: 'weak', 0x8000001f: 'reexport', 0x80000023: 'upward', 0x20: 'lazy' };
@@ -211,6 +211,7 @@ export async function fetchDependencies({ image, appFiles, executable, hleNames,
   const isHle = (name) => hleNames.includes(name) || name.startsWith('/usr/lib/system/');
   const seen = new Set(), order = [], mainDir = dirname(executable);
   let mainRpaths = null;
+  const appBytes = (p) => (typeof appFiles.ensure === 'function' ? appFiles.ensure(p) : Promise.resolve(appFiles.get(p)));   // the app's binaries: expanded natively and several at once where the archive can (archive-files.mjs ensure), otherwise read as before
   const visit = async (path, bytes) => {
     const deps = readDependencies(bytes); if (path === executable) mainRpaths = deps.rpaths;
     const next = [];
@@ -224,12 +225,12 @@ export async function fetchDependencies({ image, appFiles, executable, hleNames,
       const hit = candidates.find((c) => appFiles.has(c) || image.has(c));
       if (!hit || seen.has(hit)) continue;
       seen.add(hit);
-      if (appFiles.has(hit)) next.push(visit(hit, appFiles.get(hit)));
+      if (appFiles.has(hit)) next.push(appBytes(hit).then((b) => visit(hit, b)));
       else next.push(image.ensure(hit).then((b) => { order.push(hit); return visit(hit, b); }));
     }
     await Promise.all(next);
   };
-  seen.add(executable); await visit(executable, appFiles.get(executable));
+  seen.add(executable); await visit(executable, await appBytes(executable));
   await Promise.all(alwaysLoad.filter((p) => image.has(p) && !seen.has(p)).map((p) => { seen.add(p); return image.ensure(p).then((b) => { order.push(p); return visit(p, b); }); }));
   return order;
 }
