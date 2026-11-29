@@ -1,9 +1,9 @@
 // libSystem's C library at the symbol boundary (libsystem_c, libsystem_malloc, libsystem_platform, libsystem_kernel's file calls): lab functions the guest
 // calls through real-code stubs. Layouts are Darwin arm64's (FILE, jmp_buf, _RuneLocale, struct stat, struct timespec). Anything not here is an unresolved
 // import that stops by name when called.
-import { APKError } from '../engine/apk-error.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { formatC, slots, varargs, latinToBytes } from './format.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { parseCFloat, roundBinary, bitsToNumber, BINARY32, BINARY64 } from '../engine/strtod.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { APKError } from '../engine/apk-error.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { formatC, slots, varargs, latinToBytes } from './format.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { parseCFloat, roundBinary, bitsToNumber, BINARY32, BINARY64 } from '../engine/strtod.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
 
 export class ProcessExit extends Error { constructor(status) { super(`exit(${status})`); this.status = status; } }
 
@@ -13,7 +13,8 @@ export const ERRNO_TEXT = ["Undefined error: 0", "Operation not permitted", "No 
 
 // an argument as a Number. Pointers lose their top byte (Top Byte Ignore, engine/cpu.js TBI): the userspace libc the lab stands in for reads through tagged
 // pointers like any load. (xnu's system calls would refuse a tagged buffer with EFAULT; the lab's file and mach calls accept it: a known difference.)
-import { fpHostCall } from './fp-host.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { fpHostCall } from './fp-host.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { C as CTYPE_C } from './ctype-tables.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
 export const n = (c, i) => Number(c.x[i] & 0x00ffffffffffffffn);
 export const s32 = (c, i) => Number(BigInt.asIntN(32, c.x[i]));
 export const u32 = (c, i) => Number(c.x[i] & 0xffffffffn);
@@ -235,18 +236,8 @@ export function addLibc(lib, data, ctx) {
 
   // ---- ctype: the C locale (_DefaultRuneLocale: __runetype at +60, __maplower at +1084, __mapupper at +2108)
   const CT = { A: 0x100, C: 0x200, D: 0x400, G: 0x800, L: 0x1000, P: 0x2000, S: 0x4000, U: 0x8000, X: 0x10000, B: 0x20000, R: 0x40000, SW1: 0x40000000 };
-  const runetype = ch => {
-    let t = 0; const c = String.fromCharCode(ch);
-    if (ch < 32 || ch === 127) t |= CT.C;
-    if (ch === 32 || (ch >= 9 && ch <= 13)) t |= CT.S;
-    if (ch === 32 || ch === 9) t |= CT.B;
-    if (ch >= 32 && ch < 127) t |= CT.R | CT.SW1;
-    if (ch > 32 && ch < 127) t |= CT.G;
-    if (/[a-z]/.test(c)) t |= CT.L | CT.A; if (/[A-Z]/.test(c)) t |= CT.U | CT.A;
-    if (/[0-9]/.test(c)) t |= CT.D | CT.X | (ch - 48); if (/[a-f]/i.test(c)) t |= CT.X | (10 + (ch | 32) - 97);
-    if (ch > 32 && ch < 127 && !/[a-zA-Z0-9]/.test(c)) t |= CT.P;
-    return ch < 128 ? t : 0;
-  };
+  // the C locale's classes and case mappings as measured on macOS (libsystem/ctype-tables.js; the exported functions are in posix-gaps.js)
+  const runetype = ch => { const s = CTYPE_C.STARTS; let i = s.length - 1; while (s[i] > ch) i--; return CTYPE_C.KINDS[CTYPE_C.INDEX[i]][0] >>> 0; };
   data._DefaultRuneLocale = p => {
     const a = p.malloc(3200), mem = p.memory; mem.fill(a, 0, 3200); mem.copyIn(a, enc.encode('RuneMagA')); mem.copyIn(a + 8, enc.encode('NONE'));   // _RUNE_MAGIC_A, as Darwin's _DefaultRuneLocale
     mem.setInt32(a + 56, 0xfffd);

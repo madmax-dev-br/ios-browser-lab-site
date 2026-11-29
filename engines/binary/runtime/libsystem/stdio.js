@@ -1,12 +1,12 @@
 // stdio and file descriptors of the lab's libSystem. Descriptors 0/1/2 are the runner's stdin (empty unless given), stdout and stderr; files of the virtual
 // device (the app bundle, the system image) open read-only; nothing reaches the host's file system. FILE is Darwin's 152-byte struct with _p/_r/_w kept at 0,
 // so the inline __sputc / __sgetc macros always call __swbuf / __srget, which are the lab's.
-import { tolerate } from './tolerant.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { APKError } from '../engine/apk-error.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { formatC, slots, varargs, latinToBytes, EncodingError } from './format.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { scanC, stringInput, streamInput } from './scanf.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { fpHostCall, hasFloatConversion } from './fp-host.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { n, s32, u32, setErrno, E } from './libc.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { tolerate } from './tolerant.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { APKError } from '../engine/apk-error.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { formatC, slots, varargs, latinToBytes, EncodingError } from './format.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { scanC, stringInput, streamInput } from './scanf.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { fpHostCall, hasFloatConversion } from './fp-host.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { n, s32, u32, setErrno, E } from './libc.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
 
 const O_ACCMODE = 3, O_CREAT = 0x200, O_TRUNC = 0x400, O_APPEND = 8;
 
@@ -117,20 +117,21 @@ export function addStdio(lib, data, ctx) {
   };
   lib.fclose = (p, c) => { const s = fileOf(p, n(c, 0)); fds.delete(s.fd); files.delete(n(c, 0)); p.free(n(c, 0)); return 0; };
   lib.fileno = (p, c) => fileOf(p, n(c, 0)).fd;
-  const fwrite = (p, f, bytes) => { const s = fileOf(p, f), r = fdWrite(p, s.fd, bytes); if (r < 0) { s.error = true; return -1; } return r; };
+  const fwrite = (p, f, bytes) => { const s = fileOf(p, f); s.orient ||= -1; const r = fdWrite(p, s.fd, bytes);   // a byte operation orients an unoriented stream (fwide, libsystem/wide.js)
+  if (r < 0) { s.error = true; return -1; } return r; };
   lib.fwrite = (p, c) => { const size = n(c, 1), count = n(c, 2); if (!size || !count) return 0; const r = fwrite(p, n(c, 3), p.memory.bytes(n(c, 0), size * count).slice()); return r < 0 ? 0 : Math.floor(r / size); };
   // fread: bytes pushed back with ungetc come first
-  lib.fread = (p, c) => { const size = n(c, 1), count = n(c, 2), s = fileOf(p, n(c, 3)); if (!size || !count) return 0; const pushed = []; while (s.ungot.length && pushed.length < size * count) pushed.push(s.ungot.pop()); const rest = fdRead(p, s.fd, size * count - pushed.length); const out = pushed.length ? Uint8Array.from([...pushed, ...(rest ?? [])]) : rest; if (!out) { s.error = true; return 0; } if (out.length) p.memory.copyIn(n(c, 0), out); if (out.length < size * count) s.eof = true; return Math.floor(out.length / size); };
+  lib.fread = (p, c) => { const size = n(c, 1), count = n(c, 2), s = fileOf(p, n(c, 3)); s.orient ||= -1; if (!size || !count) return 0; const pushed = []; while (s.ungot.length && pushed.length < size * count) pushed.push(s.ungot.pop()); const rest = fdRead(p, s.fd, size * count - pushed.length); const out = pushed.length ? Uint8Array.from([...pushed, ...(rest ?? [])]) : rest; if (!out) { s.error = true; return 0; } if (out.length) p.memory.copyIn(n(c, 0), out); if (out.length < size * count) s.eof = true; return Math.floor(out.length / size); };
   lib.fputs = (p, c) => fwrite(p, n(c, 1), p.memory.cString(n(c, 0)).slice()) < 0 ? -1 : 0;
   lib.puts = (p, c) => { const s = p.memory.cString(n(c, 0)), b = new Uint8Array(s.length + 1); b.set(s); b[s.length] = 10; return fwrite(p, ctx.stdFiles(p)[1], b) < 0 ? -1 : 0; };
   lib.fputc = lib.putc = lib.putc_unlocked = lib.fputc_unlocked = (p, c) => fwrite(p, n(c, 1), Uint8Array.of(u32(c, 0) & 0xff)) < 0 ? -1 : u32(c, 0) & 0xff;
   lib.putchar = lib.putchar_unlocked = (p, c) => fwrite(p, ctx.stdFiles(p)[1], Uint8Array.of(u32(c, 0) & 0xff)) < 0 ? -1 : u32(c, 0) & 0xff;
   lib.__swbuf = (p, c) => { const f = n(c, 1); p.memory.writeU32(f + 12, 0); return fwrite(p, f, Uint8Array.of(u32(c, 0) & 0xff)) < 0 ? -1 : u32(c, 0) & 0xff; };
-  const getc = ctx.getcOf = (p, f) => { const s = fileOf(p, f); if (s.ungot.length) return s.ungot.pop(); const out = fdRead(p, s.fd, 1); if (!out || !out.length) { s.eof = true; return -1; } return out[0]; };
+  const getc = ctx.getcOf = (p, f) => { const s = fileOf(p, f); s.orient ||= -1; if (s.ungot.length) return s.ungot.pop(); const out = fdRead(p, s.fd, 1); if (!out || !out.length) { s.eof = true; return -1; } return out[0]; };
   lib.fgetc = lib.getc = lib.getc_unlocked = (p, c) => BigInt.asUintN(64, BigInt(getc(p, n(c, 0))));
   lib.getchar = p => BigInt.asUintN(64, BigInt(getc(p, ctx.stdFiles(p)[0])));
   lib.__srget = (p, c) => { p.memory.writeU32(n(c, 0) + 8, 0); return BigInt.asUintN(64, BigInt(getc(p, n(c, 0)))); };
-  lib.ungetc = (p, c) => { const ch = s32(c, 0); if (ch < 0) return BigInt.asUintN(64, -1n); fileOf(p, n(c, 1)).ungot.push(ch & 0xff); fileOf(p, n(c, 1)).eof = false; return ch & 0xff; };
+  lib.ungetc = (p, c) => { const ch = s32(c, 0); if (ch < 0) return BigInt.asUintN(64, -1n); fileOf(p, n(c, 1)).orient ||= -1; fileOf(p, n(c, 1)).ungot.push(ch & 0xff); fileOf(p, n(c, 1)).eof = false; return ch & 0xff; };
   lib.fgets = (p, c) => { const buf = n(c, 0), size = s32(c, 1), f = n(c, 2); if (size < 1) return 0; let i = 0; while (i < size - 1) { const ch = getc(p, f); if (ch < 0) break; p.memory.setByte(buf + i++, ch); if (ch === 10) break; } if (!i) return 0; p.memory.setByte(buf + i, 0); return buf; };
   lib.feof = (p, c) => fileOf(p, n(c, 0)).eof ? 1 : 0;
   lib.ferror = (p, c) => fileOf(p, n(c, 0)).error ? 1 : 0;

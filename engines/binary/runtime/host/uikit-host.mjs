@@ -10,8 +10,8 @@
 //   openURL      (url) => boolean: the embedder opens (or refuses) a URL the app asked UIApplication to open; default: refused
 //   onEvent      (kind, detail) => void: every reported event (pasteboard writes, haptics, symbol placeholders, unsupported
 //                APIs, layout reports); they are also kept in ctx.uikitEvents
-import { fakeTextMetrics } from '../../../source-dev/host/text-metrics.mjs?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { BLOCKED } from '../engine/cpu.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { fakeTextMetrics } from '../../../source-dev/host/text-metrics.mjs?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { BLOCKED } from '../engine/cpu.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
 
 const dec = new TextDecoder();
 
@@ -102,21 +102,27 @@ export function uikitHost(process, ctx, options = {}) {
   lib._uikit_host_text_input_copy = (p, c) => { const n = Math.min(Number(c.x[1]), pendingText.length); if (n) mem().copyIn(Number(c.x[0]), pendingText.subarray(0, n)); return 0; };
   // WKWebView (WebKit.framework): shown by the embedder's own browser in a sandboxed iframe placed where the view is
   // (owner decision of 2026-11-27, root CLAUDE.md). uikit_host_webview(op, id, json, len): op 0 create {rect}, 1 load
-  // {url, method}, 2 html {html, baseURL}, 3 frame {x, y, w, h, hidden}, 4 back, 5 forward, 6 reload, 7 stop, 8 close.
-  // Returns nonzero when done; 0 to create means this embedder shows no web views (every load then fails by name).
-  // options.webViews { create(id, rect), load(id, url), html(id, html, baseURL), frame(id, {x, y, w, h, hidden, covers}), back(id), forward(id),
-  // reload(id), stop(id), close(id) }; the embedder reports navigation by posting { kind: 'web', id, code, url, title, error }.
+  // {url, method}, 2 html {html, baseURL, readAccess?}, 3 frame {x, y, w, h, hidden}, 4 back, 5 forward, 6 reload, 7 stop,
+  // 8 close, 9 file {url, path, readAccess, html}: a file of the app's (loadFileURL:allowingReadAccessToURL:), its document
+  // read by UIKit; relative resources come only from inside readAccess (a guest path) in the app's files.
+  // Returns nonzero when done; 0 to create means this embedder shows no web views (every load then fails by name); 0 to
+  // file means it cannot show the app's files (that load fails by name).
+  // options.webViews { create(id, rect), load(id, url), html(id, html, baseURL, readAccess), file(id, {url, path, readAccess, html}),
+  // frame(id, {x, y, w, h, hidden, covers}), back(id), forward(id), reload(id), stop(id), close(id) }; the embedder
+  // reports navigation by posting { kind: 'web', id, code, url, title, error }.
   const webViews = options.webViews ?? services?.webViews ?? null;
   lib._uikit_host_webview = (p, c) => {
     const op = Number(c.x[0]), id = Number(c.x[1]);
     let a = {}; try { a = JSON.parse(str(c.x[2], c.x[3]) || '{}'); } catch {}
-    const name = ['create', 'load', 'html', 'frame', 'back', 'forward', 'reload', 'stop', 'close'][op] ?? `op ${op}`;
-    report('webView', { op: name, id, ...(op === 1 ? { url: a.url } : {}), ...(op === 2 ? { baseURL: a.baseURL, length: (a.html ?? '').length } : {}) });
+    const name = ['create', 'load', 'html', 'frame', 'back', 'forward', 'reload', 'stop', 'close', 'file'][op] ?? `op ${op}`;
+    report('webView', { op: name, id, ...(op === 1 ? { url: a.url } : {}), ...(op === 2 ? { baseURL: a.baseURL, length: (a.html ?? '').length, ...(a.readAccess ? { readAccess: a.readAccess } : {}) } : {}),
+      ...(op === 9 ? { url: a.url, readAccess: a.readAccess, length: (a.html ?? '').length } : {}) });
     if (!webViews) return 0;
     switch (op) {
     case 0: return webViews.create?.(id, a.rect) ? 1 : 0;
     case 1: return webViews.load?.(id, a.url, a.method) === false ? 0 : 1;
-    case 2: return webViews.html?.(id, a.html, a.baseURL) === false ? 0 : 1;
+    case 2: return webViews.html?.(id, a.html, a.baseURL, a.readAccess) === false ? 0 : 1;
+    case 9: return webViews.file ? (webViews.file(id, a) === false ? 0 : 1) : 0;
     case 3: webViews.frame?.(id, a); return 1;
     default: webViews[name]?.(id); return 1;
     }

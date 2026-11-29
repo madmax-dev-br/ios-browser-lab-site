@@ -14,6 +14,7 @@ The site serves these components in executable form only (arm64 iOS Mach-O dylib
 | `engines/binary/runtime/system-image/usr/lib/libobjc.A.dylib` | Private headers of dyld, libpthread, libplatform, Libc, xnu and libmalloc |
 | `engines/binary/runtime/system-image/usr/lib/system/libsystem_blocks.dylib` | Private headers of dyld, libpthread, libplatform, Libc, xnu and libmalloc |
 | `engines/binary/runtime/system-image/System/Library/Frameworks/Security.framework/Security` | Security (Apple's published source, parts adapted) |
+| `engines/binary/runtime/system-image/usr/lib/system/liblab_tre.dylib` | TRE regular expressions as shipped in Apple's open-source libc (regex/TRE), with libc's regerror |
 
 ## objc4 (modified)
 - objc4: https://github.com/apple-oss-distributions/objc4, tag `objc4-951.7`, commit `ebfe77e64331034c867285a95d3ac205203291d5`

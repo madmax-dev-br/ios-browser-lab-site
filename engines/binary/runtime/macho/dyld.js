@@ -2,10 +2,10 @@
 // @rpath, @executable_path and @loader_path resolved inside the app bundle and the system image), applies chained fixups or the legacy rebase/bind opcodes, binds
 // two-level (flat fallback recorded), runs initializers and terminators, sets up thread-local variables, and answers the dyld API (macho/dyld-api.js).
 // Libraries the lab implements itself (libSystem) are "HLE images": their exports are lab functions and data objects.
-import { APKError } from '../engine/apk-error.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { parseMachO, LazyExports, readSymbols, cstr, decodeName, MH, S, EXPORT, VM_PROT } from './macho.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { chainedImports, walkChains, walkRebaseOpcodes, walkBindOpcodes, ORDINAL } from './fixups.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { PAGE, UNRESOLVED_BASE } from './process.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { APKError } from '../engine/apk-error.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { parseMachO, LazyExports, readSymbols, cstr, decodeName, MH, S, EXPORT, VM_PROT } from './macho.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { chainedImports, walkChains, walkRebaseOpcodes, walkBindOpcodes, ORDINAL } from './fixups.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { PAGE, UNRESOLVED_BASE } from './process.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
 const UNRESOLVED_HI = Math.floor(UNRESOLVED_BASE / 4294967296);
 
 const dirname = p => p.slice(0, p.lastIndexOf('/')) || '/';
@@ -27,6 +27,10 @@ const prot = p => `${p & VM_PROT.READ ? 'r' : '-'}${p & VM_PROT.WRITE ? 'w' : '-
 const SWIFT = '/usr/lib/swift/', framework = m => `/System/Library/Frameworks/${m}.framework/${m}`;
 export const ALIASES = new Map([
   ...[1, 2, 3].map(k => [`${SWIFT}libswift_DarwinFoundation${k}.dylib`, { targets: [`${SWIFT}libswiftDarwin.dylib`], why: `module Darwin's names, which the lab's single libswiftDarwin holds (the SDK's libswiftDarwin re-exports libswift_DarwinFoundation${k})` }]),
+  // the split platform overlays (Swift 6 SDKs): each is a stub that re-exports one libswift_DarwinFoundationN (libswift_stdio, _time and sys_time: 2;
+  // _errno and _math: 1; _signal and unistd: 3), and an app built for a deployment target in [18.0, 26.0) binds Darwin's names there ($ld$previous in the
+  // SDK's stubs); the lab's libswiftDarwin holds all of them
+  ...[['_errno', 1], ['_math', 1], ['_stdio', 2], ['_time', 2], ['sys_time', 2], ['_signal', 3], ['unistd', 3]].map(([m, k]) => [`${SWIFT}libswift${m}.dylib`, { targets: [`${SWIFT}libswiftDarwin.dylib`], why: `the SDK's libswift${m} re-exports libswift_DarwinFoundation${k}, whose names the lab's single libswiftDarwin holds` }]),
   [`${SWIFT}libswiftCoreGraphics.dylib`, { targets: [framework('CoreGraphics'), `${SWIFT}libswiftCoreFoundation.dylib`], why: 'a re-export stub of CoreGraphics.framework; its CGFloat names live in libswiftCoreFoundation since deployment target 16.0' }],
 ]);
 export function overlayAlias(name) {
@@ -51,7 +55,7 @@ export class Dyld {
    * `vfs(path)`: the bytes of a file of the virtual device (the app bundle and the system image), or null. `hle`: install name -> { name, lookup(symbol) -> address|null }
    * for libraries the lab implements. Paths are virtual: the app bundle is wherever the runner mounts it, the system image is the root.
    */
-  constructor(process, { vfs, hle = new Map(), log = null, libSystemFiles = ['/usr/lib/system/libunwind.dylib', '/usr/lib/system/libsystem_blocks.dylib', '/usr/lib/system/libcommonCrypto.dylib'], exists = null, release = () => {}, identity = null } = {}) {
+  constructor(process, { vfs, hle = new Map(), log = null, libSystemFiles = ['/usr/lib/system/libunwind.dylib', '/usr/lib/system/libsystem_blocks.dylib', '/usr/lib/system/libcommonCrypto.dylib', '/usr/lib/system/liblab_tre.dylib'], exists = null, release = () => {}, identity = null } = {}) {
     this.identity = identity;   // identity(path): a key that is equal for two paths of one file (realpath), or null
     this.exists = exists ?? (path => !!vfs(path)); this.release = release;   // exists: is there such a file (without reading it); release: the loader no longer needs the file's bytes
     this.libSystemFiles = libSystemFiles;
@@ -83,7 +87,8 @@ export class Dyld {
     await fetch(path);
     const main = this.loadImage(path, { main: true });
     this.libSystemImages = [];
-    for (const sub of this.libSystemFiles ?? []) if (this.exists(sub)) { await fetch(sub); const img = this.loadImage(sub); this.libSystemImages.push(img); await this.loadDependenciesStreaming(img, fetch); }
+    const subs = (this.libSystemFiles ?? []).filter(sub => this.exists(sub)); if (subs.length) fetch.prefetch?.(subs);   // libSystem's sub-libraries: the embedder hears them all at once
+    for (const sub of subs) { await fetch(sub); const img = this.loadImage(sub); this.libSystemImages.push(img); await this.loadDependenciesStreaming(img, fetch); }
     this.main = main;
     await this.loadDependenciesStreaming(main, fetch);
     for (const image of this.images) if (!image.fixed) this.applyFixups(image);

@@ -39,8 +39,8 @@
 //   path data d: 0 x y | 1 x y | 2 cx cy x y | 3 c1x c1y c2x c2y x y | 4 (move line quad cubic close)
 // What the painter cannot paint is returned by name (and the walker lists its own in
 // frame.unsupported).
-import { fontCSS } from './text-metrics.mjs?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { paintImageCommand } from './image-painter.mjs?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { fontCSS } from './text-metrics.mjs?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { paintImageCommand } from './image-painter.mjs?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
 
 const clamp8 = (v) => Math.round(Math.min(1, Math.max(0, v)) * 255);
 const css = ([r, g, b, a]) => `rgba(${clamp8(r)}, ${clamp8(g)}, ${clamp8(b)}, ${Math.min(1, Math.max(0, a))})`;
@@ -281,12 +281,49 @@ function drawBitmap(ctx, c, skipped) {
 // Device pixels per point of the frame being painted (image variants are chosen by it).
 let deviceScale = 1;
 
+// The canvas forms of these modes also change the destination outside what is drawn (cleared there); CoreGraphics
+// composites them only where the shape covers. Drawn bounded: the mode's result is kept inside the shape's coverage,
+// the destination outside it.
+const UNBOUNDED = new Set(['copy', 'source-in', 'source-out', 'destination-in', 'destination-atop']);
+
+function drawBounded(cur, c, skipped) {
+  const { width: w, height: h } = cur.canvas;
+  const m = cur.getTransform();
+  // the mode's result over the whole destination (unbounded)
+  const res = takeLayerCanvas(w, h);
+  res.ctx.drawImage(cur.canvas, 0, 0);
+  res.ctx.setTransform(m);
+  drawLeaf(res.ctx, c, skipped);
+  // the shape's coverage: the leaf drawn opaque
+  const cov = takeLayerCanvas(w, h);
+  cov.ctx.setTransform(m);
+  drawLeaf(cov.ctx, { ...c, blend: 0, coverage: true }, skipped);
+  res.ctx.setTransform(1, 0, 0, 1, 0, 0);
+  res.ctx.globalCompositeOperation = 'destination-in';
+  res.ctx.drawImage(cov.canvas, 0, 0);
+  // destination * (1 - coverage) + result * coverage (premultiplied), inside the current clip
+  cur.save();
+  cur.setTransform(1, 0, 0, 1, 0, 0);
+  cur.globalAlpha = 1;
+  cur.globalCompositeOperation = 'destination-out';
+  cur.drawImage(cov.canvas, 0, 0);
+  cur.globalCompositeOperation = 'lighter';
+  cur.drawImage(res.canvas, 0, 0);
+  cur.restore();
+  giveBack(res.canvas);
+  giveBack(cov.canvas);
+}
+
 function drawLeaf(ctx, c, skipped) {
   ctx.save();
   if (c.transform) ctx.transform(...c.transform);
   if (c.blend) ctx.globalCompositeOperation = blendOp(c.blend, skipped);
-  if (c.kind === 'text') {
-    ctx.fillStyle = css(c.rgba);
+  if (c.coverage && (c.kind === 'bitmap' || c.kind === 'image' || c.kind === 'symbolPlaceholder')) {
+    // an image's coverage is its rectangle
+    ctx.fillStyle = '#000';
+    ctx.fillRect(c.x, c.y, c.w, c.h);
+  } else if (c.kind === 'text') {
+    ctx.fillStyle = c.coverage ? '#000' : css(c.rgba);
     ctx.font = fontCSS(c.font);
     ctx.textBaseline = 'alphabetic';
     ctx.textAlign = 'left';
@@ -304,7 +341,7 @@ function drawLeaf(ctx, c, skipped) {
     if (why) skipped.push(why);
   } else if (c.kind === 'stroke') {
     const s = c.stroke;
-    const style = styleFor(ctx, c);
+    const style = c.coverage ? { style: '#000' } : styleFor(ctx, c);
     if (style.elliptical || style.radial2) {
       skipped.push(style.elliptical ? 'stroke with an elliptical gradient' : 'stroke with a two-circle gradient not extended');
     } else {
@@ -322,7 +359,7 @@ function drawLeaf(ctx, c, skipped) {
   } else if (pathFor(ctx, c)) {
     // CGContextSetShouldAntialias(false) (CoreGraphics recordings): the canvas has no aliased fill
     if (c.aa === false && !skipped.includes('aliased fill drawn anti-aliased')) skipped.push('aliased fill drawn anti-aliased');
-    const style = styleFor(ctx, c);
+    const style = c.coverage ? { style: '#000' } : styleFor(ctx, c);
     if (style.elliptical) fillElliptical(ctx, c, style.elliptical);
     else if (style.radial2) fillRadial2(ctx, c, style.radial2);
     else {
@@ -491,7 +528,8 @@ export function paint(ctx, frame, scale = 1) {
         break;
       }
       default:
-        drawLeaf(cur, c, skipped);
+        if (c.blend && UNBOUNDED.has(BLEND[c.blend])) drawBounded(cur, c, skipped);
+        else drawLeaf(cur, c, skipped);
     }
   });
   if (layers.length || cur !== ctx) skipped.push('unbalanced layer ops');

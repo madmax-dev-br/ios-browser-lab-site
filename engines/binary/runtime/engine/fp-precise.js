@@ -12,7 +12,7 @@
 // FCCMP / FCCMPE, FMADD FMSUB FNMADD FNMSUB, SCVTF / UCVTF and FCVT{N,P,M,Z,A}{S,U} with general registers, the fixed-point conversions) and the vector forms
 // compilers emit for them (three same, two-register miscellaneous, by element, pairwise, across lanes, fixed-point shifts). Half precision is not covered.
 // A vector floating-point instruction outside this set stops by name in the precise mode (engine/neon.js flanes).
-import { APKError } from './apk-error.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { APKError } from './apk-error.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
 
 export const IOC = 1, DZC = 2, OFC = 4, UFC = 8, IXC = 16, IDC = 128, ALL_FLAGS = 0x9f;
 const RN = 0, RP = 1, RM = 2, RZ = 3, TA = 4;   // FPCR.RMode values, and ties-away (FRINTA / FCVTA)

@@ -1,31 +1,31 @@
 // The iOS Browser Lab page: wires the controls, the device view, the dock panels, input of an .ipa / .app / folder, and the engines (engine-api.mjs).
 // Structure and behaviour follow the Android lab's src/app.js; everything runs in this browser and the page makes no request beyond its own origin.
-import { initCollapsibleSections } from './lib/panel-sections.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { initHelpTips } from './lib/help-tips.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { initControlPanelUI } from './lib/control-panel-ui.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { createToolDock } from './lib/tool-dock.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { createDeviceZoom } from './lib/device-zoom.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { createModalHost } from './lib/lab-modal.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { DEVICES, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { createDeviceView } from './device-view.mjs?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { createEngines, EngineUnavailable, PROTOCOL } from './engine-api.mjs?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { parseRedirects } from './engines/binary/net-transport.mjs?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { createAnalysisClient } from './analysis-client.mjs?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { diagnosticsSummary, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import * as installedApps from './installed-apps.mjs?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { createHomeScreen } from './home-screen.mjs?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { createNetRulesPanel } from './net-rules-panel.mjs?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { createWebViews } from './web-views.mjs?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { createShareRequests } from './share-requests.mjs?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { createServicesUI } from './services-ui.mjs?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { createWebAuthSheet } from './web-auth-sheet.mjs?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { initCollapsibleSections } from './lib/panel-sections.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { initHelpTips } from './lib/help-tips.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { initControlPanelUI } from './lib/control-panel-ui.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { createToolDock } from './lib/tool-dock.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { createDeviceZoom } from './lib/device-zoom.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { createModalHost } from './lib/lab-modal.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { DEVICES, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { createDeviceView } from './device-view.mjs?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { createEngines, EngineUnavailable, PROTOCOL } from './engine-api.mjs?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { parseRedirects } from './engines/binary/net-transport.mjs?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { createAnalysisClient } from './analysis-client.mjs?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { diagnosticsSummary, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import * as installedApps from './installed-apps.mjs?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { createHomeScreen } from './home-screen.mjs?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { createNetRulesPanel } from './net-rules-panel.mjs?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { createWebViews } from './web-views.mjs?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { createShareRequests } from './share-requests.mjs?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { createServicesUI } from './services-ui.mjs?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { createWebAuthSheet } from './web-auth-sheet.mjs?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = 'iosweb-lab', PERMS_KEY = 'iosweb-permissions';
@@ -300,6 +300,20 @@ function renderImports() {
   const p = document.createElement('p'); p.className = 'cp-note'; p.textContent = `Found before the run, without running the app (${a.ms} ms). Strict mode stops at the first one the app uses; tolerant mode answers zero or nil for each. The same list is in Copy diagnostics.`; body.append(p);
   const pre = document.createElement('pre'); pre.className = 'imports-lines'; pre.textContent = importAnalysisLines(a).slice(1).join('\n') || 'None: every import the app\'s own images make is provided.'; body.append(pre);
 }
+/** "What the lab does not do": the engines' own lists (tools/make-limits.mjs writes runtime/limits.json at sync time), shown once when the person opens it. */
+let limitsLoaded = false;
+$('lab-limits').addEventListener('toggle', async () => {
+  if (!$('lab-limits').open || limitsLoaded) return; limitsLoaded = true; const body = $('lab-limits').querySelector('.limits-body');
+  try {
+    const data = await (await fetch(new URL('./engines/binary/runtime/limits.json', import.meta.url))).json(); body.replaceChildren();
+    const note = document.createElement('p'); note.className = 'cp-note'; note.textContent = 'Generated from the engines\' own lists; each section names where its list is kept. A run reports the ones an app meets (the diagnostics summary).'; body.append(note);
+    for (const sec of data.sections) {
+      const d = document.createElement('details'), sum = document.createElement('summary'); sum.textContent = `${sec.title} (${sec.rows.length})`; d.append(sum);
+      const src = document.createElement('p'); src.className = 'cp-note'; src.textContent = `${sec.note} Source: ${sec.source}.`; d.append(src);
+      const ul = document.createElement('ul'); ul.className = 'limits-list'; for (const r of sec.rows) { const li = document.createElement('li'); const b = document.createElement('b'); b.textContent = r.what; li.append(b, document.createTextNode(`: ${r.answer}${r.why ? ` — ${r.why}` : ''}`)); ul.append(li); } d.append(ul); body.append(d);
+    }
+  } catch (error) { limitsLoaded = false; body.textContent = `The list is not in this build of the page (${error.message}).`; }
+});
 function showInfo(info) {
   refreshContainer(info);
   state.info = info; renderSummary($('app-summary'), info); netRules.setApp(installedApps.installKey(info) ?? '');

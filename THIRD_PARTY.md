@@ -1,6 +1,6 @@
 # Third-party components served by the iOS Browser Lab site
 
-Build 59a41fc5ba63. Every file the site serves that contains third-party code or data is listed here with its component. Everything else
+Build 8cc75692a020. Every file the site serves that contains third-party code or data is listed here with its component. Everything else
 (the page, its engine and Workers, the CoreGraphics, QuartzCore, CFNetwork and os libraries) is the lab's own work.
 No GPL or LGPL code is served. No Apple binary, font or artwork is served.
 
@@ -44,6 +44,7 @@ them and their build are in [`third-party/apsl/`](third-party/apsl/).
 | swift-crypto (with BoringSSL, fiat-crypto and XKCP) | https://github.com/apple/swift-crypto | 5.2.0, commit b0b1963823fe828065ef49c09c8c9489f43cf7be (vendors BoringSSL 0226f30467f540a3f62ef48d453f93927da199b6) | Apache-2.0 (swift-crypto, BoringSSL, fiat-crypto); XKCP: CC0-style dedication; brg_endian.h: Brian Gladman's BSD-style terms | `system-image/System/Library/Frameworks/CryptoKit.framework/CryptoKit` |
 | Roboto (the page's interface font) | https://github.com/googlefonts/roboto-classic | as shipped by the owner's Android lab page (css/fonts/Roboto.ttf) | OFL-1.1 | `css/fonts/Roboto.ttf` |
 | cmark-gfm | https://github.com/github/cmark-gfm | 0.29.0.gfm.14, commit 7fe8904ee31fa24b772ae565c4908b1394850de6 | BSD-2-Clause (cmark and its extensions); MIT (houdini, buffer/chunk, utf8) | `system-image/System/Library/Frameworks/Foundation.framework/Foundation` |
+| TRE regular expressions as shipped in Apple's open-source libc (regex/TRE), with libc's regerror | https://github.com/apple-oss-distributions/Libc | Libc-1752.120.2 (4e34d0559e3a1b081afeb8604d9e204a1f31321d) | BSD-2-Clause AND BSD-3-Clause AND APSL-2.0 | `system-image/usr/lib/system/liblab_tre.dylib` |
 
 ## How each component was built
 
@@ -82,6 +83,7 @@ them and their build are in [`third-party/apsl/`](third-party/apsl/).
 - **swift-crypto (with BoringSSL, fiat-crypto and XKCP)**: swift-crypto 5.2.0 (patched: the patch files are in ios-binary/cryptokit/patches) with its vendored BoringSSL (no assembly) and XKCP FIPS 202 code, compiled as module Crypto with Apple's ABI name CryptoKit into CryptoKit.framework/CryptoKit (ios-binary/cryptokit build.sh). brg_endian.h carries Brian Gladman's notice and is listed as a license file; LICENSES.md lists every compiled part and its license, including the fiat-crypto Apache-2.0 notice. License files: [`third-party/licenses/swift-crypto/LICENSE.txt`](third-party/licenses/swift-crypto/LICENSE.txt), [`third-party/licenses/swift-crypto/NOTICE.txt`](third-party/licenses/swift-crypto/NOTICE.txt), [`third-party/licenses/swift-crypto/brg_endian.h`](third-party/licenses/swift-crypto/brg_endian.h), [`third-party/licenses/swift-crypto/LICENSES.md`](third-party/licenses/swift-crypto/LICENSES.md).
 - **Roboto (the page's interface font)**: The page's own UI font, a local file (no font service). License files: [`third-party/licenses/roboto/OFL.txt`](third-party/licenses/roboto/OFL.txt).
 - **cmark-gfm**: The cmark-gfm parser and its table, strikethrough and autolink extensions (src/ and extensions/ only; no tests, no programs), compiled with hidden symbols into the lab's Foundation slice (ios-binary/foundation build-foundation-slice.sh) as the block-level Markdown parser of AttributedString. License files: [`third-party/licenses/cmark-gfm/COPYING`](third-party/licenses/cmark-gfm/COPYING), [`third-party/licenses/cmark-gfm/LICENSES.md`](third-party/licenses/cmark-gfm/LICENSES.md).
+- **TRE regular expressions as shipped in Apple's open-source libc (regex/TRE), with libc's regerror**: Built unmodified as usr/lib/system/liblab_tre.dylib (ios-binary/macho/regex/ORIGIN.md): Ville Laurikari's TRE 0.8.0 with Apple's changes (its files are under TRE's BSD-style license) and Henry Spencer's regerror.c (3-clause BSD), from Apple's Libc (APSL 2.0 as a distribution); libc's three private collation functions are written in the lab (regex/lab-collate.c). License files: [`third-party/licenses/apple-libc-regex/LICENSE.TRE`](third-party/licenses/apple-libc-regex/LICENSE.TRE), [`third-party/licenses/apple-libc-regex/COPYRIGHT`](third-party/licenses/apple-libc-regex/COPYRIGHT), [`third-party/licenses/apple-libc-regex/APPLE_LICENSE`](third-party/licenses/apple-libc-regex/APPLE_LICENSE).
 
 ## Apple Public Source License 2.0
 

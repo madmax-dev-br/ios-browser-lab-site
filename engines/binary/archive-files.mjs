@@ -2,9 +2,9 @@
 // map answers each path when the loader or the app reads it. A stored (uncompressed) entry is a view of the archive (no copy), checked against its CRC-32 the
 // first time; a deflated one is expanded on its first read (and checked) and kept. A large bundle whose embedded frameworks the app never loads costs only
 // the archive's own bytes. Same interface as the Map of path -> bytes it replaces (has, get, set, keys, size).
-import { ZipArchive } from '../../lib/zip-archive.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { FileZipArchive } from '../../lib/zip-file.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { crc32 } from '../../lib/zip-entry.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { ZipArchive } from '../../lib/zip-archive.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { FileZipArchive } from '../../lib/zip-file.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { crc32 } from '../../lib/zip-entry.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
 
 export class ArchiveFiles {
   /** `bytes`: the archive; `prefix`: the app directory's path in it (Payload/<Name>.app/); `base`: the virtual path the app directory is mounted at. */

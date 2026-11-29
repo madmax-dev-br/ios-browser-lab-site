@@ -3,11 +3,11 @@
 // Layout: the window starts 1 MiB below 0x100000000 (so everything below 4 GiB, __PAGEZERO, faults as on a device), images and regions are placed upward from
 // 0x100000000 (the main executable lands at its preferred address), the per-thread TSD block (what TPIDRRO_EL0 points at) sits above each thread's stack.
 // No process.* (Node) here: the module runs in a browser Worker too.
-import { missingLibSystemSymbol } from '../libsystem/unavailable.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { APKError } from '../engine/apk-error.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { Arm64Cpu, HOST_BASE, BLOCKED } from '../engine/cpu.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { Arm64Memory } from '../engine/memory.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { NativeThreads } from '../engine/threads.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { missingLibSystemSymbol } from '../libsystem/unavailable.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { APKError } from '../engine/apk-error.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { Arm64Cpu, HOST_BASE, BLOCKED } from '../engine/cpu.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { Arm64Memory } from '../engine/memory.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { NativeThreads } from '../engine/threads.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
 
 export const WINDOW_BASE = 0x100000000 - 0x100000;
 export const IMAGE_BASE = 0x100000000;
@@ -36,7 +36,7 @@ export class MachProcess {
     // the guest's explicit clock reads (mach_absolute_time, clock_gettime, ...): with a virtual clock each read costs its readNs; otherwise the same clocks
     this.readClock = clock ? () => clock.read() : now; this.readWall = clock ? () => clock.wallRead() : wallMs; this.readWallNs = clock?.wallReadNs ? () => clock.wallReadNs() : () => BigInt(Math.floor(this.readWall() * 1e6)); this.cpu.clockMs = this.readClock;
     this.cpu.describe = address => this.describe(address);
-    this.memory.cpu = this.cpu; this.memory.activeCpu = () => this.activeCpu;
+    this.memory.cpu = this.cpu; this.memory.activeCpu = () => this.activeCpu; this.memory.onCrash = (error, cpu) => this.captureCrash(error, cpu);
     this.memory.recentCalls = () => { const out = []; for (let i = 1; i <= 8; i++) { const index = this.recentHost[(this.recentAt - i) & 7]; if (index !== null && index !== undefined) out.push(index === 'svc' ? 'svc' : this.hostNames[index]); } return out.reverse(); };
     this.memory.explainAddress = address => this.explainAddress(address);
     this.memory.faultOverride = address => this.missingClassFault(address);
@@ -48,7 +48,7 @@ export class MachProcess {
     this.tolerant = false; this.missingHits = []; this.tolerantStubs = new Map(); this.tolerantDropped = 0; this.tolerantClasses = new Map();   // tolerantClasses: missing classes bound nil at load (tolerant mode)
     this.regions = []; this.nextMap = IMAGE_BASE + 0x10000000; this.reservedHigh = 0; this.lastReservationFresh = false;   // reservedHigh: the end of the highest range ever reserved (ranges are never handed out again)   // regions from 256 MiB above the executable's preferred address
     this.hostLibrary = { __wallMs: wallMs };
-    this.pid = 501; this.activeCpu = this.cpu; this.heapHistoryOn = typeof process !== 'undefined' && globalThis.process?.env?.LAB_HEAP_HISTORY === '1';
+    this.pid = 501; this.activeCpu = this.cpu; this.faultReportOn = globalThis.process?.env?.LAB_FAULT_REPORT === '1'; this.heapHistoryOn = this.faultReportOn || globalThis.process?.env?.LAB_HEAP_HISTORY === '1';
     this.tolerated = [];   // tolerant stubs that ran: listed in the report (libsystem/tolerant.js)
     this.refused = [];   // calls refused by name at the call (libsystem/tolerant.js): listed in the report
     // the main thread: 8 MiB stack, its TSD block above
@@ -91,7 +91,7 @@ export class MachProcess {
   // printed with a bad free; without it a bad free still names every guest thread's backtrace
   heapEvent(op, ptr, size) {
     if (!this.heapHistoryOn) return; const cpu = this.activeCpu, t = this.threads?.current, h = (this.heapHistory ??= new Map());
-    const e = { op, size, thread: t ? (t.main ? 'main' : `thread ${t.tid}`) : 'main', steps: cpu.steps, caller: this.describe(Number(cpu.x[30]) - 4), frames: this.frames(cpu, 2) };
+    const e = { op, size, thread: t ? (t.main ? 'main' : `thread ${t.tid}`) : 'main', steps: cpu.steps, caller: Number(cpu.x[30]) ? this.describe(Number(cpu.x[30]) - 4) : 'the lab', frames: this.frames(cpu, 2) };
     const list = h.get(ptr) ?? h.set(ptr, []).get(ptr); list.push(e); if (list.length > 8) list.shift();
   }
   /** pc, lr and up to `limit` frames of the frame-pointer chain of a guest CPU, named. */
@@ -105,6 +105,58 @@ export class MachProcess {
     for (const t of this.threads?.threads.values() ?? []) { if (t.state === 'done') continue; const cpu = t.cpu, name = t.main ? 'main thread' : `thread ${t.tid}`, cur = t === this.threads.current ? ' (the caller)' : '';
       lines.push(`  ${name}${cur} [${t.state}]: pc ${this.describe(cpu.pc)}; lr ${this.describe(Number(cpu.x[30]) - 4)}${this.frames(cpu).map(f => `\n      ${f}`).join('')}`); }
     return lines.join('\n');
+  }
+  // ---- the full fault report (a debug setting, off by default: launch option `faultReport: true`, LAB_FAULT_REPORT=1 in Node, `run.mjs --fault-report`).
+  // It turns the heap history on too. At a crash (CRASH_KINDS) the stopping thread's registers are taken as they were at the stop (captureCrash, from
+  // cpu.run), and the report holds them, the memory around every register that points into the process (with the heap block it is in and that block's
+  // malloc/free history), every guest thread's backtrace and the instruction count. It is in the error's details and the diagnostics' stop
+  // (stop.faultReport: { text, ... }), so one copy of the diagnostics carries it. It holds guest memory (words near the registers): the app's own data.
+  captureCrash(error, cpu) {
+    if (!this.faultReportOn || !(error instanceof APKError) || this.crashSnapshot?.error === error) return;
+    const t = this.threads?.current;
+    this.crashSnapshot = { error, cpu, context: cpu.saveContext(), steps: cpu.steps, thread: t ? (t.main ? 'main thread' : `thread ${t.tid}`) : 'main thread' };
+  }
+  faultReport(error) {
+    const snap = this.crashSnapshot?.error === error ? this.crashSnapshot : null, cpu = snap?.cpu ?? this.activeCpu, ctx = snap?.context ?? cpu.saveContext(), mem = this.memory;
+    const hex = v => '0x' + BigInt.asUintN(64, BigInt(v)).toString(16), num = v => Number(BigInt.asUintN(64, BigInt(v)));
+    const names = [...Array(29).keys()].map(i => `x${i}`).concat(['fp', 'lr', 'sp']);
+    const registers = {}; names.forEach((r, i) => { registers[r] = hex(ctx.x[i]); });
+    // the stopping instruction: pc has moved past an instruction that faulted or trapped; it is the target itself for a branch to an unmapped address, and the
+    // lab function's entry for a stop in a lab function
+    const at = ctx.pc >= HOST_BASE || error?.details?.address === ctx.pc ? ctx.pc : ctx.pc - 4;
+    registers.pc = hex(ctx.pc); registers.nzcv = '0b' + ctx.nzcv.toString(2).padStart(4, '0'); registers.fpcr = hex(ctx.fpcr); registers.fpsr = hex(ctx.fpsr); registers.tpidr = hex(ctx.tpidr);
+    const vectors = {}; for (let i = 0; i < 8; i++) vectors[`q${i}`] = '0x' + [...ctx.v.slice(i * 16, i * 16 + 16)].reverse().map(b => b.toString(16).padStart(2, '0')).join('');
+    // a pointer's heap block: the block that starts at it or holds it (by the heap history when it is on, else by the block header just below it)
+    const history = this.heapHistory, blockOf = v => {
+      if (v % 16 === 0 && mem.contains(v - 16, 16)) { const mark = mem.readU32(v - 8); if (mark === HEAP_USED || mark === HEAP_FREE) return { start: v, size: mem.readU32(v - 16) + mem.readU32(v - 12) * 4294967296, state: mark === HEAP_USED ? 'in use' : 'freed' }; }
+      if (!history) return null; let best = null;
+      for (const [start, events] of history) { const last = events.at(-1); if (v > start && v < start + (last.size ?? 0) && (!best || start > best.start)) best = { start, size: last.size, state: last.op === 'free' ? 'freed' : 'in use' }; }
+      return best;
+    };
+    const eventText = e => `${e.op}${e.size ? ` ${e.size}` : ''} by ${e.thread} at instruction ${e.steps} from ${e.caller}${e.frames?.length ? ` < ${e.frames.join(' < ')}` : ''}`;
+    const pointers = [], seen = new Map();
+    names.forEach((r, i) => {
+      const v = num(ctx.x[i]) % 2 ** 56; if (v < 0x1000 || !mem.contains(v, 8)) return; if (seen.has(v)) { seen.get(v).register += ` = ${r}`; return; }   // the top byte is not part of an address (TBI)
+      const words = []; for (let k = -2; k < 6; k++) { const a = v + 8 * k; words.push(mem.contains(a, 8) ? hex(mem.read64(a)) : '?'); }
+      const block = blockOf(v), entry = { register: r, value: hex(v), where: this.describe(v), words };
+      if (block) { entry.heapBlock = { start: hex(block.start), size: block.size, state: block.state, offset: v - block.start }; const h = history?.get(block.start); if (h) entry.heapBlock.history = h.map(eventText); }
+      pointers.push(entry); seen.set(v, entry);
+    });
+    const threads = [];
+    for (const t of this.threads?.threads.values() ?? []) { if (t.state === 'done') continue; const c = t.cpu === cpu ? null : t.cpu, pc = c ? c.pc : ctx.pc, lr = num(c ? c.x[30] : ctx.x[30]);
+      threads.push({ thread: t.main ? 'main thread' : `thread ${t.tid}`, state: t.state, stopped: t.cpu === cpu, pc: this.describe(c ? pc : at), lr: this.describe(lr - 4), frames: this.frames({ x: c ? c.x : ctx.x }) }); }
+    const report = { thread: snap?.thread ?? null, stoppedAt: this.describe(at), captured: snap ? 'at the stop' : 'after the stop (the registers may have been restored by a caller)', instructions: snap?.steps ?? cpu.steps, registers, vectors, pointers, threads, heapHistory: this.heapHistoryOn };
+    if (error?.details?.kind === 'macho-heap' && history) { const ptr = num(ctx.x[0]), h = history.get(ptr); if (h) report.freedAddressHistory = h.map(eventText); }
+    const lines = [`fault report (${report.thread ?? 'the current thread'} stopped at ${report.stoppedAt}, registers ${report.captured}, instruction ${report.instructions}):`,
+      'registers: ' + Object.entries(registers).map(([k, v]) => `${k} ${v}`).join(' '),
+      'vectors: ' + Object.entries(vectors).map(([k, v]) => `${k} ${v}`).join(' '),
+      'memory at the registers that point into the process ([-16..+48], 8-byte words):'];
+    for (const p of pointers) { lines.push(`  ${p.register} ${p.value} (${p.where}): ${p.words.join(' ')}`); if (p.heapBlock) lines.push(`    heap block ${p.heapBlock.start} of ${p.heapBlock.size} bytes, ${p.heapBlock.state}, at +${p.heapBlock.offset}${p.heapBlock.history ? `; history: ${p.heapBlock.history.join(' | ')}` : ''}`); }
+    if (report.freedAddressHistory) lines.push(`history of the freed address: ${report.freedAddressHistory.join(' | ')}`);
+    lines.push('threads:'); for (const t of threads) lines.push(`  ${t.thread}${t.stopped ? ' (stopped here)' : ''} [${t.state}]: pc ${t.pc}; lr ${t.lr}${t.frames.map(f => `\n      ${f}`).join('')}`);
+    if (!this.heapHistoryOn) lines.push('heap history: off');
+    report.text = lines.join('\n');
+    return report;
   }
   malloc(size, align = 16) {
     size = Math.max(16, Math.ceil(Number(size) / 16) * 16); const heap = this.heap ??= { classes: [], large: new Map(), arena: 0, arenaEnd: 0, live: 0, peak: 0 }, mem = this.memory;
@@ -191,8 +243,9 @@ export class MachProcess {
     if (result === 0 || result === 0n) { const z = this.zeroReturns; z[this.zeroAt++ & 31] = { index, caller: Number(x[30]) - 4, seq: this.hostSeq, thread: this.threads?.current?.tid ?? 0 }; }   // a lab function answered 0 / NULL: kept for a NULL fault's report (macho/provenance.js)
     if (result === BLOCKED) { x[0] = a0; x[1] = a1; x[2] = a2; x[3] = a3; x[4] = a4; x[5] = a5; x[6] = a6; x[7] = a7; return BLOCKED; }
     if (result === undefined) return;
-    if (typeof result === 'object' && result !== null && 'double' in result) { cpu.setD(0, result.double); return; }
-    if (typeof result === 'object' && result !== null && 'float' in result) { cpu.setS(0, result.float); return; }
+    // a NaN a lab function answers is the default NaN, as Apple's libm answers an invalid operation (JavaScript's NaN bits vary); { nanBits } keeps a payload
+    if (typeof result === 'object' && result !== null && 'double' in result) { if (Number.isNaN(result.double)) cpu.vWriteBig(0, result.nanBits ?? 0x7ff8000000000000n, 8); else cpu.setD(0, result.double); return; }
+    if (typeof result === 'object' && result !== null && 'float' in result) { if (Number.isNaN(result.float)) cpu.vWriteBig(0, result.nanBits ?? 0x7fc00000n, 4); else cpu.setS(0, result.float); return; }
     if (typeof result === 'object' && result !== null && 'pair' in result) { cpu.x[0] = BigInt.asUintN(64, BigInt(result.pair[0])); cpu.x[1] = BigInt.asUintN(64, BigInt(result.pair[1])); return; }
     cpu.x[0] = BigInt.asUintN(64, BigInt(result));
   }

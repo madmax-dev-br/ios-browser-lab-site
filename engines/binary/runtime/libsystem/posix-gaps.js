@@ -2,11 +2,12 @@
 // (FreeBSD-derived) behavior: the exported ctype internals, the remaining OSAtomic operations and the atomic LIFO queue, pthread odds and ends, time
 // conversions, err.h, the wide string functions, stdlib extras, signal tables and pending set, stdio positions and lines, fmtcheck, scandir. Checked against
 // macOS by tests/src/posix-gaps.c. Also Mach semaphores, the floating-point environment, search.h, getopt and the BSD signal-mask calls.
-import { APKError } from '../engine/apk-error.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { BLOCKED } from '../engine/cpu.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { n, s32, u32, E, setErrno, ERRNO_TEXT, ProcessExit } from './libc.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { slots, varargs } from './format.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { tolerate } from './tolerant.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { APKError } from '../engine/apk-error.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { BLOCKED } from '../engine/cpu.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { n, s32, u32, E, setErrno, ERRNO_TEXT, ProcessExit } from './libc.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { slots, varargs } from './format.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { tolerate } from './tolerant.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { C as CTYPE_C, UTF8 as CTYPE_UTF8 } from './ctype-tables.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
 
 const enc = new TextEncoder();
 const SIGNAME = ['Signal 0', 'hup', 'int', 'quit', 'ill', 'trap', 'abrt', 'emt', 'fpe', 'kill', 'bus', 'segv', 'sys', 'pipe', 'alrm', 'term', 'urg', 'stop', 'tstp', 'cont', 'chld', 'ttin', 'ttou', 'io', 'xcpu', 'xfsz', 'vtalrm', 'prof', 'winch', 'info', 'usr1', 'usr2'];
@@ -16,31 +17,51 @@ const B64 = './0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
 export function addPosixGaps(lib, data, ctx) {
   const call = (p, fn, ...x) => fn(p, { x: x.map(v => BigInt.asUintN(64, BigInt(v))) });
 
-  // ---- ctype: the exported forms of the header's inline functions. ___runetype looks only in the locale's table of ranges above the first 256 characters,
-  // which the C locale does not have (0, as macOS); ___tolower / ___toupper map as __tolower / __toupper. A UTF-8 locale's tables above 0xff are not in
-  // the lab: such a character is stopped by name there.
-  const cLocaleOnly = (p, c, name) => { if (u32(c, 0) > 0xff && u32(c, 0) !== 0xffffffff && ctx.isUtf8?.(p)) throw new APKError(`${name}(0x${u32(c, 0).toString(16)}): the character classes of a UTF-8 locale above U+00FF are not implemented in the lab (only the C locale's)`, { kind: 'libsystem-unimplemented', symbol: '_' + name }); };
-  lib.___runetype = lib.___runetype_l = (p, c) => { cLocaleOnly(p, c, '___runetype'); return 0; };
-  lib.___tolower = lib.___tolower_l = (p, c) => { cLocaleOnly(p, c, '___tolower'); return lib.__tolower(p, c); };
-  lib.___toupper = lib.___toupper_l = (p, c) => { cLocaleOnly(p, c, '___toupper'); return lib.__toupper(p, c); };
+  // ---- ctype: the exported forms of the header's inline functions, for the C and the UTF-8 LC_CTYPE, from the classes and case mappings measured on macOS
+  // for every code point (libsystem/ctype-tables.js, tools/gen-ctype.py). The _l forms take the locale argument (NULL is the C locale); the others the
+  // thread's current locale. ___runetype answers only above the first 256 characters (0 below, as macOS), sign-extended as macOS's unsigned long.
+  const tableOf = (p, loc) => (ctx.isUtf8?.(p, loc) ? CTYPE_UTF8 : CTYPE_C);
+  const NONE = [0, 0, 0];
+  const kind = (t, ch) => { if (!(ch >= 0 && ch <= 0x10ffff)) return NONE; const s = t.STARTS; let lo = 0, hi = s.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (s[m] <= ch) lo = m; else hi = m - 1; } return t.KINDS[t.INDEX[lo]]; };
+  const typeOf = (p, ch, loc) => kind(tableOf(p, loc), ch)[0] >>> 0;
+  const lowerOf = (p, ch, loc) => ch + kind(tableOf(p, loc), ch)[1], upperOf = (p, ch, loc) => ch + kind(tableOf(p, loc), ch)[2];
+  const asInt = v => BigInt.asUintN(64, BigInt(v | 0));   // an int result (sign-extended, as the caller reads w0)
+  const cur = undefined;
+  lib.__maskrune = (p, c) => asInt(typeOf(p, s32(c, 0), cur) & u32(c, 1)); lib.__maskrune_l = (p, c) => asInt(typeOf(p, s32(c, 0), c.x[2]) & u32(c, 1));
+  lib.__istype = (p, c) => (typeOf(p, s32(c, 0), cur) & u32(c, 1) ? 1 : 0); lib.___istype_l = lib.__istype_l = (p, c) => (typeOf(p, s32(c, 0), c.x[2]) & u32(c, 1) ? 1 : 0);
+  lib.___isctype = lib.__isctype = lib.__istype;
+  const runetype = (p, ch, loc) => (ch < 256 ? 0n : asInt(typeOf(p, ch, loc)));
+  lib.___runetype = (p, c) => runetype(p, s32(c, 0), cur); lib.___runetype_l = (p, c) => runetype(p, s32(c, 0), c.x[1]);
+  lib.___tolower = lib.__tolower = lib.tolower = lib.towlower = (p, c) => asInt(lowerOf(p, s32(c, 0), cur));
+  lib.___toupper = lib.__toupper = lib.toupper = lib.towupper = (p, c) => asInt(upperOf(p, s32(c, 0), cur));
+  lib.___tolower_l = lib.__tolower_l = lib.tolower_l = lib.towlower_l = (p, c) => asInt(lowerOf(p, s32(c, 0), c.x[1]));
+  lib.___toupper_l = lib.__toupper_l = lib.toupper_l = lib.towupper_l = (p, c) => asInt(upperOf(p, s32(c, 0), c.x[1]));
   lib.___wcwidth = (p, c) => lib.wcwidth(p, c); lib.___wcwidth_l = (p, c) => lib.wcwidth_l(p, c);
-  const istype = mask => (p, c) => lib.__istype(p, { x: [c.x[0], BigInt(mask)] });
   for (const [name, mask] of [['ishexnumber', 0x10000], ['isideogram', 0x80000], ['isnumber', 0x400], ['isphonogram', 0x200000], ['isrune', 0xfffffff0], ['isspecial', 0x100000],
+    ['isalpha', 0x100], ['isdigit', 0x400], ['isalnum', 0x500], ['isspace', 0x4000], ['isupper', 0x8000], ['islower', 0x1000], ['ispunct', 0x2000], ['isprint', 0x40000],
+    ['isgraph', 0x800], ['iscntrl', 0x200], ['isxdigit', 0x10000], ['isblank', 0x20000],
     ['iswhexnumber', 0x10000], ['iswideogram', 0x80000], ['iswnumber', 0x400], ['iswphonogram', 0x200000], ['iswrune', 0xfffffff0], ['iswspecial', 0x100000],
     ['iswalpha', 0x100], ['iswdigit', 0x400], ['iswalnum', 0x500], ['iswspace', 0x4000], ['iswupper', 0x8000], ['iswlower', 0x1000], ['iswpunct', 0x2000], ['iswprint', 0x40000],
-    ['iswgraph', 0x800], ['iswcntrl', 0x200], ['iswxdigit', 0x10000], ['iswblank', 0x20000]]) { lib[name] = istype(mask); lib[name + '_l'] = istype(mask); }
-  lib.digittoint = lib.digittoint_l = (p, c) => lib.__maskrune(p, { x: [c.x[0], 0x0fn] });
+    ['iswgraph', 0x800], ['iswcntrl', 0x200], ['iswxdigit', 0x10000], ['iswblank', 0x20000]]) {
+    lib[name] = (p, c) => (typeOf(p, s32(c, 0), cur) & mask ? 1 : 0); lib[name + '_l'] = (p, c) => (typeOf(p, s32(c, 0), c.x[1]) & mask ? 1 : 0);
+  }
+  lib.digittoint = (p, c) => typeOf(p, s32(c, 0), cur) & 0x0f; lib.digittoint_l = (p, c) => typeOf(p, s32(c, 0), c.x[1]) & 0x0f;
   lib.toascii = (p, c) => s32(c, 0) & 0x7f;
   lib.iswascii = (p, c) => (u32(c, 0) < 0x80 ? 1 : 0);
-  lib.towlower = lib.towlower_l = (p, c) => lib.__tolower(p, c); lib.towupper = lib.towupper_l = (p, c) => lib.__toupper(p, c);
-  lib.___isctype = lib.___istype_l = (p, c) => lib.__istype(p, c);
   // wctype / wctrans: the class's mask (iswctype is the header's __istype with it) and a mapping number (1 tolower, 2 toupper; 0 for an unknown name)
   const CLASSES = { alnum: 0x500, alpha: 0x100, blank: 0x20000, cntrl: 0x200, digit: 0x400, graph: 0x800, lower: 0x1000, print: 0x40000, punct: 0x2000, space: 0x4000, upper: 0x8000, xdigit: 0x10000, ideogram: 0x80000, special: 0x100000, phonogram: 0x200000, number: 0x400, rune: 0xffffff00 };
   lib.wctype = lib.wctype_l = (p, c) => CLASSES[p.readString(n(c, 0))] ?? 0;
-  lib.iswctype = lib.iswctype_l = (p, c) => lib.__istype(p, c);
-  lib.nextwctype = lib.nextwctype_l = (p, c) => { const w = s32(c, 0), mask = Number(c.x[1] & 0xffffffffn); for (let ch = Math.max(w + 1, 0); ch < 256; ch++) if (lib.__maskrune(p, { x: [BigInt(ch), BigInt(mask)] })) return ch; return 0xffffffffn; };
+  lib.iswctype = (p, c) => (typeOf(p, s32(c, 0), cur) & u32(c, 1) ? 1 : 0); lib.iswctype_l = (p, c) => (typeOf(p, s32(c, 0), c.x[2]) & u32(c, 1) ? 1 : 0);
+  // nextwctype: the next character after wc in the class (-1 when there is none): the first run past wc whose classes meet the mask
+  const nextwctype = (p, wc, mask, loc) => {
+    const t = tableOf(p, loc), s = t.STARTS; let ch = Math.max(wc + 1, 0);
+    while (ch <= 0x10ffff) { if (kind(t, ch)[0] & mask) return ch; let lo = 0, hi = s.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (s[m] <= ch) lo = m; else hi = m - 1; } if (lo + 1 >= s.length) break; ch = s[lo + 1]; }
+    return 0xffffffffn;
+  };
+  lib.nextwctype = (p, c) => nextwctype(p, s32(c, 0), u32(c, 1), cur); lib.nextwctype_l = (p, c) => nextwctype(p, s32(c, 0), u32(c, 1), c.x[2]);
   lib.wctrans = lib.wctrans_l = (p, c) => ({ tolower: 1, toupper: 2 })[p.readString(n(c, 0))] ?? setErrno(p, E.INVAL) + 1;
-  lib.towctrans = lib.towctrans_l = (p, c) => { const d = n(c, 1); if (d === 1) return lib.__tolower(p, c); if (d === 2) return lib.__toupper(p, c); setErrno(p, E.INVAL); return c.x[0] & 0xffffffffn; };
+  const towctrans = (p, c, loc) => { const d = n(c, 1), ch = s32(c, 0); if (d === 1) return asInt(lowerOf(p, ch, loc)); if (d === 2) return asInt(upperOf(p, ch, loc)); setErrno(p, E.INVAL); return c.x[0] & 0xffffffffn; };
+  lib.towctrans = (p, c) => towctrans(p, c, cur); lib.towctrans_l = (p, c) => towctrans(p, c, c.x[2]);
 
   // ---- libkern OSAtomic: the rest of the 32-bit operations (a lab function is never interrupted by the green threads, so each is atomic as on a device)
   const rd = (p, a) => p.memory.readU32(a) | 0, wr = (p, a, v) => p.memory.writeU32(a, v >>> 0), ret = v => BigInt.asUintN(64, BigInt(v | 0));

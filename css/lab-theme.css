@@ -1282,6 +1282,7 @@ body.cb-resizing{cursor:col-resize;user-select:none}
 /* Photo and Record in the device bar (src/device-media.js) */
 .dm-button{display:inline-flex;align-items:center;gap:6px}
 .imports-missing{margin-top:8px}.imports-missing summary{cursor:pointer}.imports-lines{white-space:pre-wrap;overflow-wrap:anywhere;max-height:20rem;overflow:auto;font-size:.8rem;margin:6px 0 0}
+.limits-list{margin:6px 0 10px;padding-left:18px;font-size:.82rem;max-height:18rem;overflow:auto}.limits-list li{margin:3px 0}.lab-limits details{margin:6px 0}
 .dm-link{display:inline-flex;align-items:center;gap:6px;margin:0}
 .dm-input{width:11rem;max-width:30vw;font:inherit;font-size:.85rem;padding:3px 8px;border:1px solid var(--line, currentColor);border-radius:6px;background:transparent;color:inherit}
 .dm-input:disabled{opacity:.5}

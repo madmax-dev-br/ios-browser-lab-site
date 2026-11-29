@@ -2,11 +2,11 @@
 // MB_CUR_MAX 1, byte b <-> wchar_t b for all 256 values (as FreeBSD's none.c). A locale_t is a handle the lab hands out; newlocale of any other name fails
 // with ENOENT, as a device without that locale would. The *_l functions run their C-locale counterparts. Also __ulock_wait/__ulock_wake (the kernel's
 // address wait that libc++'s atomic wait and os_unfair_lock use) and __chkstk_darwin.
-import { APKError } from '../engine/apk-error.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { BLOCKED } from '../engine/cpu.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { n, s32, u32, setErrno, E } from './libc.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { STARTS, WIDTHS, UTF8_LOCALES } from './wcwidth-utf8.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { refuse } from './tolerant.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { APKError } from '../engine/apk-error.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { BLOCKED } from '../engine/cpu.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { n, s32, u32, setErrno, E } from './libc.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { STARTS, WIDTHS, UTF8_LOCALES } from './wcwidth-utf8.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { refuse } from './tolerant.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
 
 export function addLocale(lib, data, ctx) {
   lib.wmemchr = (p, c) => { const s = n(c, 0), w = u32(c, 1), len = n(c, 2); for (let i = 0; i < len; i++) if (p.memory.readU32(s + 4 * i) === w) return s + 4 * i; return 0; };
@@ -64,7 +64,8 @@ export function addLocale(lib, data, ctx) {
     for (const [bit, k] of MASK_CAT) if (mask & bit) { const v = valid(k, want === '' ? fromEnv(p, k) : want); if (v === null) { refuse(p, 'locale', `newlocale(0x${mask.toString(16)}, "${want}")`); setErrno(p, E.NOENT); return 0; } names[k] = v; }
     const h = p.malloc(64); p.memory.fill(h, 0, 64); handles.set(h, names); return h;
   };
-  lib.duplocale = (p, c) => { const names = namesOf(p, c.x[0]).slice(), h = p.malloc(64); p.memory.fill(h, 0, 64); handles.set(h, names); return h; };
+  lib.duplocale = (p, c) => { const names = namesOf(p, c.x[0] === 0n ? undefined : c.x[0]).slice(),   // NULL: the calling thread's current locale (measured on macOS; NULL means C for the _l functions)
+    h = p.malloc(64); p.memory.fill(h, 0, 64); handles.set(h, names); return h; };
   lib.freelocale = (p, c) => { handles.delete(n(c, 0)); return 0; };
   lib.uselocale = (p, c) => { const t = T(p), prev = t.locale ? BigInt(t.locale) : LC_GLOBAL, want = c.x[0]; if (want === LC_GLOBAL) t.locale = 0; else if (want !== 0n) { namesOf(p, want); t.locale = Number(want); } return prev; };
   lib.querylocale = (p, c) => { const mask = s32(c, 0), names = namesOf(p, c.x[1]); const k = MASK_CAT.find(([bit]) => mask & bit)?.[1] ?? 2; return str(p, names[k]); };

@@ -6,12 +6,16 @@
 // entry (a libc or JNI function the lab provides, src/arm64/libc.js, src/arm64/jni.js; code reaches it through the 16-byte stub src/arm64/process.js gives each one): branching there calls the JavaScript body with the AAPCS64 argument
 // registers and returns to X30. An encoding this interpreter does not implement stops the run with an Arm64Unsupported error naming the encoding: nothing is
 // emulated by approximation.
-import { APKError } from './apk-error.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { executeNeon } from './neon.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { fma, fmaf } from './fma.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { executePrecise } from './fp-precise-exec.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { ALL_FLAGS } from './fp-precise.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { DecodeCache, decodeTuning } from './decode-cache.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { APKError } from './apk-error.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { executeNeon } from './neon.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { fma, fmaf } from './fma.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { halfToNumber, numberToHalf, convertNaN } from './half.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+const nudgeView = new DataView(new ArrayBuffer(8));
+/** the double next to v towards the sign of `toward` (one ulp: it cannot cross a single-precision boundary, only break a tie the way the exact value would) */
+const nudge = (v, toward) => { nudgeView.setFloat64(0, v); const b = nudgeView.getBigUint64(0); nudgeView.setBigUint64(0, (toward > 0) === (v > 0) ? b + 1n : b - 1n); return nudgeView.getFloat64(0); };
+import { executePrecise } from './fp-precise-exec.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { ALL_FLAGS } from './fp-precise.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { DecodeCache, decodeTuning } from './decode-cache.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
 
 export const M64 = (1n << 64n) - 1n, M32 = 0xffffffffn;
 // Top Byte Ignore (macho adaptation): Darwin arm64 user space runs with TCR_EL1.TBI0 set and, on the PAC hardware every iOS 17/18 device has, TBID0 (TBI for data
@@ -140,7 +144,12 @@ export class Arm64Cpu {
   /** Runs until `stopAt` ('done'), or `budget` instructions ('yield'), or a host function that must wait for another thread ('blocked': pc stays on that call to retry it). */
   // With the translation tier, a branch target (and a return from a lab function) is where translated code is entered: tier.enter runs it while it can and returns how
   // many instructions it executed, never more than the budget allows and never past the instruction where the next heartbeat falls (src/arm64/translate.js).
+  // macho adaptation: an exception leaving run() (a fault, a trap, a lab function's stop) hands the thread's registers, as they were at the stop and after
+  // the translated code wrote them back, to the fault report (memory.onCrash, macho/process.js captureCrash) before any caller's finally changes them
   run(stopAt, budget = Infinity) {
+    try { return this.runInner(stopAt, budget); } catch (error) { this.mem.onCrash?.(error, this); throw error; }
+  }
+  runInner(stopAt, budget = Infinity) {
     const mem = this.mem, cache = mem.decodeCache ??= new DecodeCache(mem), tier = this.tier, blocks = decodeTuning.blocks; let left = budget;
     while (this.pc !== stopAt) {
       if (this.pc >= HOST_BASE) {
@@ -511,6 +520,8 @@ export class Arm64Cpu {
   armFpPrecise(by, at) {
     if (this.mem.fpPrecise === true) return;
     this.mem.fpPrecise = true; this.mem.fpPreciseArmed = { by, at: at === undefined ? null : at };
+    const log = globalThis.process?.env?.LAB_FP_ARM_LOG;   // investigations: where the precise mode was armed, one line per process, appended to that file
+    if (log) import('node:fs').then(fs => fs.appendFileSync(log, `${globalThis.process.argv.slice(2).join(' ')}\t${by}\tat ${at === undefined ? '-' : this.where?.(at) ?? at}\tcaller ${this.where?.(Number(this.x[30]) - 4) ?? '?'}\n`)).catch(() => {});
     this.tier?.setFpPrecise?.();
   }
   /** A read of the exception flags in `mask`: stopped by name when some were raised where the lab did not count them. */
@@ -526,9 +537,12 @@ export class Arm64Cpu {
     if ((top & 0b01011111) === 0b00011110 && !bit(word, 21)) return this.fpFixedConvert(word, at);
     return this.simdVector(word, at);
   }
-  fpType(word, at) { const type = field(word, 22, 2); if (type === 0) return 's'; if (type === 1) return 'd'; return this.unsupported(word, at, 'a half-precision floating-point encoding'); }
-  fget(t, n) { return t === 'd' ? this.getD(n) : this.getS(n); }
-  fset(t, n, value) { if (t === 'd') this.setD(n, value); else this.setS(n, Math.fround(value)); }
+  // macho adaptation: half precision (type 3, FEAT_FP16) as well: a half operand is read as its exact value; a result computed in double is rounded to half once
+  // (exact for +, -, *, and rounding twice cannot change a half result for /, sqrt and the conversions from single or double; FMADD passes its residual)
+  fpType(word, at) { const type = field(word, 22, 2); if (type === 0) return 's'; if (type === 1) return 'd'; if (type === 3) return 'h'; return this.unsupported(word, at, 'a floating-point encoding with type 2'); }
+  fget(t, n) { return t === 'd' ? this.getD(n) : t === 'h' ? halfToNumber(this.vview.getUint16(n * 16, true)) : this.getS(n); }
+  fset(t, n, value, sticky = 0) { if (t === 'd') this.setD(n, value); else if (t === 'h') this.setH(n, numberToHalf(value, sticky)); else this.setS(n, Math.fround(sticky && Number.isFinite(value) && value !== 0 ? nudge(value, sticky) : value)); }
+  setH(n, bits) { const o = n * 16; this.vbuf.fill(0, o, o + 16); this.vview.setUint16(o, bits, true); }
   fpScalar(word, at) {
     const rd = word & 31, rn = field(word, 5, 5), rm = field(word, 16, 5), bits10 = field(word, 10, 2);
     if (field(word, 10, 6) === 0) return this.fpIntConvert(word, at);
@@ -542,7 +556,7 @@ export class Arm64Cpu {
       if (r === undefined) return this.unsupported(word, at, 'a floating-point 2-source opcode');
       this.fset(t, rd, r); return;
     }
-    if (bits10 === 0b11) { const bytes = t === 'd' ? 8 : 4; this.vWriteBig(rd, this.vReadBig(this.cond(field(word, 12, 4)) ? rn : rm, bytes), bytes); return; }   // FCSEL: a bit copy (macho adaptation: no NaN quieting, as Arm)
+    if (bits10 === 0b11) { const bytes = t === 'd' ? 8 : t === 'h' ? 2 : 4; this.vWriteBig(rd, this.vReadBig(this.cond(field(word, 12, 4)) ? rn : rm, bytes), bytes); return; }   // FCSEL: a bit copy (macho adaptation: no NaN quieting, as Arm)
     if (field(word, 10, 3) === 0b100) {   // FMOV (immediate)
       const imm8 = field(word, 13, 8), sign = imm8 >> 7, exp = ((imm8 >> 4) & 7), frac = imm8 & 15;
       const e = (exp & 4) ? exp - 7 : exp + 1, value = (1 + frac / 16) * Math.pow(2, e) * (sign ? -1 : 1);   // VFPExpandImm: imm8 0x70 is 1.0, 0x00 is 2.0, 0x60 is 0.5
@@ -554,9 +568,13 @@ export class Arm64Cpu {
     if (field(word, 10, 5) === 0b10000) {   // 1 source
       const opcode = field(word, 15, 6), a = this.fget(t, rn);
       switch (opcode) {
-        case 0: case 1: case 2: { const bytes = t === 'd' ? 8 : 4, sign = t === 'd' ? 1n << 63n : 1n << 31n, v = this.vReadBig(rn, bytes); this.vWriteBig(rd, opcode === 0 ? v : opcode === 1 ? v & ~sign : v ^ sign, bytes); return; }   // FMOV / FABS / FNEG: bit operations (macho adaptation: no NaN quieting, as Arm)
+        case 0: case 1: case 2: { const bytes = t === 'd' ? 8 : t === 'h' ? 2 : 4, sign = t === 'd' ? 1n << 63n : t === 'h' ? 1n << 15n : 1n << 31n, v = this.vReadBig(rn, bytes); this.vWriteBig(rd, opcode === 0 ? v : opcode === 1 ? v & ~sign : v ^ sign, bytes); return; }   // FMOV / FABS / FNEG: bit operations (macho adaptation: no NaN quieting, as Arm)
         case 3: if (this.quietNaN(t, rd, rn, a)) return; this.fset(t, rd, Math.sqrt(a)); return;
-        case 4: this.setS(rd, Math.fround(a)); return; case 5: this.setD(rd, a); return;   // FCVT to single / double
+        case 4: case 5: case 7: {   // FCVT to single / double / half (a NaN keeps its sign and top fraction bits, quieted)
+          const to = opcode === 4 ? 's' : opcode === 5 ? 'd' : 'h'; if (to === t) return this.unsupported(word, at, 'an FCVT to its own precision');
+          if (Number.isNaN(a)) { const W = { s: 32, d: 64, h: 16 }, v = convertNaN(this.vReadBig(rn, W[t] / 8), W[t], W[to]); this.vWriteBig(rd, v, W[to] / 8); return; }
+          this.fset(to, rd, a); return;
+        }
         case 8: case 9: case 10: case 11: case 12: case 14: case 15: if (this.quietNaN(t, rd, rn, a)) return; break;
         default: break;
       }
@@ -569,25 +587,29 @@ export class Arm64Cpu {
     return this.unsupported(word, at, 'a floating-point data-processing encoding');
   }
   /** An arithmetic operation on a NaN returns that NaN quieted (Arm FPProcessNaN, default-NaN mode off): true when it did (macho adaptation; the JS rounding functions return the input bits unchanged). */
-  quietNaN(t, rd, rn, a) { if (!Number.isNaN(a)) return false; const bytes = t === 'd' ? 8 : 4; this.vWriteBig(rd, this.vReadBig(rn, bytes) | (t === 'd' ? 1n << 51n : 1n << 22n), bytes); return true; }
+  quietNaN(t, rd, rn, a) { if (!Number.isNaN(a)) return false; const bytes = t === 'd' ? 8 : t === 'h' ? 2 : 4; this.vWriteBig(rd, this.vReadBig(rn, bytes) | (t === 'd' ? 1n << 51n : t === 'h' ? 1n << 9n : 1n << 22n), bytes); return true; }
   fcompare(a, b) { if (isNaN(a) || isNaN(b)) this.setNzcv(0b0011); else if (a === b) this.setNzcv(0b0110); else if (a < b) this.setNzcv(0b1000); else this.setNzcv(0b0010); }
   fpThreeSource(word, at) {
     const t = this.fpType(word, at), rd = word & 31, rn = field(word, 5, 5), rm = field(word, 16, 5), ra = field(word, 10, 5), o1 = bit(word, 21), o0 = bit(word, 15);
     const a = this.fget(t, ra), n = this.fget(t, rn), m = this.fget(t, rm), f = t === 's' ? fmaf : fma;   // fused: one rounding (engine/fma.js)
+    if (t === 'h') {   // half: the product of two halves is exact in double; the sum's rounding residual (two-sum) decides a half tie
+      const [x, z, sg] = !o1 && !o0 ? [n, a, 1] : !o1 && o0 ? [-n, a, 1] : o1 && !o0 ? [n, a, -1] : [n, -a, 1], pr = x * m, sum = pr + z, bb = sum - pr, err = (pr - (sum - bb)) + (z - bb);
+      this.fset('h', rd, sg * sum, Number.isFinite(err) ? sg * Math.sign(err) : 0); return;
+    }
     this.fset(t, rd, !o1 && !o0 ? f(n, m, a) : !o1 && o0 ? f(-n, m, a) : o1 && !o0 ? -f(n, m, a) : f(n, m, -a));   // FMADD, FMSUB, FNMADD, FNMSUB
   }
   fpIntConvert(word, at) {
     const sf = bit(word, 31), type = field(word, 22, 2), rmode = field(word, 19, 2), opcode = field(word, 16, 3), rd = word & 31, rn = field(word, 5, 5), width = sf ? 64 : 32;
     if (opcode === 6 || opcode === 7) {   // FMOV between general and FP registers
       if (type === 2 && rmode === 1) { if (opcode === 7) { const o = rd * 16 + 8; this.vview.setBigUint64(o, this.r(rn), true); } else this.w(rd, this.vview.getBigUint64(rn * 16 + 8, true)); return; }   // FMOV Vd.D[1]
-      const bytes = type === 1 ? 8 : type === 0 ? 4 : this.unsupported(word, at, 'an FMOV with a half-precision register');
+      const bytes = type === 1 ? 8 : type === 0 ? 4 : type === 3 ? 2 : this.unsupported(word, at, 'an FMOV with a type 2 register');   // type 3: FMOV Wd/Xd, Hn and Hd, Wn/Xn (the low 16 bits)
       if (opcode === 7) this.vWriteBig(rd, this.r(rn) & ones(bytes * 8), bytes); else this.w(rd, this.vReadBig(rn, bytes));
       return;
     }
-    const t = type === 1 ? 'd' : type === 0 ? 's' : this.unsupported(word, at, 'a half-precision conversion');
+    const t = type === 1 ? 'd' : type === 0 ? 's' : type === 3 ? 'h' : this.unsupported(word, at, 'a floating-point/integer conversion with type 2');
     if (opcode === 2 || opcode === 3) {   // SCVTF / UCVTF
-      const raw = this.r(rn) & ones(width), value = opcode === 2 ? Number(sx(raw, width)) : Number(raw);
-      this.fset(t, rd, value); return;
+      const raw = this.r(rn) & ones(width), int = opcode === 2 ? sx(raw, width) : raw, value = Number(int);
+      this.fset(t, rd, value, t === 'd' ? 0 : Math.sign(Number(int - BigInt(value)))); return;   // the residual of a 64-bit integer rounded to double, for single and half
     }
     if (opcode <= 1 || opcode === 4 || opcode === 5) {   // FCVT{N,P,M,Z}{S,U} (opcode 0/1) and FCVTA{S,U} (4/5)
       const a = this.fget(t, rn), signed = opcode === 0 || opcode === 4;

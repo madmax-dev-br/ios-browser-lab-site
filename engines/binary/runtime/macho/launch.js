@@ -5,16 +5,16 @@
 //   launchSliced(options)    async: main runs in slices of instructions with the embedder's turn between them (a browser Worker handles messages there); the
 //                            main thread is suspendable, so its waits (dispatch_main, a mutex, a join) return to the embedder, which runs the other threads
 //                            and sleeps (a timer, not a spin) until the wait can end. Same start-up code, same result record.
-import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { APKError } from '../engine/apk-error.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { RETURN_SENTINEL } from '../engine/cpu.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { MachProcess } from './process.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { VirtualClock } from '../engine/clock.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { Dyld, asBytes } from './dyld.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { parseMachO } from './macho.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { ProcessExit } from '../libsystem/libc.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
-import { provenance } from './provenance.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { APKError } from '../engine/apk-error.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { RETURN_SENTINEL } from '../engine/cpu.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { MachProcess } from './process.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { VirtualClock } from '../engine/clock.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { Dyld, asBytes } from './dyld.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { parseMachO } from './macho.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { ProcessExit } from '../libsystem/libc.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { provenance } from './provenance.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
 
 /** The persistent translation cache provider for runs that do not pass one: { load(executable) -> Uint8Array | null, save(executable, Uint8Array) }. */
 let defaultTranslationCache = null, defaultClock = null;
@@ -27,7 +27,7 @@ export class StopRequested extends Error { constructor(how) { super('stopped by 
 /** Everything up to (not including) the call into main: the process, dyld, libSystem, the loaded images, initializers run. */
 function start(options, result) { const s = prepare(options, result); result.phase = null; return finishStart(s, s.dyld.loadMain(options.executable), result); }
 /** The first half of start(): the process, libSystem, dyld and the program's arguments, before any image is loaded. */
-function prepare({ executable, args = [], env = {}, vfs, exists = null, release = () => {}, identity = null, isDir = () => false, write = () => {}, osLog = () => {}, osSignpost = null, log = () => {}, translate = true, extraHle = [], home = null, stopFlag = null, onLoaded = null, translationCache = defaultTranslationCache, container = null, tolerant = false, network = null, clock = defaultClock, device = null }, result) {
+function prepare({ executable, args = [], env = {}, vfs, exists = null, release = () => {}, identity = null, isDir = () => false, write = () => {}, osLog = () => {}, osSignpost = null, log = () => {}, translate = true, extraHle = [], home = null, stopFlag = null, onLoaded = null, translationCache = defaultTranslationCache, container = null, tolerant = false, network = null, clock = defaultClock, device = null, faultReport = false }, result) {
   // clock: 'virtual' (or { nsPerInstruction, readNs, startEpochMs }): guest time from the instructions run and the waits, not the host's (engine/clock.js);
   // a scripted run (tests, an embedder replaying events) is then the same at any host speed. Default: the host's clocks.
   // clock: 'hybrid': the same while a thread can run, host time 1:1 while every thread waits (engine/clock.js): proposed for a live app, not the default
@@ -35,6 +35,7 @@ function prepare({ executable, args = [], env = {}, vfs, exists = null, release 
   if (typeof vfs !== 'function') throw new APKError(`launch: no file system (options.vfs is ${typeof vfs})`, { kind: 'embedder', phase: 'prepare' });
   const vclock = clock === 'virtual' ? new VirtualClock() : clock === 'hybrid' ? new VirtualClock({ hybrid: true }) : clock && typeof clock === 'object' ? new VirtualClock(clock) : null;
   const process = new MachProcess({ translate, log, clock: vclock }); vclock?.attach(process);
+  if (faultReport === true) { process.faultReportOn = true; process.heapHistoryOn = true; }   // the full fault report at a crash, and the heap history it shows (a debug setting, off by default: macho/process.js faultReport)
   process.tolerant = tolerant === true;   // missing functions answer zero and missing classes are nil, each named in the report (off by default: strict)
   if (stopFlag) process.cpu.progress = () => { if (Atomics.load(stopFlag, 0) !== 0) throw new StopRequested('atomics'); };   // checked every 2^20 instructions; created threads copy it
   const ctx = { env: { ...env }, vfs, isDir, write, osLog, osSignpost, home, container, network, wallMs: () => process.wallMs(), ...(device ? { device } : {}) }; process.ctx = ctx;   // device: fields over libsystem/device.js (an embedder's, the same for every app)   // network: { transport, settings(), report(entry), onChange(fn) } (libsystem/sockets.js, NOTES-FOR-LAB-UI.md)   // container: { load(), save(snapshot) } persists the app's data container (libsystem/container.js)
@@ -88,11 +89,13 @@ function finishStart({ process, dyld, ctx, libSystem, mem, argv, argvArr, envp, 
 /** The diagnostics summary of a run, for a failed or partial run as much as a finished one (the page prints it; NOTES-FOR-LAB-UI.md): the mode, the main
  *  image's platform, minimum OS and SDK, every library by state, the unresolved count per library, the first calls to missing functions in order, the
  *  tolerant stubs that ran, and where the run stopped. Install names and bundle-relative paths only. */
+/** The stops that are crashes (a segmentation fault, a bad free, a trap, an abort or a signal): the ones the full fault report is made for. */
+export const CRASH_KINDS = new Set(['arm64-segfault', 'macho-heap', 'arm64-brk', 'process-abort', 'process-signal', 'libsystem-signal']);
 export function diagnostics(result, process, dyld, error) {
   const b = dyld?.main?.m.build, tolerantStubs = process ? [...process.tolerantStubs.values()].sort((x, y) => y.count - x.count) : [];
   const libraries = dyld?.main ? dyld.libraryStates() : [];
   const by = state => libraries.filter(l => l.state.startsWith(state)).length;
-  const stop = error && !(error instanceof ProcessExit) && !(error instanceof StopRequested) ? { kind: error.details?.kind ?? error.name ?? 'error', symbol: error.details?.symbol ?? null, library: error.details?.library ?? null, message: String(error.message).slice(0, 600), ...(error.details?.kind === 'internal' ? { phase: error.details.phase, image: error.details.image, at: error.details.at, stack: error.details.stack } : {}) } : null;
+  const stop = error && !(error instanceof ProcessExit) && !(error instanceof StopRequested) ? { kind: error.details?.kind ?? error.name ?? 'error', symbol: error.details?.symbol ?? null, library: error.details?.library ?? null, message: String(error.message).slice(0, 600), ...(error.details?.kind === 'internal' ? { phase: error.details.phase, image: error.details.image, at: error.details.at, stack: error.details.stack } : {}), ...(error.details?.faultReport ? { faultReport: error.details.faultReport } : {}) } : null;
   // Swift's runtime stops with "failed to demangle superclass of X from mangled name 'So<n>NameC'" when an Objective-C superclass cannot be found by
   // name (a generic or resilient class made at run time): when that class is a missing import, say so
   if (stop && process) for (const m of stop.message.matchAll(/'So(\d+)(\w+?)C'/g)) {
@@ -170,6 +173,9 @@ function finish(result, error) {
   // a fault at a NULL (or near it): where the zero most likely came from; when it is certain, the stop message names it (macho/provenance.js)
   let prov = null; try { prov = provenance(process, dyld, result.error, ctx); } catch (e) { prov = { error: `provenance: ${e.message}` }; }
   if (prov?.named && result.error && !result.error.message.includes(prov.named)) result.error.message += `; ${prov.named}`;
+  if (process?.faultReportOn && result.error instanceof APKError && CRASH_KINDS.has(result.error.details?.kind)) {
+    try { (result.error.details ??= {}).faultReport = process.faultReport(result.error); } catch (e) { result.error.details.faultReport = { text: `fault report failed: ${e.message}`, error: e.message }; }
+  }
   result.diagnostics = diagnostics(result, process, dyld, error);
   result.diagnostics.provenance = prov;
   try { ctx?.saveContainer?.(); } catch (error) { result.containerError = error.message; }
