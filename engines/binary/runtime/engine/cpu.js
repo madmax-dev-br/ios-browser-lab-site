@@ -6,10 +6,12 @@
 // entry (a libc or JNI function the lab provides, src/arm64/libc.js, src/arm64/jni.js; code reaches it through the 16-byte stub src/arm64/process.js gives each one): branching there calls the JavaScript body with the AAPCS64 argument
 // registers and returns to X30. An encoding this interpreter does not implement stops the run with an Arm64Unsupported error naming the encoding: nothing is
 // emulated by approximation.
-import { APKError } from './apk-error.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { executeNeon } from './neon.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { fma, fmaf } from './fma.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { DecodeCache, decodeTuning } from './decode-cache.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
+import { APKError } from './apk-error.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { executeNeon } from './neon.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { fma, fmaf } from './fma.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { executePrecise } from './fp-precise-exec.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { ALL_FLAGS } from './fp-precise.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { DecodeCache, decodeTuning } from './decode-cache.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
 
 export const M64 = (1n << 64n) - 1n, M32 = 0xffffffffn;
 // Top Byte Ignore (macho adaptation): Darwin arm64 user space runs with TCR_EL1.TBI0 set and, on the PAC hardware every iOS 17/18 device has, TBID0 (TBI for data
@@ -55,7 +57,7 @@ export class Arm64Cpu {
     this.x = new Array(32).fill(0n);   // x[31] is SP
     this.vbuf = new Uint8Array(32 * 16); this.vview = new DataView(this.vbuf.buffer);
     this.n = false; this.z = false; this.c = false; this.v = false;
-    this.pc = 0; this.tpidr = 0n; this.fpcr = 0n; this.fpsr = 0n; this.steps = 0; this.exclusive = null; this.tierResume = -1;
+    this.pc = 0; this.tpidr = 0n; this.fpcr = 0n; this.fpsr = 0n; this.fpUnknown = memory?.fpPrecise === true ? 0 : ALL_FLAGS; this.steps = 0; this.exclusive = null; this.tierResume = -1;
     // The runaway guard (runaway()): a device has no instruction budget. Code that can be preempted (a native thread in its slices, a Java thread's native call that parks
     // between quanta: src/arm64/threads.js) is never stopped by an instruction count; a call made synchronously from JavaScript (nested > 0: the main thread's native
     // methods, JNI_OnLoad, a call nested in a JNI callback) cannot be preempted, and when no wall-clock limit watches it (`watched()`, the operation monitor: the main
@@ -117,8 +119,8 @@ export class Arm64Cpu {
     return result;
   }
   /** The whole register context (general registers, SP, PC, flags, vector registers, FPCR/FPSR, TPIDR); the exclusive monitor is cleared on restore, as an exception return clears it. */
-  saveContext() { return { x: this.x.slice(), pc: this.pc, nzcv: this.nzcv(), v: this.vbuf.slice(), fpcr: this.fpcr, fpsr: this.fpsr, tpidr: this.tpidr }; }
-  restoreContext(c) { for (let i = 0; i < 32; i++) this.x[i] = c.x[i]; this.pc = c.pc; this.setNzcv(c.nzcv); this.vbuf.set(c.v); this.fpcr = c.fpcr; this.fpsr = c.fpsr; this.tpidr = c.tpidr; this.exclusive = null; }
+  saveContext() { return { x: this.x.slice(), pc: this.pc, nzcv: this.nzcv(), v: this.vbuf.slice(), fpcr: this.fpcr, fpsr: this.fpsr, fpUnknown: this.fpUnknown, tpidr: this.tpidr }; }
+  restoreContext(c) { for (let i = 0; i < 32; i++) this.x[i] = c.x[i]; this.pc = c.pc; this.setNzcv(c.nzcv); this.vbuf.set(c.v); this.fpcr = c.fpcr; this.fpsr = c.fpsr; this.fpUnknown = c.fpUnknown ?? this.fpUnknown; this.tpidr = c.tpidr; this.exclusive = null; }
   /** The first half of call(): the arguments in place, pc at the function and X30 at the sentinel; run(RETURN_SENTINEL) executes it (a thread that can park continues it later), endCall ends it. */
   beginCall(address, args = [], { floats = [] } = {}) {
     if (!((this.nested ?? 0) > 0)) this.budgetFrom = this.steps;   // each outermost native call has the whole budget (a long-lived thread's earlier calls do not use it up)
@@ -299,8 +301,10 @@ export class Arm64Cpu {
       if (key === '3.3.13.0.2') { if (l) this.w(rt, this.tpidr); else this.tpidr = this.r(rt); return; }   // TPIDR_EL0
       if (key === '3.3.13.0.3' && l) { this.w(rt, this.tpidrro ?? this.tpidr); return; }   // TPIDRRO_EL0 (macho adaptation: Darwin's thread pointer, the TSD block; read-only from EL0)
       if (key === '3.3.4.2.0') { if (l) this.w(rt, BigInt(this.nzcv()) << 28n); else this.setNzcv(Number((this.r(rt) >> 28n) & 15n)); return; }   // NZCV
-      if (key === '3.3.4.4.0') { if (l) this.w(rt, this.fpcr); else this.fpcr = this.r(rt); return; }      // FPCR
-      if (key === '3.3.4.4.1') { if (l) this.w(rt, this.fpsr); else this.fpsr = this.r(rt); return; }      // FPSR
+      // FPCR / FPSR: a write of the flags, or of FPCR's rounding mode, flush-to-zero or default-NaN bits, arms the precise floating-point mode (engine/fp-precise.js);
+      // a read of flags the lab did not count (before that) stops by name
+      if (key === '3.3.4.4.0') { if (l) this.w(rt, this.fpcr); else { this.fpcr = this.r(rt) & 0xffffffffn; if (this.fpcr & 0x3c00000n) this.armFpPrecise('MSR FPCR', at); } return; }      // FPCR
+      if (key === '3.3.4.4.1') { if (l) { this.fpFlagsKnown(ALL_FLAGS, 'MRS FPSR', at); this.w(rt, this.fpsr); } else { this.fpsr = this.r(rt) & 0xffffffffn; this.fpUnknown = 0; this.armFpPrecise('MSR FPSR', at); } return; }      // FPSR
       if (key === '3.3.14.0.2' && l) { this.w(rt, BigInt(Math.floor((this.clockMs?.() ?? performance.now()) * (this.cntfrq ?? 24000000) / 1000)) & M64); return; }   // CNTVCT_EL0 at the device's counter frequency (libsystem/device.js timebaseHz), from the process's clock
       if (key === '3.3.14.0.0' && l) { this.w(rt, BigInt(this.cntfrq ?? 24000000)); return; }                                           // CNTFRQ_EL0
       if (key === '3.3.0.0.7' && l) { this.w(rt, 0x0004n << 16n | 4n); return; }                                  // DCZID_EL0: DC ZVA permitted, 64-byte blocks
@@ -503,7 +507,19 @@ export class Arm64Cpu {
   }
 
   // ---- floating point and Advanced SIMD (the scalar FP set and the vector moves compilers emit for copies)
+  /** The precise floating-point mode, for the whole process from now on (memory.fpPrecise): the translation tier leaves floating-point instructions to the interpreter. */
+  armFpPrecise(by, at) {
+    if (this.mem.fpPrecise === true) return;
+    this.mem.fpPrecise = true; this.mem.fpPreciseArmed = { by, at: at === undefined ? null : at };
+    this.tier?.setFpPrecise?.();
+  }
+  /** A read of the exception flags in `mask`: stopped by name when some were raised where the lab did not count them. */
+  fpFlagsKnown(mask, what, at) {
+    if (!(this.fpUnknown & mask)) return;
+    throw new APKError(`${what}${at !== undefined ? ` at 0x${at.toString(16)}` : ''}: the floating-point exception flags it reads (0x${(this.fpUnknown & mask).toString(16)}) are not known to the lab: ${this.fpUnknownWhy ?? 'they were raised before the program first set or cleared them, and the lab counts them only from then on'}`, { kind: 'arm64-fp-flags' });
+  }
   simdFp(word, at) {
+    if (this.mem.fpPrecise === true && executePrecise(this, word, at)) return;
     const top = field(word, 24, 8);
     if ((top & 0b01011111) === 0b00011110 && bit(word, 21)) return this.fpScalar(word, at);
     if ((top & 0b01011111) === 0b00011111) return this.fpThreeSource(word, at);

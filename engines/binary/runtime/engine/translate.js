@@ -20,9 +20,9 @@
 //  - Invalidation: a page's translations and decoded instructions go when the page is written by the interpreter or a lab function (src/arm64/decode-cache.js), when it is
 //    mprotect'ed or unmapped, and translated stores to such a page leave the translated code before storing, so the interpreter's write drops them first. Code written or
 //    unpacked at run time is decoded again before it runs.
-import { decodeBitMasks } from './cpu.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { DecodeCache } from './decode-cache.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF } from './wasm-emit.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
+import { decodeBitMasks } from './cpu.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { DecodeCache } from './decode-cache.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF } from './wasm-emit.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
 
 const PAGE = 4096, SLOT = 1024, MAX_SLOTS = 4096;
 // slot layout (bytes from the slot's start)
@@ -937,7 +937,7 @@ function discover(tier, entry) {
     let pc = work.pop();
     for (;;) {
       if (scanned.has(pc) || !mem.contains(pc, 4) || scanned.size >= MAX_INSNS) break;
-      const word = mem.fetch32(pc), info = classify(tier.base, word, pc);
+      const word = mem.fetch32(pc), info = tier.fpPrecise === true && ((word >>> 25) & 7) === 7 ? null : classify(tier.base, word, pc);   // the precise floating-point mode: the scalar FP and Advanced SIMD group is the interpreter's
       scanned.set(pc, { word, info });
       if (!info) {   // resume (macho adaptation): the instruction after one the tier refuses starts a block, so the interpreter runs only that one instruction (cpu.js run)
         const t = pc + 4; if (tierTuning.resume && near(t) && !leaders.has(t) && (!executed || executed.ran(t - mem.base))) { leaders.add(t); work.push(t); }
@@ -1106,6 +1106,15 @@ export class Arm64Tier {
     this.codeChanged = true;
     for (const region of [...regions]) this.kill(region);
     this.pages.delete(page);
+  }
+  /** The precise floating-point mode was armed (engine/fp-precise.js): every translation goes (it may hold floating-point instructions), and new ones leave the
+   *  scalar floating-point and Advanced SIMD group to the interpreter; translated code running now leaves at its next host call (codeChanged). */
+  setFpPrecise() {
+    if (this.fpPrecise === true) return;
+    this.fpPrecise = true; this.codeChanged = true; this.persisted = undefined;
+    for (const regions of [...this.pages.values()]) for (const region of [...regions]) this.kill(region);
+    for (const [key, e] of [...this.entries]) if (!e.region) this.entries.delete(key);
+    this.counters.fpPreciseAt = this.counters.executed;
   }
   kill(region) {
     if (!region.alive) return; region.alive = false; this.counters.invalidated++;

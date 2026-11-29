@@ -1,7 +1,7 @@
 // The text of Controls › Execution › Diagnostics summary: what the last run did and where it stopped, in one text the visitor copies and sends.
 // It names nothing of the visitor's machine beyond the browser's name and version, and any host path that reaches it is cut (scrubPaths).
 
-import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
+import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=59a41fc5ba633868892248a0998c1be4cb558187';
 
 /** Any path of the machine that built or serves the lab (home directories, temporary folders) is cut from text shown to or copied by the visitor. */
 export function scrubPaths(text) {
@@ -16,9 +16,9 @@ export const isDataStop = (stop) => /data/i.test(stop?.kind ?? '') || /data (imp
 
 /** One line of a JS stack as `at fn (module.mjs:line:col)`: the site's address and any path of the machine are cut, the module name and line are kept. */
 /** The summary without the app's identity, for pasting somewhere public: its display name, CFBundleName, bundle id, executable name and bundle directory name (and any path component equal to one of them) become <app>. */
-export function withoutIdentity(text, info) {
+export function withoutIdentity(text, info, extra = []) {
   const names = new Set(); const add = (v) => { if (typeof v === 'string' && v.trim().length >= 2) { names.add(v.trim()); if (v.endsWith('.app')) names.add(v.slice(0, -4)); } };
-  add(info?.displayName); add(info?.bundleName); add(info?.bundleId); add(info?.executableName); add(info?.bundleDir); add(info?.name);
+  for (const n of extra) add(n); add(info?.displayName); add(info?.bundleName); add(info?.bundleId); add(info?.executableName); add(info?.bundleDir); add(info?.name);
   let out = String(text ?? ''); const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   for (const n of [...names].sort((a, b) => b.length - a.length)) out = out.replace(new RegExp(`(?<![A-Za-z0-9_])${esc(n)}(?![A-Za-z0-9_])`, 'g'), '<app>');
   return out;
@@ -37,7 +37,26 @@ export function browserName(nav = globalThis.navigator) {
 }
 
 /** { info (the App summary's analysis), report (the engine's last report), exit, reports (the 'diagnostics' events), settings, build (build-info.json or null), network (entries) } */
-export function diagnosticsSummary({ rules = null, installed = null, info, report, exit, reports = [], settings, build, network = [], webViews = [], steadyMemory = null, failure = null, traceTail = [], imageFiles = null, swiftcore = null, swiftLoaded = null, sysfwEvents = [], storedNotes = [] }) {
+/** Names of the app's own images (embedded frameworks, its executable) that the identity-free copy must not show: from the import analysis and the libraries the bundle links. */
+export function bundleImageNames({ importAnalysis = null, info = null } = {}) {
+  return [...(importAnalysis?.images ?? []).filter((i) => i.inBundle).map((i) => i.image), ...(info?.linkedLibraries ?? []).filter((l) => l.origin === 'in the app bundle').map((l) => l.short ?? l.name)].filter(Boolean);
+}
+/** The "what this app imports that the lab does not provide" section, from the Worker's analysis made before the run (macho launch.js analyzeImports): totals per library, the first names per kind. */
+export function importAnalysisLines(a, { limit = 12 } = {}) {
+  if (!a) return [];
+  if (a.skipped) return [`what the app imports that the lab does not provide: not analysed before the run (${a.skipped})`];
+  const L = [`what the app imports that the lab does not provide (found before the run, no guest code run, ${a.ms} ms; strict mode stops at the first one used): ${a.total} in the app's own images`];
+  for (const img of a.images ?? []) {
+    L.push(`  ${img.image}${img.inBundle ? '' : ' (a system image)'}: ${img.total}`);
+    for (const l of img.libraries) {
+      const c = l.counts ?? {}, parts = [['functions', l.functions, c.functions], ['data', l.data, c.data], ['classes', l.classes, c.classes]].filter(([, v]) => v?.length).map(([k, v, n]) => `${n ?? v.length} ${k} (${v.slice(0, limit).join(' ')}${(n ?? v.length) > limit ? ' ...' : ''})`);
+      L.push(`    ${l.library}: ${parts.join('; ')}`);
+      for (const r of l.reasons ?? []) L.push(`      ${r.id}: ${r.count} (${r.names.slice(0, limit).join(' ')}${r.count > limit ? ' ...' : ''}) — ${r.reason}`);   // libSystem: why each function is missing
+    }
+  }
+  return L;
+}
+export function diagnosticsSummary({ rules = null, installed = null, info, report, exit, reports = [], settings, build, network = [], webViews = [], steadyMemory = null, failure = null, traceTail = [], imageFiles = null, swiftcore = null, swiftLoaded = null, sysfwEvents = [], importAnalysis = null, storedNotes = [] }) {
   const L = [], mib = (n) => `${((n ?? 0) / 1048576).toFixed(1)} MiB`, dg = report?.diagnostics ?? null;
   L.push(`iOS Browser Lab diagnostics summary · ${new Date().toISOString()}`);
   L.push(`lab build: ${build?.revision ? `${build.revision}${build.built ? ` (${build.built})` : ''}` : 'local (no build-info.json)'}; browser: ${browserName()}; engine: ${settings?.engine ?? '—'}; mode: ${dg?.mode ?? report?.mode ?? (settings?.tolerate === 'report' ? 'tolerant' : 'strict')}`);
@@ -66,6 +85,7 @@ export function diagnosticsSummary({ rules = null, installed = null, info, repor
     const kind = (l) => (l.origin === 'in the app bundle' ? 'embedded' : /libSystem/.test(l.name) ? "system, the lab's own libSystem" : imageFiles ? (imageFiles.has(l.name) ? 'system, the lab has it' : 'system, the lab LACKS it') : 'system');
     L.push(`libraries linked (${info.linkedLibraries.length}, from the bundle): ${info.linkedLibraries.map((l) => `${l.short} [${kind(l)}${l.kind && l.kind !== 'load' ? `, ${l.kind}` : ''}${l.undefinedSymbols ? `, ${l.undefinedSymbols} undefined symbols` : ''}]`).join('; ')}`);
   }
+  L.push(...importAnalysisLines(importAnalysis));
   if (!report && !exit) { L.push('run: none yet'); L.push(...webViews); if (traceTail.length) L.push(`execution log, last ${traceTail.length} lines:\n${traceTail.map((l) => `  ${l}`).join('\n')}`); return scrubPaths(L.join('\n')); }
   if (report?.toleratedNotes?.length) L.push(`answers the frameworks tolerated, as notes (${report.toleratedNotes.length}; not Apple's behavior): ${report.toleratedNotes.slice(0, 20).join('; ')}${report.toleratedNotes.length > 20 ? '; …' : ''}`);
   if (dg) {

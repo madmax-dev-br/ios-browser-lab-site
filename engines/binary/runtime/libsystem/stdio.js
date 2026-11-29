@@ -1,11 +1,12 @@
 // stdio and file descriptors of the lab's libSystem. Descriptors 0/1/2 are the runner's stdin (empty unless given), stdout and stderr; files of the virtual
 // device (the app bundle, the system image) open read-only; nothing reaches the host's file system. FILE is Darwin's 152-byte struct with _p/_r/_w kept at 0,
 // so the inline __sputc / __sgetc macros always call __swbuf / __srget, which are the lab's.
-import { tolerate } from './tolerant.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { APKError } from '../engine/apk-error.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { formatC, slots, varargs, latinToBytes, EncodingError } from './format.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { scanC, stringInput, streamInput } from './scanf.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { n, s32, u32, setErrno, E } from './libc.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
+import { tolerate } from './tolerant.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { APKError } from '../engine/apk-error.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { formatC, slots, varargs, latinToBytes, EncodingError } from './format.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { scanC, stringInput, streamInput } from './scanf.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { fpHostCall, hasFloatConversion } from './fp-host.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { n, s32, u32, setErrno, E } from './libc.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
 
 const O_ACCMODE = 3, O_CREAT = 0x200, O_TRUNC = 0x400, O_APPEND = 8;
 
@@ -15,12 +16,13 @@ export function addStdio(lib, data, ctx) {
   const nextFd = ctx.nextFd = () => { let fd = 3; while (fds.has(fd)) fd++; return fd; };
   const fmtOpts = p => ({ readString: (ptr, max) => { const all = p.memory.cString(ptr); return max !== undefined && max < all.length ? all.subarray(0, max) : all; }, readWide: (ptr, max) => { const out = []; for (let a = ptr; out.length < (max ?? Infinity); a += 4) { const cp = p.memory.readU32(a); if (!cp) break; out.push(cp); } return out; }, storeCount: (at, count, size) => p.memory.write(at, BigInt(count), size) , wide: ctx.ctypeUtf8?.(p) ? 'utf8' : 'c' });
   // the formatted bytes, or null with errno EILSEQ when a wide character has no C-locale encoding (the printf functions then return -1)
-  const format = (p, fmtPtr, args) => { try { return latinToBytes(formatC(p.memory.cString(fmtPtr), args, fmtOpts(p))); } catch (error) { if (!(error instanceof EncodingError)) throw error; setErrno(p, error.errno); return null; } };
+  const format = (p, fmtPtr, args) => { if (p.memory.fpPrecise === true && hasFloatConversion(p.readString(fmtPtr))) fpHostCall(p.activeCpu, 'printf'); try { return latinToBytes(formatC(p.memory.cString(fmtPtr), args, fmtOpts(p))); } catch (error) { if (!(error instanceof EncodingError)) throw error; setErrno(p, error.errno); return null; } };
   ctx.formatBytes = format;
   const makeFile = (p, fd) => { const f = p.malloc(152); p.memory.fill(f, 0, 152); p.memory.setInt16(f + 18, fd); files.set(f, { fd, eof: false, error: false, ungot: [] }); return f; };
   ctx.stdFiles = p => ctx.std ??= [makeFile(p, 0), makeFile(p, 1), makeFile(p, 2)];
   for (const [name, i] of [['__stdinp', 0], ['__stdoutp', 1], ['__stderrp', 2]]) data[name] = p => { const v = p.malloc(8); p.memory.writePtr(v, ctx.stdFiles(p)[i]); return v; };
   ctx.fileState = (p, f) => files.get(Number(f)) ?? null;   // a stream's state (error, eof) for the wide-character functions (libsystem/wide.js)
+  ctx.formatBytes = (p, fmtPtr, args) => format(p, fmtPtr, args); ctx.fileWrite = (p, f, bytes) => fwrite(p, f, bytes); ctx.fileOf = (p, f) => fileOf(p, f); ctx.fileGetc = (p, f) => getc(p, f);
   const fileOf = (p, f) => { const s = files.get(Number(f)); if (!s) throw new APKError(`stdio: FILE* 0x${Number(f).toString(16)} is not a stream the lab opened`, { kind: 'libsystem-stdio' }); return s; };
 
   const fdWrite = (p, fd, bytes) => { if (bytes === null) return -1; const d = fds.get(fd); if (!d) return setErrno(p, E.BADF); if (d.kind === 'out') { d.write(bytes); return bytes.length; } if (d.kind === 'file' && d.writable) { if (d.append) d.pos = d.node.data.length; const cur = d.node.data, end = d.pos + bytes.length; let out = cur; if (end > cur.length) { out = new Uint8Array(end); out.set(cur); } out.set(bytes, d.pos); d.node.data = d.data = out; d.pos = end; d.node.mtime = Math.floor((ctx.wallMs?.() ?? Date.now()) / 1000); return bytes.length; } return setErrno(p, E.BADF); };
@@ -71,7 +73,7 @@ export function addStdio(lib, data, ctx) {
     const d = dirs.get(n(c, 0)); if (!d) { setErrno(p, E.BADF); return 0; } if (d.at >= d.entries.length) return 0;
     const e = d.entries[d.at++], name = new TextEncoder().encode(e.name), mem = p.memory; mem.fill(d.ent, 0, 24);
     mem.write64(d.ent, BigInt(ctx.inodeOf ? ctx.inodeOf(e.name === '.' ? d.path : e.name === '..' ? (d.path.slice(0, d.path.lastIndexOf('/')) || '/') : `${d.path === '/' ? '' : d.path}/${e.name}`) : d.at + 1)); mem.write64(d.ent + 8, BigInt(d.at)); mem.setUint16(d.ent + 16, 24 + name.length + 1); mem.setUint16(d.ent + 18, name.length); mem.setByte(d.ent + 20, e.kind === 'dir' ? 4 : e.kind === 'link' ? 10 : 8);
-    mem.copyIn(d.ent + 21, name); mem.setByte(d.ent + 21 + name.length, 0); return d.ent;
+    mem.setUint16(d.ent + 18, name.length); mem.copyIn(d.ent + 21, name); mem.setByte(d.ent + 21 + name.length, 0); return d.ent;   // d_namlen at 18, d_name at 21
   };
   lib.closedir = (p, c) => { const d = dirs.get(n(c, 0)); if (!d) return setErrno(p, E.BADF); dirs.delete(n(c, 0)); if (d.fd !== undefined) fds.delete(d.fd); p.free(d.ent); p.free(n(c, 0)); return 0; };
   lib.rewinddir = (p, c) => { const d = dirs.get(n(c, 0)); if (d) d.at = 0; };
@@ -155,8 +157,9 @@ export function addStdio(lib, data, ctx) {
   lib.snprintf = (p, c) => toBuffer(p, n(c, 0), n(c, 1), format(p, n(c, 2), varargs(c)));
   // ---- the scanf family (libsystem/scanf.js); the result is the number of assignments, or EOF (-1)
   const scanRet = r => BigInt.asUintN(64, BigInt(r));
-  const scanString = (p, str, fmt, args) => scanRet(scanC(p.memory.cString(fmt).slice(), stringInput(p.memory, str), args, p.memory));
-  const scanFile = (p, f, fmt, args) => { const s = fileOf(p, f); return scanRet(scanC(p.memory.cString(fmt).slice(), streamInput(() => getc(p, f), ch => { s.ungot.push(ch); s.eof = false; }), args, p.memory)); };
+  const scanString = (p, str, fmt, args) => scanFloat(p, fmt) ?? scanRet(scanC(p.memory.cString(fmt).slice(), stringInput(p.memory, str), args, p.memory));
+  const scanFloat = (p, fmt) => { if (p.memory.fpPrecise === true && hasFloatConversion(p.readString(fmt))) fpHostCall(p.activeCpu, 'scanf'); };
+  const scanFile = (p, f, fmt, args) => { scanFloat(p, fmt); const s = fileOf(p, f); return scanRet(scanC(p.memory.cString(fmt).slice(), streamInput(() => getc(p, f), ch => { s.ungot.push(ch); s.eof = false; }), args, p.memory)); };
   lib.sscanf = (p, c) => scanString(p, n(c, 0), n(c, 1), varargs(c));
   lib.vsscanf = (p, c) => scanString(p, n(c, 0), n(c, 1), slots(p.memory, c.x[2]));
   lib.fscanf = (p, c) => scanFile(p, n(c, 0), n(c, 1), varargs(c));

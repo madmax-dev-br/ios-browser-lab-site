@@ -1,7 +1,7 @@
 // Advanced SIMD (NEON) for the ARM64 interpreter (src/arm64/cpu.js): the integer and floating-point vector groups compilers emit for copies, string scans,
 // hashing, image and math code. Lanes are read and written as BigInt (integers) or numbers (floats) over the 16-byte registers; each instruction is computed
 // lane by lane as the Arm ARM pseudocode defines it. An encoding outside these groups stops the run naming it (Arm64Unsupported), never an approximation.
-import { fma, fmaf } from './fma.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';   // FMLA / FMLS round once, as the instructions do
+import { fma, fmaf } from './fma.js?b=59a41fc5ba633868892248a0998c1be4cb558187';   // FMLA / FMLS round once, as the instructions do
 const ONES = Array.from({ length: 129 }, (_, n) => (1n << BigInt(n)) - 1n);   // the lane masks, made once: every vector instruction asks for one
 const ones = n => ONES[n] ?? (1n << BigInt(n)) - 1n;
 const sx = (v, bits) => BigInt.asIntN(bits, v), ux = (v, bits) => BigInt.asUintN(bits, v);
@@ -11,7 +11,8 @@ const bit = (word, n) => (word >>> n) & 1, field = (word, lo, width) => (word >>
 // byte through BigInt shifts; a 128-bit lane (PMULL's) keeps the byte loop. Same values, same bytes: only the cost of moving them changes.
 const logicalWords = new Int32Array(4);   // the result of a vector logical operation before it is written (the destination may be a source)
 const lanesBytewise =(cpu, o, eb, count, out) => { for (let i = 0; i < count; i++) { let v = 0n; for (let b = eb - 1; b >= 0; b--) v = (v << 8n) | BigInt(cpu.vbuf[o + i * eb + b]); out[i] = v; } return out; };
-import { tbiAddr } from './cpu.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
+import { tbiAddr } from './cpu.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { PreciseUnsupported } from './fp-precise.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
 export function lanes(cpu, reg, esize, count) {
   const out = new Array(count), o = reg * 16, view = cpu.vview, buf = cpu.vbuf;
   switch (esize) {
@@ -32,13 +33,17 @@ export function setLanes(cpu, reg, esize, values, totalBytes = 16) {
     default: for (let i = 0; i < count; i++) { if (values[i] === undefined) continue; let v = ux(values[i], esize); for (let b = 0; b < eb; b++) { buf[o + i * eb + b] = Number(v & 0xffn); v >>= 8n; } }
   }
 }
-const flanes = (cpu, reg, esize, count) => { const out = []; for (let i = 0; i < count; i++) out.push(esize === 64 ? cpu.vview.getFloat64(reg * 16 + 8 * i, true) : cpu.vview.getFloat32(reg * 16 + 4 * i, true)); return out; };
-const setFlanes = (cpu, reg, esize, values) => { const o = reg * 16; cpu.vbuf.fill(0, o, o + 16); values.forEach((v, i) => esize === 64 ? cpu.vview.setFloat64(o + 8 * i, v, true) : cpu.vview.setFloat32(o + 4 * i, v, true)); };
+// the float lane access of the ordinary path: while the precise floating-point mode is armed, an instruction that reaches it is one engine/fp-precise-exec.js
+// does not cover, and it stops by name
+const notPrecise = cpu => { if (cpu.mem?.fpPrecise === true) throw new PreciseUnsupported(`the Advanced SIMD floating-point instruction 0x${(cpu.neonWord >>> 0).toString(16).padStart(8, '0')}`, cpu.neonAt); };
+const flanes = (cpu, reg, esize, count) => { notPrecise(cpu); const out = []; for (let i = 0; i < count; i++) out.push(esize === 64 ? cpu.vview.getFloat64(reg * 16 + 8 * i, true) : cpu.vview.getFloat32(reg * 16 + 4 * i, true)); return out; };
+const setFlanes = (cpu, reg, esize, values) => { notPrecise(cpu); const o = reg * 16; cpu.vbuf.fill(0, o, o + 16); values.forEach((v, i) => esize === 64 ? cpu.vview.setFloat64(o + 8 * i, v, true) : cpu.vview.setFloat32(o + 4 * i, v, true)); };
 const satS = (v, bits) => { const max = (1n << BigInt(bits - 1)) - 1n, min = -(1n << BigInt(bits - 1)); return v > max ? max : v < min ? min : v; };
 const satU = (v, bits) => { const max = ones(bits); return v > max ? max : v < 0n ? 0n : v; };
 
 /** Executes an Advanced SIMD instruction or returns false when the encoding is not one this module implements. */
 export function executeNeon(cpu, word, at) {
+  cpu.neonWord = word; cpu.neonAt = at;
   const q = bit(word, 30), u = bit(word, 29), rd = word & 31, rn = field(word, 5, 5), rm = field(word, 16, 5), bytes = q ? 16 : 8;
   // ---- load/store multiple structures (LD1-4 / ST1-4), post-indexed forms, and single structure (LD1 lane / LD1R)
   if ((word & 0xbf000000) === 0x0c000000 || (word & 0xbf000000) === 0x0d000000) return structures(cpu, word, at);
@@ -153,6 +158,7 @@ function threeDifferent(cpu, word) {
   setLanes(cpu, rd, wide, out); return true;
 }
 
+const TWO_REG_FP_KEYS = new Set(['0029', '1029', '0127', '0024', '1025', '1125', '0025', '0124', '0125', '1024', '0026', '1026', '0027', '1027', '0028', '1028', '0126', '1126', '1127', '0115', '1115', '1131', '0113', '0112', '1112', '1113', '0114']);
 function twoRegMisc(cpu, word, scalar) {
   const q = bit(word, 30) || scalar, u = bit(word, 29), size = field(word, 22, 2), opcode = field(word, 12, 5), rd = word & 31, rn = field(word, 5, 5), total = q ? 16 : 8;
   if (u && opcode === 0b10011 && !scalar && size < 3) {   // SHLL / SHLL2: widen each element of the lower (upper) half and shift it left by the element size
@@ -174,6 +180,7 @@ function twoRegMisc(cpu, word, scalar) {
   if (opcode >= 0b01100 && (size & 2 || [0b11000, 0b11001, 0b11101, 0b11011, 0b11010, 0b11100, 0b01111, 0b11111].includes(opcode) || [0b01100, 0b01101, 0b01110].includes(opcode))) {
     const esize = size & 1 ? 64 : 32, count = scalar ? 1 : (bit(word, 30) ? 128 : 64) / esize, key = `${u}${size >> 1}${opcode}`;
     const fr = esize === 32 ? Math.fround : x => x;
+    if (TWO_REG_FP_KEYS.has(key)) {   // (an integer form with the same size bits, such as XTN, goes on to the integer set below)
     if (key === '0029' || key === '1029') { const a = lanes(cpu, rn, esize, count); setFlanes(cpu, rd, esize, a.map(v => fr(u ? Number(v) : Number(sx(v, esize))))); return true; }   // SCVTF / UCVTF (vector)
     const a = flanes(cpu, rn, esize, count);
     const toInt = (x, signed, round = Math.trunc) => { const t = round(x); if (isNaN(t)) return 0n; const min = signed ? -(2 ** (esize - 1)) : 0, max = signed ? 2 ** (esize - 1) - 1 : 2 ** esize - 1; return ux(BigInt(t <= min ? min : t >= max ? max : t), esize); };
@@ -199,6 +206,7 @@ function twoRegMisc(cpu, word, scalar) {
       case '1113': setLanes(cpu, rd, esize, a.map(x => x <= 0 ? ones(esize) : 0n)); return true;    // FCMLE #0
       case '0114': setLanes(cpu, rd, esize, a.map(x => x < 0 ? ones(esize) : 0n)); return true;     // FCMLT #0
       default: break;
+    }
     }
   }
   const esize = 8 << size, count = scalar ? 1 : (bit(word, 30) ? 128 : 64) / esize, a = lanes(cpu, rn, esize, count), mask = ones(esize), S = v => sx(v, esize);

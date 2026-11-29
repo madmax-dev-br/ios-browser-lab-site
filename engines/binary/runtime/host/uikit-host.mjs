@@ -10,8 +10,8 @@
 //   openURL      (url) => boolean: the embedder opens (or refuses) a URL the app asked UIApplication to open; default: refused
 //   onEvent      (kind, detail) => void: every reported event (pasteboard writes, haptics, symbol placeholders, unsupported
 //                APIs, layout reports); they are also kept in ctx.uikitEvents
-import { fakeTextMetrics } from '../../../source-dev/host/text-metrics.mjs?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { BLOCKED } from '../engine/cpu.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
+import { fakeTextMetrics } from '../../../source-dev/host/text-metrics.mjs?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { BLOCKED } from '../engine/cpu.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
 
 const dec = new TextDecoder();
 

@@ -17,10 +17,10 @@
 //   - Each name gets one address for the run, and a connection to that address goes to the name.
 //   - Offline, a name gives EAI_NONAME, as a device without a network does.
 // - Interfaces (getifaddrs): lo0 always; en0 (Wi-Fi) or pdp_ip0 (cellular) while online, with the device's addresses (libsystem/device.js).
-import { BLOCKED } from '../engine/cpu.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { APKError } from '../engine/apk-error.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { n, s32, u32, setErrno, E } from './libc.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { refuse } from './tolerant.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
+import { BLOCKED } from '../engine/cpu.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { APKError } from '../engine/apk-error.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { n, s32, u32, setErrno, E } from './libc.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { refuse } from './tolerant.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
 
 const AF = { UNIX: 1, INET: 2, INET6: 30 }, SOCK = { STREAM: 1, DGRAM: 2 };
 const ERR = { AFNOSUPPORT: 47, PROTONOSUPPORT: 43, PROTOTYPE: 41, NOTSOCK: 38, ADDRINUSE: 48, ADDRNOTAVAIL: 49, NETUNREACH: 51, CONNRESET: 54, ISCONN: 56, NOTCONN: 57, CONNREFUSED: 61, OPNOTSUPP: 102, INPROGRESS: 36, ALREADY: 37, DESTADDRREQ: 39, MSGSIZE: 40 };
@@ -376,7 +376,7 @@ export function addSockets(lib, data, ctx) {
   const deviceAddresses = () => {
     const out = [{ name: 'lo0', family: AF.INET, ip: [127, 0, 0, 1], mask: [255, 0, 0, 0], flags: 0x8049 }, { name: 'lo0', family: AF.INET6, ip: [...new Array(15).fill(0), 1], mask: new Array(16).fill(255), flags: 0x8049 }];
     const st = settings(), d = ctx.device ?? {};
-    if (online()) { const cell = st.connectivity === 'metered', name = cell ? 'pdp_ip0' : 'en0', ip = (cell ? d.cellularAddress : d.wifiAddress) ?? (cell ? '192.0.2.3' : '192.0.2.2');
+    if (online()) { const cell = st.connectivity === 'metered', name = cell ? (d.network?.cellularInterface ?? 'pdp_ip0') : (d.network?.wifiInterface ?? 'en0'), ip = (cell ? d.cellularAddress : d.wifiAddress) ?? (cell ? '192.0.2.3' : '192.0.2.2');
       out.push({ name, family: AF.INET, ip: parse4(ip), mask: [255, 255, 255, 0], flags: cell ? 0x8851 : 0x8863 }); }
     return out;
   };

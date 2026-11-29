@@ -1,31 +1,31 @@
 // The iOS Browser Lab page: wires the controls, the device view, the dock panels, input of an .ipa / .app / folder, and the engines (engine-api.mjs).
 // Structure and behaviour follow the Android lab's src/app.js; everything runs in this browser and the page makes no request beyond its own origin.
-import { initCollapsibleSections } from './lib/panel-sections.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { initHelpTips } from './lib/help-tips.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { initControlPanelUI } from './lib/control-panel-ui.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { createToolDock } from './lib/tool-dock.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { createDeviceZoom } from './lib/device-zoom.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { createModalHost } from './lib/lab-modal.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { DEVICES, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { createDeviceView } from './device-view.mjs?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { createEngines, EngineUnavailable, PROTOCOL } from './engine-api.mjs?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { parseRedirects } from './engines/binary/net-transport.mjs?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { createAnalysisClient } from './analysis-client.mjs?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { diagnosticsSummary, isDataStop, shortUrls, withoutIdentity } from './diagnostics-summary.mjs?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import * as installedApps from './installed-apps.mjs?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { createHomeScreen } from './home-screen.mjs?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { createNetRulesPanel } from './net-rules-panel.mjs?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { createWebViews } from './web-views.mjs?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { createShareRequests } from './share-requests.mjs?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { createServicesUI } from './services-ui.mjs?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { createWebAuthSheet } from './web-auth-sheet.mjs?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
+import { initCollapsibleSections } from './lib/panel-sections.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { initHelpTips } from './lib/help-tips.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { initControlPanelUI } from './lib/control-panel-ui.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { createToolDock } from './lib/tool-dock.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { createDeviceZoom } from './lib/device-zoom.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { createModalHost } from './lib/lab-modal.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { DEVICES, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { createDeviceView } from './device-view.mjs?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { createEngines, EngineUnavailable, PROTOCOL } from './engine-api.mjs?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { parseRedirects } from './engines/binary/net-transport.mjs?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { createAnalysisClient } from './analysis-client.mjs?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { diagnosticsSummary, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import * as installedApps from './installed-apps.mjs?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { createHomeScreen } from './home-screen.mjs?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { createNetRulesPanel } from './net-rules-panel.mjs?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { createWebViews } from './web-views.mjs?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { createShareRequests } from './share-requests.mjs?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { createServicesUI } from './services-ui.mjs?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { createWebAuthSheet } from './web-auth-sheet.mjs?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=59a41fc5ba633868892248a0998c1be4cb558187';
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = 'iosweb-lab', PERMS_KEY = 'iosweb-permissions';
@@ -75,7 +75,7 @@ function showOpenRequest(url) {
 const diagnostics = createDiagnostics({ $ });
 // Controls › Execution › Diagnostics summary: always there (also where the Diagnostics tab is left out), copied or downloaded as text
 function renderDiagSummary() {
-  const text = diagnosticsSummary({ rules: netRules.active(), installed: state.installed, info: state.info, report: state.lastReport, exit: state.lastExit, reports: state.reports, settings: state.settings, build: state.build, network: network.entries, webViews: [...webViews.summaryLines(), ...shares.summaryLines(), ...webAuth.summaryLines(), ...servicesUI.summaryLines()], steadyMemory: state.steadyMemory, failure: state.failure, traceTail: trace.lines.slice(-25), storedNotes: trace.lines.filter((l) => /stored data:|app data storage is unavailable|build check:/.test(l)), imageFiles: state.imageFiles, swiftcore: state.swiftcore, swiftLoaded: state.swiftLoaded, sysfwEvents: state.sysfwEvents ?? [] });
+  const text = diagnosticsSummary({ rules: netRules.active(), installed: state.installed, info: state.info, report: state.lastReport, exit: state.lastExit, reports: state.reports, settings: state.settings, build: state.build, network: network.entries, webViews: [...webViews.summaryLines(), ...shares.summaryLines(), ...webAuth.summaryLines(), ...servicesUI.summaryLines()], steadyMemory: state.steadyMemory, failure: state.failure, traceTail: trace.lines.slice(-25), storedNotes: trace.lines.filter((l) => /stored data:|app data storage is unavailable|build check:/.test(l)), imageFiles: state.imageFiles, swiftcore: state.swiftcore, swiftLoaded: state.swiftLoaded, sysfwEvents: state.sysfwEvents ?? [], importAnalysis: state.importAnalysis });
   $('diag-summary').textContent = text; state.diagText = text;
   const dg = state.lastReport?.diagnostics, stubs = dg?.tolerantStubs?.length ?? 0;
   $('diag-summary-badge').textContent = !state.lastReport && !state.lastExit ? 'no run' : state.lastExit ? state.lastExit.reason : 'running';
@@ -83,7 +83,7 @@ function renderDiagSummary() {
 }
 /** Diagnostics: the tab where the site has it, else the summary in Controls › Execution. */
 function openDiagnostics() { if (!$('diagnostics').hidden) { toolDock.open('diagnostics'); return; } const g = $('cp-sec-run'); g.open = true; $('control-panel').open = true; $('cp-sub-diagsum').scrollIntoView({ block: 'nearest' }); }
-$('diag-copy-anon').addEventListener('click', async () => { try { await navigator.clipboard.writeText(withoutIdentity(state.diagText, state.info)); $('diag-copy-status').textContent = 'Copied without the app\'s identity.'; } catch { $('diag-copy-status').textContent = 'The browser refused the clipboard.'; } });
+$('diag-copy-anon').addEventListener('click', async () => { try { await navigator.clipboard.writeText(withoutIdentity(state.diagText, state.info, bundleImageNames({ importAnalysis: state.importAnalysis, info: state.info }))); $('diag-copy-status').textContent = 'Copied without the app\'s identity.'; } catch { $('diag-copy-status').textContent = 'The browser refused the clipboard.'; } });
 $('diag-copy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(state.diagText); $('diag-copy-status').textContent = 'Copied.'; } catch { const r = document.createRange(); r.selectNodeContents($('diag-summary')); getSelection().removeAllRanges(); getSelection().addRange(r); $('diag-copy-status').textContent = 'The browser refused the clipboard: the text is selected, copy it with the keyboard.'; } });
 $('diag-download').addEventListener('click', () => { renderDiagSummary(); download(`ios-lab-diagnostics-${(state.info?.bundleId ?? 'run').replace(/[^A-Za-z0-9._-]+/g, '_')}.txt`, `${state.diagText}\n`); });
 const HOME = '/private/var/mobile/Containers/Data/Application/00000000-0000-4000-8000-000000000001';
@@ -291,6 +291,15 @@ function updateRunButton() {
   void dev; $('home-button').setAttribute('aria-disabled', String(!state.running && !state.engine && $('ios-stop').hidden));
   $('preview-name').textContent = state.info ? (state.info.displayName ?? state.info.bundleDir) : 'App preview';
 }
+/** The app's page section "what this app imports that the lab lacks" (collapsed): the totals per library and the first names, from the Worker's analysis before the run (nothing is shown for an app that was not analysed). */
+function renderImports() {
+  const box = $('imports-missing'), a = state.importAnalysis; box.hidden = !a; if (!a) return;
+  box.querySelector('summary .imports-total').textContent = a.skipped ? 'not analysed' : `${a.total} in the app's own images`;
+  const body = box.querySelector('.imports-body'); body.replaceChildren();
+  if (a.skipped) { const p = document.createElement('p'); p.className = 'cp-note'; p.textContent = `Not analysed before the run: ${a.skipped}.`; body.append(p); return; }
+  const p = document.createElement('p'); p.className = 'cp-note'; p.textContent = `Found before the run, without running the app (${a.ms} ms). Strict mode stops at the first one the app uses; tolerant mode answers zero or nil for each. The same list is in Copy diagnostics.`; body.append(p);
+  const pre = document.createElement('pre'); pre.className = 'imports-lines'; pre.textContent = importAnalysisLines(a).slice(1).join('\n') || 'None: every import the app\'s own images make is provided.'; body.append(pre);
+}
 function showInfo(info) {
   refreshContainer(info);
   state.info = info; renderSummary($('app-summary'), info); netRules.setApp(installedApps.installKey(info) ?? '');
@@ -490,6 +499,7 @@ function bindEngine(engine) {
   on('permissions', (s) => servicesUI.setStored(s));
   on('notification', (n) => servicesUI.notification(n));
   on('webauth', (m) => webAuth.request(m.id, m));
+  on('importAnalysis', (m) => { state.importAnalysis = m; renderImports(); queueMicrotask(renderDiagSummary); if (!m.skipped) trace.append(`what the app imports that the lab lacks: ${m.total} in the app's own images (${m.ms} ms, before the run): see Controls › App › Summary`); });
   on('services', (e) => {   // the device services' events: traced; the services' own reports are listed with the network log
     servicesUI.event(e); const { kind, ...detail } = e;
     if (/^sysframeworks:/.test(kind)) { (state.sysfwEvents ??= []).push({ kind: kind.slice(14), ...detail }); trace.append(`system frameworks ${kind.slice(14)}: ${JSON.stringify(detail).slice(0, 240)}`); queueMicrotask(renderDiagSummary); return; }
@@ -601,7 +611,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') { hiddenSent = true; state.engine.lifecycle('background').catch(() => {}); }
   else if (hiddenSent) { hiddenSent = false; state.engine.lifecycle('foreground').catch(() => {}); }
 });
-$('stop-copy-anon').addEventListener('click', async (event) => { const button = event.currentTarget; renderDiagSummary(); try { await navigator.clipboard.writeText(withoutIdentity(state.diagText ?? '', state.info)); button.textContent = 'Copied without the identity'; } catch { openDiagnostics(); button.textContent = 'Use Copy without the app\'s identity in Controls'; } setTimeout(() => { button.textContent = 'Copy without the app\'s identity'; }, 2500); });
+$('stop-copy-anon').addEventListener('click', async (event) => { const button = event.currentTarget; renderDiagSummary(); try { await navigator.clipboard.writeText(withoutIdentity(state.diagText ?? '', state.info, bundleImageNames({ importAnalysis: state.importAnalysis, info: state.info }))); button.textContent = 'Copied without the identity'; } catch { openDiagnostics(); button.textContent = 'Use Copy without the app\'s identity in Controls'; } setTimeout(() => { button.textContent = 'Copy without the app\'s identity'; }, 2500); });
 function showStop(title, detail) { $('ios-home-text').textContent = title; $('ios-stop').textContent = detail; $('ios-stop').hidden = false; $('ios-stop-actions').hidden = false; $('stop-reopen').hidden = !state.info?.canRun; view.showApp(false); homeScreen.sync(); $('ios-home-text').hidden = false; }
 function clearStop() { $('stop-reload').hidden = true; $('stop-copy-anon').hidden = true; $('stop-copy').hidden = true; $('stop-diagnostics').hidden = true; delete $('ios-stop').dataset.failure; $('ios-stop').hidden = true; $('ios-stop').textContent = ''; $('ios-stop-actions').hidden = true; setHomeText(); homeScreen.sync(); }
 async function stopEngine() {
@@ -615,7 +625,7 @@ async function stopEngine() {
 /** Run: starts the selected engine. The binary engine says what is missing instead of pretending; the development engine is marked everywhere as not being the app. */
 async function run() {
   if (state.running || state.busy) return;
-  hideError(); state.failure = null; state.watchdogFired = false; imageBitmaps.clear(); state.reports = []; state.sysfwEvents = []; webAuth.reset(); state.launchFrames = 0; state.onLaunchScreen = false; state.realFrames = 0; state.swiftLoaded = null; state.steadyMemory = null; servicesUI.clear(); webViews.clear(); shares.reset(); freeBitmaps(); state.sbNoted = false; view.resetStatus(); state.exited = false; state.lastReport = null; state.lastExit = null; trace.append(`Run: engine mode ${state.settings.tolerate === 'report' ? 'tolerant' : 'strict'}`); diagnostics.setApp(state.info); consolePanel.clear(); clearStop(); codePanel.setLoaded(null);
+  hideError(); state.failure = null; state.watchdogFired = false; imageBitmaps.clear(); state.reports = []; state.sysfwEvents = []; state.importAnalysis = null; renderImports(); webAuth.reset(); state.launchFrames = 0; state.onLaunchScreen = false; state.realFrames = 0; state.swiftLoaded = null; state.steadyMemory = null; servicesUI.clear(); webViews.clear(); shares.reset(); freeBitmaps(); state.sbNoted = false; view.resetStatus(); state.exited = false; state.lastReport = null; state.lastExit = null; trace.append(`Run: engine mode ${state.settings.tolerate === 'report' ? 'tolerant' : 'strict'}`); diagnostics.setApp(state.info); consolePanel.clear(); clearStop(); codePanel.setLoaded(null);
   $('engine-report').textContent = 'Which tier ran, how the stop works and what the browser committed are reported here after Run.';
   const choice = state.settings.engine, engine = engines[choice];
   diagnostics.setEngine(engine.label);

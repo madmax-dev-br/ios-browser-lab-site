@@ -4,8 +4,8 @@
 // A thread at the top of its own run is suspended (its pc stays on the waiting call, retried later); code called synchronously from Java (a native method, a
 // JNI_OnLoad) cannot suspend the Java thread, so its wait runs the other native threads itself until the condition holds. When every thread waits and nothing
 // can wake one, the run fails naming the wait (a deadlock or a missing waker), never silently.
-import { APKError } from './apk-error.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { Arm64Cpu, BLOCKED, RETURN_SENTINEL } from './cpu.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
+import { APKError } from './apk-error.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { Arm64Cpu, BLOCKED, RETURN_SENTINEL } from './cpu.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
 const ART_BLOCKED = 0n;   // macho adaptation: Darwin threads start with no signal blocked (the Android lab's ART mask does not apply)
 
 // macho adaptation: a synchronous wait with nothing else to run sleeps until its time (Atomics.wait where the engine allows it, a Node main thread or a Worker; a clock
@@ -19,6 +19,11 @@ function sleepUntil(now, until) {
 }
 
 const SLICE = 20000;  // instructions a thread runs before the next one is given a turn
+// tests and investigations: LAB_THREAD_SLICE_SEED=<n> makes each slice a pseudo-random length (1000..40000 instructions, from that seed), so that repeated
+// runs of the same program try other interleavings of its threads
+const sliceSeed = Number(globalThis.process?.env?.LAB_THREAD_SLICE_SEED);
+let sliceState = Number.isFinite(sliceSeed) && sliceSeed > 0 ? sliceSeed >>> 0 : 0;
+const nextSlice = () => { if (!sliceState) return SLICE; sliceState ^= sliceState << 13; sliceState >>>= 0; sliceState ^= sliceState >>> 17; sliceState ^= sliceState << 5; sliceState >>>= 0; return 1000 + (sliceState % 39000); };
 const PUMP_MS = 4;   // the delay of the next background pump while native threads can run
 const NEEDS_JAVA_THREAD = /^(?:jni:|egl[A-Z]|gl[A-Z]|A[A-Z])/;   // JNI functions, EGL / GL (bound to the Java thread's EGL thread) and the NDK's Android functions (ALooper, AAsset, ANativeWindow, ...)
 export const JAVA_NATIVE_QUANTUM = 1 << 18;   // instructions a Java thread's parkable native call runs before the thread is preempted (continueFromJava)
@@ -208,7 +213,7 @@ export class NativeThreads {
     if (thread !== previous) { thread.cpu.exclusive = null; if (previous?.cpu) previous.cpu.exclusive = null; }
     try {
       p.signals?.deliver(p, thread);   // a signal sent to this thread while it was not running: its handler runs first (src/arm64/signals.js)
-      const outcome = thread.cpu.run(-1, SLICE);
+      const outcome = thread.cpu.run(-1, nextSlice());
       if (outcome === 'exited' || thread.state === 'done') { thread.state = 'done'; return true; }
       if (outcome === 'blocked') return true;   // state set to 'waiting' by wait()
       thread.state = 'runnable'; return true;

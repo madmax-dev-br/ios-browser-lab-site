@@ -2,13 +2,13 @@
 // (../abi/host-additions/libsystem-additions.mjs, ../foundation/host-additions/foundation-host.mjs), with the semantics of the system they belong to:
 // libpthread, libkern OSAtomic/OSSpinLock, libsystem_c, libmalloc zones, libsystem_kernel (proc_info, kdebug), libuuid, CommonCrypto's SHA-1.
 // The virtual device: uid/gid 501, one heap, no fork, no kernel trace buffer, the C library's time zone is UTC (zone rules are ICU's business in CF).
-import { tolerate } from './tolerant.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { APKError } from '../engine/apk-error.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { BLOCKED } from '../engine/cpu.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { n, s32, u32, setErrno, E } from './libc.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
+import { tolerate } from './tolerant.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { APKError } from '../engine/apk-error.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { BLOCKED } from '../engine/cpu.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { n, s32, u32, setErrno, E } from './libc.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
 
-import { packVersion } from './device.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { VERSION_SETS } from './version-sets.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
+import { packVersion } from './device.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { VERSION_SETS } from './version-sets.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
 
 export function addExtra(lib, data, ctx) {
   const LAB_DEVICE = ctx.device;   // libsystem/device.js
@@ -106,5 +106,15 @@ export function addExtra(lib, data, ctx) {
   lib.timegm = lib.mktime = (p, c) => { const at = n(c, 0), mem = p.memory, f = i => mem.int32(at + 4 * i); return BigInt.asUintN(64, BigInt(Math.floor(Date.UTC(f(5) + 1900, f(4), f(3), f(2), f(1), f(0)) / 1000))); };
   // CommonCrypto (CC_SHA1 and the rest) is the security front's libcommonCrypto.dylib, which libSystem re-exports (macho/dyld.js libSystemFiles); without
   // it a call stops by name as an unresolved symbol of libSystem
+  // lab_device_value(key, buffer, capacity) -> length: a value of the one device identity (device.js), for the lab's own libraries (Foundation's proxy
+  // settings, ...): a dotted key ("network.proxyScopedInterface"), the value as UTF-8 text (numbers in decimal, objects as JSON), NUL-terminated within
+  // capacity; the length it needs, or -1 for a key the identity does not have. Never an app's API: the lab's open libraries read the identity through it.
+  lib.lab_device_value = (p, c) => {
+    const key = p.readString(n(c, 0)); let v = ctx.device; for (const k of key.split('.')) v = v?.[k];
+    if (v === undefined) return BigInt.asUintN(64, -1n);
+    const text = typeof v === 'object' ? JSON.stringify(v, (_, x) => typeof x === 'bigint' ? x.toString() : x) : String(v), bytes = new TextEncoder().encode(text), cap = Number(c.x[2]), out = n(c, 1);
+    if (out && cap > 0) { const k = Math.min(bytes.length, cap - 1); p.memory.copyIn(out, bytes.subarray(0, k)); p.memory.setByte(out + k, 0); }
+    return bytes.length;
+  };
 }
 

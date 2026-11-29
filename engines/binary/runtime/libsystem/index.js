@@ -1,34 +1,35 @@
 // The lab's libSystem.B.dylib (and the /usr/lib/system/* libraries it re-exports): an HLE image whose exports are lab functions (reached through real-code stubs)
 // and data objects. createLibSystem returns { name, lookup(symbol) }: the address for a Mach-O symbol name (leading underscore), or null when the lab lacks it,
 // so the loader records it as unresolved (it then traps by name when called).
-import { APKError } from '../engine/apk-error.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { addLibc, n, s32, u32 } from './libc.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { addStdio } from './stdio.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { addPthread } from './pthread.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { addMach } from './mach.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { addMath } from './math.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { addBlocks } from './blocks.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { addDyldApi } from '../macho/dyld-api.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { addOsLog } from './oslog.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { addLocale } from './locale.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { addDispatch } from './dispatch.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { addMachPorts } from './mach-ports.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { addMachHost } from './mach-host.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { addNotify } from './notify.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { addExtra } from './extra.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { DEFAULT_DEVICE } from './device.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { addOsObjects } from './os-objects.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { addContainer } from './container.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { addPipes } from './pipes.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { addPosixMore } from './posix-more.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { addMallocZones } from './malloc-zones.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { addWorkgroups } from './workgroups.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { addTimeFormat } from './time-format.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { addWide } from './wide.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { addFsTree } from './fs-tree.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { addSystemMisc } from './system-misc.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { addSockets } from './sockets.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { addRandomFamily } from './random-family.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
+import { APKError } from '../engine/apk-error.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { addLibc, n, s32, u32 } from './libc.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { addStdio } from './stdio.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { addPthread } from './pthread.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { addMach } from './mach.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { addMath } from './math.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { addBlocks } from './blocks.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { addDyldApi } from '../macho/dyld-api.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { addOsLog } from './oslog.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { addLocale } from './locale.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { addDispatch } from './dispatch.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { addMachPorts } from './mach-ports.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { addMachHost } from './mach-host.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { addNotify } from './notify.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { addExtra } from './extra.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { DEFAULT_DEVICE } from './device.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { addOsObjects } from './os-objects.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { addContainer } from './container.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { addPipes } from './pipes.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { addPosixMore } from './posix-more.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { addMallocZones } from './malloc-zones.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { addWorkgroups } from './workgroups.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { addTimeFormat } from './time-format.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { addWide } from './wide.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { addFsTree } from './fs-tree.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { addSystemMisc } from './system-misc.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { addSockets } from './sockets.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { addRandomFamily } from './random-family.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { addPosixGaps } from './posix-gaps.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
 
 export const LIBSYSTEM = '/usr/lib/libSystem.B.dylib';
 
@@ -37,13 +38,13 @@ export function createLibSystem(process, ctx) {
   ctx.wakeThreads = () => process.threads?.wake();
   ctx.device = Object.freeze({ ...DEFAULT_DEVICE, ...(ctx.device ?? {}) });   // libsystem/device.js: the one device identity
   process.cpu.cntfrq = ctx.device.timebaseHz;   // CNTFRQ_EL0 / CNTVCT_EL0 (engine/cpu.js), the same counter as mach_absolute_time
-  addOsObjects(lib, data, ctx); addPosixMore(lib, data, ctx); addLibc(lib, data, ctx); addStdio(lib, data, ctx); addPthread(lib, data, ctx); addMach(lib, data, ctx); addMath(lib, data, ctx); addBlocks(lib, data, ctx); addDyldApi(lib, data, ctx); addOsLog(lib, data, ctx); addLocale(lib, data, ctx); addMachPorts(lib, data, ctx); addMachHost(lib, data, ctx); addNotify(lib, data, ctx); addDispatch(lib, data, ctx); addExtra(lib, data, ctx); addTimeFormat(lib, data, ctx); addWide(lib, data, ctx); addFsTree(lib, data, ctx); addMallocZones(lib, data, ctx); addWorkgroups(lib, data, ctx); addContainer(lib, data, ctx); addPipes(lib, data, ctx); addSockets(lib, data, ctx); addRandomFamily(lib, data, ctx); addSystemMisc(lib, data, ctx);
+  addOsObjects(lib, data, ctx); addPosixMore(lib, data, ctx); addLibc(lib, data, ctx); addStdio(lib, data, ctx); addPthread(lib, data, ctx); addMach(lib, data, ctx); addMath(lib, data, ctx); addBlocks(lib, data, ctx); addDyldApi(lib, data, ctx); addOsLog(lib, data, ctx); addLocale(lib, data, ctx); addMachPorts(lib, data, ctx); addMachHost(lib, data, ctx); addNotify(lib, data, ctx); addDispatch(lib, data, ctx); addExtra(lib, data, ctx); addTimeFormat(lib, data, ctx); addWide(lib, data, ctx); addFsTree(lib, data, ctx); addMallocZones(lib, data, ctx); addWorkgroups(lib, data, ctx); addContainer(lib, data, ctx); addPipes(lib, data, ctx); addSockets(lib, data, ctx); addRandomFamily(lib, data, ctx); addSystemMisc(lib, data, ctx); addPosixGaps(lib, data, ctx);
   // signals: dispositions are recorded. The one signal the lab raises is SIGPIPE (a write on a broken pipe or connection): ignored, or blocked, the write
   // fails with EPIPE; with the default action the process ends by SIGPIPE, as on a device; a handler would have to run, which the lab does not do: the run
   // stops by name
   const actions = new Map();
   ctx.sigpipe = (p, what) => {
-    const a = actions.get(13) ?? 0, t = p.threads?.current; if (a === 1 || ((t?.sigmask ?? 0) & (1 << 12))) return;   // SIG_IGN, or blocked (pending, never delivered here)
+    const a = actions.get(13) ?? 0, t = p.threads?.current; if (a === 1) return; if ((t?.sigmask ?? 0) & (1 << 12)) { if (t) t.sigpending = (t.sigpending ?? 0) | (1 << 12); return; }   // SIG_IGN, or blocked (pending, never delivered here: sigpending reports it)
     if (a === 0) throw new APKError(`SIGPIPE: ${what} from ${p.describe(Number(p.activeCpu?.x?.[30] ?? 0n) - 4)}; the process ends with that signal (its default action), as on a device`, { kind: 'process-signal', signal: 13 });
     throw new APKError(`SIGPIPE: ${what}, and a SIGPIPE handler is installed: the lab does not run signal handlers`, { kind: 'libsystem-signal', signal: 13 });
   };

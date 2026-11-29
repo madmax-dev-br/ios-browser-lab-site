@@ -19,6 +19,9 @@ export const DEFAULT_DEVICE = Object.freeze({
     outputLatency: 0, inputLatency: 0, outputNumberOfChannels: 2, inputNumberOfChannels: 0, outputVolume: 0.5, inputAvailable: false,
     currentRoute: Object.freeze({ outputs: Object.freeze([Object.freeze({ portType: 'AVAudioSessionPortBuiltInSpeaker', portName: 'Speaker', channels: 2 })]), inputs: Object.freeze([]) }),
   }),
+  // the network interfaces' names (getifaddrs, if_nametoindex, nw_path interfaces) and the one CFNetworkCopySystemProxySettings scopes its settings under
+  // (__SCOPED__): PROPOSAL, en0 for Wi-Fi as on an iPhone, pdp_ip0 for cellular; NOT YET MEASURED on the iOS reference
+  network: Object.freeze({ wifiInterface: 'en0', cellularInterface: 'pdp_ip0', proxyScopedInterface: 'en0' }),
   cpuFrequencyHz: 2400000000n,     // sysctl hw.cpufrequency: PROPOSAL (a generic value; current iPhones do not publish one)
   timebaseHz: 24000000,            // mach_timebase_info (125/3: 24 MHz ticks), sysctl hw.tbfrequency, CNTFRQ_EL0 and CNTVCT_EL0: the 24 MHz system counter of A14-and-later Apple chips
   hostUUID: '4C414230-0000-4000-8000-000000000001',   // gethostuuid (the foundation front's fixed lab value)

@@ -1,10 +1,10 @@
 // libpthread, os_unfair_lock and the once primitives of the lab's libSystem, over the engine's green threads (engine/threads.js).
 // Darwin layouts: pthread_mutex_t / pthread_cond_t / pthread_rwlock_t / pthread_once_t start with a 64-bit signature (the static initializers' values);
 // the lab keeps its state in the opaque bytes after it. pthread keys are TSD slots (TPIDRRO_EL0 + 8 * key), so inline TSD reads see the same values.
-import { tolerate } from './tolerant.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { APKError } from '../engine/apk-error.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { BLOCKED } from '../engine/cpu.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { n, s32, u32, E } from './libc.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
+import { tolerate } from './tolerant.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { APKError } from '../engine/apk-error.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { BLOCKED } from '../engine/cpu.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { n, s32, u32, E } from './libc.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
 
 const SIG = { MUTEX_INIT: 0x32AAABA7, RMUTEX_INIT: 0x32AAABA1, EMUTEX_INIT: 0x32AAABA2, FFMUTEX_INIT: 0x32AAABA3, MUTEX: 0x4D555458, COND_INIT: 0x3CB0B1BB, COND: 0x434F4E44, ONCE_INIT: 0x30B1BCBA, ONCE: 0x4F4E4345, RWLOCK_INIT: 0x2DA8B3B4, RWLOCK: 0x52574C4B };
 const TYPE = { NORMAL: 0, ERRORCHECK: 1, RECURSIVE: 2 };
@@ -14,7 +14,7 @@ export function addPthread(lib, data, ctx) {
   const T = p => p.threads;
   // ---- threads
   lib.pthread_create = (p, c) => {
-    const out = n(c, 0), attr = attrOf(p, n(c, 1)), start = n(c, 2), arg = n(c, 3), self = T(p).create(start, arg, attr.stack), rec = T(p).byPthread(self); if (attr.detached) rec.detached = true; if (attr.qos) { rec.qos = attr.qos; rec.qosRel = attr.qosRel; }
+    const out = n(c, 0), attr = attrOf(p, n(c, 1)), start = n(c, 2), arg = n(c, 3), self = (n(c, 1) && p.memory.readU32(n(c, 1)) === ATTR_SIG && p.memory.read64(n(c, 1) + 56) ? tolerate(p, 'thread stack') : 0, T(p).create(start, arg, attr.stack)), rec = T(p).byPthread(self); if (attr.detached) rec.detached = true; if (attr.qos) { rec.qos = attr.qos; rec.qosRel = attr.qosRel; }
     p.memory.writePtr(rec.tp, self); rec.cpu.tpidrro = BigInt(rec.tp);   // tsd[0] = pthread_self
     p.memory.writePtr(out, self);
     if (ctx.introspectionHook) {   // CREATE on the creating thread; START on the new thread, before its start routine (a host entry runs first)
@@ -70,7 +70,8 @@ export function addPthread(lib, data, ctx) {
   // and not applied (libsystem/tolerant.js: they only change timing). Defaults as iOS: a 512 KiB stack for a secondary thread, a 16 KiB guard.
   const ATTR_SIG = 0x54484441, DEFAULT_STACK = 512 * 1024;
   const attrOf = (p, a) => { const mem = p.memory; if (!a || mem.readU32(a) !== ATTR_SIG) return { detached: false, stack: DEFAULT_STACK, guard: 0x4000, qos: 0, qosRel: 0 }; return { detached: mem.readU32(a + 8) === 2, stack: Number(mem.read64(a + 16)), guard: Number(mem.read64(a + 24)), qos: mem.readU32(a + 32), qosRel: mem.readU32(a + 36) | 0 }; };
-  lib.pthread_attr_init = (p, c) => { const a = n(c, 0), mem = p.memory; mem.fill(a, 0, 64); mem.writeU32(a, ATTR_SIG); mem.writeU32(a + 8, 1); mem.write64(a + 16, BigInt(DEFAULT_STACK)); mem.write64(a + 24, 0x4000n); return 0; };
+  lib.pthread_attr_init = (p, c) => { const a = n(c, 0), mem = p.memory; mem.fill(a, 0, 64); mem.writeU32(a, ATTR_SIG); mem.writeU32(a + 8, 1); mem.write64(a + 16, BigInt(DEFAULT_STACK)); mem.write64(a + 24, 0x4000n);
+    mem.writeU32(a + 40, 1); mem.writeU32(a + 44, 1); mem.writeU32(a + 48, 1); mem.writeU32(a + 52, 31); return 0; };   // scope SYSTEM, policy SCHED_OTHER, INHERIT_SCHED, priority 31 (Darwin's defaults)
   lib.pthread_attr_destroy = (p, c) => { p.memory.writeU32(n(c, 0), 0); return 0; };
   lib.pthread_attr_setdetachstate = (p, c) => { const v = s32(c, 1); if (v !== 1 && v !== 2) return E.INVAL; p.memory.writeU32(n(c, 0) + 8, v); return 0; };   // PTHREAD_CREATE_JOINABLE 1, DETACHED 2
   lib.pthread_attr_getdetachstate = (p, c) => { p.memory.writeU32(n(c, 1), attrOf(p, n(c, 0)).detached ? 2 : 1); return 0; };
@@ -78,8 +79,22 @@ export function addPthread(lib, data, ctx) {
   lib.pthread_attr_getstacksize = (p, c) => { p.memory.write64(n(c, 1), BigInt(attrOf(p, n(c, 0)).stack)); return 0; };
   lib.pthread_attr_setguardsize = (p, c) => { p.memory.write64(n(c, 0) + 24, BigInt(n(c, 1))); return 0; };
   lib.pthread_attr_getguardsize = (p, c) => { p.memory.write64(n(c, 1), BigInt(attrOf(p, n(c, 0)).guard)); return 0; };
-  for (const name of ['pthread_attr_setscope', 'pthread_attr_setschedparam', 'pthread_attr_setschedpolicy', 'pthread_attr_setinheritsched'])
-    lib[name] = p => { tolerate(p, 'thread scheduling', name); return 0; };
+  // the scheduling attributes are kept (scope at 40, policy at 44, inheritance at 48, priority at 52) and read back as Darwin's; the lab's scheduler does not
+  // use them, which the run's report names (thread scheduling). A stack the program supplies (setstack / setstackaddr: its top at 56) is recorded and read
+  // back; pthread_create runs the thread on a stack of the lab's of that size, named in the report.
+  const attrField = (p, c, off, ok, name) => { const a = n(c, 0), v = s32(c, 1); if (p.memory.readU32(a) !== ATTR_SIG) return E.INVAL; const r = ok(v); if (r) return r; tolerate(p, 'thread scheduling', name); p.memory.writeU32(a + off, v); return 0; };
+  lib.pthread_attr_setscope = (p, c) => attrField(p, c, 40, v => (v === 1 ? 0 : v === 2 ? E.NOTSUP : E.INVAL), 'pthread_attr_setscope');   // PTHREAD_SCOPE_SYSTEM 1; PROCESS 2: ENOTSUP
+  lib.pthread_attr_setschedpolicy = (p, c) => attrField(p, c, 44, v => ([1, 2, 4].includes(v) ? 0 : E.INVAL), 'pthread_attr_setschedpolicy');   // SCHED_OTHER 1, SCHED_RR 2, SCHED_FIFO 4
+  lib.pthread_attr_setinheritsched = (p, c) => attrField(p, c, 48, v => (v === 1 || v === 2 ? 0 : E.INVAL), 'pthread_attr_setinheritsched');   // INHERIT 1, EXPLICIT 2
+  lib.pthread_attr_setschedparam = (p, c) => { const a = n(c, 0); if (p.memory.readU32(a) !== ATTR_SIG) return E.INVAL; tolerate(p, 'thread scheduling', 'pthread_attr_setschedparam'); p.memory.writeU32(a + 52, p.memory.readU32(n(c, 1))); return 0; };
+  const attrGet = (off, width = 4) => (p, c) => { const a = n(c, 0); if (p.memory.readU32(a) !== ATTR_SIG) return E.INVAL; if (width === 8) p.memory.write64(n(c, 1), p.memory.read64(a + off)); else p.memory.writeU32(n(c, 1), p.memory.readU32(a + off)); return 0; };
+  lib.pthread_attr_getscope = attrGet(40); lib.pthread_attr_getschedpolicy = attrGet(44); lib.pthread_attr_getinheritsched = attrGet(48);
+  lib.pthread_attr_getschedparam = (p, c) => { const a = n(c, 0); if (p.memory.readU32(a) !== ATTR_SIG) return E.INVAL; p.memory.fill(n(c, 1), 0, 8); p.memory.writeU32(n(c, 1), p.memory.readU32(a + 52)); return 0; };   // struct sched_param: priority, then 4 opaque bytes
+  const PAGE = 0x4000;
+  lib.pthread_attr_setstack = (p, c) => { const a = n(c, 0), addr = n(c, 1), size = n(c, 2); if (p.memory.readU32(a) !== ATTR_SIG || addr % PAGE || size < PAGE || size % PAGE) return E.INVAL; p.memory.write64(a + 56, BigInt(addr + size)); p.memory.write64(a + 16, BigInt(size)); return 0; };
+  lib.pthread_attr_setstackaddr = (p, c) => { const a = n(c, 0), top = n(c, 1); if (p.memory.readU32(a) !== ATTR_SIG || top % PAGE) return E.INVAL; p.memory.write64(a + 56, BigInt(top)); return 0; };
+  lib.pthread_attr_getstackaddr = attrGet(56, 8);
+  lib.pthread_attr_getstack = (p, c) => { const a = n(c, 0), mem = p.memory; if (mem.readU32(a) !== ATTR_SIG) return E.INVAL; const top = mem.read64(a + 56), size = mem.read64(a + 16); mem.write64(n(c, 1), top ? top - size : 0n); mem.write64(n(c, 2), size); return 0; };
   // QoS classes: recorded and answered as Darwin's (attributes at offset 32/36 of the lab's pthread_attr_t, threads, the main thread user-interactive, a dispatch
   // block its queue's class); the lab's scheduler does not order threads by them (the tolerated note "thread scheduling", once per process)
   const QOS = new Set([0x21, 0x19, 0x15, 0x11, 0x09, 0x00]), qosOk = (q, r) => QOS.has(q) && r <= 0 && r >= -15;
@@ -103,10 +118,21 @@ export function addPthread(lib, data, ctx) {
 
   // ---- mutexes (state at +8: owner tid; +12: count; +16: type)
   const mutexType = (p, m) => { const sig = Number(p.memory.read64(m) & 0xffffffffn); return sig === SIG.RMUTEX_INIT ? TYPE.RECURSIVE : sig === SIG.EMUTEX_INIT ? TYPE.ERRORCHECK : sig === SIG.MUTEX ? p.memory.readU32(m + 16) : TYPE.NORMAL; };
-  lib.pthread_mutexattr_init = (p, c) => { p.memory.write64(n(c, 0), 0x4D545841n); p.memory.writeU32(n(c, 0) + 8, 0); return 0; };
-  lib.pthread_mutexattr_destroy = () => 0;
-  lib.pthread_mutexattr_settype = (p, c) => { p.memory.writeU32(n(c, 0) + 8, u32(c, 1)); return 0; };
-  lib.pthread_mutexattr_setpolicy_np = lib.pthread_mutexattr_setprotocol = lib.pthread_mutexattr_setpshared = () => 0;
+  // pthread_mutexattr_t (16 bytes): signature at 0, type at 8 (u32, read by pthread_mutex_init), at 12 one byte of fields (protocol in bits 0-1,
+  // process-shared in bits 2-3, policy in bits 4-5), the priority ceiling at 14 (int16). Darwin's defaults: PTHREAD_PRIO_NONE, PTHREAD_PROCESS_PRIVATE (2),
+  // PTHREAD_MUTEX_POLICY_FIRSTFIT_NP (3), ceiling 0
+  const MATTR_SIG = 0x4D545841n, mattr = (p, c) => (p.memory.read64(n(c, 0)) === MATTR_SIG ? n(c, 0) : 0);
+  lib.pthread_mutexattr_init = (p, c) => { const a = n(c, 0), mem = p.memory; mem.write64(a, MATTR_SIG); mem.writeU32(a + 8, 0); mem.writeU32(a + 12, (2 << 2) | (3 << 4)); return 0; };
+  lib.pthread_mutexattr_destroy = (p, c) => { if (!mattr(p, c)) return E.INVAL; p.memory.write64(n(c, 0), 0n); return 0; };
+  const mattrBits = (shift, ok) => [(p, c) => { const a = mattr(p, c), v = s32(c, 1); if (!a || !ok(v)) return E.INVAL; p.memory.setByte(a + 12, (p.memory.byte(a + 12) & ~(3 << shift)) | (v << shift)); return 0; },
+    (p, c) => { const a = mattr(p, c); if (!a) return E.INVAL; p.memory.writeU32(n(c, 1), (p.memory.byte(a + 12) >> shift) & 3); return 0; }];
+  lib.pthread_mutexattr_settype = (p, c) => { const a = mattr(p, c), v = s32(c, 1); if (!a || v < 0 || v > 2) return E.INVAL; p.memory.writeU32(a + 8, v); return 0; };   // NORMAL 0, ERRORCHECK 1, RECURSIVE 2
+  lib.pthread_mutexattr_gettype = (p, c) => { const a = mattr(p, c); if (!a) return E.INVAL; p.memory.writeU32(n(c, 1), p.memory.readU32(a + 8)); return 0; };
+  [lib.pthread_mutexattr_setprotocol, lib.pthread_mutexattr_getprotocol] = mattrBits(0, v => v >= 0 && v <= 2);   // PRIO_NONE 0, INHERIT 1, PROTECT 2
+  [lib.pthread_mutexattr_setpshared, lib.pthread_mutexattr_getpshared] = mattrBits(2, v => v === 1 || v === 2);
+  [lib.pthread_mutexattr_setpolicy_np, lib.pthread_mutexattr_getpolicy_np] = mattrBits(4, v => v === 1 || v === 3);   // FAIRSHARE 1, FIRSTFIT 3
+  lib.pthread_mutexattr_setprioceiling = (p, c) => { const a = mattr(p, c), v = s32(c, 1); if (!a || v < -999 || v > 999) return E.INVAL; p.memory.setInt16(a + 14, v); return 0; };
+  lib.pthread_mutexattr_getprioceiling = (p, c) => { const a = mattr(p, c); if (!a) return E.INVAL; p.memory.writeU32(n(c, 1), p.memory.int16(a + 14) >>> 0); return 0; };
   lib.pthread_mutex_init = (p, c) => { const m = n(c, 0), attr = n(c, 1); p.memory.fill(m, 0, 64); p.memory.write64(m, BigInt(SIG.MUTEX)); p.memory.writeU32(m + 16, attr ? p.memory.readU32(attr + 8) : TYPE.NORMAL); return 0; };
   lib.pthread_mutex_destroy = () => 0;
   const lock = (p, c, m) => {
@@ -121,7 +147,12 @@ export function addPthread(lib, data, ctx) {
   lib.pthread_mutex_trylock = (p, c) => { const m = n(c, 0), mem = p.memory, me = T(p).current.tid, owner = mem.readU32(m + 8); if (!owner) { mem.writeU32(m + 8, me); mem.writeU32(m + 12, 1); return 0; } if (owner === me && mutexType(p, m) === TYPE.RECURSIVE) { mem.writeU32(m + 12, mem.readU32(m + 12) + 1); return 0; } return E.BUSY; };
   lib.pthread_mutex_unlock = (p, c) => unlock(p, n(c, 0));
   // ---- condition variables (+8: sequence)
-  lib.pthread_condattr_init = lib.pthread_condattr_destroy = lib.pthread_condattr_setpshared = () => 0;
+  // pthread_condattr_t / pthread_rwlockattr_t: the process-shared setting at 8 (PRIVATE 2 by default, SHARED 1)
+  const psharedSet = (p, c) => { const v = s32(c, 1); if (v !== 1 && v !== 2) return E.INVAL; p.memory.writeU32(n(c, 0) + 8, v); return 0; };
+  const psharedGet = (p, c) => { p.memory.writeU32(n(c, 1), p.memory.readU32(n(c, 0) + 8) || 2); return 0; };
+  lib.pthread_condattr_init = lib.pthread_rwlockattr_init = (p, c) => { p.memory.write64(n(c, 0), 0x434E4441n); p.memory.writeU32(n(c, 0) + 8, 2); return 0; };
+  lib.pthread_condattr_destroy = () => 0;
+  lib.pthread_condattr_setpshared = lib.pthread_rwlockattr_setpshared = psharedSet; lib.pthread_condattr_getpshared = lib.pthread_rwlockattr_getpshared = psharedGet;
   lib.pthread_cond_init = (p, c) => { p.memory.fill(n(c, 0), 0, 48); p.memory.write64(n(c, 0), BigInt(SIG.COND)); return 0; };
   lib.pthread_cond_destroy = () => 0;
   const condWait = (p, c, cond, m, deadline) => {
@@ -142,7 +173,7 @@ export function addPthread(lib, data, ctx) {
   lib.pthread_cond_signal = lib.pthread_cond_broadcast = (p, c) => { const mem = p.memory, cond = n(c, 0); mem.writeU32(cond + 8, (mem.readU32(cond + 8) + 1) >>> 0); T(p).wake(); return 0; };
   // ---- read-write locks (+8: readers; +12: writer tid)
   lib.pthread_rwlock_init = (p, c) => { p.memory.fill(n(c, 0), 0, 200); p.memory.write64(n(c, 0), BigInt(SIG.RWLOCK)); return 0; };
-  lib.pthread_rwlock_destroy = lib.pthread_rwlockattr_init = lib.pthread_rwlockattr_destroy = () => 0;
+  lib.pthread_rwlock_destroy = lib.pthread_rwlockattr_destroy = () => 0;
   lib.pthread_rwlock_rdlock = (p, c) => { const l = n(c, 0), mem = p.memory; const got = T(p).wait(c, () => mem.readU32(l + 12) === 0, { what: () => `a rwlock at ${p.describe(l)} (read)` }); if (got === BLOCKED) return BLOCKED; mem.writeU32(l + 8, mem.readU32(l + 8) + 1); return 0; };
   lib.pthread_rwlock_wrlock = (p, c) => { const l = n(c, 0), mem = p.memory; const got = T(p).wait(c, () => mem.readU32(l + 12) === 0 && mem.readU32(l + 8) === 0, { what: () => `a rwlock at ${p.describe(l)} (write)` }); if (got === BLOCKED) return BLOCKED; mem.writeU32(l + 12, T(p).current.tid); return 0; };
   lib.pthread_rwlock_tryrdlock = (p, c) => { const l = n(c, 0), mem = p.memory; if (mem.readU32(l + 12)) return E.BUSY; mem.writeU32(l + 8, mem.readU32(l + 8) + 1); return 0; };

@@ -3,8 +3,9 @@
 // character above 0xff is no digit, sign or space and ends the number), swprintf / vswprintf (Apple's: the wide format is converted to bytes, formatted by
 // printf, converted back; EILSEQ for a character the encoding lacks, EOVERFLOW when the result does not fit), the stream functions (fputwc, getwc, ungetwc),
 // wcstombs, and sscanf_l. Checked against macOS by tests/src/wide.c.
-import { n, s32, u32, setErrno } from './libc.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { formatC, slots, varargs, latinToBytes, EncodingError } from './format.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
+import { n, s32, u32, setErrno } from './libc.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { formatC, slots, varargs, latinToBytes, EncodingError } from './format.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { fpHostCall, hasFloatConversion } from './fp-host.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
 
 const EILSEQ = 92, EOVERFLOW = 84, WEOF = 0xffffffffn;
 
@@ -30,6 +31,7 @@ export function addWide(lib, data, ctx) {
   const wideFormat = (p, ws, size, fmtPtr, args) => {
     // Apple's: the wide format converted to the locale's bytes, formatted, and the result converted back (EILSEQ where either has no encoding)
     const fw = wideAt(p.memory, fmtPtr), enc = fw.map(w => ctx.mbEncode(p, w)); if (enc.some(b => !b)) return setErrno(p, EILSEQ);
+    if (p.memory.fpPrecise === true && hasFloatConversion(String.fromCharCode(...fw.map(w => (w > 0xffff ? 0x3f : w))))) fpHostCall(p.activeCpu, 'swprintf');
     const mem = p.memory, fmtBytes = Uint8Array.from(enc.flat()), utf8 = ctx.ctypeUtf8(p);
     let text; try { text = formatC(fmtBytes, args, { wide: utf8 ? 'utf8' : 'c', readString: (ptr, max) => { const all = mem.cString(ptr); return max !== undefined && max < all.length ? all.subarray(0, max) : all; }, readWide: (ptr, max) => { const out = []; for (let a = ptr; out.length < (max ?? Infinity); a += 4) { const cp = mem.readU32(a); if (!cp) break; out.push(cp); } return out; }, storeCount: (at, count, sz) => mem.write(at, BigInt(count), sz) }); }
     catch (error) { if (!(error instanceof EncodingError)) throw error; return setErrno(p, EILSEQ); }

@@ -1,18 +1,19 @@
 // libSystem's C library at the symbol boundary (libsystem_c, libsystem_malloc, libsystem_platform, libsystem_kernel's file calls): lab functions the guest
 // calls through real-code stubs. Layouts are Darwin arm64's (FILE, jmp_buf, _RuneLocale, struct stat, struct timespec). Anything not here is an unresolved
 // import that stops by name when called.
-import { APKError } from '../engine/apk-error.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { formatC, slots, varargs, latinToBytes } from './format.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { parseCFloat, roundBinary, bitsToNumber, BINARY32, BINARY64 } from '../engine/strtod.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
+import { APKError } from '../engine/apk-error.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { formatC, slots, varargs, latinToBytes } from './format.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { parseCFloat, roundBinary, bitsToNumber, BINARY32, BINARY64 } from '../engine/strtod.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
 
 export class ProcessExit extends Error { constructor(status) { super(`exit(${status})`); this.status = status; } }
 
 export const E = { PERM: 1, NOENT: 2, SRCH: 3, INTR: 4, IO: 5, BADF: 9, DEADLK: 11, NOMEM: 12, ACCES: 13, FAULT: 14, BUSY: 16, EXIST: 17, NOTDIR: 20, ISDIR: 21, INVAL: 22, MFILE: 24, NOTTY: 25, SPIPE: 29, PIPE: 32, RANGE: 34, AGAIN: 35, NOTSUP: 45, TIMEDOUT: 60, NOSYS: 78, OVERFLOW: 84 };
 // strerror(3) text for 0..107 (ELAST), as macOS 27.2 prints it (tests/src/strerror.c, tests/expected/strerror.stdout); any other value is "Unknown error: N"
-const ERRNO_TEXT = ["Undefined error: 0", "Operation not permitted", "No such file or directory", "No such process", "Interrupted system call", "Input/output error", "Device not configured", "Argument list too long", "Exec format error", "Bad file descriptor", "No child processes", "Resource deadlock avoided", "Cannot allocate memory", "Permission denied", "Bad address", "Block device required", "Resource busy", "File exists", "Cross-device link", "Operation not supported by device", "Not a directory", "Is a directory", "Invalid argument", "Too many open files in system", "Too many open files", "Inappropriate ioctl for device", "Text file busy", "File too large", "No space left on device", "Illegal seek", "Read-only file system", "Too many links", "Broken pipe", "Numerical argument out of domain", "Result too large", "Resource temporarily unavailable", "Operation now in progress", "Operation already in progress", "Socket operation on non-socket", "Destination address required", "Message too long", "Protocol wrong type for socket", "Protocol not available", "Protocol not supported", "Socket type not supported", "Operation not supported", "Protocol family not supported", "Address family not supported by protocol family", "Address already in use", "Can't assign requested address", "Network is down", "Network is unreachable", "Network dropped connection on reset", "Software caused connection abort", "Connection reset by peer", "No buffer space available", "Socket is already connected", "Socket is not connected", "Can't send after socket shutdown", "Too many references: can't splice", "Operation timed out", "Connection refused", "Too many levels of symbolic links", "File name too long", "Host is down", "No route to host", "Directory not empty", "Too many processes", "Too many users", "Disc quota exceeded", "Stale NFS file handle", "Too many levels of remote in path", "RPC struct is bad", "RPC version wrong", "RPC prog. not avail", "Program version wrong", "Bad procedure for program", "No locks available", "Function not implemented", "Inappropriate file type or format", "Authentication error", "Need authenticator", "Device power is off", "Device error", "Value too large to be stored in data type", "Bad executable (or shared library)", "Bad CPU type in executable", "Shared library version mismatch", "Malformed Mach-o file", "Operation canceled", "Identifier removed", "No message of desired type", "Illegal byte sequence", "Attribute not found", "Bad message", "EMULTIHOP (Reserved)", "No message available on STREAM", "ENOLINK (Reserved)", "No STREAM resources", "Not a STREAM", "Protocol error", "STREAM ioctl timeout", "Operation not supported on socket", "Policy not found", "State not recoverable", "Previous owner died", "Interface output queue is full", "Capabilities insufficient"];
+export const ERRNO_TEXT = ["Undefined error: 0", "Operation not permitted", "No such file or directory", "No such process", "Interrupted system call", "Input/output error", "Device not configured", "Argument list too long", "Exec format error", "Bad file descriptor", "No child processes", "Resource deadlock avoided", "Cannot allocate memory", "Permission denied", "Bad address", "Block device required", "Resource busy", "File exists", "Cross-device link", "Operation not supported by device", "Not a directory", "Is a directory", "Invalid argument", "Too many open files in system", "Too many open files", "Inappropriate ioctl for device", "Text file busy", "File too large", "No space left on device", "Illegal seek", "Read-only file system", "Too many links", "Broken pipe", "Numerical argument out of domain", "Result too large", "Resource temporarily unavailable", "Operation now in progress", "Operation already in progress", "Socket operation on non-socket", "Destination address required", "Message too long", "Protocol wrong type for socket", "Protocol not available", "Protocol not supported", "Socket type not supported", "Operation not supported", "Protocol family not supported", "Address family not supported by protocol family", "Address already in use", "Can't assign requested address", "Network is down", "Network is unreachable", "Network dropped connection on reset", "Software caused connection abort", "Connection reset by peer", "No buffer space available", "Socket is already connected", "Socket is not connected", "Can't send after socket shutdown", "Too many references: can't splice", "Operation timed out", "Connection refused", "Too many levels of symbolic links", "File name too long", "Host is down", "No route to host", "Directory not empty", "Too many processes", "Too many users", "Disc quota exceeded", "Stale NFS file handle", "Too many levels of remote in path", "RPC struct is bad", "RPC version wrong", "RPC prog. not avail", "Program version wrong", "Bad procedure for program", "No locks available", "Function not implemented", "Inappropriate file type or format", "Authentication error", "Need authenticator", "Device power is off", "Device error", "Value too large to be stored in data type", "Bad executable (or shared library)", "Bad CPU type in executable", "Shared library version mismatch", "Malformed Mach-o file", "Operation canceled", "Identifier removed", "No message of desired type", "Illegal byte sequence", "Attribute not found", "Bad message", "EMULTIHOP (Reserved)", "No message available on STREAM", "ENOLINK (Reserved)", "No STREAM resources", "Not a STREAM", "Protocol error", "STREAM ioctl timeout", "Operation not supported on socket", "Policy not found", "State not recoverable", "Previous owner died", "Interface output queue is full", "Capabilities insufficient"];
 
 // an argument as a Number. Pointers lose their top byte (Top Byte Ignore, engine/cpu.js TBI): the userspace libc the lab stands in for reads through tagged
 // pointers like any load. (xnu's system calls would refuse a tagged buffer with EFAULT; the lab's file and mach calls accept it: a known difference.)
+import { fpHostCall } from './fp-host.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
 export const n = (c, i) => Number(c.x[i] & 0x00ffffffffffffffn);
 export const s32 = (c, i) => Number(BigInt.asIntN(32, c.x[i]));
 export const u32 = (c, i) => Number(c.x[i] & 0xffffffffn);
@@ -137,14 +138,18 @@ export function addLibc(lib, data, ctx) {
   const environ = p => {
     if (ctx.environArray) return ctx.environArray;
     const entries = Object.entries(env), arr = p.malloc(8 * (entries.length + 1));
-    entries.forEach(([k, v], i) => p.memory.writePtr(arr + 8 * i, p.allocString(`${k}=${v}`))); p.memory.writePtr(arr + 8 * entries.length, 0);
+    entries.forEach(([k, v], i) => p.memory.writePtr(arr + 8 * i, putenvAt.get(k) ?? p.allocString(`${k}=${v}`))); p.memory.writePtr(arr + 8 * entries.length, 0);
     return (ctx.environArray = arr);
   };
   ctx.environ = environ;
   lib.getenv = (p, c) => { const name = strOf(p, n(c, 0)), arr = environ(p), mem = p.memory; for (let a = arr; mem.readPtr(a); a += 8) { const e = mem.readPtr(a), s = strOf(p, e); if (s.startsWith(name + '=')) return e + enc.encode(name).length + 1; } return 0; };
   lib.secure_getenv = lib.getenv;
-  lib.setenv = (p, c) => { env[strOf(p, n(c, 0))] = strOf(p, n(c, 1)); ctx.environArray = null; if (ctx.environVar) p.memory.writePtr(ctx.environVar, environ(p)); return 0; };
-  lib.unsetenv = (p, c) => { delete env[strOf(p, n(c, 0))]; ctx.environArray = null; if (ctx.environVar) p.memory.writePtr(ctx.environVar, environ(p)); return 0; };
+  // putenv: the caller's own "name=value" string becomes the entry of environ (a later change to it is seen by getenv, as POSIX says); setenv and unsetenv
+  // replace it. The JavaScript copy in env is what the lab itself reads (the time zone, the locale).
+  const putenvAt = new Map();
+  lib.putenv = (p, c) => { const at = n(c, 0), s = strOf(p, at), eq = s.indexOf('='); if (eq <= 0) return setErrno(p, E.INVAL); const k = s.slice(0, eq); env[k] = s.slice(eq + 1); putenvAt.set(k, at); ctx.environArray = null; if (ctx.environVar) p.memory.writePtr(ctx.environVar, environ(p)); return 0; };
+  lib.setenv = (p, c) => { putenvAt.delete(strOf(p, n(c, 0))); env[strOf(p, n(c, 0))] = strOf(p, n(c, 1)); ctx.environArray = null; if (ctx.environVar) p.memory.writePtr(ctx.environVar, environ(p)); return 0; };
+  lib.unsetenv = (p, c) => { putenvAt.delete(strOf(p, n(c, 0))); delete env[strOf(p, n(c, 0))]; ctx.environArray = null; if (ctx.environVar) p.memory.writePtr(ctx.environVar, environ(p)); return 0; };
   data.environ = p => { const v = p.malloc(8); p.memory.writePtr(v, environ(p)); return (ctx.environVar = v); };
 
   // ---- numbers from text
@@ -175,9 +180,9 @@ export function addLibc(lib, data, ctx) {
     const { bits, erange } = roundBinary(parsed, format); if (erange) setErrno(p, E.RANGE);
     return bitsToNumber(bits, format);
   };
-  lib.strtod = lib.strtold = (p, c) => ({ double: strtod(p, c, BINARY64) });
-  lib.strtof = (p, c) => ({ float: strtod(p, c, BINARY32) });
-  lib.atof = (p, c) => { c.x[1] = 0n; return { double: strtod(p, c, BINARY64) }; };
+  lib.strtod = lib.strtold = (p, c) => { fpHostCall(c, 'strtod'); return { double: strtod(p, c, BINARY64) }; };
+  lib.strtof = (p, c) => { fpHostCall(c, 'strtof'); return { float: strtod(p, c, BINARY32) }; };
+  lib.atof = (p, c) => { fpHostCall(c, 'atof'); c.x[1] = 0n; return { double: strtod(p, c, BINARY64) }; };
   lib.abs = (p, c) => BigInt.asUintN(64, BigInt(Math.abs(s32(c, 0)) | 0));
   lib.labs = lib.llabs = lib.imaxabs = (p, c) => { const v = BigInt.asIntN(64, c.x[0]); return BigInt.asUintN(64, v < 0n ? -v : v); };
 
@@ -214,6 +219,7 @@ export function addLibc(lib, data, ctx) {
     }
     const out = new Uint8Array(count * width); order.forEach((k, i) => out.set(copy.subarray(k * width, k * width + width), i * width)); mem.copyIn(base, out); p.free(tmp);
   }
+  ctx.flatCall = flat; ctx.sortGen = sortGen;   // for other modules' callbacks (scandir, the _b sorts)
   lib.qsort = (p, c) => { const fn = n(c, 3); return flat(p, c, sortGen(p, n(c, 0), n(c, 1), n(c, 2), (a, b) => ({ fn, args: [a, b] }))); };
   lib.qsort_r = (p, c) => { const thunk = n(c, 3), fn = n(c, 4); return flat(p, c, sortGen(p, n(c, 0), n(c, 1), n(c, 2), (a, b) => ({ fn, args: [thunk, a, b] }))); };
   lib.qsort_b = (p, c) => { const block = n(c, 3), invoke = p.memory.readPtr(block + 16); return flat(p, c, sortGen(p, n(c, 0), n(c, 1), n(c, 2), (a, b) => ({ fn: invoke, args: [block, a, b] }))); };
@@ -248,7 +254,7 @@ export function addLibc(lib, data, ctx) {
     return a;
   };
   lib.__maskrune = lib.__maskrune_l = (p, c) => { const ch = s32(c, 0); return ch >= 0 && ch < 256 ? runetype(ch) & Number(c.x[1] & 0xffffffffn) : 0; };
-  lib.__istype = lib.__maskrune;
+  lib.__istype = (p, c) => (lib.__maskrune(p, c) ? 1 : 0);   // Apple's: 0 or 1, where __maskrune answers the masked bits
   lib.__tolower = lib.tolower = (p, c) => { const ch = s32(c, 0); return BigInt.asUintN(64, BigInt(ch >= 65 && ch <= 90 ? ch + 32 : ch)); };
   lib.__toupper = lib.toupper = (p, c) => { const ch = s32(c, 0); return BigInt.asUintN(64, BigInt(ch >= 97 && ch <= 122 ? ch - 32 : ch)); };
   for (const [name, mask] of [['isalpha', CT.A], ['isdigit', CT.D], ['isalnum', CT.A | CT.D], ['isspace', CT.S], ['isupper', CT.U], ['islower', CT.L], ['ispunct', CT.P], ['isxdigit', CT.X], ['isprint', CT.R], ['isgraph', CT.G], ['iscntrl', CT.C], ['isblank', CT.B]])

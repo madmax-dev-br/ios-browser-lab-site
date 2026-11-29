@@ -4,8 +4,9 @@
 // V8 is a port of fdlibm (<= 1 ulp): close to Apple's libm but NOT guaranteed bit-identical with it; the float variants round that double result to float once.
 // The special functions (erf, erfc, lgamma, tgamma, the Bessel functions) are FreeBSD msun's, ported (libsystem/msun.js); their float variants are the
 // double function rounded to float, as Apple's lgammaf_r and tgammaf are (tests/src/special-math.c measures the distance to Apple's libm in ulps).
-import { msun } from './msun.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { fma, fmaf } from '../engine/fma.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';   // one rounding, as the FMADD instruction (engine/fma.js)
+import { msun } from './msun.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { fpHostCall } from './fp-host.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { fma, fmaf } from '../engine/fma.js?b=59a41fc5ba633868892248a0998c1be4cb558187';   // one rounding, as the FMADD instruction (engine/fma.js)
 const D = c => c.getD(0), D1 = c => c.getD(1), F = c => c.getS(0), F1 = c => c.getS(1);
 const view = new DataView(new ArrayBuffer(8));
 const bitsOf = x => { view.setFloat64(0, x); return view.getBigUint64(0); };
@@ -21,6 +22,7 @@ function remainder(x, y) { if (!Number.isFinite(x) || Number.isNaN(y) || y === 0
 function nextafter(x, y) { if (Number.isNaN(x) || Number.isNaN(y)) return NaN; if (x === y) return y; if (x === 0) return y > 0 ? 2 ** -1074 : -(2 ** -1074); let b = bitsOf(x); b = (x < y) === (x > 0) ? b + 1n : b - 1n; return fromBits(b); }
 
 export function addMath(lib, data) {
+  const before = new Set(Object.keys(lib));
   const d1 = (name, fn) => { lib[name] = (p, c) => ({ double: fn(D(c)) }); lib[name + 'f'] = (p, c) => ({ float: Math.fround(fn(F(c))) }); };
   const d2 = (name, fn) => { lib[name] = (p, c) => ({ double: fn(D(c), D1(c)) }); lib[name + 'f'] = (p, c) => ({ float: Math.fround(fn(F(c), F1(c))) }); };
   for (const name of ['sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'sinh', 'cosh', 'tanh', 'asinh', 'acosh', 'atanh', 'exp', 'expm1', 'log', 'log2', 'log10', 'log1p', 'cbrt']) d1(name, Math[name]);
@@ -74,4 +76,6 @@ export function addMath(lib, data) {
   lib.__floattisf = (p, c) => ({ float: Math.fround(roundToDouble(s128(c, 0))) }); lib.__floatuntisf = (p, c) => ({ float: Math.fround(roundToDouble(u128(c, 0))) });   // double then float can round twice: noted in the header (rare: needs > 2^53 with a tie at float precision)
   const fix = (x, signed) => { if (Number.isNaN(x)) return 0n; const t = Math.trunc(x), lo = signed ? -(2 ** 127) : 0, hi = signed ? 2 ** 127 : 2 ** 128; if (t <= lo) return signed ? -(1n << 127n) : 0n; if (t >= hi) return signed ? (1n << 127n) - 1n : (1n << 128n) - 1n; return BigInt(t); };
   lib.__fixdfti = (p, c) => pair(fix(D(c), true)); lib.__fixunsdfti = (p, c) => pair(fix(D(c), false)); lib.__fixsfti = (p, c) => pair(fix(F(c), true)); lib.__fixunssfti = (p, c) => pair(fix(F(c), false));
+  // the precise floating-point mode: each libm function marks the flags it would raise as not counted (libsystem/fp-host.js)
+  for (const name of Object.keys(lib)) if (!before.has(name) && typeof lib[name] === 'function') { const fn = lib[name]; lib[name] = (p, c) => { if (c.mem?.fpPrecise === true) fpHostCall(c, name); return fn(p, c); }; }
 }

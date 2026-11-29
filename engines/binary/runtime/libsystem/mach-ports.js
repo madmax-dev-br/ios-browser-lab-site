@@ -2,10 +2,10 @@
 // rights and port sets; mach_msg send and receive of simple messages (header + inline bytes, a trailer appended on receive), queue limits, timeouts; mk_timer
 // (a port that receives one message when its deadline passes). Complex messages (port or out-of-line descriptors) fail by name. Another process's ports do
 // not exist: there is one task (mach_task_self_ 0x103).
-import { refuse, tolerate } from './tolerant.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { APKError } from '../engine/apk-error.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { BLOCKED } from '../engine/cpu.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { n, s32, u32 } from './libc.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
+import { refuse, tolerate } from './tolerant.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { APKError } from '../engine/apk-error.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { BLOCKED } from '../engine/cpu.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { n, s32, u32 } from './libc.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
 
 const KERN = { SUCCESS: 0, INVALID_ADDRESS: 1, INVALID_ARGUMENT: 4, INVALID_NAME: 15, INVALID_RIGHT: 17, INVALID_VALUE: 18 };
 const MSG = { SUCCESS: 0, SEND_INVALID_DEST: 0x10000003, SEND_TIMED_OUT: 0x10000004, SEND_INVALID_HEADER: 0x10000010, RCV_INVALID_NAME: 0x10004002, RCV_TIMED_OUT: 0x10004003, RCV_TOO_LARGE: 0x10004004, RCV_PORT_DIED: 0x10004009 };
@@ -25,6 +25,8 @@ export function addMachPorts(lib, data, ctx) {
     poke: (name, id = 0) => { const e = names.get(name); if (!e || e.queue.length >= e.qlimit) return false; const b = new Uint8Array(24); const dv = new DataView(b.buffer); dv.setUint32(0, 0x14, true); dv.setUint32(4, 24, true); dv.setUint32(12, name, true); dv.setInt32(20, id, true); e.queue.push(b); ctx.wakeThreads?.(); return true; },
     setQlimit: (name, q) => { const e = names.get(name); if (e) e.qlimit = q; },
     pending: name => (names.get(name)?.queue.length ?? 0) > 0,
+    /** A name for a kernel object of another kind (a semaphore), its entry, and its removal. */
+    named: entry => fresh(entry), entry: name => names.get(name), drop: name => names.delete(name),
   };
   // ---- the name space
   lib.mach_port_allocate = (p, c) => {

@@ -2,11 +2,11 @@
 // MB_CUR_MAX 1, byte b <-> wchar_t b for all 256 values (as FreeBSD's none.c). A locale_t is a handle the lab hands out; newlocale of any other name fails
 // with ENOENT, as a device without that locale would. The *_l functions run their C-locale counterparts. Also __ulock_wait/__ulock_wake (the kernel's
 // address wait that libc++'s atomic wait and os_unfair_lock use) and __chkstk_darwin.
-import { APKError } from '../engine/apk-error.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { BLOCKED } from '../engine/cpu.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { n, s32, u32, setErrno, E } from './libc.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { STARTS, WIDTHS, UTF8_LOCALES } from './wcwidth-utf8.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
-import { refuse } from './tolerant.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
+import { APKError } from '../engine/apk-error.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { BLOCKED } from '../engine/cpu.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { n, s32, u32, setErrno, E } from './libc.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { STARTS, WIDTHS, UTF8_LOCALES } from './wcwidth-utf8.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
+import { refuse } from './tolerant.js?b=59a41fc5ba633868892248a0998c1be4cb558187';
 
 export function addLocale(lib, data, ctx) {
   lib.wmemchr = (p, c) => { const s = n(c, 0), w = u32(c, 1), len = n(c, 2); for (let i = 0; i < len; i++) if (p.memory.readU32(s + 4 * i) === w) return s + 4 * i; return 0; };
@@ -103,6 +103,7 @@ export function addLocale(lib, data, ctx) {
   // for the other modules (printf's %lc / %ls, the wide streams, swprintf): the current LC_CTYPE's encoding of one character (null: none), and a strict
   // decoding of whole bytes (null at a bad sequence)
   ctx.ctypeUtf8 = (p, loc) => utf8(p, loc);
+  ctx.isUtf8 = (p, loc) => utf8(p, loc);
   ctx.mbEncode = (p, w, loc) => (utf8(p, loc) ? encode(w | 0) : w > 255 ? null : [w]);
   ctx.mbDecodeAll = (p, bytes, loc) => {
     if (!utf8(p, loc)) return [...bytes];
