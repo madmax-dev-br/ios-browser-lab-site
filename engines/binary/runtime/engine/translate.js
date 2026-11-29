@@ -20,9 +20,9 @@
 //  - Invalidation: a page's translations and decoded instructions go when the page is written by the interpreter or a lab function (src/arm64/decode-cache.js), when it is
 //    mprotect'ed or unmapped, and translated stores to such a page leave the translated code before storing, so the interpreter's write drops them first. Code written or
 //    unpacked at run time is decoded again before it runs.
-import { decodeBitMasks } from './cpu.js?b=64892d439208395aca68a62a30555cb1d13b4828';
-import { DecodeCache } from './decode-cache.js?b=64892d439208395aca68a62a30555cb1d13b4828';
-import { Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF } from './wasm-emit.js?b=64892d439208395aca68a62a30555cb1d13b4828';
+import { decodeBitMasks } from './cpu.js?b=8fb392244d67f18c9462a944707a992e9d6c5e3d';
+import { DecodeCache } from './decode-cache.js?b=8fb392244d67f18c9462a944707a992e9d6c5e3d';
+import { Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF } from './wasm-emit.js?b=8fb392244d67f18c9462a944707a992e9d6c5e3d';
 
 const PAGE = 4096, SLOT = 1024, MAX_SLOTS = 4096;
 // slot layout (bytes from the slot's start)

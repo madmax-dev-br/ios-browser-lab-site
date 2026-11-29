@@ -1,7 +1,7 @@
 // The text of Controls › Execution › Diagnostics summary: what the last run did and where it stopped, in one text the visitor copies and sends.
 // It names nothing of the visitor's machine beyond the browser's name and version, and any host path that reaches it is cut (scrubPaths).
 
-import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=64892d439208395aca68a62a30555cb1d13b4828';
+import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=8fb392244d67f18c9462a944707a992e9d6c5e3d';
 
 /** Any path of the machine that built or serves the lab (home directories, temporary folders) is cut from text shown to or copied by the visitor. */
 export function scrubPaths(text) {
@@ -56,9 +56,66 @@ export function importAnalysisLines(a, { limit = 12 } = {}) {
   }
   return L;
 }
+/**
+ * The first lines of the summary: what the run did and, when it stopped, WHAT stopped it, WHERE, what the mode has to do with it and which stops are likely next (the rest of the summary is the evidence).
+ * Built only from what the engine and the page reported: a part that cannot be named from them is left out, never guessed.
+ */
+export function headlineLines({ dg, failure, exit, reports = [], settings, report, importAnalysis }) {
+  const stop = dg?.stop ?? null, mode = dg?.mode ?? report?.mode ?? (settings?.tolerate === 'report' ? 'tolerant' : 'strict');
+  const msg = stop?.message ?? failure?.detail ?? exit?.message ?? '';
+  const stopped = !!(stop || failure || (exit && exit.reason !== 'exit' && exit.reason !== 'stopped'));
+  const stubs = dg?.tolerantStubs ?? [], L = [];
+  if (!stopped) {
+    if (!exit) return L;
+    if (exit.reason === 'stopped') return [`RESULT: stopped by the user${stubs.length ? `; ${stubs.length} missing functions had been answered zero/nil in tolerant mode (named below)` : ''}`];
+    L.push(`RESULT: the app ran to its end (${exit.code !== undefined && exit.code !== null ? `exit status ${exit.code}` : 'no status'}) in ${mode} mode`);
+    if (stubs.length || dg?.tolerantClasses?.length) L.push(`  tolerant mode answered for what the lab lacks: ${stubs.length} functions (${dg.tolerantStubCalls ?? '?'} calls), ${dg.tolerantClasses?.length ?? 0} classes bound nil; each is named below ("tolerant stubs that ran"), none of those answers is Apple's behavior`);
+    return L;
+  }
+  // WHAT
+  const calledAt = /unresolved symbol (\S+) from (.+?) called at (.+?)(?: \(through|$)/.exec(msg), dataRead = /the address is the unresolved symbol (\S+) from (\S+?)(?: \(|$)/.exec(msg);
+  const sym = stop?.symbol ?? calledAt?.[1] ?? dataRead?.[1] ?? null, lib = stop?.library ?? calledAt?.[2] ?? dataRead?.[2] ?? null, flat = lib === 'flat namespace' || lib === 'flat';
+  const libState = (dg?.libraries ?? []).find((l) => l.library === lib), libMissing = !!libState && /^missing/.test(libState.state) && !/weak/.test(libState.state);
+  let what, tolerant, kindNote = null;
+  if (dataRead || isDataStop(stop)) {
+    what = `the app read ${sym ?? 'a data symbol'}${lib ? ` from ${lib}` : ''}, a variable or constant nobody provides${libMissing ? `; the library itself is not in the lab (${libState.unresolved ?? '?'} unresolved imports from it)` : ''}`;
+    tolerant = 'tolerant mode cannot help with a data import (there is no neutral value to read): the stop is the same in both modes';
+    kindNote = 'missing data symbol';
+  } else if (calledAt || stop?.kind === 'macho-unresolved') {
+    what = `the app called ${sym ?? 'a function'}${flat ? ', which no library provides (a flat-namespace import with no library named)' : lib ? (libMissing ? `, from ${lib}, a library the lab does not have` : `, which ${lib} does not provide`) : ''}`;
+    tolerant = mode === 'tolerant' ? 'tolerant mode was on, but it answers only functions imported lazily by name' : 'tolerant mode (Controls › Execution › Errors and limits) would answer zero/nil for this call and go on, naming each answer in the report';
+    kindNote = 'missing function';
+  } else if (/instruction/.test(msg) && /not implemented|not supported|unsupported/.test(msg)) {
+    what = `the app reached an instruction the engine does not run: ${msg.split(/; the last|; last/)[0].replace(/^ARM64 interpreter: /, '').slice(0, 220)}`;
+    tolerant = 'tolerant mode does not apply: an instruction has no neutral answer';
+    kindNote = 'unsupported instruction';
+  } else if (/segmentation fault|bad free|trap|abort|signal|BRK/i.test(`${stop?.kind ?? ''} ${msg}`)) {
+    what = `the app crashed: ${msg.split(/; (?:the address|last lab functions)/)[0].replace(/^ARM64 native code: /, '').slice(0, 220)}`;
+    tolerant = 'the mode does not change a crash in the app\'s own code';
+    kindNote = 'crash';
+  } else what = failure?.sentence ?? `${exit?.reason ?? 'the run'}${msg ? `: ${msg.split('\n')[0].slice(0, 200)}` : ''}`;
+  L.push(`RESULT: STOPPED (${mode} mode${kindNote ? `; ${kindNote}` : ''}): ${what}`);
+  // WHERE
+  const pc = /\(pc (.+?), x30 /.exec(msg)?.[1] ?? /instruction 0x[0-9a-f]+ at (\S+ \([^)]*\))/.exec(msg)?.[1] ?? calledAt?.[3] ?? null;
+  const phase = failure?.phase?.replace(/ \(.*/, '') ?? null;
+  if (pc || phase) L.push(`  where: ${pc ? `${/^unresolved|called/.test(what) ? 'called from ' : ''}${pc}` : ''}${pc && phase ? '; ' : ''}${phase ? `phase: ${failure.phase}` : ''}`);
+  if (tolerant) L.push(`  the mode: ${tolerant}`);
+  // NEXT
+  const by = new Map(); for (const r of reports ?? []) for (const u of r.unsupported ?? []) if (u.kind === 'symbol' && Array.isArray(u.symbols) && u.library) { const e = by.get(u.library) ?? by.set(u.library, new Set()).get(u.library); for (const x of u.symbols) e.add(x); }
+  if (sym) for (const e of by.values()) e.delete(sym);
+  const total = [...by.values()].reduce((a, e) => a + e.size, 0);
+  if (total) {
+    const cut = (x) => (x.length > 56 ? `${x.slice(0, 55)}…` : x), parts = []; let shown = 0;
+    for (const [library, set] of [...by.entries()].sort((a, b) => b[1].size - a[1].size)) { if (shown >= 4) break; const names = [...set].sort().slice(0, 4 - shown); shown += names.length; parts.push(`${library}${by.size > 1 || !/flat/.test(library) ? ` (${set.size})` : ''}: ${names.map(cut).join(' ')}`); }
+    L.push(`  next likely stops: ${total} more symbols the stopped image imports and nobody provides; strict mode stops at each where it is first used. First ${shown}: ${parts.join('; ')}${total > shown ? ` … +${total - shown} more (all listed below)` : ''}`);
+  } else if (importAnalysis && !importAnalysis.skipped) L.push(`  next likely stops: none found from the imports (the analysis before the run found ${importAnalysis.total} unresolved imports in the app's own images${importAnalysis.total ? ', all named below' : ''}); a stop that is not a missing import cannot be predicted`);
+  else L.push('  next likely stops: not known (no import analysis for this run)');
+  return L;
+}
 export function diagnosticsSummary({ rules = null, installed = null, info, report, exit, reports = [], settings, build, network = [], webViews = [], steadyMemory = null, failure = null, traceTail = [], imageFiles = null, swiftcore = null, swiftLoaded = null, sysfwEvents = [], importAnalysis = null, storedNotes = [] }) {
   const L = [], mib = (n) => `${((n ?? 0) / 1048576).toFixed(1)} MiB`, dg = report?.diagnostics ?? null;
   L.push(`iOS Browser Lab diagnostics summary · ${new Date().toISOString()}`);
+  { const h = headlineLines({ dg, failure, exit, reports, settings, report, importAnalysis }); if (h.length) L.push(...h); }
   L.push(`lab build: ${build?.revision ? `${build.revision}${build.built ? ` (${build.built})` : ''}` : 'local (no build-info.json)'}; browser: ${browserName()}; engine: ${settings?.engine ?? '—'}; mode: ${dg?.mode ?? report?.mode ?? (settings?.tolerate === 'report' ? 'tolerant' : 'strict')}`);
   L.push(`engine settings: mode ${dg?.mode ?? report?.mode ?? (settings?.tolerate === 'report' ? 'tolerant' : 'strict')}; guest clock ${report?.clock ?? settings?.clock ?? 'hybrid'}; SwiftUI image ${report?.swiftuiConfig ?? settings?.swiftuiConfig ?? 'release'}; translation cache ${settings?.translationCache === false ? 'off' : 'on'}; keep app data ${settings?.keepContainer === false ? 'off' : 'on'}; detailed crash report ${settings?.faultReport === true ? 'on' : 'off'}`);
   if (sysfwEvents.length) {   // the system frameworks front's host: documented-unavailable answers and what the system would end the app for
@@ -73,8 +130,8 @@ export function diagnosticsSummary({ rules = null, installed = null, info, repor
     L.push(`FAILED: ${failure.sentence}`);
     L.push(`  phase: ${failure.phase}${failure.kind ? `; kind: ${failure.kind}` : ''}${failure.image ? `; image: ${failure.image}` : ''}${failure.where ? `; at ${failure.where}` : ''}`);
     if (failure.step) L.push(`  last Worker step: ${failure.step}`);
-    if (failure.detail) L.push(`  stopped at: ${shortUrls(failure.detail).split('\n').slice(0, 12).join('\n         ')}`);
-    if (failure.stack) L.push(`  JS stack (internal error):\n${String(failure.stack).split('\n').slice(0, 16).map((l) => `    ${shortStack(l)}`).join('\n')}`);
+    if (failure.detail && !(dg?.stop?.message && failure.detail.includes(dg.stop.message.slice(0, 80)))) L.push(`  stopped at: ${shortUrls(failure.detail).split('\n').slice(0, 12).join('\n         ')}`);   // the engine's own stop is printed once, below, with its report
+    if (failure.stack && !/^APKError:/.test(String(failure.stack))) L.push(`  JS stack (internal error):\n${String(failure.stack).split('\n').slice(0, 16).map((l) => `    ${shortStack(l)}`).join('\n')}`);
   }
   if (info) {
     const e = info.executable;
@@ -86,7 +143,7 @@ export function diagnosticsSummary({ rules = null, installed = null, info, repor
     L.push(`libraries linked (${info.linkedLibraries.length}, from the bundle): ${info.linkedLibraries.map((l) => `${l.short} [${kind(l)}${l.kind && l.kind !== 'load' ? `, ${l.kind}` : ''}${l.undefinedSymbols ? `, ${l.undefinedSymbols} undefined symbols` : ''}]`).join('; ')}`);
   }
   L.push(...importAnalysisLines(importAnalysis));
-  if (!report && !exit) { L.push('run: none yet'); L.push(...webViews); if (traceTail.length) L.push(`execution log, last ${traceTail.length} lines:\n${traceTail.map((l) => `  ${l}`).join('\n')}`); return scrubPaths(L.join('\n')); }
+  if (!report && !exit) { L.push('run: none yet'); L.push(...webViews); tail(L, traceTail); return scrubPaths(L.join('\n')); }
   if (report?.toleratedNotes?.length) L.push(`answers the frameworks tolerated, as notes (${report.toleratedNotes.length}; not Apple's behavior): ${report.toleratedNotes.slice(0, 20).join('; ')}${report.toleratedNotes.length > 20 ? '; …' : ''}`);
   if (dg) {
     L.push(`platform (main image): ${dg.platform ? `${dg.platform.name}, minimum OS ${dg.platform.minos}, SDK ${dg.platform.sdk}` : 'unknown'}`);
@@ -124,8 +181,8 @@ export function diagnosticsSummary({ rules = null, installed = null, info, repor
       if (fr?.text) { L.push(`detailed crash report (${fr.captured ?? 'engine'}${fr.thread !== undefined ? `, thread ${fr.thread}` : ''}; the registers, the app's memory at each pointer register, every thread, the heap history: the app's own data in words of memory):`); for (const line of String(fr.text).split('\n')) L.push(`  ${line}`); }
       else if (settings?.faultReport === true && dg.stop) L.push('detailed crash report: on, but this stop is not a crash the engine reports on (a segmentation fault, bad free, trap or signal)'); }
   }
-  if (exit) L.push(`end: ${exit.reason}${exit.code !== undefined && exit.code !== null ? ` (status ${exit.code})` : ''}${exit.message ? `: ${exit.message}` : ''}${exit.where ? ` at ${exit.where}` : ''}`);
-  const unsupported = reports.flatMap((r) => r.unsupported ?? []);
+  if (exit) L.push(`end: ${exit.reason}${exit.code !== undefined && exit.code !== null ? ` (status ${exit.code})` : ''}${exit.message ? `: ${dg?.stop?.message && exit.message.includes(dg.stop.message.slice(0, 80)) ? 'as in "stopped at" above' : exit.message}` : ''}${exit.where ? ` at ${exit.where}` : ''}`);
+  const unsupported = reports.flatMap((r) => r.unsupported ?? []).filter((u) => !(dg?.stop?.message && u.kind !== 'symbol' && String(u.name ?? '').includes(dg.stop.message.slice(0, 80))));   // an instruction stop is printed once, as the stop
   if (unsupported.length) L.push(`unsupported (${unsupported.length}): ${unsupported.slice(0, 20).map((u) => `[${u.kind}] ${u.name}${u.library ? ` (${u.library})` : ''}`).join('; ')}`);
   if (report) {
     const t = report.timings ?? {}, m = report.memory, s = report.stats ?? {};
@@ -154,6 +211,11 @@ export function diagnosticsSummary({ rules = null, installed = null, info, repor
   { const wss = network.filter((e) => e.ws); if (wss.length) L.push(`WebSockets: ${wss.length} (${wss.filter((e) => e.status === 101).length} opened, ${wss.filter((e) => e.error).length} failed); a browser cannot carry: request headers (only subprotocols), the app's cookies, ping and pong frames (sendPing fails by name), close codes other than 1000 and 3000-4999, maximumMessageSize, the reason of a failure before the handshake${wss.some((e) => /headers a browser does not send/.test(e.note ?? '')) ? '; this run set headers that were not sent' : ''}`); }
   const sockets = network.filter((e) => e.socket);
   L.push(`network: ${network.length} requests${sockets.length ? ` (${sockets.length} socket traffic: BSD sockets over the same transport, DNS and refused cases included)` : ''}${failed.length ? `, ${failed.length} failed (${failed.slice(0, 6).map((e) => `${e.method} ${e.url}: ${e.error}`).join('; ')})` : ''}`);
-  if (traceTail.length) L.push(`execution log, last ${traceTail.length} lines:\n${traceTail.map((l) => `  ${l}`).join('\n')}`);
+  tail(L, traceTail);
   return scrubPaths(L.join('\n'));
+}
+/** The execution log's tail, without the lines that repeat the sections above ("report: ..." lines, the FAILED line, the summary-updated line). */
+function tail(L, traceTail) {
+  const keep = traceTail.filter((l) => !/^\S+\s+(report:|FAILED \(|diagnostics summary updated|exit: |unsupported \[|dyld: (mapped |\S+: \d+ rebases))/.test(l)).slice(-14);
+  if (keep.length || traceTail.length) L.push(`execution log, last ${keep.length} lines${keep.length < traceTail.length ? ` (the ${traceTail.length - keep.length} lines that repeat this summary left out)` : ''}:${keep.length ? `\n${keep.map((l) => `  ${l}`).join('\n')}` : ''}`);
 }

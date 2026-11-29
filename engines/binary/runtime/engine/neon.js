@@ -1,7 +1,7 @@
 // Advanced SIMD (NEON) for the ARM64 interpreter (src/arm64/cpu.js): the integer and floating-point vector groups compilers emit for copies, string scans,
 // hashing, image and math code. Lanes are read and written as BigInt (integers) or numbers (floats) over the 16-byte registers; each instruction is computed
 // lane by lane as the Arm ARM pseudocode defines it. An encoding outside these groups stops the run naming it (Arm64Unsupported), never an approximation.
-import { fma, fmaf } from './fma.js?b=64892d439208395aca68a62a30555cb1d13b4828';   // FMLA / FMLS round once, as the instructions do
+import { fma, fmaf } from './fma.js?b=8fb392244d67f18c9462a944707a992e9d6c5e3d';   // FMLA / FMLS round once, as the instructions do
 const ONES = Array.from({ length: 129 }, (_, n) => (1n << BigInt(n)) - 1n);   // the lane masks, made once: every vector instruction asks for one
 const ones = n => ONES[n] ?? (1n << BigInt(n)) - 1n;
 const sx = (v, bits) => BigInt.asIntN(bits, v), ux = (v, bits) => BigInt.asUintN(bits, v);
@@ -11,9 +11,9 @@ const bit = (word, n) => (word >>> n) & 1, field = (word, lo, width) => (word >>
 // byte through BigInt shifts; a 128-bit lane (PMULL's) keeps the byte loop. Same values, same bytes: only the cost of moving them changes.
 const logicalWords = new Int32Array(4);   // the result of a vector logical operation before it is written (the destination may be a source)
 const lanesBytewise =(cpu, o, eb, count, out) => { for (let i = 0; i < count; i++) { let v = 0n; for (let b = eb - 1; b >= 0; b--) v = (v << 8n) | BigInt(cpu.vbuf[o + i * eb + b]); out[i] = v; } return out; };
-import { tbiAddr } from './cpu.js?b=64892d439208395aca68a62a30555cb1d13b4828';
-import { threeSameFp16, twoRegMiscFp16, byElementFp16, acrossLanesFp16, scalarPairwiseFp16, shiftFixedFp16 } from './neon-fp16.js?b=64892d439208395aca68a62a30555cb1d13b4828';   // the half-precision groups (FEAT_FP16)
-import { PreciseUnsupported, FpState, FMT, MODE, convert, mulx, recipEstimate, rsqrtEstimate, recpX, stepFused, recipEstimateInt, rsqrtEstimateInt } from './fp-precise.js?b=64892d439208395aca68a62a30555cb1d13b4828';
+import { tbiAddr } from './cpu.js?b=8fb392244d67f18c9462a944707a992e9d6c5e3d';
+import { threeSameFp16, twoRegMiscFp16, byElementFp16, acrossLanesFp16, scalarPairwiseFp16, shiftFixedFp16 } from './neon-fp16.js?b=8fb392244d67f18c9462a944707a992e9d6c5e3d';   // the half-precision groups (FEAT_FP16)
+import { PreciseUnsupported, FpState, FMT, MODE, convert, mulx, recipEstimate, rsqrtEstimate, recpX, stepFused, recipEstimateInt, rsqrtEstimateInt } from './fp-precise.js?b=8fb392244d67f18c9462a944707a992e9d6c5e3d';
 export function lanes(cpu, reg, esize, count) {
   const out = new Array(count), o = reg * 16, view = cpu.vview, buf = cpu.vbuf;
   switch (esize) {

@@ -1,31 +1,31 @@
 // The iOS Browser Lab page: wires the controls, the device view, the dock panels, input of an .ipa / .app / folder, and the engines (engine-api.mjs).
 // Structure and behaviour follow the Android lab's src/app.js; everything runs in this browser and the page makes no request beyond its own origin.
-import { initCollapsibleSections } from './lib/panel-sections.js?b=64892d439208395aca68a62a30555cb1d13b4828';
-import { initHelpTips } from './lib/help-tips.js?b=64892d439208395aca68a62a30555cb1d13b4828';
-import { initControlPanelUI } from './lib/control-panel-ui.js?b=64892d439208395aca68a62a30555cb1d13b4828';
-import { createToolDock } from './lib/tool-dock.js?b=64892d439208395aca68a62a30555cb1d13b4828';
-import { createDeviceZoom } from './lib/device-zoom.js?b=64892d439208395aca68a62a30555cb1d13b4828';
-import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=64892d439208395aca68a62a30555cb1d13b4828';
-import { createModalHost } from './lib/lab-modal.js?b=64892d439208395aca68a62a30555cb1d13b4828';
-import { DEVICES, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=64892d439208395aca68a62a30555cb1d13b4828';
-import { createDeviceView } from './device-view.mjs?b=64892d439208395aca68a62a30555cb1d13b4828';
-import { createEngines, EngineUnavailable, PROTOCOL } from './engine-api.mjs?b=64892d439208395aca68a62a30555cb1d13b4828';
-import { parseRedirects } from './engines/binary/net-transport.mjs?b=64892d439208395aca68a62a30555cb1d13b4828';
-import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=64892d439208395aca68a62a30555cb1d13b4828';
-import { createAnalysisClient } from './analysis-client.mjs?b=64892d439208395aca68a62a30555cb1d13b4828';
-import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=64892d439208395aca68a62a30555cb1d13b4828';
-import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=64892d439208395aca68a62a30555cb1d13b4828';
-import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=64892d439208395aca68a62a30555cb1d13b4828';
-import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=64892d439208395aca68a62a30555cb1d13b4828';
-import { diagnosticsSummary, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=64892d439208395aca68a62a30555cb1d13b4828';
-import * as installedApps from './installed-apps.mjs?b=64892d439208395aca68a62a30555cb1d13b4828';
-import { createHomeScreen } from './home-screen.mjs?b=64892d439208395aca68a62a30555cb1d13b4828';
-import { createNetRulesPanel } from './net-rules-panel.mjs?b=64892d439208395aca68a62a30555cb1d13b4828';
-import { createWebViews } from './web-views.mjs?b=64892d439208395aca68a62a30555cb1d13b4828';
-import { createShareRequests } from './share-requests.mjs?b=64892d439208395aca68a62a30555cb1d13b4828';
-import { createServicesUI } from './services-ui.mjs?b=64892d439208395aca68a62a30555cb1d13b4828';
-import { createWebAuthSheet } from './web-auth-sheet.mjs?b=64892d439208395aca68a62a30555cb1d13b4828';
-import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=64892d439208395aca68a62a30555cb1d13b4828';
+import { initCollapsibleSections } from './lib/panel-sections.js?b=8fb392244d67f18c9462a944707a992e9d6c5e3d';
+import { initHelpTips } from './lib/help-tips.js?b=8fb392244d67f18c9462a944707a992e9d6c5e3d';
+import { initControlPanelUI } from './lib/control-panel-ui.js?b=8fb392244d67f18c9462a944707a992e9d6c5e3d';
+import { createToolDock } from './lib/tool-dock.js?b=8fb392244d67f18c9462a944707a992e9d6c5e3d';
+import { createDeviceZoom } from './lib/device-zoom.js?b=8fb392244d67f18c9462a944707a992e9d6c5e3d';
+import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=8fb392244d67f18c9462a944707a992e9d6c5e3d';
+import { createModalHost } from './lib/lab-modal.js?b=8fb392244d67f18c9462a944707a992e9d6c5e3d';
+import { DEVICES, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=8fb392244d67f18c9462a944707a992e9d6c5e3d';
+import { createDeviceView } from './device-view.mjs?b=8fb392244d67f18c9462a944707a992e9d6c5e3d';
+import { createEngines, EngineUnavailable, PROTOCOL } from './engine-api.mjs?b=8fb392244d67f18c9462a944707a992e9d6c5e3d';
+import { parseRedirects } from './engines/binary/net-transport.mjs?b=8fb392244d67f18c9462a944707a992e9d6c5e3d';
+import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=8fb392244d67f18c9462a944707a992e9d6c5e3d';
+import { createAnalysisClient } from './analysis-client.mjs?b=8fb392244d67f18c9462a944707a992e9d6c5e3d';
+import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=8fb392244d67f18c9462a944707a992e9d6c5e3d';
+import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=8fb392244d67f18c9462a944707a992e9d6c5e3d';
+import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=8fb392244d67f18c9462a944707a992e9d6c5e3d';
+import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=8fb392244d67f18c9462a944707a992e9d6c5e3d';
+import { diagnosticsSummary, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=8fb392244d67f18c9462a944707a992e9d6c5e3d';
+import * as installedApps from './installed-apps.mjs?b=8fb392244d67f18c9462a944707a992e9d6c5e3d';
+import { createHomeScreen } from './home-screen.mjs?b=8fb392244d67f18c9462a944707a992e9d6c5e3d';
+import { createNetRulesPanel } from './net-rules-panel.mjs?b=8fb392244d67f18c9462a944707a992e9d6c5e3d';
+import { createWebViews } from './web-views.mjs?b=8fb392244d67f18c9462a944707a992e9d6c5e3d';
+import { createShareRequests } from './share-requests.mjs?b=8fb392244d67f18c9462a944707a992e9d6c5e3d';
+import { createServicesUI } from './services-ui.mjs?b=8fb392244d67f18c9462a944707a992e9d6c5e3d';
+import { createWebAuthSheet } from './web-auth-sheet.mjs?b=8fb392244d67f18c9462a944707a992e9d6c5e3d';
+import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=8fb392244d67f18c9462a944707a992e9d6c5e3d';
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = 'iosweb-lab', PERMS_KEY = 'iosweb-permissions';
@@ -75,7 +75,7 @@ function showOpenRequest(url) {
 const diagnostics = createDiagnostics({ $ });
 // Controls › Execution › Diagnostics summary: always there (also where the Diagnostics tab is left out), copied or downloaded as text
 function renderDiagSummary() {
-  const text = diagnosticsSummary({ rules: netRules.active(), installed: state.installed, info: state.info, report: state.lastReport, exit: state.lastExit, reports: state.reports, settings: state.settings, build: state.build, network: network.entries, webViews: [...webViews.summaryLines(), ...shares.summaryLines(), ...webAuth.summaryLines(), ...servicesUI.summaryLines()], steadyMemory: state.steadyMemory, failure: state.failure, traceTail: trace.lines.slice(-25), storedNotes: trace.lines.filter((l) => /stored data:|app data storage is unavailable|build check:/.test(l)), imageFiles: state.imageFiles, swiftcore: state.swiftcore, swiftLoaded: state.swiftLoaded, sysfwEvents: state.sysfwEvents ?? [], importAnalysis: state.importAnalysis });
+  const text = diagnosticsSummary({ rules: netRules.active(), installed: state.installed, info: state.info, report: state.lastReport, exit: state.lastExit, reports: state.reports, settings: state.settings, build: state.build, network: network.entries, webViews: [...webViews.summaryLines(), ...shares.summaryLines(), ...webAuth.summaryLines(), ...servicesUI.summaryLines()], steadyMemory: state.steadyMemory, failure: state.failure, traceTail: trace.lines.slice(-60), storedNotes: trace.lines.filter((l) => /stored data:|app data storage is unavailable|build check:/.test(l)), imageFiles: state.imageFiles, swiftcore: state.swiftcore, swiftLoaded: state.swiftLoaded, sysfwEvents: state.sysfwEvents ?? [], importAnalysis: state.importAnalysis });
   $('diag-summary').textContent = text; state.diagText = text;
   const dg = state.lastReport?.diagnostics, stubs = dg?.tolerantStubs?.length ?? 0;
   $('diag-summary-badge').textContent = !state.lastReport && !state.lastExit ? 'no run' : state.lastExit ? state.lastExit.reason : 'running';
@@ -165,7 +165,6 @@ const binds = [
   ['vm-engine', 'value', (s, v) => { s.engine = v; }, (s) => s.engine],
   ['vm-memory', 'num', (s, v) => { s.memoryMiB = v; }, (s) => s.memoryMiB],
   ['tolerate-missing', 'value', (s, v) => { s.tolerate = v; }, (s) => s.tolerate],
-  ['strict-crash', 'checked', (s, v) => { s.strictCrash = v; }, (s) => s.strictCrash],
   ['fault-report', 'checked', (s, v) => { s.faultReport = v; }, (s) => s.faultReport === true],
   ['vm-event-time', 'num', (s, v) => { s.eventSeconds = v; }, (s) => s.eventSeconds],
   ['keep-app-data', 'checked', (s, v) => { s.keepContainer = v; }, (s) => s.keepContainer],
@@ -577,15 +576,18 @@ function phaseOf(raw, message = '') {
 }
 function sentenceOf({ message = '', kind, phase }) {
   if (kind === 'skew' || kind === 'host-entry') return 'This tab has an older copy of part of the lab, so the app could not start. Reload the page to get the current one.';
-  const named = /unresolved symbol (\S+) from (\S+)/.exec(message);
-  if (named) return `The app needs ${named[1]} from ${named[2]}, which the lab does not provide, so strict mode stopped it where it was first used.`;
+  const dataRead = /the address is the unresolved symbol (\S+) from (\S+)/.exec(message);   // a segmentation fault on a data import nobody provides (both modes: there is no neutral value to read)
+  if (dataRead) return `The app read ${dataRead[1]} from ${dataRead[2]}, a data symbol the lab does not provide, so it crashed (tolerant mode cannot help with data).`;
+  const named = /unresolved symbol (\S+) from (.+?) called at/.exec(message);
+  if (named) return `The app called ${named[1]} (from ${named[2] === 'flat namespace' ? 'no named library: a flat-namespace import' : named[2]}), which the lab does not provide, so strict mode stopped it where it was first used.`;
+  if (/is not implemented|not implemented;/.test(message) && /instruction/.test(message)) return `The app reached an instruction the engine does not run: ${message.split(/ is not implemented/)[0].replace(/^ARM64 interpreter: /, '').slice(0, 160)}.`;
   if (/segmentation fault|runaway|SIGABRT|abort\(/.test(message) || kind === 'crash') return 'The app crashed while it was running.';
   if (/library .* not found|missing (system )?library|could not be (loaded|fetched)/i.test(message)) return 'A library the app links is missing, so the app could not be loaded.';
   if (/injected internal error|internal error/i.test(message)) return 'The engine hit an internal error and could not run the app.';
   if (/Worker (died|failed|error)|engine Worker|sent nothing|did not answer/i.test(message)) return 'The engine stopped answering, so the app could not run.';
   if (phase === 'download') return 'Downloading what the app needs to start failed.';
   if (/injected internal error|internal/i.test(message) || phase === 'start') return 'The engine hit an internal error and could not run the app.';
-  return `The app stopped${message ? `: ${message.split('\n')[0].slice(0, 140)}` : ''}.`;
+  { const first = message.split('\n')[0]; return `The app stopped${message ? `: ${first.length > 140 ? `${first.slice(0, 140).replace(/\s+\S*$/, '')} …` : first.replace(/\.$/, '')}` : ''}.`; }
 }
 /** Shows the error screen on the device and records the failure for the diagnostics summary. */
 function fail({ message, phase: rawPhase, kind, where, stack, image, sentence, step }) {

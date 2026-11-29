@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en">
-<head><meta name="lab-build" content="64892d439208395aca68a62a30555cb1d13b4828">
+<head><meta name="lab-build" content="8fb392244d67f18c9462a944707a992e9d6c5e3d">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="dark light">
@@ -193,7 +193,6 @@
               </section>
               <section class="cp-sub" id="cp-sub-errors" aria-labelledby="cp-sub-errors-title"><h4 class="cp-subtitle" id="cp-sub-errors-title">Errors and limits</h4>
                 <label class="cp-field" for="tolerate-missing"><span>Tolerant mode<small>Off (strict, the default): a missing function, class or selector stops the app by name where it is first used. On: a call to a missing function answers zero/nil and a missing class is nil, each one named and counted in the diagnostics summary ("tolerant stubs that ran"); never a value chosen to make a check pass. Applies at the next Run</small></span><select id="tolerate-missing"><option value="off">Off (strict)</option><option value="report">On (tolerant: zero/nil, reported)</option></select></label>
-                <label class="cp-check" for="strict-crash"><input id="strict-crash" type="checkbox" role="switch"><span>Strict crash mode<small>A fatal signal in any thread ends the app (as on iOS). Off, it is recorded in the diagnostics and only that thread stops</small></span></label>
                 <label class="cp-check" for="fault-report"><input id="fault-report" type="checkbox" role="switch"><span>Detailed crash report<small>Off by default; slower (every allocation is recorded). When a run stops with a segmentation fault, a bad free or a trap, the diagnostics summary adds the registers, the app's memory around each pointer register (a few words each: the app's own data), every thread's backtrace and the heap history of those blocks. "Copy without the app's name" removes the app's image names and paths but not those words of memory: read the report before you send it. Applies at the next Run</small></span></label>
                 <label class="cp-field" for="vm-event-time"><span>Maximum time per event<small>How long the engine runs one event before ending it with the report; applies immediately</small></span><select id="vm-event-time"><option value="25">25 s (default)</option><option value="60">60 s</option><option value="120">2 min</option><option value="300">5 min</option></select></label>
               </section>
@@ -285,6 +284,6 @@
     </div>
     <div class="tool-dock-bar" role="toolbar" aria-label="Diagnostic tools"></div>
   </div>
-  <script type="module" src="./app.mjs?b=64892d439208395aca68a62a30555cb1d13b4828"></script>
+  <script type="module" src="./app.mjs?b=8fb392244d67f18c9462a944707a992e9d6c5e3d"></script>
 </body>
 </html>

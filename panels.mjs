@@ -1,7 +1,7 @@
 // The dock panels and the App summary: the iOS counterparts of the Android page's Execution log, Logcat, Network, Code and Examples tools.
-import { readContainer, parseMachO, readSymbols, libraryShortName } from './ios/macho.mjs?b=64892d439208395aca68a62a30555cb1d13b4828';
-import { formatBytes } from './ios/analyze.mjs?b=64892d439208395aca68a62a30555cb1d13b4828';
-import { scrubPaths } from './diagnostics-summary.mjs?b=64892d439208395aca68a62a30555cb1d13b4828';
+import { readContainer, parseMachO, readSymbols, libraryShortName } from './ios/macho.mjs?b=8fb392244d67f18c9462a944707a992e9d6c5e3d';
+import { formatBytes } from './ios/analyze.mjs?b=8fb392244d67f18c9462a944707a992e9d6c5e3d';
+import { scrubPaths } from './diagnostics-summary.mjs?b=8fb392244d67f18c9462a944707a992e9d6c5e3d';
 
 const el = (tag, className, text) => { const n = document.createElement(tag); if (className) n.className = className; if (text !== undefined) n.textContent = text; return n; };
 const pad = (n, w = 2) => String(n).padStart(w, '0');

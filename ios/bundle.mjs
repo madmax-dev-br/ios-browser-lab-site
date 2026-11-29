@@ -8,8 +8,8 @@
 //   bundle.paths()     every file path, sorted
 //   bundle.has(path), bundle.size(path), await bundle.read(path) -> Uint8Array
 //   bundle.warnings    notes (a second .app in the archive, ...)
-import { ZipArchive } from '../lib/zip-archive.js?b=64892d439208395aca68a62a30555cb1d13b4828';
-import { FileZipArchive, rangeReadingAvailable } from '../lib/zip-file.js?b=64892d439208395aca68a62a30555cb1d13b4828';
+import { ZipArchive } from '../lib/zip-archive.js?b=8fb392244d67f18c9462a944707a992e9d6c5e3d';
+import { FileZipArchive, rangeReadingAvailable } from '../lib/zip-file.js?b=8fb392244d67f18c9462a944707a992e9d6c5e3d';
 
 export class BundleError extends Error { constructor(message, code = 'bad-input') { super(message); this.name = 'BundleError'; this.code = code; } }
 
