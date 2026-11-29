@@ -4,9 +4,9 @@
 // lifecycle of OpenUserlandAppHost.swift: surface, next_event, present.
 // Interface of a lab function: (process, cpu) => result, integer arguments in cpu.x[i], double arguments in
 // cpu.getD(i) (separately numbered), { double } for a double result.
-import { APKError } from '../engine/apk-error.js?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11';
-import { BLOCKED } from '../engine/cpu.js?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11';
-import { createHostServices, hostServiceImports } from './host-services.mjs?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11';
+import { APKError } from '../engine/apk-error.js?b=8455f95e57e0953b7365787843e9690e3236519a';
+import { BLOCKED } from '../engine/cpu.js?b=8455f95e57e0953b7365787843e9690e3236519a';
+import { createHostServices, hostServiceImports } from './host-services.mjs?b=8455f95e57e0953b7365787843e9690e3236519a';
 
 const dec = new TextDecoder();
 // SwiftUI's DynamicTypeSize.allCases, in order (as ios-swiftui/web/swiftui-runtime.mjs)

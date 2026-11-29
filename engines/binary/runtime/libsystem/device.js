@@ -40,3 +40,12 @@ export function systemVersionPlist(d) {
   return new TextEncoder().encode(`<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0">\n<dict>\n\t<key>ProductBuildVersion</key>\n\t<string>${d.osBuild}</string>\n\t<key>ProductName</key>\n\t<string>iPhone OS</string>\n\t<key>ProductVersion</key>\n\t<string>${v}</string>\n</dict>\n</plist>\n`);
 }
 export const SYSTEM_VERSION_PLIST = '/System/Library/CoreServices/SystemVersion.plist';
+/** A system framework's Info.plist on the device: the bundle keys (identifier, executable, package type: libsystem/framework-bundles.js, measured) and the
+ *  version keys from the identity above. PROPOSAL (DEVICE-IDENTITY.md): CFBundleShortVersionString is the OS version (27.2) and CFBundleVersion the OS
+ *  build, the same for every framework; Apple's frameworks carry their own project versions, which are NOT MEASURED here. */
+export function frameworkInfoPlist(d, name, b) {
+  const v = String(d.osVersion ?? '').replace(/\.0$/, ''), esc = x => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  const keys = [['CFBundleDevelopmentRegion', 'en'], ['CFBundleExecutable', b.executable], ['CFBundleIdentifier', b.identifier], ['CFBundleInfoDictionaryVersion', '6.0'],
+    ['CFBundleName', name], ['CFBundlePackageType', b.packageType], ['CFBundleShortVersionString', v], ['CFBundleVersion', d.osBuild ?? ''], ['MinimumOSVersion', v]];
+  return new TextEncoder().encode(`<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0">\n<dict>\n${keys.map(([k, x]) => `\t<key>${k}</key>\n\t<string>${esc(x)}</string>\n`).join('')}\t<key>CFBundleSupportedPlatforms</key>\n\t<array>\n\t\t<string>iPhoneOS</string>\n\t</array>\n</dict>\n</plist>\n`);
+}

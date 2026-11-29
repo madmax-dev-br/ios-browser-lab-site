@@ -1,11 +1,11 @@
 // The kernel-facing part of the lab's libSystem: clocks, virtual memory (mmap / vm_allocate / mach_vm_*), sysctl for the keys runtimes read, sysconf, sleeps.
 // The device it answers for: an arm64 iPhone-class machine with 16 KiB pages and the CPU features the interpreter executes (FP, AdvSIMD, LSE atomics);
 // optional extensions it does not execute (crypto, CRC32, FP16, dot product, PAC) are reported absent so code takes its portable paths.
-import * as MACH_ERRORS from './mach-errors.js?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11';
-import { APKError } from '../engine/apk-error.js?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11';
-import { BLOCKED } from '../engine/cpu.js?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11';
-import { n, s32, u32, setErrno, E } from './libc.js?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11';
-import { tolerate, refuse } from './tolerant.js?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11';
+import * as MACH_ERRORS from './mach-errors.js?b=8455f95e57e0953b7365787843e9690e3236519a';
+import { APKError } from '../engine/apk-error.js?b=8455f95e57e0953b7365787843e9690e3236519a';
+import { BLOCKED } from '../engine/cpu.js?b=8455f95e57e0953b7365787843e9690e3236519a';
+import { n, s32, u32, setErrno, E } from './libc.js?b=8455f95e57e0953b7365787843e9690e3236519a';
+import { tolerate, refuse } from './tolerant.js?b=8455f95e57e0953b7365787843e9690e3236519a';
 
 const KERN_SUCCESS = 0, KERN_INVALID_ARGUMENT = 4, KERN_NO_SPACE = 3;
 const MAP_ANON = 0x1000, MAP_FIXED = 0x10, MAP_SHARED = 1, PROT_NONE = 0, PROT_WRITE = 2;
@@ -185,5 +185,25 @@ export function addMach(lib, data, ctx) {
     }
     return count;
   };
-  lib.task_info = (p, c) => { throw new APKError(`task_info flavor ${s32(c, 1)} is not answered by the lab`, { kind: 'libsystem-mach' }); };
+  // task_info(task, flavor, info, count*) for the task's own basic information, laid out as the SDK's mach/task_info.h (pack 4; sizes and offsets measured on macOS):
+  //   TASK_BASIC_INFO_64 (18 on arm64, task_basic_info_64_2: 40 bytes, count 10), MACH_TASK_BASIC_INFO (20: 48 bytes, count 12), TASK_THREAD_TIMES_INFO (3: 16 bytes, count 4).
+  // The sizes are the process's own: virtual = every image and mapped region, resident = the same (the lab keeps all of its memory resident; it never pages out),
+  // resident_size_max = the largest resident size answered so far. CPU time is the monotonic clock, as CLOCK_PROCESS_CPUTIME_ID (recorded: 'cpu clock'); system time 0.
+  // suspend_count 0, policy POLICY_TIMESHARE (1), as macOS answers. A count below the flavor's is KERN_INVALID_ARGUMENT (macOS); a larger one is set to the flavor's.
+  // Another flavor (TASK_VM_INFO, TASK_DYLD_INFO, ...) stops the run by name.
+  const taskBytes = p => { let total = 0; for (const i of p.dyld?.images ?? []) total += i.end - i.start; for (const r of p.regions) total += r.end - r.start; return total; };
+  const timeValue = (mem, at, ns) => { mem.writeU32(at, Number(ns / 1000000000n)); mem.writeU32(at + 4, Number((ns % 1000000000n) / 1000n)); };
+  lib.task_info = (p, c) => {
+    const flavor = s32(c, 1), info = n(c, 2), countPtr = n(c, 3), mem = p.memory;
+    const want = { 18: 10, 20: 12, 3: 4 }[flavor];
+    if (want === undefined) throw new APKError(`task_info flavor ${flavor} is not answered by the lab`, { kind: 'libsystem-mach' });
+    if (!countPtr || mem.readU32(countPtr) < want) return KERN_INVALID_ARGUMENT;
+    tolerate(p, 'cpu clock');
+    const size = taskBytes(p), cpu = monoNs(p); ctx.residentMax = Math.max(ctx.residentMax ?? 0, size);
+    mem.fill(info, 0, want * 4);
+    if (flavor === 18) { mem.writeU32(info, 0); mem.write64(info + 4, BigInt(size)); mem.write64(info + 12, BigInt(size)); timeValue(mem, info + 20, cpu); timeValue(mem, info + 28, 0n); mem.writeU32(info + 36, 1); }
+    else if (flavor === 20) { mem.write64(info, BigInt(size)); mem.write64(info + 8, BigInt(size)); mem.write64(info + 16, BigInt(ctx.residentMax)); timeValue(mem, info + 24, cpu); timeValue(mem, info + 32, 0n); mem.writeU32(info + 40, 1); mem.writeU32(info + 44, 0); }
+    else { timeValue(mem, info, cpu); timeValue(mem, info + 8, 0n); }   // TASK_THREAD_TIMES_INFO: the live threads' times
+    mem.writeU32(countPtr, want); return KERN_SUCCESS;
+  };
 }

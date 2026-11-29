@@ -4,21 +4,21 @@
  "files": {
   "/System/Library/Frameworks/AdSupport.framework/AdSupport": {
    "size": 69976,
-   "sha256": "d700b8e27ec7101116caa971a477c81a759c470b40a0320185eef1a69445a43f",
+   "sha256": "e5a7d9e377665d422390f4a7dc95ce49665e0513984167d6c7afa4233e0b47eb",
    "installName": "/System/Library/Frameworks/AdSupport.framework/AdSupport",
    "gzSize": 4447
   },
   "/System/Library/Frameworks/AppTrackingTransparency.framework/AppTrackingTransparency": {
    "size": 70144,
-   "sha256": "feab62c79c5c85646a5069c04fb1b15535cb5456f287aadf4d451b61fd073047",
+   "sha256": "29025c6b016771608e04073bae0fc8371f1c1c564a26380c46b38f95033079ad",
    "installName": "/System/Library/Frameworks/AppTrackingTransparency.framework/AppTrackingTransparency",
    "gzSize": 4633
   },
   "/System/Library/Frameworks/CFNetwork.framework/CFNetwork": {
-   "size": 224200,
-   "sha256": "ca6ffd41633ecdfd9a0510c32f4aa73d0029f51c4d24f3c879ba45b0f5e57967",
+   "size": 224784,
+   "sha256": "aeaaeffb6f663176884665109fac797834a11c664f254ecb814305e65287eec2",
    "installName": "/System/Library/Frameworks/CFNetwork.framework/CFNetwork",
-   "gzSize": 58927
+   "gzSize": 59895
   },
   "/System/Library/Frameworks/Combine.framework/Combine": {
    "installName": "/System/Library/Frameworks/Combine.framework/Combine",
@@ -26,15 +26,15 @@
   },
   "/System/Library/Frameworks/Contacts.framework/Contacts": {
    "size": 73984,
-   "sha256": "8fa1ab10700c2cacb39ffd7b654b548463c6ba7a2f9cbb4c05a7bf3e1c552d3d",
+   "sha256": "bb8de062c345d6ee556eac82afbbbb6af21bb66562164a736681d3fccf899f81",
    "installName": "/System/Library/Frameworks/Contacts.framework/Contacts",
-   "gzSize": 8501
+   "gzSize": 8500
   },
   "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation": {
-   "size": 2208832,
-   "sha256": "ce3c17bb87aefa9ab07df9333331932ac8e85c117084be8bf125f2b371812251",
+   "size": 2226288,
+   "sha256": "a397b0c5f48a937336a164791ce49dd0ebcb5f2e7a106ad8f1cec5739e20f5c8",
    "installName": "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation",
-   "gzSize": 688891
+   "gzSize": 692533
   },
   "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics": {
    "installName": "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics",
@@ -42,21 +42,21 @@
   },
   "/System/Library/Frameworks/CoreLocation.framework/CoreLocation": {
    "size": 90232,
-   "sha256": "a3d9a39041e46aeeb75f254c48547a7482a90d784e6223bddd02ff8d7a64b652",
+   "sha256": "606fd993c4f19f32c103eb5b9e641c2e0512f87498db91eddbf8cad3313c0ed1",
    "installName": "/System/Library/Frameworks/CoreLocation.framework/CoreLocation",
-   "gzSize": 15031
+   "gzSize": 15032
   },
   "/System/Library/Frameworks/CoreTelephony.framework/CoreTelephony": {
    "size": 72880,
-   "sha256": "e04f72b8a36a563f2fc18bd2a3b4d7da1b103ff803bb5a7b05481c90b4a7fa83",
+   "sha256": "43cdd9f0068f301f4a5d95a2255b58cc6ff302223146414a2a8b025494a2937f",
    "installName": "/System/Library/Frameworks/CoreTelephony.framework/CoreTelephony",
-   "gzSize": 7037
+   "gzSize": 7038
   },
   "/System/Library/Frameworks/CryptoKit.framework/CryptoKit": {
    "size": 2214576,
-   "sha256": "1677f2646d0676fdda526744e17142c35895e6654853b0b0c1e7141317428a18",
+   "sha256": "03748246233fcfa40523969ee1bfcedd336dc559b4f88d4e5bcf3b180ca64d30",
    "installName": "/System/Library/Frameworks/CryptoKit.framework/CryptoKit",
-   "gzSize": 953920
+   "gzSize": 953919
   },
   "/System/Library/Frameworks/DeveloperToolsSupport.framework/DeveloperToolsSupport": {
    "installName": "/System/Library/Frameworks/DeveloperToolsSupport.framework/DeveloperToolsSupport",
@@ -64,43 +64,43 @@
   },
   "/System/Library/Frameworks/DeviceCheck.framework/DeviceCheck": {
    "size": 70560,
-   "sha256": "c117557d1d97e1dc5c1fc03c608436b2d0a86e6b2c2356b2445818e88e393253",
+   "sha256": "7323dcd3ab5e79ee85a6850ed3131f97f8d3cd1e68535b559e66ca5fdecf73ba",
    "installName": "/System/Library/Frameworks/DeviceCheck.framework/DeviceCheck",
-   "gzSize": 5289
+   "gzSize": 5288
   },
   "/System/Library/Frameworks/Foundation.framework/Foundation": {
-   "size": 8468712,
-   "sha256": "92467de5250fcef0689089efa94bd7a57d1be457a25271d775bd258b773ece65",
+   "size": 8469776,
+   "sha256": "628aa9c743600b5d4ab335edd966d6753d48a4b001af2c1fc71244c57128c10d",
    "installName": "/System/Library/Frameworks/Foundation.framework/Foundation",
-   "gzSize": 3193382
+   "gzSize": 3195952
   },
   "/System/Library/Frameworks/ImageIO.framework/ImageIO": {
    "size": 872712,
-   "sha256": "62f16a87cf3e1309f66837dcaff908fa634591fc9f5e7dad3c9028af50235232",
+   "sha256": "88ace4fe579567655dcdfeace20e9963d228edd5a1fa701951d534d0b7c7ed07",
    "installName": "/System/Library/Frameworks/ImageIO.framework/ImageIO",
    "gzSize": 345508
   },
   "/System/Library/Frameworks/LocalAuthentication.framework/LocalAuthentication": {
    "size": 71064,
-   "sha256": "bf75cce1a6795d003bcc6a37e2e41f061f412d660aa69f6b5b18c3541cbe8d0e",
+   "sha256": "cf2f3408ed343df62d9b7ad98527ba84647ebc19a7eb782eac0c34a11025a521",
    "installName": "/System/Library/Frameworks/LocalAuthentication.framework/LocalAuthentication",
    "gzSize": 7261
   },
   "/System/Library/Frameworks/MessageUI.framework/MessageUI": {
    "size": 70944,
-   "sha256": "c41305cd53ea870fb8fcc8b967fecde92f85150b251aad83b6598b15efae243d",
+   "sha256": "e916f93253ed058f30e0edc742342fc06ab661fff9ac17e74bfad50544a1233a",
    "installName": "/System/Library/Frameworks/MessageUI.framework/MessageUI",
-   "gzSize": 5552
+   "gzSize": 5554
   },
   "/System/Library/Frameworks/Network.framework/Network": {
    "size": 357024,
-   "sha256": "b391e8918c7dc704dfa703cb0b52c037c48eb2032a2e4124976aae8621fb5be1",
+   "sha256": "46c02c75696e0f03920bab4dcc8340b603280f015eb9bcb613f9a4d5e9029115",
    "installName": "/System/Library/Frameworks/Network.framework/Network",
    "gzSize": 108493
   },
   "/System/Library/Frameworks/Photos.framework/Photos": {
    "size": 71736,
-   "sha256": "b0d317f6208de02aa0fba8d5a237fe139d274030dbb68aaa8a678e3484a8940a",
+   "sha256": "7d47131c549e55c388d6f9ffa5ac758ef2138b8bab841ea03db720c3aecbaa0a",
    "installName": "/System/Library/Frameworks/Photos.framework/Photos",
    "gzSize": 9490
   },
@@ -110,15 +110,15 @@
   },
   "/System/Library/Frameworks/SafariServices.framework/SafariServices": {
    "size": 70000,
-   "sha256": "767d805cf20a944610452dcaf796f257f32637638b4ef2759a5f76eb3a38fba0",
+   "sha256": "cd2a5afb456f48c11a5fc56c86b243d2b999842424b102336caf61d7864c694e",
    "installName": "/System/Library/Frameworks/SafariServices.framework/SafariServices",
-   "gzSize": 5830
+   "gzSize": 5831
   },
   "/System/Library/Frameworks/Security.framework/Security": {
    "size": 311752,
-   "sha256": "21531a9a37b347e33be8cb3c30b313bfae7eb4d0db0bb08d35464f462a4f40a3",
+   "sha256": "d58a09a81f098317d26178f71c4903dac4b3e15fbb82d295a836e05763bfb08a",
    "installName": "/System/Library/Frameworks/Security.framework/Security",
-   "gzSize": 115434
+   "gzSize": 115433
   },
   "/System/Library/Frameworks/Security.framework/lab-mozilla-anchors.der": {
    "size": 127103,
@@ -128,7 +128,7 @@
   },
   "/System/Library/Frameworks/StoreKit.framework/StoreKit": {
    "size": 73408,
-   "sha256": "4961f10e4914031d02314c59024632a30793ad60275a950cb8ead9837864ef60",
+   "sha256": "9ad9378bd70cbf62ba01b0636076868eecadd55f80833069a96e47d35bbb99eb",
    "installName": "/System/Library/Frameworks/StoreKit.framework/StoreKit",
    "gzSize": 10602
   },
@@ -142,43 +142,43 @@
   },
   "/System/Library/Frameworks/SystemConfiguration.framework/SystemConfiguration": {
    "size": 70592,
-   "sha256": "d65aee1a70d2589c7d694ad3142093b0ac72cd1a311692e740f796bac1abb4da",
+   "sha256": "a935c0232979d415608fff85b652d104f4e2d6317cba98c65251f8904a65afc4",
    "installName": "/System/Library/Frameworks/SystemConfiguration.framework/SystemConfiguration",
-   "gzSize": 4719
+   "gzSize": 4718
   },
   "/System/Library/Frameworks/UIKit.framework/UIKit": {
-   "size": 1783760,
-   "sha256": "315e3d5ce1ca5f8e06dcf2cf13f328426057abcd021db993fd331bced3b05328",
+   "size": 1783856,
+   "sha256": "9f5e836a8061a6fe3a1d04bc321c30e6958c3051bdfd53f3bdad52b401c73fbe",
    "installName": "/System/Library/Frameworks/UIKit.framework/UIKit",
-   "gzSize": 582041
+   "gzSize": 582280
   },
   "/System/Library/Frameworks/UniformTypeIdentifiers.framework/UniformTypeIdentifiers": {
    "size": 113856,
-   "sha256": "6081f48d978413c9fa26e3f374e424cf76648713acf78893493bbd2fc3971e7b",
+   "sha256": "2e6df19317055b90610897e568c79480be7fe10d5e2ed9554d227ff8b5e1e808",
    "installName": "/System/Library/Frameworks/UniformTypeIdentifiers.framework/UniformTypeIdentifiers",
    "gzSize": 21552
   },
   "/System/Library/Frameworks/UserNotifications.framework/UserNotifications": {
    "size": 112344,
-   "sha256": "379fde65398701a937136f57d37becbbe204b8e437002afd2f3f7b028a48b88f",
+   "sha256": "b6a7a1c7314a367b00189bf550b0eb13c9bcee9906ae7538c0d3ddf6dc39c7ca",
    "installName": "/System/Library/Frameworks/UserNotifications.framework/UserNotifications",
-   "gzSize": 28434
+   "gzSize": 28433
   },
   "/System/Library/Frameworks/WebKit.framework/WebKit": {
    "size": 95344,
-   "sha256": "59ccd6815be5a4ae4cd5b651f716e713ce53480c76cdb34646424abcd0f71471",
+   "sha256": "e4d53d33448f9320ec82af11ee16acc388e83af248411e28b7eb32b13a66ab93",
    "installName": "/System/Library/Frameworks/WebKit.framework/WebKit",
-   "gzSize": 20390
+   "gzSize": 20389
   },
   "/System/Library/Frameworks/_LocationEssentials.framework/_LocationEssentials": {
    "size": 71472,
-   "sha256": "40376ab0e51292bf3d03b06d082287ad9cb6ee2d65cee99434713399404ab7bc",
+   "sha256": "5edb6b66ef6fd73315c2cb2a1c869d9f8f0a8c9bc99c6262b421c85dfd14ae10",
    "installName": "/System/Library/Frameworks/_LocationEssentials.framework/_LocationEssentials",
-   "gzSize": 8019
+   "gzSize": 8021
   },
   "/usr/lib/libbz2.1.0.dylib": {
    "size": 101896,
-   "sha256": "5c79e0979524af1683cb8d59e2648fedbb5240f0f2cee635dd0e703b88b03940",
+   "sha256": "53906746534524c026ca80a5d65428de9f9cd8d5911521cfcfeec339b8ec5715",
    "installName": "/usr/lib/libbz2.1.0.dylib",
    "gzSize": 27485
   },
@@ -190,51 +190,51 @@
   },
   "/usr/lib/libc++abi.dylib": {
    "size": 182064,
-   "sha256": "973ed354fd5f77b02b39277d97ad0b378bf70a1bc08b3566890a2b43212bedfa",
+   "sha256": "4cdf5c989446c231b41fdf94de8304dc2e71c061abec5f35353b1be5aacad9ba",
    "installName": "/usr/lib/libc++abi.dylib",
-   "gzSize": 54834
+   "gzSize": 54833
   },
   "/usr/lib/libcompression.dylib": {
    "size": 300448,
-   "sha256": "e8e2818b2af631b26ec2a2c1dfee0e16d404714bbaf57d5ab8bf38020a9dc3f7",
+   "sha256": "5b0501f1ef9a703a46431fb0a0a0736c9f569f87e0bcb9fa0a44b62fec909a5c",
    "installName": "/usr/lib/libcompression.dylib",
    "gzSize": 148389
   },
   "/usr/lib/libicucore.A.dylib": {
-   "size": 18700144,
-   "sha256": "65ca5e88a836b38fb42fcd4efec64ff4d9b0daba4a352f6bded0280dab06b1ba",
+   "size": 8574832,
+   "sha256": "66a2c11b9eba2291c8a73d3abf8b7a8667af95a6a4e0b3161581ec526a629129",
    "installName": "/usr/lib/libicucore.A.dylib",
-   "gzSize": 8817564
+   "gzSize": 3033180
   },
   "/usr/lib/libobjc-trampolines.dylib": {
    "size": 33040,
-   "sha256": "e476a0bb576024fa2759fa40dc596bc1f78e7b2c478b566dbe75f00cf268a715",
+   "sha256": "a135db77603d34f6128eeddcaa0eb00908aaefc3ab01b0f65454ad7f6e371a8b",
    "installName": "/usr/lib/libobjc-trampolines.dylib",
-   "gzSize": 3573
+   "gzSize": 3575
   },
   "/usr/lib/libobjc.A.dylib": {
    "size": 361152,
-   "sha256": "aeeaeb8436947914dd5cd7d5aed9a8ae389c93c86fd3b749dabcee1b7fee528e",
+   "sha256": "c026fc455623dda7e9ef118b95ae467dfd9658841d1a3d914d793bc59c7f9349",
    "installName": "/usr/lib/libobjc.A.dylib",
-   "gzSize": 119221
+   "gzSize": 119222
   },
   "/usr/lib/libsqlite3.dylib": {
    "size": 1220128,
-   "sha256": "e3c1950407468002a110e525f1d1f88a0c69ef58ebacd958cc58dd0078ba936c",
+   "sha256": "8e8f7cdf1a047798823f5325f88d3b26a23757ef0cbd99836132898c8889e103",
    "installName": "/usr/lib/libsqlite3.dylib",
-   "gzSize": 644726
+   "gzSize": 644727
   },
   "/usr/lib/libxml2.2.dylib": {
    "size": 1175392,
-   "sha256": "bb8d3c5eabb86762523c7f55a24043ec738a294fd762ee64feca6ae0bdc00256",
+   "sha256": "e6cf0012cbc125c3800964755da760b1e9a2c16ad617a026cb48c6077e80e962",
    "installName": "/usr/lib/libxml2.2.dylib",
    "gzSize": 505578
   },
   "/usr/lib/libz.1.dylib": {
    "size": 104752,
-   "sha256": "6db5f31fb3eb036104fe370c89ad13e392b521081fe6283e2f088bd90e0a78de",
+   "sha256": "e0f78082f7873b03aaf882a3869c4b6dedce76b6ddcf5f8ab0cdaaec7400946d",
    "installName": "/usr/lib/libz.1.dylib",
-   "gzSize": 43003
+   "gzSize": 43004
   },
   "/usr/lib/swift/libswiftCompatibilitySpan.dylib": {
    "size": 16464,
@@ -243,10 +243,10 @@
    "gzSize": 352
   },
   "/usr/lib/swift/libswiftCore.dylib": {
-   "size": 13900496,
-   "sha256": "71845de2dbe11fcb0629ab716ff9d1ce8c0fe826893b473d19593597cf86ab93",
+   "size": 7059744,
+   "sha256": "90697eb7037a452da24829cdab5bea810b9a90e3d7dbeb11d2359c87420aaf8c",
    "installName": "/usr/lib/swift/libswiftCore.dylib",
-   "gzSize": 4922355
+   "gzSize": 2547354
   },
   "/usr/lib/swift/libswiftCoreFoundation.dylib": {
    "size": 107088,
@@ -256,7 +256,7 @@
   },
   "/usr/lib/swift/libswiftCoreLocation.dylib": {
    "size": 113584,
-   "sha256": "034e27a683f0e7b1c5488305db8d53c44a1a98ebdb503e34e9f51757e0052ea4",
+   "sha256": "58f786b2e69594158bd0d65442f36142e3311fa56ee5f12c5bd7c26641d3880c",
    "installName": "/usr/lib/swift/libswiftCoreLocation.dylib",
    "gzSize": 20929
   },
@@ -376,21 +376,21 @@
   },
   "/usr/lib/system/libcommonCrypto.dylib": {
    "size": 172856,
-   "sha256": "4adae71447b720589b75538c626a4bdf8fc33b7da14b63729c4db84a774ed240",
+   "sha256": "cfdf04abfa196fec0a450f64a3f877be0cc8408fad1f934a8ae66d733e29f773",
    "installName": "/usr/lib/system/libcommonCrypto.dylib",
    "gzSize": 62306
   },
   "/usr/lib/system/libsystem_blocks.dylib": {
    "size": 69240,
-   "sha256": "0b84a6000e5d553e625a289aa7e7a2e23cb8c1fc25a608a72e69f01ce52010cf",
+   "sha256": "c72e49490f505b3664582c9f2330642ab89a1b1bb6c1190d3ee9b4e7c0693269",
    "installName": "/usr/lib/system/libsystem_blocks.dylib",
-   "gzSize": 7232
+   "gzSize": 7230
   },
   "/usr/lib/system/libunwind.dylib": {
    "size": 88080,
-   "sha256": "63c598a55c38123bc5aafa19235a5aedd8366da000a4dc706a12ea2563db08ea",
+   "sha256": "77ef3ee3d06a8b2d20c7e4b188efa124ce6764740244a8570cb74e6d3f754b67",
    "installName": "/usr/lib/system/libunwind.dylib",
-   "gzSize": 16074
+   "gzSize": 16075
   },
   "/usr/share/icu/icudt76l/af.res": {
    "size": 14432,
@@ -932,6 +932,18 @@
    "onDemand": true,
    "gzSize": 62
   },
+  "/usr/share/icu/icudt76l/brkitr/burmesedict.dict": {
+   "size": 254448,
+   "sha256": "99f1b2afe6672bc495a872e85dd5ed2be5ffc4d9b8377deff2dbc18a2b4538e5",
+   "onDemand": true,
+   "gzSize": 172550
+  },
+  "/usr/share/icu/icudt76l/brkitr/cjdict.dict": {
+   "size": 2007344,
+   "sha256": "552cc007bbbceb53fdad77cb309537fd3dd4b4f3877633ea2bf4df2331cc12b1",
+   "onDemand": true,
+   "gzSize": 1555672
+  },
   "/usr/share/icu/icudt76l/brkitr/de.res": {
    "size": 2992,
    "sha256": "a08312a9303b1373f7129bdb6ebd798cb39073476f75d30f1602c0c6a99c05b2",
@@ -974,11 +986,23 @@
    "onDemand": true,
    "gzSize": 1389
   },
+  "/usr/share/icu/icudt76l/brkitr/khmerdict.dict": {
+   "size": 445552,
+   "sha256": "080582d61636c7f9039d65bc37452d100faa07f3ba7f5e21aa32aa1672441413",
+   "onDemand": true,
+   "gzSize": 332801
+  },
   "/usr/share/icu/icudt76l/brkitr/ko.res": {
    "size": 544,
    "sha256": "7af4ffd62b4dffaf18f453701fd37361f6c3c2d05a1edce201c45f37949f882c",
    "onDemand": true,
    "gzSize": 234
+  },
+  "/usr/share/icu/icudt76l/brkitr/laodict.dict": {
+   "size": 162624,
+   "sha256": "b044d4232c2fea926b88f6047c4efcd683e7cf0573cf9f60990aa7500c60ef0c",
+   "onDemand": true,
+   "gzSize": 119008
   },
   "/usr/share/icu/icudt76l/brkitr/pt.res": {
    "size": 2288,
@@ -1003,6 +1027,12 @@
    "sha256": "197b8e3503cd0495e2bafe9631a420764771d9d5ba78f46e72cab3b0ea361ea5",
    "onDemand": true,
    "gzSize": 140
+  },
+  "/usr/share/icu/icudt76l/brkitr/thaidict.dict": {
+   "size": 126144,
+   "sha256": "3c792d851465d6292c6f8787212be0ece35fe663bfcd66ea6510ae7a83c99ede",
+   "onDemand": true,
+   "gzSize": 94008
   },
   "/usr/share/icu/icudt76l/brkitr/zh.res": {
    "size": 272,
@@ -1213,6 +1243,12 @@
    "sha256": "db95b38c73f24f3a3609c799f387575b67c5253ff5e5e540c64324ac8941c7b6",
    "onDemand": true,
    "gzSize": 356
+  },
+  "/usr/share/icu/icudt76l/cns-11643-1992.cnv": {
+   "size": 116080,
+   "sha256": "0ba8fd97f97a2c7dba1f8b4f7c3954839932dd61322001031f19993c078ff79e",
+   "onDemand": true,
+   "gzSize": 67371
   },
   "/usr/share/icu/icudt76l/co.res": {
    "size": 448,
@@ -5810,6 +5846,12 @@
    "onDemand": true,
    "gzSize": 62
   },
+  "/usr/share/icu/icudt76l/docomo-sjis.cnv": {
+   "size": 101808,
+   "sha256": "31833a2b33427220ed3150c167009bc0b1350fa52b72e58b4787cd8b8b07a503",
+   "onDemand": true,
+   "gzSize": 55370
+  },
   "/usr/share/icu/icudt76l/doi.res": {
    "size": 7568,
    "sha256": "480a22642e99bd2e1e8390e27757ca46eb0e22a0a80f1b23110197e39e959e65",
@@ -5881,6 +5923,12 @@
    "sha256": "0ab122af951806df6f840d0da5fd7e03fe97e31a65d3503331aa264e91070978",
    "onDemand": true,
    "gzSize": 62
+  },
+  "/usr/share/icu/icudt76l/ebcdic-xml-us.cnv": {
+   "size": 2736,
+   "sha256": "5b489eac40b4ce4f14a3e278a86055f5827f27ce08faa55a456f6fb7aa012be5",
+   "onDemand": true,
+   "gzSize": 1295
   },
   "/usr/share/icu/icudt76l/ebu.res": {
    "size": 1808,
@@ -6259,6 +6307,18 @@
    "sha256": "0ab122af951806df6f840d0da5fd7e03fe97e31a65d3503331aa264e91070978",
    "onDemand": true,
    "gzSize": 62
+  },
+  "/usr/share/icu/icudt76l/euc-jp-2007.cnv": {
+   "size": 97280,
+   "sha256": "f4596d88a8216be418926a846a93a7bbc962fe50a2fc1e18be8d18fee3abc7c2",
+   "onDemand": true,
+   "gzSize": 65254
+  },
+  "/usr/share/icu/icudt76l/euc-tw-2014.cnv": {
+   "size": 545632,
+   "sha256": "fa0446cff9df3a55c77aeb1188d52460e1c6847decc38592a16b2986ed1f2a4b",
+   "onDemand": true,
+   "gzSize": 302688
   },
   "/usr/share/icu/icudt76l/ewo.res": {
    "size": 2432,
@@ -6854,6 +6914,12 @@
    "onDemand": true,
    "gzSize": 62
   },
+  "/usr/share/icu/icudt76l/gb18030-2022.cnv": {
+   "size": 233088,
+   "sha256": "a0544e6798ce3f6d19a18b772a1712e320a0878a0035abf3dc270d8a50f9bd51",
+   "onDemand": true,
+   "gzSize": 120390
+  },
   "/usr/share/icu/icudt76l/gd.res": {
    "size": 28960,
    "sha256": "1e217796082f9878df80085f686d66f842cdb8205745a59a68bc2251d7ec5f37",
@@ -6907,6 +6973,18 @@
    "sha256": "0ab122af951806df6f840d0da5fd7e03fe97e31a65d3503331aa264e91070978",
    "onDemand": true,
    "gzSize": 62
+  },
+  "/usr/share/icu/icudt76l/gsm-03.38-2000.cnv": {
+   "size": 3200,
+   "sha256": "9920313256b3c47e4975041bb2e16afa60796128ccf1a400e966c10601357b5a",
+   "onDemand": true,
+   "gzSize": 940
+  },
+  "/usr/share/icu/icudt76l/gsm-03.38-2009.cnv": {
+   "size": 3200,
+   "sha256": "9b77a157aab528b3f58a8469ff91de999c872d4f8fe532bfe262b215db4a63f8",
+   "onDemand": true,
+   "gzSize": 941
   },
   "/usr/share/icu/icudt76l/gsw.res": {
    "size": 3360,
@@ -7118,6 +7196,1020 @@
    "onDemand": true,
    "gzSize": 62
   },
+  "/usr/share/icu/icudt76l/ibm-1006_P100-1995.cnv": {
+   "size": 3472,
+   "sha256": "25576d42104655ed45f353639822c527af7bc5dc6310b33d9e01dbb7b845fdaa",
+   "onDemand": true,
+   "gzSize": 1560
+  },
+  "/usr/share/icu/icudt76l/ibm-1025_P100-1995.cnv": {
+   "size": 2928,
+   "sha256": "4463d3d714086b612e6707e0536271b9e136107ca1c7afb03d824f11e4e3cff9",
+   "onDemand": true,
+   "gzSize": 1344
+  },
+  "/usr/share/icu/icudt76l/ibm-1026_P100-1995.cnv": {
+   "size": 2944,
+   "sha256": "b19d6a5e7fcb76e6743e059e57aab5940de88caa5f4af23833010309666a589d",
+   "onDemand": true,
+   "gzSize": 1345
+  },
+  "/usr/share/icu/icudt76l/ibm-1047_P100-1995.cnv": {
+   "size": 2704,
+   "sha256": "4d7a3441b6711c7dbb38547e1b2bdc76a8d10430b5b843778028a6b3ecb0be9c",
+   "onDemand": true,
+   "gzSize": 1286
+  },
+  "/usr/share/icu/icudt76l/ibm-1051_P100-1995.cnv": {
+   "size": 3376,
+   "sha256": "a0bd28e7cd0382cb44c75ce749416d6c3deb45b0021338b7f3c9e9df529dbe18",
+   "onDemand": true,
+   "gzSize": 1398
+  },
+  "/usr/share/icu/icudt76l/ibm-1089_P100-1995.cnv": {
+   "size": 3056,
+   "sha256": "31dc09dfa9c2654fdb988e9225025d55c04f92e8e9efa781225c9d292b1ae706",
+   "onDemand": true,
+   "gzSize": 1284
+  },
+  "/usr/share/icu/icudt76l/ibm-1097_P100-1995.cnv": {
+   "size": 3504,
+   "sha256": "d037cd574fcadffc934f112e16570b01df826e2bd4191782249d2d04ebdf033a",
+   "onDemand": true,
+   "gzSize": 1582
+  },
+  "/usr/share/icu/icudt76l/ibm-1098_P100-1995.cnv": {
+   "size": 4304,
+   "sha256": "e8d1f37a8a74374827207ba2ed67b79d47f127b181290566434e7db9bbc4888e",
+   "onDemand": true,
+   "gzSize": 1774
+  },
+  "/usr/share/icu/icudt76l/ibm-1112_P100-1995.cnv": {
+   "size": 2960,
+   "sha256": "db1556671f870d3af73e263c0aa13789cdd8184aa83db295d22dd40dcc12b7dc",
+   "onDemand": true,
+   "gzSize": 1401
+  },
+  "/usr/share/icu/icudt76l/ibm-1122_P100-1999.cnv": {
+   "size": 2832,
+   "sha256": "061e3644f02c8112ac539ab5be249b54628f5761ba13106fa60241d8a0326c68",
+   "onDemand": true,
+   "gzSize": 1318
+  },
+  "/usr/share/icu/icudt76l/ibm-1123_P100-1995.cnv": {
+   "size": 3024,
+   "sha256": "fec0c33e232c71b942fab8363a8d75cea75328841cb46829b5353347cc319043",
+   "onDemand": true,
+   "gzSize": 1349
+  },
+  "/usr/share/icu/icudt76l/ibm-1124_P100-1996.cnv": {
+   "size": 3024,
+   "sha256": "c0f5deee6dabb8084cd0934db96018bb7b8075f0e219620cf31a1a798ed8ae0e",
+   "onDemand": true,
+   "gzSize": 1308
+  },
+  "/usr/share/icu/icudt76l/ibm-1125_P100-1997.cnv": {
+   "size": 3872,
+   "sha256": "4738b6cc2b0df38dd956ddf3eff6cd2a1d0b70900dc2bc03b547be7626454578",
+   "onDemand": true,
+   "gzSize": 1519
+  },
+  "/usr/share/icu/icudt76l/ibm-1129_P100-1997.cnv": {
+   "size": 3136,
+   "sha256": "0758138f7f464900d4a4dc4c0d9472b6df2bdcec0c76af19ef17be73f50d7810",
+   "onDemand": true,
+   "gzSize": 1393
+  },
+  "/usr/share/icu/icudt76l/ibm-1130_P100-1997.cnv": {
+   "size": 3136,
+   "sha256": "c9432a66237dab2f5ffa337a2dd5ea60396c633b073167b20046c5d336ef034b",
+   "onDemand": true,
+   "gzSize": 1393
+  },
+  "/usr/share/icu/icudt76l/ibm-1131_P100-1997.cnv": {
+   "size": 3712,
+   "sha256": "34ab9ad6c2c8998e46bf7a09f6149b0ff24ec1fdaa96a5e07c60658759e25588",
+   "onDemand": true,
+   "gzSize": 1499
+  },
+  "/usr/share/icu/icudt76l/ibm-1132_P100-1998.cnv": {
+   "size": 2848,
+   "sha256": "bf6efb7037890d391ae21630cbbf1cea54552b2baf0924b3e87c8bc39e4f604f",
+   "onDemand": true,
+   "gzSize": 1304
+  },
+  "/usr/share/icu/icudt76l/ibm-1133_P100-1997.cnv": {
+   "size": 2784,
+   "sha256": "61cec57063e7f53836af330effb8ee3cec7e022e2cdae2188297cba288c08d58",
+   "onDemand": true,
+   "gzSize": 1252
+  },
+  "/usr/share/icu/icudt76l/ibm-1137_P100-1999.cnv": {
+   "size": 2912,
+   "sha256": "e8337a931b21d1f51f3c42513866aad47c7c6b5ed357369db21813f689b5f3f3",
+   "onDemand": true,
+   "gzSize": 1338
+  },
+  "/usr/share/icu/icudt76l/ibm-1140_P100-1997.cnv": {
+   "size": 2736,
+   "sha256": "767802a1845b5f4e98c76fec1f24043b044d7b924ccbbb14fb630c9f6c89440e",
+   "onDemand": true,
+   "gzSize": 1296
+  },
+  "/usr/share/icu/icudt76l/ibm-1141_P100-1997.cnv": {
+   "size": 2736,
+   "sha256": "1b7c259c6df4bc53a48fff68508a3288edfebf6d53096a5ebfcd2bd07257dee0",
+   "onDemand": true,
+   "gzSize": 1298
+  },
+  "/usr/share/icu/icudt76l/ibm-1142_P100-1997.cnv": {
+   "size": 2736,
+   "sha256": "7c5639fa839b02a616bc4eaac404b7e5b15cec027defaaa2ec7db3b4a6aa863c",
+   "onDemand": true,
+   "gzSize": 1297
+  },
+  "/usr/share/icu/icudt76l/ibm-1143_P100-1997.cnv": {
+   "size": 2736,
+   "sha256": "ff49251da0691f22f38c216be56f1491b5ff238e033a3c442e4d471fa6b92de6",
+   "onDemand": true,
+   "gzSize": 1302
+  },
+  "/usr/share/icu/icudt76l/ibm-1144_P100-1997.cnv": {
+   "size": 2736,
+   "sha256": "47e740659d4538d615205ee4250626186d5159c0727dbe7b8b1560c5040f402e",
+   "onDemand": true,
+   "gzSize": 1296
+  },
+  "/usr/share/icu/icudt76l/ibm-1145_P100-1997.cnv": {
+   "size": 2736,
+   "sha256": "885d11ff0db93f9ed71ced2f666995197087537d009cff9b72e645c5862444a1",
+   "onDemand": true,
+   "gzSize": 1296
+  },
+  "/usr/share/icu/icudt76l/ibm-1146_P100-1997.cnv": {
+   "size": 2736,
+   "sha256": "59c9db8ab5d6a5e51b278f6af4291d8bf13122515c5583eac53965bfe8ae6e7e",
+   "onDemand": true,
+   "gzSize": 1295
+  },
+  "/usr/share/icu/icudt76l/ibm-1147_P100-1997.cnv": {
+   "size": 2736,
+   "sha256": "994db0b1f7077225db5242e896f9aac98d0766fdd6d1a1df5fcd1072ec7803cb",
+   "onDemand": true,
+   "gzSize": 1297
+  },
+  "/usr/share/icu/icudt76l/ibm-1148_P100-1997.cnv": {
+   "size": 2736,
+   "sha256": "136f6573fcd296ba8a69400f6bc99c639af5157f260c36c6258f36cfa527ba4a",
+   "onDemand": true,
+   "gzSize": 1294
+  },
+  "/usr/share/icu/icudt76l/ibm-1149_P100-1997.cnv": {
+   "size": 2736,
+   "sha256": "d1790c0b39d250bb18850579ae3594b2288601d4e55a25cf8575b5654337ef8e",
+   "onDemand": true,
+   "gzSize": 1295
+  },
+  "/usr/share/icu/icudt76l/ibm-1153_P100-1999.cnv": {
+   "size": 3040,
+   "sha256": "bdf64604d22ad5630b21633907a78390ef3a0fa85e305d4168ed73466efe78a3",
+   "onDemand": true,
+   "gzSize": 1428
+  },
+  "/usr/share/icu/icudt76l/ibm-1154_P100-1999.cnv": {
+   "size": 2960,
+   "sha256": "acc97e3547c7d98aa91e0d5a96289fda2653b63d0d3a4d278f248677e02d054e",
+   "onDemand": true,
+   "gzSize": 1341
+  },
+  "/usr/share/icu/icudt76l/ibm-1155_P100-1999.cnv": {
+   "size": 2928,
+   "sha256": "727235ba887bf9e7a49854db0783c89b9217d208c9755ececa0ae1116ec12f87",
+   "onDemand": true,
+   "gzSize": 1345
+  },
+  "/usr/share/icu/icudt76l/ibm-1156_P100-1999.cnv": {
+   "size": 2992,
+   "sha256": "ced0f78c926fd669e47126da5dabc38825691f78302498a5b6da84261a5a0b20",
+   "onDemand": true,
+   "gzSize": 1412
+  },
+  "/usr/share/icu/icudt76l/ibm-1157_P100-1999.cnv": {
+   "size": 2864,
+   "sha256": "86332f7792841f91aae6e09d8f551da598accabdbcdba98a9761407444245b14",
+   "onDemand": true,
+   "gzSize": 1329
+  },
+  "/usr/share/icu/icudt76l/ibm-1158_P100-1999.cnv": {
+   "size": 3056,
+   "sha256": "f914ac50899eb2a11b9a36c5e10b273b132233ae8a021a519b0c3b81ac56cd5f",
+   "onDemand": true,
+   "gzSize": 1351
+  },
+  "/usr/share/icu/icudt76l/ibm-1160_P100-1999.cnv": {
+   "size": 2864,
+   "sha256": "f613bb976746cfdbf7786289d73bfc7258df2db74452b7ccc4caee02103c742f",
+   "onDemand": true,
+   "gzSize": 1341
+  },
+  "/usr/share/icu/icudt76l/ibm-1162_P100-1999.cnv": {
+   "size": 2944,
+   "sha256": "65bd116404f3cb87cccb0208bf7e1d502da462b1483539873fdeb2223b62da06",
+   "onDemand": true,
+   "gzSize": 1295
+  },
+  "/usr/share/icu/icudt76l/ibm-1164_P100-1999.cnv": {
+   "size": 3168,
+   "sha256": "f61d828c6c421475f9699230f17c14cc6c727a886a0d52c56d02129c833ab1a7",
+   "onDemand": true,
+   "gzSize": 1408
+  },
+  "/usr/share/icu/icudt76l/ibm-1168_P100-2002.cnv": {
+   "size": 3600,
+   "sha256": "ac3f0033a1ed891d54f524637b3c90dd786723b91750a6ae23bb3c34b4013d7a",
+   "onDemand": true,
+   "gzSize": 1446
+  },
+  "/usr/share/icu/icudt76l/ibm-1250_P100-1995.cnv": {
+   "size": 3200,
+   "sha256": "f8ffbcc9fb07b517b3c5795c92bd4130531291bd82aa406e7e4f28c3fd268597",
+   "onDemand": true,
+   "gzSize": 1474
+  },
+  "/usr/share/icu/icudt76l/ibm-1251_P100-1995.cnv": {
+   "size": 3168,
+   "sha256": "2e18baa4027f6dd915cf747fc074b75df58987ad0a6c744192165877ac0131c6",
+   "onDemand": true,
+   "gzSize": 1368
+  },
+  "/usr/share/icu/icudt76l/ibm-1252_P100-2000.cnv": {
+   "size": 3248,
+   "sha256": "3e4b9dc1dbb7e39143594560c4186dccb5dba8f33ef04ffbd52ecf4d89a3b7ad",
+   "onDemand": true,
+   "gzSize": 1376
+  },
+  "/usr/share/icu/icudt76l/ibm-1253_P100-1995.cnv": {
+   "size": 3056,
+   "sha256": "67efee53b7dfec6fe43b51e2a54dcd908a198d28c1bb90cbcabc696992fe03f2",
+   "onDemand": true,
+   "gzSize": 1366
+  },
+  "/usr/share/icu/icudt76l/ibm-1254_P100-1995.cnv": {
+   "size": 3264,
+   "sha256": "3f13eb602f07d03c1f8e6eb85b181ace301e5b90146695f983253ea83179bef4",
+   "onDemand": true,
+   "gzSize": 1386
+  },
+  "/usr/share/icu/icudt76l/ibm-1255_P100-1995.cnv": {
+   "size": 3232,
+   "sha256": "8229f0cf77d6b8ebed8a54025b5c5ccc3de6c0b7ef81a1a53c22adbea01ea28f",
+   "onDemand": true,
+   "gzSize": 1354
+  },
+  "/usr/share/icu/icudt76l/ibm-1256_P110-1997.cnv": {
+   "size": 4208,
+   "sha256": "54b45fe3ba5bb57a42a26b7d18c42e9f65a811ac2bb5b79fb3150a4908abd2b2",
+   "onDemand": true,
+   "gzSize": 1637
+  },
+  "/usr/share/icu/icudt76l/ibm-1257_P100-1995.cnv": {
+   "size": 3056,
+   "sha256": "ebbfa9ece74c8747908f975105a5e1fd5671efc82ae988599485846c79a85309",
+   "onDemand": true,
+   "gzSize": 1421
+  },
+  "/usr/share/icu/icudt76l/ibm-1258_P100-1997.cnv": {
+   "size": 3408,
+   "sha256": "9dd5df21a558ef8c4e56f6c9a6d1a1bd055dcb5ee5e4d4d8fab1d7d75b542a5b",
+   "onDemand": true,
+   "gzSize": 1454
+  },
+  "/usr/share/icu/icudt76l/ibm-12712_P100-1998.cnv": {
+   "size": 2992,
+   "sha256": "0c2eda370d1506943389f117ac3e71669e0c12b04658bc82fe58df40c876473f",
+   "onDemand": true,
+   "gzSize": 1297
+  },
+  "/usr/share/icu/icudt76l/ibm-1276_P100-1995.cnv": {
+   "size": 3376,
+   "sha256": "314b6b8ae03c8968d82c0772af095b5fc1ea32b79b8c674d2ca51e948a2b6455",
+   "onDemand": true,
+   "gzSize": 1311
+  },
+  "/usr/share/icu/icudt76l/ibm-1363_P110-1997.cnv": {
+   "size": 2832,
+   "sha256": "719c3ae537127ec1fdd7236cc6af2edb0f1b18c87f5f0d4091a564fa04cf4424",
+   "onDemand": true,
+   "gzSize": 862
+  },
+  "/usr/share/icu/icudt76l/ibm-1363_P11B-1998.cnv": {
+   "size": 133936,
+   "sha256": "3ba24fd4f6bc692cb2856eafd1366a3b7568c5ca87f554c1359958da150af8c4",
+   "onDemand": true,
+   "gzSize": 82295
+  },
+  "/usr/share/icu/icudt76l/ibm-1364_P110-2007.cnv": {
+   "size": 144592,
+   "sha256": "55cd9fd53bffcf2db78de70cfcc02150b2c853183858f15d38e86a6140c0535e",
+   "onDemand": true,
+   "gzSize": 91804
+  },
+  "/usr/share/icu/icudt76l/ibm-1371_P100-1999.cnv": {
+   "size": 120784,
+   "sha256": "90d3c911f9652ffd263f50bda564090094deaca7ef44b09a22c6fc5b24c4f066",
+   "onDemand": true,
+   "gzSize": 92569
+  },
+  "/usr/share/icu/icudt76l/ibm-1373_P100-2002.cnv": {
+   "size": 124336,
+   "sha256": "74e11c8c53e1556b76ec659b4e93b00bbb2e1220914bfd1ba37c3bdf10eb82f5",
+   "onDemand": true,
+   "gzSize": 92438
+  },
+  "/usr/share/icu/icudt76l/ibm-1375_P100-2008.cnv": {
+   "size": 183904,
+   "sha256": "5e57ea451d7bf1a8ee8fce0f2394b36ec208593cbf761bd8a03c2190b83298e2",
+   "onDemand": true,
+   "gzSize": 107129
+  },
+  "/usr/share/icu/icudt76l/ibm-1383_P110-1999.cnv": {
+   "size": 76464,
+   "sha256": "65f9db655ce13fd6d9125d3635236aa0e86579aa9fb02d1cef71bb2a7a8b5d17",
+   "onDemand": true,
+   "gzSize": 46685
+  },
+  "/usr/share/icu/icudt76l/ibm-1386_P100-2001.cnv": {
+   "size": 116704,
+   "sha256": "ec24325476487f11184009d459228689ca5c29a354e670d8ca63040cd6829cff",
+   "onDemand": true,
+   "gzSize": 97766
+  },
+  "/usr/share/icu/icudt76l/ibm-1388_P100-2024.cnv": {
+   "size": 174992,
+   "sha256": "98754193cadbbce8e860a210cf895f413b1d12584f05410abe47abfa543bf173",
+   "onDemand": true,
+   "gzSize": 133466
+  },
+  "/usr/share/icu/icudt76l/ibm-1390_P110-2003.cnv": {
+   "size": 167104,
+   "sha256": "3c5592b01c15f8f12df4cb0f9708a687bb64517935c8d88e7367efc19765f3f2",
+   "onDemand": true,
+   "gzSize": 104890
+  },
+  "/usr/share/icu/icudt76l/ibm-1399_P110-2003.cnv": {
+   "size": 4128,
+   "sha256": "fb87b72fd54bbce4a56692b4bab10ebfe222d1c171cbd0dfcc83fec40682b5d5",
+   "onDemand": true,
+   "gzSize": 1769
+  },
+  "/usr/share/icu/icudt76l/ibm-16684_P110-2003.cnv": {
+   "size": 3296,
+   "sha256": "54d137b6f5a825be60fdac296f1a67fc7bf04c8f0c741587e1e1d2d9c4b33f95",
+   "onDemand": true,
+   "gzSize": 1184
+  },
+  "/usr/share/icu/icudt76l/ibm-16804_X110-1999.cnv": {
+   "size": 3296,
+   "sha256": "ac48d472cd7e8450cbb7ae086815e32171a4f57d37cf5819418ec0f474a2130d",
+   "onDemand": true,
+   "gzSize": 1544
+  },
+  "/usr/share/icu/icudt76l/ibm-273_P100-1995.cnv": {
+   "size": 2816,
+   "sha256": "9d48a56a26d771b5ca50940fb46cb5497a0fa0c9bc8b08c361fce904398e06de",
+   "onDemand": true,
+   "gzSize": 1298
+  },
+  "/usr/share/icu/icudt76l/ibm-277_P100-1995.cnv": {
+   "size": 2816,
+   "sha256": "c94d6572565d83b939a39ce38d50f90657b7497756f37e6a40dea84dc31b3c73",
+   "onDemand": true,
+   "gzSize": 1300
+  },
+  "/usr/share/icu/icudt76l/ibm-278_P100-1995.cnv": {
+   "size": 2816,
+   "sha256": "0357f7fc780794978bfa496591ecabce71ed4ad579cf5595ee3e91d9539e7a09",
+   "onDemand": true,
+   "gzSize": 1300
+  },
+  "/usr/share/icu/icudt76l/ibm-280_P100-1995.cnv": {
+   "size": 2816,
+   "sha256": "09c8c5ba084f423af9052d54ea65104a58365c4ecf5b9dd820ba75145ce14ca7",
+   "onDemand": true,
+   "gzSize": 1294
+  },
+  "/usr/share/icu/icudt76l/ibm-284_P100-1995.cnv": {
+   "size": 2816,
+   "sha256": "c47f8352521d42210f6d5128dbc302a0edb3b634f2126c838c97f0b754bd6032",
+   "onDemand": true,
+   "gzSize": 1298
+  },
+  "/usr/share/icu/icudt76l/ibm-285_P100-1995.cnv": {
+   "size": 2816,
+   "sha256": "3efc889f3b81a71da9fc7b9db3e5a91a332900234d0f1f556ba454b51ddd2ef1",
+   "onDemand": true,
+   "gzSize": 1298
+  },
+  "/usr/share/icu/icudt76l/ibm-290_P100-1995.cnv": {
+   "size": 2672,
+   "sha256": "e819208fde5cec1d346040b3132c2f460efc70ad4fdb36504f6ef1dba621b472",
+   "onDemand": true,
+   "gzSize": 1234
+  },
+  "/usr/share/icu/icudt76l/ibm-297_P100-1995.cnv": {
+   "size": 2816,
+   "sha256": "ea84951b48fec6702c3cd9c1a75deae84e7447e00d4f843e0ead3f87cc187010",
+   "onDemand": true,
+   "gzSize": 1300
+  },
+  "/usr/share/icu/icudt76l/ibm-33722_P120-1999.cnv": {
+   "size": 5232,
+   "sha256": "14cb904eded437b1acb16e29e1409d328551d281a121cd06c9761bb997f1271f",
+   "onDemand": true,
+   "gzSize": 1101
+  },
+  "/usr/share/icu/icudt76l/ibm-33722_P12A_P12A-2004_U2.cnv": {
+   "size": 99360,
+   "sha256": "1d81a3e9e01bc22cc4b72ed9e35df2d1db58e2c708e30eebe53d4940e3a7750d",
+   "onDemand": true,
+   "gzSize": 50545
+  },
+  "/usr/share/icu/icudt76l/ibm-33722_P12A_P12A-2009_U2.cnv": {
+   "size": 100176,
+   "sha256": "e96cfcf5b7c6a13cc4af5035f427019247564db06bc176048235f29fcc4b657f",
+   "onDemand": true,
+   "gzSize": 50763
+  },
+  "/usr/share/icu/icudt76l/ibm-37_P100-1995.cnv": {
+   "size": 2816,
+   "sha256": "f467e04f6d525cf1e426c8312ded0b29131c5212856408a97d6a273c9e2a9d8d",
+   "onDemand": true,
+   "gzSize": 1296
+  },
+  "/usr/share/icu/icudt76l/ibm-420_X120-1999.cnv": {
+   "size": 3264,
+   "sha256": "8b3bccc851b4f04f40e1e14c466b3e403572c3e3058cd603a2878134e4b148ae",
+   "onDemand": true,
+   "gzSize": 1532
+  },
+  "/usr/share/icu/icudt76l/ibm-424_P100-1995.cnv": {
+   "size": 2912,
+   "sha256": "cdd220fa6b0f790c18eb36180c411bfd269336cd800f4c6cbc02094470326787",
+   "onDemand": true,
+   "gzSize": 1249
+  },
+  "/usr/share/icu/icudt76l/ibm-437_P100-1995.cnv": {
+   "size": 3952,
+   "sha256": "4b4bb8ae582f3a0f54918d90ba17205fed97c32225ff70be0bcc7c606324c992",
+   "onDemand": true,
+   "gzSize": 1597
+  },
+  "/usr/share/icu/icudt76l/ibm-4517_P100-2005.cnv": {
+   "size": 3424,
+   "sha256": "aaaa732642b7da495509d9027b0b1165272cd793e76e02413cc3d27688a1ac83",
+   "onDemand": true,
+   "gzSize": 1537
+  },
+  "/usr/share/icu/icudt76l/ibm-4899_P100-1998.cnv": {
+   "size": 2752,
+   "sha256": "a1b0f3494513ce2c8eae5950c4cd0ed388234d15851ba31375071dde05a29ede",
+   "onDemand": true,
+   "gzSize": 1026
+  },
+  "/usr/share/icu/icudt76l/ibm-4909_P100-1999.cnv": {
+   "size": 2848,
+   "sha256": "ce2ebda60ae2f355a134b6ed56afa6f4b3a83406aa67f2bafd35b488fac5ae49",
+   "onDemand": true,
+   "gzSize": 1325
+  },
+  "/usr/share/icu/icudt76l/ibm-4971_P100-1999.cnv": {
+   "size": 2848,
+   "sha256": "23153cd6f8567822507686170e36c2281208b1e0a176b55c38ec220bcf746bba",
+   "onDemand": true,
+   "gzSize": 1347
+  },
+  "/usr/share/icu/icudt76l/ibm-500_P100-1995.cnv": {
+   "size": 2816,
+   "sha256": "48227819dbec0b3ea957f4effef6bbc77f9a57783c7edc0e19d76503996c6ea1",
+   "onDemand": true,
+   "gzSize": 1297
+  },
+  "/usr/share/icu/icudt76l/ibm-5012_P100-1999.cnv": {
+   "size": 2928,
+   "sha256": "e634fcdbef9cc1f5572ba9ca2a7663b671928b0616b4bfd95a3c5ab4877bc3b8",
+   "onDemand": true,
+   "gzSize": 1217
+  },
+  "/usr/share/icu/icudt76l/ibm-5123_P100-1999.cnv": {
+   "size": 2704,
+   "sha256": "6ca5a4b2b2c3cbefe01ebc3050670b967605e6c060e7ee52c8bf08905ebb2143",
+   "onDemand": true,
+   "gzSize": 1252
+  },
+  "/usr/share/icu/icudt76l/ibm-5346_P100-1998.cnv": {
+   "size": 3200,
+   "sha256": "71a8b3c0e98bd229ca3c4a041a105a60ab63ccd4528ae498e60e03da2aaa621e",
+   "onDemand": true,
+   "gzSize": 1469
+  },
+  "/usr/share/icu/icudt76l/ibm-5347_P100-1998.cnv": {
+   "size": 3200,
+   "sha256": "fe95920b752dad7663ce0656bd91b01e8d02b58bd73017267fdaa760c7322b5f",
+   "onDemand": true,
+   "gzSize": 1369
+  },
+  "/usr/share/icu/icudt76l/ibm-5348_P100-1997.cnv": {
+   "size": 3200,
+   "sha256": "4f1a2e15c8dd19e321376acfc89973ba882c2f313502f3e864f2593d42c9a9db",
+   "onDemand": true,
+   "gzSize": 1384
+  },
+  "/usr/share/icu/icudt76l/ibm-5349_P100-1998.cnv": {
+   "size": 3072,
+   "sha256": "124a881931518ad48945b0f65c20cd0d793c34266199aa3e6d4c63bd4c90a548",
+   "onDemand": true,
+   "gzSize": 1380
+  },
+  "/usr/share/icu/icudt76l/ibm-5350_P100-1998.cnv": {
+   "size": 3280,
+   "sha256": "c445b28c25c5ceb651eaf2b324f04dc6a7dafbf60ea904df3802601ccc430c7e",
+   "onDemand": true,
+   "gzSize": 1409
+  },
+  "/usr/share/icu/icudt76l/ibm-5351_P100-1998.cnv": {
+   "size": 3232,
+   "sha256": "fcc04c06751c8d67674cc6fb66a7b62c504fc88f67b9aaeddf04ea1aa164d0a7",
+   "onDemand": true,
+   "gzSize": 1360
+  },
+  "/usr/share/icu/icudt76l/ibm-5352_P100-1998.cnv": {
+   "size": 4224,
+   "sha256": "771c242ba1966d77b2d434fe39acb84ab034cbec58e07c893ef4b9ecaf22eabe",
+   "onDemand": true,
+   "gzSize": 1637
+  },
+  "/usr/share/icu/icudt76l/ibm-5353_P100-1998.cnv": {
+   "size": 3088,
+   "sha256": "4d08756c8ffecb0a09ab95fd168f325b3dcbafbf6993c9bd6d7249b6aaac4848",
+   "onDemand": true,
+   "gzSize": 1429
+  },
+  "/usr/share/icu/icudt76l/ibm-5354_P100-1998.cnv": {
+   "size": 3408,
+   "sha256": "3a304ed97c4fc760f804b715c1bb76e562396abff1583fa4dc96af12469ba9d2",
+   "onDemand": true,
+   "gzSize": 1462
+  },
+  "/usr/share/icu/icudt76l/ibm-5471_P100-2006.cnv": {
+   "size": 133664,
+   "sha256": "857f284f0d34e83f7ba8d19132238443547096e01ff81bca20bd2e6bb747c488",
+   "onDemand": true,
+   "gzSize": 91726
+  },
+  "/usr/share/icu/icudt76l/ibm-5478_P100-1995.cnv": {
+   "size": 73152,
+   "sha256": "833a78a7f51002302d8cd2503a72e5c899738834e2d2040ab93934619ff36478",
+   "onDemand": true,
+   "gzSize": 40071
+  },
+  "/usr/share/icu/icudt76l/ibm-720_P100-1997.cnv": {
+   "size": 3488,
+   "sha256": "24ebff1319db5b8ff998bc4619346f32de21c4b19c6968a6918e8bb821fbb062",
+   "onDemand": true,
+   "gzSize": 1419
+  },
+  "/usr/share/icu/icudt76l/ibm-737_P100-1997.cnv": {
+   "size": 3712,
+   "sha256": "5d32bfdda0b8b8123eb34f67136b876b0c9dfb79cbf421592d96993e155d9586",
+   "onDemand": true,
+   "gzSize": 1526
+  },
+  "/usr/share/icu/icudt76l/ibm-775_P100-1996.cnv": {
+   "size": 3680,
+   "sha256": "2383bc44a82251dfefc3a93551efa397e45824b6cbc5c79920575941c690edc5",
+   "onDemand": true,
+   "gzSize": 1584
+  },
+  "/usr/share/icu/icudt76l/ibm-803_P100-1999.cnv": {
+   "size": 2592,
+   "sha256": "33722aa7377e1979341731e3218b0ea5302abb936b6e851420e5ad31cd4a447f",
+   "onDemand": true,
+   "gzSize": 957
+  },
+  "/usr/share/icu/icudt76l/ibm-813_P100-1995.cnv": {
+   "size": 2832,
+   "sha256": "0140456580e1f60d5ae6acf54b77521aaf4b7951a30562fb846cbbdde7cb666b",
+   "onDemand": true,
+   "gzSize": 1314
+  },
+  "/usr/share/icu/icudt76l/ibm-838_P100-1995.cnv": {
+   "size": 2784,
+   "sha256": "c230c9241cc9bcca7af0f941ed1977fc4f0ef60be92d71f9f50a071928674c1c",
+   "onDemand": true,
+   "gzSize": 1320
+  },
+  "/usr/share/icu/icudt76l/ibm-8482_P100-1999.cnv": {
+   "size": 2704,
+   "sha256": "5efd4a68ed53c3c8fa66cf4d3c4e3a48f6edccdee3c98a19d5fab40f63d50929",
+   "onDemand": true,
+   "gzSize": 1248
+  },
+  "/usr/share/icu/icudt76l/ibm-850_P100-1995.cnv": {
+   "size": 3632,
+   "sha256": "c658a27c6fde2819053243e483ae7356003b395c8bc458ce3e7cf100cc6eb31c",
+   "onDemand": true,
+   "gzSize": 1509
+  },
+  "/usr/share/icu/icudt76l/ibm-851_P100-1995.cnv": {
+   "size": 3632,
+   "sha256": "167dc76ea425c40e92ddfc3bcb52426aed15d8dffd378ee2994c07c3389cb4c2",
+   "onDemand": true,
+   "gzSize": 1563
+  },
+  "/usr/share/icu/icudt76l/ibm-852_P100-1995.cnv": {
+   "size": 3760,
+   "sha256": "68695421fabe9506da5a466928c543f8f499cf9b7e10b2ad7af64eefd536af9d",
+   "onDemand": true,
+   "gzSize": 1605
+  },
+  "/usr/share/icu/icudt76l/ibm-855_P100-1995.cnv": {
+   "size": 3664,
+   "sha256": "958e1dd5612d89e3df263e96a1f01b9ba606d8205f8f3d51afa93deb19e5e465",
+   "onDemand": true,
+   "gzSize": 1513
+  },
+  "/usr/share/icu/icudt76l/ibm-856_P100-1995.cnv": {
+   "size": 3584,
+   "sha256": "e6311205198d3f58c0ef0087957c240d2b036f4b71d114574d1467819be2e955",
+   "onDemand": true,
+   "gzSize": 1407
+  },
+  "/usr/share/icu/icudt76l/ibm-857_P100-1995.cnv": {
+   "size": 3616,
+   "sha256": "780d606e518b7172367630bd421510b0b10d967429da8a636279e57acdf2c89c",
+   "onDemand": true,
+   "gzSize": 1512
+  },
+  "/usr/share/icu/icudt76l/ibm-858_P100-1997.cnv": {
+   "size": 3568,
+   "sha256": "ac891b504711cab91213529f28ac815544624edabfbc7667f26624a6391fb6e8",
+   "onDemand": true,
+   "gzSize": 1504
+  },
+  "/usr/share/icu/icudt76l/ibm-860_P100-1995.cnv": {
+   "size": 3824,
+   "sha256": "a4cb03b821a9d291964fc5c3c9090f8438579f32642704c07b026c0ad6a53388",
+   "onDemand": true,
+   "gzSize": 1570
+  },
+  "/usr/share/icu/icudt76l/ibm-861_P100-1995.cnv": {
+   "size": 3952,
+   "sha256": "9e6386955e1f7d2e77b3f3e3b144c050ab66c79d8002cdb2c4611d7ed1fd23c9",
+   "onDemand": true,
+   "gzSize": 1597
+  },
+  "/usr/share/icu/icudt76l/ibm-862_P100-1995.cnv": {
+   "size": 4160,
+   "sha256": "2406e1f1c41294947c9069dbc807c9aa0755900fca69f285ef59bde480b6bf2e",
+   "onDemand": true,
+   "gzSize": 1604
+  },
+  "/usr/share/icu/icudt76l/ibm-863_P100-1995.cnv": {
+   "size": 3936,
+   "sha256": "d6230017cb8e7b54c4fb513203bcad2b3fca39972c91812a88c503707f62523a",
+   "onDemand": true,
+   "gzSize": 1594
+  },
+  "/usr/share/icu/icudt76l/ibm-864_X110-1999.cnv": {
+   "size": 4192,
+   "sha256": "b61e7add6301d8e0f4404b2c085657ba79b5108e71ccbaca0e881b6a883b27a4",
+   "onDemand": true,
+   "gzSize": 1727
+  },
+  "/usr/share/icu/icudt76l/ibm-865_P100-1995.cnv": {
+   "size": 3952,
+   "sha256": "eb2f2908f0c0bdc7c4e0ab65722ce03f28251f06f325865764a1bf49f93c0a00",
+   "onDemand": true,
+   "gzSize": 1596
+  },
+  "/usr/share/icu/icudt76l/ibm-866_P100-1995.cnv": {
+   "size": 3664,
+   "sha256": "21e8741e14a3e419ddca24c613d10570c874dea2f509bcc1fc590ede7f46a47b",
+   "onDemand": true,
+   "gzSize": 1503
+  },
+  "/usr/share/icu/icudt76l/ibm-867_P100-1998.cnv": {
+   "size": 4096,
+   "sha256": "ad4637b7abecb46e07e49c30f9ced36201f1b38234f5cb4fa65184f8c4132f04",
+   "onDemand": true,
+   "gzSize": 1587
+  },
+  "/usr/share/icu/icudt76l/ibm-868_P100-1995.cnv": {
+   "size": 4272,
+   "sha256": "b290a8ca8ba83aa867539eeb10dff4c978b0f1fcfe6dbae922c4ea717a04900b",
+   "onDemand": true,
+   "gzSize": 1788
+  },
+  "/usr/share/icu/icudt76l/ibm-869_P100-1995.cnv": {
+   "size": 3536,
+   "sha256": "c20430a4a83d7830288969c705e5eb764c4b4c09ad1b2b57987c80bd46ff83f3",
+   "onDemand": true,
+   "gzSize": 1508
+  },
+  "/usr/share/icu/icudt76l/ibm-870_P100-1995.cnv": {
+   "size": 2992,
+   "sha256": "d67036e10d9d80f6d0149d544be49707f632fafb12eed9d8f7d018a0a455cfc9",
+   "onDemand": true,
+   "gzSize": 1418
+  },
+  "/usr/share/icu/icudt76l/ibm-871_P100-1995.cnv": {
+   "size": 2816,
+   "sha256": "5d1883b09f6a7b9ab32d762816bab2fb8fb93dab594c1ca6153339a3630de71a",
+   "onDemand": true,
+   "gzSize": 1295
+  },
+  "/usr/share/icu/icudt76l/ibm-874_P100-1995.cnv": {
+   "size": 2784,
+   "sha256": "14fd0fb9a53e0e0971c6ff36d2c222f0b521ef418b32c695c1fb692323712672",
+   "onDemand": true,
+   "gzSize": 1172
+  },
+  "/usr/share/icu/icudt76l/ibm-875_P100-1995.cnv": {
+   "size": 2832,
+   "sha256": "11ba797c5ae6123d0434fbd6ce4e2e808d2b4cdd78d5de87575532e957f3c569",
+   "onDemand": true,
+   "gzSize": 1335
+  },
+  "/usr/share/icu/icudt76l/ibm-878_P100-1996.cnv": {
+   "size": 3504,
+   "sha256": "d582eaddc2c9b0b7a417f72782cb1f4b07442732661c89775d5d5113f17588f2",
+   "onDemand": true,
+   "gzSize": 1422
+  },
+  "/usr/share/icu/icudt76l/ibm-9005_X110-2007.cnv": {
+   "size": 2976,
+   "sha256": "c7a003338db06c4112dfbc31a10712257ccfce9dca715cfcc3e3909e68d1d1be",
+   "onDemand": true,
+   "gzSize": 1346
+  },
+  "/usr/share/icu/icudt76l/ibm-901_P100-1999.cnv": {
+   "size": 3696,
+   "sha256": "e528ca6766297b08c81fb536650a3c31f5e3a384aa01ec8b99ca7fbb6ebf5dce",
+   "onDemand": true,
+   "gzSize": 1623
+  },
+  "/usr/share/icu/icudt76l/ibm-902_P100-1999.cnv": {
+   "size": 3616,
+   "sha256": "e3b3cab06557c0b4e46e5dea31919db4be9cb4da693bb20b7a877d13fac120e1",
+   "onDemand": true,
+   "gzSize": 1549
+  },
+  "/usr/share/icu/icudt76l/ibm-9067_X100-2005.cnv": {
+   "size": 2960,
+   "sha256": "5727bcb4b06152cb9927746ffc99fa9bc87e39a1d017b0660b2d1a50d1b19ce9",
+   "onDemand": true,
+   "gzSize": 1365
+  },
+  "/usr/share/icu/icudt76l/ibm-912_P100-1995.cnv": {
+   "size": 3744,
+   "sha256": "02706a8c05ef098df8096f153810e5680081a3386108b34c45acd9cf257b5543",
+   "onDemand": true,
+   "gzSize": 1648
+  },
+  "/usr/share/icu/icudt76l/ibm-913_P100-2000.cnv": {
+   "size": 2976,
+   "sha256": "c756618a4dc821ca99899b48f4d3011793f79d30353588438ae4070fc358d6a2",
+   "onDemand": true,
+   "gzSize": 1371
+  },
+  "/usr/share/icu/icudt76l/ibm-914_P100-1995.cnv": {
+   "size": 2992,
+   "sha256": "be5d686d4b857dad95ff29e4a2ee456fa0b07672e6238280d6266fe7daa0b2c8",
+   "onDemand": true,
+   "gzSize": 1407
+  },
+  "/usr/share/icu/icudt76l/ibm-915_P100-1995.cnv": {
+   "size": 2928,
+   "sha256": "e5bb5f471e615fa7639b8a3a9200145d14ca600bbcc2f95f9b0154651802f939",
+   "onDemand": true,
+   "gzSize": 1299
+  },
+  "/usr/share/icu/icudt76l/ibm-916_P100-1995.cnv": {
+   "size": 2912,
+   "sha256": "59be6c9242f3106e46e946005dff519906a2ea47955a1b874e289e0a7d17935a",
+   "onDemand": true,
+   "gzSize": 1212
+  },
+  "/usr/share/icu/icudt76l/ibm-918_P100-1995.cnv": {
+   "size": 3472,
+   "sha256": "41bd588f0f903d262e8e17b00a91f5c15b89c4df20b3dc4ef800d72a97d27da9",
+   "onDemand": true,
+   "gzSize": 1587
+  },
+  "/usr/share/icu/icudt76l/ibm-920_P100-1995.cnv": {
+   "size": 2912,
+   "sha256": "cb9dcb092419b51c37a73ad3a3b43960678b96417bd9e41fb47bcaff8415adbd",
+   "onDemand": true,
+   "gzSize": 1331
+  },
+  "/usr/share/icu/icudt76l/ibm-921_P100-1995.cnv": {
+   "size": 2960,
+   "sha256": "63f54381a3177293621ba0572f861a084a7f5882a367d490f4b0c3a922b15cfc",
+   "onDemand": true,
+   "gzSize": 1395
+  },
+  "/usr/share/icu/icudt76l/ibm-922_P100-1999.cnv": {
+   "size": 3584,
+   "sha256": "760930437493b4d071850fb5262b3002fbc6aaedf88ededd805b3c8e3fa95d04",
+   "onDemand": true,
+   "gzSize": 1537
+  },
+  "/usr/share/icu/icudt76l/ibm-923_P100-1998.cnv": {
+   "size": 2816,
+   "sha256": "6cee24d39ff9f1aa1a1710c5e0e9a4fd7bbb1c5195845277d2630d15ac725044",
+   "onDemand": true,
+   "gzSize": 1320
+  },
+  "/usr/share/icu/icudt76l/ibm-930_P120-1999.cnv": {
+   "size": 99792,
+   "sha256": "c99bc654253b265dbd3ca7bc66252a34149569543b055054a2a194bc7c1b7b16",
+   "onDemand": true,
+   "gzSize": 59612
+  },
+  "/usr/share/icu/icudt76l/ibm-933_P110-1995.cnv": {
+   "size": 142352,
+   "sha256": "d581a1d2e18b07d4386fcb002e03ae8bfcec384034414aa34d955ffc97328ff3",
+   "onDemand": true,
+   "gzSize": 61714
+  },
+  "/usr/share/icu/icudt76l/ibm-935_P110-1999.cnv": {
+   "size": 84064,
+   "sha256": "fcff39e7ad3af7366518ee04a08b0c8f3c4fa9441e33390b10ec6425a55718a6",
+   "onDemand": true,
+   "gzSize": 49089
+  },
+  "/usr/share/icu/icudt76l/ibm-937_P110-1999.cnv": {
+   "size": 1280,
+   "sha256": "6a00b02126796355c2d4bf3a699908924a592eee85fb28492fcceb271eba4a67",
+   "onDemand": true,
+   "gzSize": 348
+  },
+  "/usr/share/icu/icudt76l/ibm-939_P120-1999.cnv": {
+   "size": 5920,
+   "sha256": "51a84f5448900857471e71092719aeb65711138324f5edf81c8d52152ed64841",
+   "onDemand": true,
+   "gzSize": 1628
+  },
+  "/usr/share/icu/icudt76l/ibm-942_P12A-1999.cnv": {
+   "size": 7920,
+   "sha256": "4de1b070c9e9b7f4269737da2f37794ef490dc17a6a14287a340bb5caa4519c6",
+   "onDemand": true,
+   "gzSize": 2170
+  },
+  "/usr/share/icu/icudt76l/ibm-943_P130-1999.cnv": {
+   "size": 10640,
+   "sha256": "ecc84a2a17f3e757e0ef37d664dfc866ef918efed54a8997ab6ed8ec7d6f132f",
+   "onDemand": true,
+   "gzSize": 4136
+  },
+  "/usr/share/icu/icudt76l/ibm-943_P15A-2003.cnv": {
+   "size": 90992,
+   "sha256": "95fbdf09c69872f957c362e87b2d6188bc082aa5b0a19ff9980a98501b07ac27",
+   "onDemand": true,
+   "gzSize": 52594
+  },
+  "/usr/share/icu/icudt76l/ibm-9447_P100-2002.cnv": {
+   "size": 3360,
+   "sha256": "86353d3079217ad0303ca9c4f6abd337cd26976201af98cbd09434d1f32a5667",
+   "onDemand": true,
+   "gzSize": 1388
+  },
+  "/usr/share/icu/icudt76l/ibm-9448_X100-2005.cnv": {
+   "size": 4336,
+   "sha256": "a041c69eb52878451f6a06ff711112ccfbffba9851a7e01e8906137ed8327018",
+   "onDemand": true,
+   "gzSize": 1691
+  },
+  "/usr/share/icu/icudt76l/ibm-9449_P100-2002.cnv": {
+   "size": 3216,
+   "sha256": "8823e0e1971c134a37b718bd6215c5530d2e904f37ba23c2e350d1e9ca4bc3b3",
+   "onDemand": true,
+   "gzSize": 1458
+  },
+  "/usr/share/icu/icudt76l/ibm-949_P110-1999.cnv": {
+   "size": 2080,
+   "sha256": "1208b0877868ed0435530ee4e7e1fa865ea99b713fc582eb7ccae41c189d0ba1",
+   "onDemand": true,
+   "gzSize": 583
+  },
+  "/usr/share/icu/icudt76l/ibm-949_P11A-1999.cnv": {
+   "size": 130368,
+   "sha256": "75d73e2fb94b4dcf228c0f46b454ed23fddc32190268ac753be953f1994353d4",
+   "onDemand": true,
+   "gzSize": 57156
+  },
+  "/usr/share/icu/icudt76l/ibm-950_P110-1999.cnv": {
+   "size": 14896,
+   "sha256": "ddc684d9749c255cdc3d0875754be0da37fcb67a3ec42e71b68c5dd5e1f8ab2c",
+   "onDemand": true,
+   "gzSize": 7628
+  },
+  "/usr/share/icu/icudt76l/ibm-954_P101-2007.cnv": {
+   "size": 101408,
+   "sha256": "478552f7c17256f3fecb36672c9d89d8e176f1bb732089e5b2dcbcc5361d8ca6",
+   "onDemand": true,
+   "gzSize": 70629
+  },
+  "/usr/share/icu/icudt76l/ibm-964_P110-1999.cnv": {
+   "size": 150384,
+   "sha256": "21da5dbe3a8e0f704f655f6e0e855807539eed9cd0de876cbbff9fd94daae6fe",
+   "onDemand": true,
+   "gzSize": 100275
+  },
+  "/usr/share/icu/icudt76l/ibm-970_P110_P110-2006_U2.cnv": {
+   "size": 102832,
+   "sha256": "a3c280e01a856903bdf08b31799bef33e48589dd50ad6a90f1bc9b8955da150b",
+   "onDemand": true,
+   "gzSize": 50032
+  },
+  "/usr/share/icu/icudt76l/ibm-971_P100-1995.cnv": {
+   "size": 1344,
+   "sha256": "b60643fe8726e4c905bc4a8e758b12f0e5071b8b0ddea856deed8524b5b24510",
+   "onDemand": true,
+   "gzSize": 389
+  },
+  "/usr/share/icu/icudt76l/icu-internal-25546.cnv": {
+   "size": 104128,
+   "sha256": "ccd9a5d804944a6e2f5c99ce2f007408215593dd83cd1117389e009d5f82e293",
+   "onDemand": true,
+   "gzSize": 49195
+  },
+  "/usr/share/icu/icudt76l/icu-internal-compound-d1.cnv": {
+   "size": 71344,
+   "sha256": "6b5c48111448e3340d7e339726cb0df405c3b8a1304bbf66545cd444d274381f",
+   "onDemand": true,
+   "gzSize": 25001
+  },
+  "/usr/share/icu/icudt76l/icu-internal-compound-d2.cnv": {
+   "size": 74880,
+   "sha256": "16359868d6c2c73e53c47c7c64deabd163bf1bc308992152e2420766f6e86a8e",
+   "onDemand": true,
+   "gzSize": 38833
+  },
+  "/usr/share/icu/icudt76l/icu-internal-compound-d3.cnv": {
+   "size": 83680,
+   "sha256": "f1afed16dbd2ba942b44c81edbf8a9d380f354e480fe9ba167e90ce52fa673d3",
+   "onDemand": true,
+   "gzSize": 22844
+  },
+  "/usr/share/icu/icudt76l/icu-internal-compound-d4.cnv": {
+   "size": 68224,
+   "sha256": "9e48c5028396ec45de206a6f7330ed35060d797f8190770785cd95c9fcdb26c4",
+   "onDemand": true,
+   "gzSize": 27659
+  },
+  "/usr/share/icu/icudt76l/icu-internal-compound-d5.cnv": {
+   "size": 31840,
+   "sha256": "473d3bb3b76570f0b5ced5778de0719b60a8c87ce1ddd516ce3f2dc013abd8fd",
+   "onDemand": true,
+   "gzSize": 3290
+  },
+  "/usr/share/icu/icudt76l/icu-internal-compound-d6.cnv": {
+   "size": 87648,
+   "sha256": "26910ad8e9f6174bec86e0bbc7055e1b7bbb797a84abab9c1605f1e2cc1676ce",
+   "onDemand": true,
+   "gzSize": 24344
+  },
+  "/usr/share/icu/icudt76l/icu-internal-compound-d7.cnv": {
+   "size": 79184,
+   "sha256": "e7b970d2bdb2bee7a6551d3dad38695090e7d08308d1bdc757be6a28528826af",
+   "onDemand": true,
+   "gzSize": 17785
+  },
+  "/usr/share/icu/icudt76l/icu-internal-compound-s1.cnv": {
+   "size": 2240,
+   "sha256": "25d8d506a295380e4b28f88373d4826e586f39efa001089ca25e9927c0858520",
+   "onDemand": true,
+   "gzSize": 306
+  },
+  "/usr/share/icu/icudt76l/icu-internal-compound-s2.cnv": {
+   "size": 2480,
+   "sha256": "ab73a9b408ef6d26112fe906ab1adae51d9f62a2117d73c026199c76efa8107b",
+   "onDemand": true,
+   "gzSize": 573
+  },
+  "/usr/share/icu/icudt76l/icu-internal-compound-s3.cnv": {
+   "size": 2848,
+   "sha256": "442f312042ec7fa3db6d332711ee67138cd15fabb51cd6d7b42f0911675bae42",
+   "onDemand": true,
+   "gzSize": 650
+  },
+  "/usr/share/icu/icudt76l/icu-internal-compound-t.cnv": {
+   "size": 320944,
+   "sha256": "04691a1964ec8e274135c3a715a9f8c29a5f949eefcb76301dafbb04c85c35f5",
+   "onDemand": true,
+   "gzSize": 173406
+  },
   "/usr/share/icu/icudt76l/id.res": {
    "size": 14720,
    "sha256": "af08c4dbb3513eb0cb424f6e1ec84f556ae5bae3a1b82175690c103e1954cb15",
@@ -7207,6 +8299,36 @@
    "sha256": "0ab122af951806df6f840d0da5fd7e03fe97e31a65d3503331aa264e91070978",
    "onDemand": true,
    "gzSize": 62
+  },
+  "/usr/share/icu/icudt76l/iso-8859_10-1998.cnv": {
+   "size": 2736,
+   "sha256": "23585c69b8259a267105d942e415b2697ff1c426bda4fe2091eb8deeb91bd083",
+   "onDemand": true,
+   "gzSize": 1198
+  },
+  "/usr/share/icu/icudt76l/iso-8859_11-2001.cnv": {
+   "size": 2528,
+   "sha256": "3baa6fe64f79a13f067fa0a3e45de67145f89b9aaf94abafa6be42eb0975e337",
+   "onDemand": true,
+   "gzSize": 1065
+  },
+  "/usr/share/icu/icudt76l/iso-8859_14-1998.cnv": {
+   "size": 2992,
+   "sha256": "5e5f5ad195354e592ec549409fd6452b733c0ceebc906c6c2dab9e09865e6242",
+   "onDemand": true,
+   "gzSize": 1203
+  },
+  "/usr/share/icu/icudt76l/iso-8859_16-2001.cnv": {
+   "size": 2880,
+   "sha256": "0aa11798e016a76f65491a4e5ef3854d30f3aa45ea99047181b5ef0e1226e9af",
+   "onDemand": true,
+   "gzSize": 1213
+  },
+  "/usr/share/icu/icudt76l/iso-ir-165.cnv": {
+   "size": 74064,
+   "sha256": "0eb837e97bc613afbccccedcf6931dbaaf61a31da8e4399a739c4ce5afde9899",
+   "onDemand": true,
+   "gzSize": 43573
   },
   "/usr/share/icu/icudt76l/it.res": {
    "size": 14448,
@@ -7304,6 +8426,12 @@
    "onDemand": true,
    "gzSize": 62
   },
+  "/usr/share/icu/icudt76l/jisx-212.cnv": {
+   "size": 71488,
+   "sha256": "5dca87e79e369a977e105265a16550e9e04648c765ce11cc8198d55a39851550",
+   "onDemand": true,
+   "gzSize": 33192
+  },
   "/usr/share/icu/icudt76l/jmc.res": {
    "size": 816,
    "sha256": "86c1e4c42a92d06aaa1d7b6c5c6fc9fa0eab73771871c3fe4ff9f6e8790d3aa2",
@@ -7387,6 +8515,12 @@
    "sha256": "0ab122af951806df6f840d0da5fd7e03fe97e31a65d3503331aa264e91070978",
    "onDemand": true,
    "gzSize": 62
+  },
+  "/usr/share/icu/icudt76l/kddi-sjis.cnv": {
+   "size": 102992,
+   "sha256": "de46b382cc474069a5a8f20fc33a6db9303a1eda9b21449e25669c2e034e78d4",
+   "onDemand": true,
+   "gzSize": 55678
   },
   "/usr/share/icu/icudt76l/kde.res": {
    "size": 1936,
@@ -10832,6 +11966,12 @@
    "onDemand": true,
    "gzSize": 62
   },
+  "/usr/share/icu/icudt76l/lmb-excp.cnv": {
+   "size": 11536,
+   "sha256": "3c081c8739ff51a4d781d91c2c3db4bf7fef98e56ee139d0dd849d92df2e7de2",
+   "onDemand": true,
+   "gzSize": 2153
+  },
   "/usr/share/icu/icudt76l/lmo.res": {
    "size": 576,
    "sha256": "7470fbc1ee122884a7b67328d9ecca79fa2d342ac16b2f271f083c2806d745fa",
@@ -10969,6 +12109,48 @@
    "sha256": "0ab122af951806df6f840d0da5fd7e03fe97e31a65d3503331aa264e91070978",
    "onDemand": true,
    "gzSize": 62
+  },
+  "/usr/share/icu/icudt76l/macos-0_2-10.2.cnv": {
+   "size": 3968,
+   "sha256": "d4dcedacacfde60dad2cecbd1a128bda181d70d62c4dd4e58bb1b7c4689fb071",
+   "onDemand": true,
+   "gzSize": 1433
+  },
+  "/usr/share/icu/icudt76l/macos-2566-10.2.cnv": {
+   "size": 201152,
+   "sha256": "030e7d2f414601d09d090567dc81a2365326bcd217ef003bd558580921b8e49a",
+   "onDemand": true,
+   "gzSize": 111844
+  },
+  "/usr/share/icu/icudt76l/macos-29-10.2.cnv": {
+   "size": 3440,
+   "sha256": "569a678b877417691761029a462ee64386f1e8501fb59a9a2e017ec864442e07",
+   "onDemand": true,
+   "gzSize": 1358
+  },
+  "/usr/share/icu/icudt76l/macos-35-10.2.cnv": {
+   "size": 3920,
+   "sha256": "3795a4839737e26b34fb7519bbf112654091abc635d2f7b948560fe607df5fbf",
+   "onDemand": true,
+   "gzSize": 1413
+  },
+  "/usr/share/icu/icudt76l/macos-6-10.2.cnv": {
+   "size": 3664,
+   "sha256": "fd281dedb58a3f10d620ac655c15c3e991febad7d4564eee8cd13259a24dcf8f",
+   "onDemand": true,
+   "gzSize": 1371
+  },
+  "/usr/share/icu/icudt76l/macos-6_2-10.4.cnv": {
+   "size": 3664,
+   "sha256": "c41e223b2dd48da4a2d2f3326bc41e5a47f86c41482479e90b6cc9967118bbd8",
+   "onDemand": true,
+   "gzSize": 1382
+  },
+  "/usr/share/icu/icudt76l/macos-7_3-10.2.cnv": {
+   "size": 3632,
+   "sha256": "2c77f34e30b44e4ed356fb54084750c8a649390f8a97928d26c63cada73ed856",
+   "onDemand": true,
+   "gzSize": 1318
   },
   "/usr/share/icu/icudt76l/mai.res": {
    "size": 5088,
@@ -16136,6 +17318,12 @@
    "onDemand": true,
    "gzSize": 62
   },
+  "/usr/share/icu/icudt76l/softbank-sjis.cnv": {
+   "size": 102704,
+   "sha256": "1472064f9c9a78ade97fb74ed0a58698f3f3eeb0279fa3803eccf71d0b437718",
+   "onDemand": true,
+   "gzSize": 54682
+  },
   "/usr/share/icu/icudt76l/sq.res": {
    "size": 15344,
    "sha256": "92882f016e82ab8ee1a95ae3d06927c83959e5f5b39ee4ca3dbb52b1f2d0aaac",
@@ -16640,6 +17828,18 @@
    "onDemand": true,
    "gzSize": 132
   },
+  "/usr/share/icu/icudt76l/translit/en.res": {
+   "size": 320,
+   "sha256": "7cd2b3630af371a8bc5adba3269e48f4be1ff9566ad000b04d5e9229d0c6761e",
+   "onDemand": true,
+   "gzSize": 211
+  },
+  "/usr/share/icu/icudt76l/translit/root.res": {
+   "size": 1111424,
+   "sha256": "0be694a20f8e34f92553eaa5ea9ad7ef6659f1b38742b41bcb461056909a80dc",
+   "onDemand": true,
+   "gzSize": 335611
+  },
   "/usr/share/icu/icudt76l/trv.res": {
    "size": 2560,
    "sha256": "7baa436cc50850aeba8ea28fd2e3bba612f635c549c90b6d7e6e80f9c87f7c5b",
@@ -16723,6 +17923,12 @@
    "sha256": "0ab122af951806df6f840d0da5fd7e03fe97e31a65d3503331aa264e91070978",
    "onDemand": true,
    "gzSize": 62
+  },
+  "/usr/share/icu/icudt76l/unames.icu": {
+   "size": 337136,
+   "sha256": "262483b0171456733567fd1e3d2a7768373c181463a26ceb092fc250f081ad36",
+   "onDemand": true,
+   "gzSize": 167325
   },
   "/usr/share/icu/icudt76l/unit/af.res": {
    "size": 17616,
@@ -19903,6 +21109,30 @@
    "sha256": "0ab122af951806df6f840d0da5fd7e03fe97e31a65d3503331aa264e91070978",
    "onDemand": true,
    "gzSize": 62
+  },
+  "/usr/share/icu/icudt76l/windows-874-2000.cnv": {
+   "size": 3584,
+   "sha256": "32e47f8fe0dfaaab15cfea56dde75dc2cc05ee547b468e61dbe97ff4f60d1964",
+   "onDemand": true,
+   "gzSize": 1498
+  },
+  "/usr/share/icu/icudt76l/windows-936-2000.cnv": {
+   "size": 6448,
+   "sha256": "79c0d3de1e0c72b5173c9bd4649613cdab272a02cf8d2f1ecc7b1c94acd172e9",
+   "onDemand": true,
+   "gzSize": 3213
+  },
+  "/usr/share/icu/icudt76l/windows-949-2000.cnv": {
+   "size": 5568,
+   "sha256": "8e4720448fa3909e02c9b9d3675405c52af851452a453c2200b740e902ae6a27",
+   "onDemand": true,
+   "gzSize": 2194
+  },
+  "/usr/share/icu/icudt76l/windows-950-2000.cnv": {
+   "size": 11872,
+   "sha256": "669e051b173f1d68b83d396e87603124ad653b7d3fd78e7db174d8a418bec9f9",
+   "onDemand": true,
+   "gzSize": 6022
   },
   "/usr/share/icu/icudt76l/wo.res": {
    "size": 9680,
@@ -23202,33 +24432,33 @@
  "release": {
   "/System/Library/Frameworks/Combine.framework/Combine": {
    "size": 1282448,
-   "sha256": "e3e8af15bdbc9f4bc59035e0b51583e80bc11a06b006f3576ddf7b435777626f",
+   "sha256": "27685dcc2bf0063fe9a745250347fcb8406b886dea6f32f8d9fe1dccf2d3f2ec",
    "gzSize": 453742
   },
   "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics": {
    "size": 228672,
-   "sha256": "5b29f7cbb3c036fa619856919846732ced2e4c8b95a460f5d2c6dcb1d50f0137",
+   "sha256": "5707d9268f8c94564c89069d0416ca1ca2781b7aec07b1eda1386e60fe55a4df",
    "gzSize": 91593
   },
   "/System/Library/Frameworks/DeveloperToolsSupport.framework/DeveloperToolsSupport": {
    "size": 86672,
-   "sha256": "51dcb13fba0a1500c3bdbaabd86a7d47c37df7b8ae7aff834070ed59da62602a",
-   "gzSize": 12001
+   "sha256": "842a256f1ddb93d1e22b3dbbb6da9474dae57555b7e9bd4826a904336c2d7f93",
+   "gzSize": 12002
   },
   "/System/Library/Frameworks/QuartzCore.framework/QuartzCore": {
    "size": 74176,
-   "sha256": "079f475320082ad56537479dcf996dc7a884d2cec1dfe1a7742e4630a47876b7",
-   "gzSize": 11252
+   "sha256": "63d3194915133ddb7771c393d71cb5c639103212f3cfe8595f646414baacfcad",
+   "gzSize": 11251
   },
   "/System/Library/Frameworks/SwiftUI.framework/SwiftUI": {
    "size": 21044304,
-   "sha256": "ab5a442034c443a51f9ffc9510fc36dacd10cb6d48db8695460cd479213ea8b4",
-   "gzSize": 7288924
+   "sha256": "8d6ff5d640e876700e628740f56f3da36649998247f3159e8e3565961c9f8c98",
+   "gzSize": 7288925
   },
   "/System/Library/Frameworks/SwiftUI.framework/libOpenRenderBoxShims.dylib": {
    "size": 228624,
-   "sha256": "9e82dfc7ceeae9e4652ff5b8ffd88c87ac75bdd2e306cb02a383bae1f50d9af7",
-   "gzSize": 82212
+   "sha256": "36c0968bc4b77ef1c99ba5df699137d292f6a53ee3797783505b4e3ad64ad3e3",
+   "gzSize": 82211
   }
  },
  "served": {
@@ -23239,14 +24469,221 @@
    "keep": [
     "en"
    ],
+   "onDemand": [
+    "icudt76l/brkitr/burmesedict.dict",
+    "icudt76l/brkitr/cjdict.dict",
+    "icudt76l/brkitr/khmerdict.dict",
+    "icudt76l/brkitr/laodict.dict",
+    "icudt76l/brkitr/thaidict.dict",
+    "icudt76l/cns-11643-1992.cnv",
+    "icudt76l/docomo-sjis.cnv",
+    "icudt76l/ebcdic-xml-us.cnv",
+    "icudt76l/euc-jp-2007.cnv",
+    "icudt76l/euc-tw-2014.cnv",
+    "icudt76l/gb18030-2022.cnv",
+    "icudt76l/gsm-03.38-2000.cnv",
+    "icudt76l/gsm-03.38-2009.cnv",
+    "icudt76l/ibm-1006_P100-1995.cnv",
+    "icudt76l/ibm-1025_P100-1995.cnv",
+    "icudt76l/ibm-1026_P100-1995.cnv",
+    "icudt76l/ibm-1047_P100-1995.cnv",
+    "icudt76l/ibm-1051_P100-1995.cnv",
+    "icudt76l/ibm-1089_P100-1995.cnv",
+    "icudt76l/ibm-1097_P100-1995.cnv",
+    "icudt76l/ibm-1098_P100-1995.cnv",
+    "icudt76l/ibm-1112_P100-1995.cnv",
+    "icudt76l/ibm-1122_P100-1999.cnv",
+    "icudt76l/ibm-1123_P100-1995.cnv",
+    "icudt76l/ibm-1124_P100-1996.cnv",
+    "icudt76l/ibm-1125_P100-1997.cnv",
+    "icudt76l/ibm-1129_P100-1997.cnv",
+    "icudt76l/ibm-1130_P100-1997.cnv",
+    "icudt76l/ibm-1131_P100-1997.cnv",
+    "icudt76l/ibm-1132_P100-1998.cnv",
+    "icudt76l/ibm-1133_P100-1997.cnv",
+    "icudt76l/ibm-1137_P100-1999.cnv",
+    "icudt76l/ibm-1140_P100-1997.cnv",
+    "icudt76l/ibm-1141_P100-1997.cnv",
+    "icudt76l/ibm-1142_P100-1997.cnv",
+    "icudt76l/ibm-1143_P100-1997.cnv",
+    "icudt76l/ibm-1144_P100-1997.cnv",
+    "icudt76l/ibm-1145_P100-1997.cnv",
+    "icudt76l/ibm-1146_P100-1997.cnv",
+    "icudt76l/ibm-1147_P100-1997.cnv",
+    "icudt76l/ibm-1148_P100-1997.cnv",
+    "icudt76l/ibm-1149_P100-1997.cnv",
+    "icudt76l/ibm-1153_P100-1999.cnv",
+    "icudt76l/ibm-1154_P100-1999.cnv",
+    "icudt76l/ibm-1155_P100-1999.cnv",
+    "icudt76l/ibm-1156_P100-1999.cnv",
+    "icudt76l/ibm-1157_P100-1999.cnv",
+    "icudt76l/ibm-1158_P100-1999.cnv",
+    "icudt76l/ibm-1160_P100-1999.cnv",
+    "icudt76l/ibm-1162_P100-1999.cnv",
+    "icudt76l/ibm-1164_P100-1999.cnv",
+    "icudt76l/ibm-1168_P100-2002.cnv",
+    "icudt76l/ibm-1250_P100-1995.cnv",
+    "icudt76l/ibm-1251_P100-1995.cnv",
+    "icudt76l/ibm-1252_P100-2000.cnv",
+    "icudt76l/ibm-1253_P100-1995.cnv",
+    "icudt76l/ibm-1254_P100-1995.cnv",
+    "icudt76l/ibm-1255_P100-1995.cnv",
+    "icudt76l/ibm-1256_P110-1997.cnv",
+    "icudt76l/ibm-1257_P100-1995.cnv",
+    "icudt76l/ibm-1258_P100-1997.cnv",
+    "icudt76l/ibm-12712_P100-1998.cnv",
+    "icudt76l/ibm-1276_P100-1995.cnv",
+    "icudt76l/ibm-1363_P110-1997.cnv",
+    "icudt76l/ibm-1363_P11B-1998.cnv",
+    "icudt76l/ibm-1364_P110-2007.cnv",
+    "icudt76l/ibm-1371_P100-1999.cnv",
+    "icudt76l/ibm-1373_P100-2002.cnv",
+    "icudt76l/ibm-1375_P100-2008.cnv",
+    "icudt76l/ibm-1383_P110-1999.cnv",
+    "icudt76l/ibm-1386_P100-2001.cnv",
+    "icudt76l/ibm-1388_P100-2024.cnv",
+    "icudt76l/ibm-1390_P110-2003.cnv",
+    "icudt76l/ibm-1399_P110-2003.cnv",
+    "icudt76l/ibm-16684_P110-2003.cnv",
+    "icudt76l/ibm-16804_X110-1999.cnv",
+    "icudt76l/ibm-273_P100-1995.cnv",
+    "icudt76l/ibm-277_P100-1995.cnv",
+    "icudt76l/ibm-278_P100-1995.cnv",
+    "icudt76l/ibm-280_P100-1995.cnv",
+    "icudt76l/ibm-284_P100-1995.cnv",
+    "icudt76l/ibm-285_P100-1995.cnv",
+    "icudt76l/ibm-290_P100-1995.cnv",
+    "icudt76l/ibm-297_P100-1995.cnv",
+    "icudt76l/ibm-33722_P120-1999.cnv",
+    "icudt76l/ibm-33722_P12A_P12A-2004_U2.cnv",
+    "icudt76l/ibm-33722_P12A_P12A-2009_U2.cnv",
+    "icudt76l/ibm-37_P100-1995.cnv",
+    "icudt76l/ibm-420_X120-1999.cnv",
+    "icudt76l/ibm-424_P100-1995.cnv",
+    "icudt76l/ibm-437_P100-1995.cnv",
+    "icudt76l/ibm-4517_P100-2005.cnv",
+    "icudt76l/ibm-4899_P100-1998.cnv",
+    "icudt76l/ibm-4909_P100-1999.cnv",
+    "icudt76l/ibm-4971_P100-1999.cnv",
+    "icudt76l/ibm-500_P100-1995.cnv",
+    "icudt76l/ibm-5012_P100-1999.cnv",
+    "icudt76l/ibm-5123_P100-1999.cnv",
+    "icudt76l/ibm-5346_P100-1998.cnv",
+    "icudt76l/ibm-5347_P100-1998.cnv",
+    "icudt76l/ibm-5348_P100-1997.cnv",
+    "icudt76l/ibm-5349_P100-1998.cnv",
+    "icudt76l/ibm-5350_P100-1998.cnv",
+    "icudt76l/ibm-5351_P100-1998.cnv",
+    "icudt76l/ibm-5352_P100-1998.cnv",
+    "icudt76l/ibm-5353_P100-1998.cnv",
+    "icudt76l/ibm-5354_P100-1998.cnv",
+    "icudt76l/ibm-5471_P100-2006.cnv",
+    "icudt76l/ibm-5478_P100-1995.cnv",
+    "icudt76l/ibm-720_P100-1997.cnv",
+    "icudt76l/ibm-737_P100-1997.cnv",
+    "icudt76l/ibm-775_P100-1996.cnv",
+    "icudt76l/ibm-803_P100-1999.cnv",
+    "icudt76l/ibm-813_P100-1995.cnv",
+    "icudt76l/ibm-838_P100-1995.cnv",
+    "icudt76l/ibm-8482_P100-1999.cnv",
+    "icudt76l/ibm-850_P100-1995.cnv",
+    "icudt76l/ibm-851_P100-1995.cnv",
+    "icudt76l/ibm-852_P100-1995.cnv",
+    "icudt76l/ibm-855_P100-1995.cnv",
+    "icudt76l/ibm-856_P100-1995.cnv",
+    "icudt76l/ibm-857_P100-1995.cnv",
+    "icudt76l/ibm-858_P100-1997.cnv",
+    "icudt76l/ibm-860_P100-1995.cnv",
+    "icudt76l/ibm-861_P100-1995.cnv",
+    "icudt76l/ibm-862_P100-1995.cnv",
+    "icudt76l/ibm-863_P100-1995.cnv",
+    "icudt76l/ibm-864_X110-1999.cnv",
+    "icudt76l/ibm-865_P100-1995.cnv",
+    "icudt76l/ibm-866_P100-1995.cnv",
+    "icudt76l/ibm-867_P100-1998.cnv",
+    "icudt76l/ibm-868_P100-1995.cnv",
+    "icudt76l/ibm-869_P100-1995.cnv",
+    "icudt76l/ibm-870_P100-1995.cnv",
+    "icudt76l/ibm-871_P100-1995.cnv",
+    "icudt76l/ibm-874_P100-1995.cnv",
+    "icudt76l/ibm-875_P100-1995.cnv",
+    "icudt76l/ibm-878_P100-1996.cnv",
+    "icudt76l/ibm-9005_X110-2007.cnv",
+    "icudt76l/ibm-901_P100-1999.cnv",
+    "icudt76l/ibm-902_P100-1999.cnv",
+    "icudt76l/ibm-9067_X100-2005.cnv",
+    "icudt76l/ibm-912_P100-1995.cnv",
+    "icudt76l/ibm-913_P100-2000.cnv",
+    "icudt76l/ibm-914_P100-1995.cnv",
+    "icudt76l/ibm-915_P100-1995.cnv",
+    "icudt76l/ibm-916_P100-1995.cnv",
+    "icudt76l/ibm-918_P100-1995.cnv",
+    "icudt76l/ibm-920_P100-1995.cnv",
+    "icudt76l/ibm-921_P100-1995.cnv",
+    "icudt76l/ibm-922_P100-1999.cnv",
+    "icudt76l/ibm-923_P100-1998.cnv",
+    "icudt76l/ibm-930_P120-1999.cnv",
+    "icudt76l/ibm-933_P110-1995.cnv",
+    "icudt76l/ibm-935_P110-1999.cnv",
+    "icudt76l/ibm-937_P110-1999.cnv",
+    "icudt76l/ibm-939_P120-1999.cnv",
+    "icudt76l/ibm-942_P12A-1999.cnv",
+    "icudt76l/ibm-943_P130-1999.cnv",
+    "icudt76l/ibm-943_P15A-2003.cnv",
+    "icudt76l/ibm-9447_P100-2002.cnv",
+    "icudt76l/ibm-9448_X100-2005.cnv",
+    "icudt76l/ibm-9449_P100-2002.cnv",
+    "icudt76l/ibm-949_P110-1999.cnv",
+    "icudt76l/ibm-949_P11A-1999.cnv",
+    "icudt76l/ibm-950_P110-1999.cnv",
+    "icudt76l/ibm-954_P101-2007.cnv",
+    "icudt76l/ibm-964_P110-1999.cnv",
+    "icudt76l/ibm-970_P110_P110-2006_U2.cnv",
+    "icudt76l/ibm-971_P100-1995.cnv",
+    "icudt76l/icu-internal-25546.cnv",
+    "icudt76l/icu-internal-compound-d1.cnv",
+    "icudt76l/icu-internal-compound-d2.cnv",
+    "icudt76l/icu-internal-compound-d3.cnv",
+    "icudt76l/icu-internal-compound-d4.cnv",
+    "icudt76l/icu-internal-compound-d5.cnv",
+    "icudt76l/icu-internal-compound-d6.cnv",
+    "icudt76l/icu-internal-compound-d7.cnv",
+    "icudt76l/icu-internal-compound-s1.cnv",
+    "icudt76l/icu-internal-compound-s2.cnv",
+    "icudt76l/icu-internal-compound-s3.cnv",
+    "icudt76l/icu-internal-compound-t.cnv",
+    "icudt76l/iso-8859_10-1998.cnv",
+    "icudt76l/iso-8859_11-2001.cnv",
+    "icudt76l/iso-8859_14-1998.cnv",
+    "icudt76l/iso-8859_16-2001.cnv",
+    "icudt76l/iso-ir-165.cnv",
+    "icudt76l/jisx-212.cnv",
+    "icudt76l/kddi-sjis.cnv",
+    "icudt76l/lmb-excp.cnv",
+    "icudt76l/macos-0_2-10.2.cnv",
+    "icudt76l/macos-2566-10.2.cnv",
+    "icudt76l/macos-29-10.2.cnv",
+    "icudt76l/macos-35-10.2.cnv",
+    "icudt76l/macos-6-10.2.cnv",
+    "icudt76l/macos-6_2-10.4.cnv",
+    "icudt76l/macos-7_3-10.2.cnv",
+    "icudt76l/softbank-sjis.cnv",
+    "icudt76l/translit/en.res",
+    "icudt76l/translit/root.res",
+    "icudt76l/unames.icu",
+    "icudt76l/windows-874-2000.cnv",
+    "icudt76l/windows-936-2000.cnv",
+    "icudt76l/windows-949-2000.cnv",
+    "icudt76l/windows-950-2000.cnv"
+   ],
    "items": 4855,
    "base": {
-    "items": 1054,
-    "bytes": 14819136
+    "items": 849,
+    "bytes": 4697280
    },
    "files": {
-    "items": 3801,
-    "bytes": 19041456
+    "items": 4006,
+    "bytes": 29155248
    }
   },
   "configuration": "release only (public site)",

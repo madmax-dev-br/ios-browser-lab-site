@@ -42,7 +42,7 @@ export const ANSWERS = [
   { id: 'stream locks', call: 'flockfile / funlockfile / ftrylockfile', kind: 'tolerated', answer: 'no lock is taken', why: 'each stdio call is already atomic; only the interleaving of one thread\'s grouped calls with another thread\'s output can differ' },
   // ---- diagnostics and clocks
   { id: 'backtrace', call: 'backtrace', kind: 'exact', answer: 'the return addresses of the frame-pointer chain from the caller, as Darwin\'s thread_stack_pcs walks it', why: '' },
-  { id: 'cpu clock', call: 'clock_gettime(CLOCK_PROCESS_CPUTIME_ID / CLOCK_THREAD_CPUTIME_ID)', kind: 'tolerated', answer: 'the monotonic clock', why: 'CPU time only measures; it never orders events' },
+  { id: 'cpu clock', call: 'clock_gettime(CLOCK_PROCESS_CPUTIME_ID / CLOCK_THREAD_CPUTIME_ID), task_info user times', kind: 'tolerated', answer: 'the monotonic clock', why: 'CPU time only measures; it never orders events' },
   { id: 'getrusage', call: 'getrusage', kind: 'tolerated', answer: 'zeros', why: 'resource usage only measures' },
   { id: 'setrlimit', call: 'setrlimit', kind: 'tolerated', answer: 'success; the limits are not applied', why: 'the lab has no limits to lower; a program that relies on hitting one would be stopped by it on a device' },
   { id: 'uuid_generate_time', call: 'uuid_generate_time', kind: 'tolerated', answer: 'a random (version 4) UUID', why: 'callers use it for uniqueness, which a random UUID gives' },

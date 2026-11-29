@@ -1,1 +1,1 @@
-{ "variant": "prebuilt", "label": "swift.org 6.4.3 prebuilt libswiftCore", "sha256": "9a520c8f9dd7a7b09b8cd622099d8c52b2c42ddd4049ab77ae7592f03107a1ab" }
+{ "variant": "index", "label": "swiftrt front, index variant (conformance index)", "sha256": "68ec95555d393b3e43a070b3bceba89cd3667bffdbbba5ce7f223672d468d2fc" }

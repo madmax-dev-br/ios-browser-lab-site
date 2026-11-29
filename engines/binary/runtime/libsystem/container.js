@@ -5,10 +5,11 @@
 // Symbolic links (symlink, readlink, lstat) and hard links (link: two names of one node) live in the writable part; every path-taking call resolves the links
 // of its path as namei does (the last component too, except for the calls that act on a link itself: lstat, readlink, unlink, rename, remove, lchown).
 // The read-only part (the bundle, the system image) has no links of its own: the embedder mounts it with links already followed.
-import { APKError } from '../engine/apk-error.js?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11';
-import { n, s32, u32, setErrno, E } from './libc.js?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11';
-import { tolerate } from './tolerant.js?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11';
-import { systemVersionPlist, SYSTEM_VERSION_PLIST } from './device.js?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11';
+import { APKError } from '../engine/apk-error.js?b=8455f95e57e0953b7365787843e9690e3236519a';
+import { n, s32, u32, setErrno, E } from './libc.js?b=8455f95e57e0953b7365787843e9690e3236519a';
+import { tolerate } from './tolerant.js?b=8455f95e57e0953b7365787843e9690e3236519a';
+import { systemVersionPlist, SYSTEM_VERSION_PLIST, frameworkInfoPlist } from './device.js?b=8455f95e57e0953b7365787843e9690e3236519a';
+import { FRAMEWORK_BUNDLES } from './framework-bundles.js?b=8455f95e57e0953b7365787843e9690e3236519a';
 
 const O = { ACCMODE: 3, APPEND: 8, CREAT: 0x200, TRUNC: 0x400, EXCL: 0x800, DIRECTORY: 0x100000 };
 const ENOTEMPTY = 66, EPERM = 1, ELOOP = 62, EXDEV = 18;
@@ -74,7 +75,20 @@ export function addContainer(lib, data, ctx) {
   const parentOf = path => path.slice(0, path.lastIndexOf('/')) || '/';
   // the device's SystemVersion.plist, made from its identity (device.js), as a read-only file of the system (the image may carry one: the identity's wins)
   const sysVersion = systemVersionPlist(ctx.device ?? {}), inner = ctx.vfs;
-  if (inner) { const vfs = path => path === SYSTEM_VERSION_PLIST ? sysVersion : inner(path); Object.assign(vfs, inner); vfs.exists = path => path === SYSTEM_VERSION_PLIST || !!inner.exists?.(path); vfs.list = path => { const l = inner.list?.(path) ?? null; if (path !== '/System/Library/CoreServices') return l; const out = (l ?? []).filter(e => e.name !== 'SystemVersion.plist'); out.push({ name: 'SystemVersion.plist', kind: 'file' }); return out; }; ctx.vfs = vfs; }
+  // and each system framework's Info.plist (/System/Library/Frameworks/<name>.framework/Info.plist: identifier, executable and package type from
+  // libsystem/framework-bundles.js, the version keys from the identity), for a framework the image has whose own bundle carries none
+  const fwPlists = new Map(), fwName = path => /^\/System\/Library\/Frameworks\/([^/]+)\.framework$/.exec(path)?.[1] ?? null;
+  const hasOwn = path => !!(inner?.exists ? inner.exists(path) : inner?.(path));
+  const fwPlist = path => {
+    const m = /^\/System\/Library\/Frameworks\/([^/]+)\.framework\/Info\.plist$/.exec(path); if (!m || !FRAMEWORK_BUNDLES.has(m[1])) return null;
+    if (!fwPlists.has(m[1])) fwPlists.set(m[1], !hasOwn(path) && hasOwn(`/System/Library/Frameworks/${m[1]}.framework/${m[1]}`) ? frameworkInfoPlist(ctx.device ?? {}, m[1], FRAMEWORK_BUNDLES.get(m[1])) : null);
+    return fwPlists.get(m[1]);
+  };
+  if (inner) { const vfs = path => path === SYSTEM_VERSION_PLIST ? sysVersion : fwPlist(path) ?? inner(path); Object.assign(vfs, inner); vfs.exists = path => path === SYSTEM_VERSION_PLIST || !!fwPlist(path) || !!inner.exists?.(path);
+    vfs.list = path => { const l = inner.list?.(path) ?? null, fw = fwName(path);
+      if (fw !== null) { if (!l || !fwPlist(`${path}/Info.plist`)) return l; return [...l.filter(e => e.name !== 'Info.plist'), { name: 'Info.plist', kind: 'file' }]; }
+      if (path !== '/System/Library/CoreServices') return l; const out = (l ?? []).filter(e => e.name !== 'SystemVersion.plist'); out.push({ name: 'SystemVersion.plist', kind: 'file' }); return out; };
+    ctx.vfs = vfs; }
   const coreServices = path => path === '/System/Library/CoreServices' || path === '/System/Library' || path === '/System';
   const isDir = path => nodes.get(path)?.dir === true || (!nodes.has(path) && (!!ctx.isDir?.(path) || coreServices(path)));
   const exists = path => nodes.has(path) || !!ctx.vfs(path) || !!ctx.isDir?.(path);
