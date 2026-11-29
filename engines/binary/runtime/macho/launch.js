@@ -5,18 +5,18 @@
 //   launchSliced(options)    async: main runs in slices of instructions with the embedder's turn between them (a browser Worker handles messages there); the
 //                            main thread is suspendable, so its waits (dispatch_main, a mutex, a join) return to the embedder, which runs the other threads
 //                            and sleeps (a timer, not a spin) until the wait can end. Same start-up code, same result record.
-import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=56d24b0bba686d6576a798f3bc159670bd18f944';
+import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=0eacc4ccf04127cffef9181d551eb16a327954de';
 export { formatInstructionScan };
-import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=56d24b0bba686d6576a798f3bc159670bd18f944';
-import { APKError } from '../engine/apk-error.js?b=56d24b0bba686d6576a798f3bc159670bd18f944';
-import { RETURN_SENTINEL } from '../engine/cpu.js?b=56d24b0bba686d6576a798f3bc159670bd18f944';
-import { MachProcess } from './process.js?b=56d24b0bba686d6576a798f3bc159670bd18f944';
-import { VirtualClock } from '../engine/clock.js?b=56d24b0bba686d6576a798f3bc159670bd18f944';
-import { Dyld, asBytes } from './dyld.js?b=56d24b0bba686d6576a798f3bc159670bd18f944';
-import { parseMachO } from './macho.js?b=56d24b0bba686d6576a798f3bc159670bd18f944';
-import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=56d24b0bba686d6576a798f3bc159670bd18f944';
-import { ProcessExit } from '../libsystem/libc.js?b=56d24b0bba686d6576a798f3bc159670bd18f944';
-import { provenance, threadsReport, threadsLines } from './provenance.js?b=56d24b0bba686d6576a798f3bc159670bd18f944';
+import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=0eacc4ccf04127cffef9181d551eb16a327954de';
+import { APKError } from '../engine/apk-error.js?b=0eacc4ccf04127cffef9181d551eb16a327954de';
+import { RETURN_SENTINEL } from '../engine/cpu.js?b=0eacc4ccf04127cffef9181d551eb16a327954de';
+import { MachProcess } from './process.js?b=0eacc4ccf04127cffef9181d551eb16a327954de';
+import { VirtualClock } from '../engine/clock.js?b=0eacc4ccf04127cffef9181d551eb16a327954de';
+import { Dyld, asBytes } from './dyld.js?b=0eacc4ccf04127cffef9181d551eb16a327954de';
+import { parseMachO } from './macho.js?b=0eacc4ccf04127cffef9181d551eb16a327954de';
+import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=0eacc4ccf04127cffef9181d551eb16a327954de';
+import { ProcessExit } from '../libsystem/libc.js?b=0eacc4ccf04127cffef9181d551eb16a327954de';
+import { provenance, threadsReport, threadsLines } from './provenance.js?b=0eacc4ccf04127cffef9181d551eb16a327954de';
 export { threadsLines };
 
 /** The persistent translation cache provider for runs that do not pass one: { load(executable) -> Uint8Array | null, save(executable, Uint8Array) }. */

@@ -10,15 +10,15 @@
 //   openURL      (url) => boolean: the embedder opens (or refuses) a URL the app asked UIApplication to open; default: refused
 //   onEvent      (kind, detail) => void: every reported event (pasteboard writes, haptics, symbol placeholders, unsupported
 //                APIs, layout reports); they are also kept in ctx.uikitEvents
-import { fakeTextMetrics } from '../../../source-dev/host/text-metrics.mjs?b=56d24b0bba686d6576a798f3bc159670bd18f944';
-import { BLOCKED } from '../engine/cpu.js?b=56d24b0bba686d6576a798f3bc159670bd18f944';
+import { fakeTextMetrics } from '../../../source-dev/host/text-metrics.mjs?b=0eacc4ccf04127cffef9181d551eb16a327954de';
+import { BLOCKED } from '../engine/cpu.js?b=0eacc4ccf04127cffef9181d551eb16a327954de';
 
 const dec = new TextDecoder();
 // The compiled asset catalog reader for the catalogs of bundles other than the main one (an embedded framework's
 // Assets.car, read by UIKit from the app's files and handed over once): options.createCarAssets, else the abi front's
 // assets-car.mjs, found next to this file (the page's runtime/host copy) or in the repository's layout.
 let createCarAssetsShared = null;
-for (const rel of ['./assets-car.mjs?b=56d24b0bba686d6576a798f3bc159670bd18f944']) {
+for (const rel of ['./assets-car.mjs?b=0eacc4ccf04127cffef9181d551eb16a327954de']) {
   try { ({ createCarAssets: createCarAssetsShared } = await import(new URL(rel, import.meta.url).href)); break; } catch {}
 }
 
@@ -218,6 +218,35 @@ export function uikitHost(process, ctx, options = {}) {
     }
     return d.bytes.length;
   };
+  // A font registered at run time (CoreText's font manager, UIKit's UIAppFonts): uikit_host_font(json, len, bytes, len).
+  // json { op: 'register', origin, postscript, full, family, unitsPerEm, ascent, descent, leading, capHeight, xHeight }
+  // (font units, from the font's own tables) with the font file's bytes, or { op: 'unregister', postscript }. The
+  // embedder (options.fonts { register(desc, bytes) -> handle, unregister(names) }, else the text metrics' own
+  // registerFont) loads the bytes as a web font under a family of its own, so text in the font is measured and drawn
+  // with its glyphs; its vertical metrics are the font's own either way. Answers 1 loaded, 0 refused by the browser
+  // (reported by name; the glyphs fall back to the system text style), -1 the embedder loads no fonts (reported). A
+  // font still loading holds the calling thread until the browser is done (a wait on the embedder, retried).
+  const fontsProvider = options.fonts ?? (metrics.registerFont ? { register: (d, b) => metrics.registerFont(d, b), unregister: (n) => metrics.unregisterFont?.(n) } : null);
+  const fontHandles = new Map();   // postscript -> handle, while a registration is answered (a retried call finds its own)
+  const registeredNames = new Map();   // postscript -> the names it was registered under
+  lib._uikit_host_font = (p, c) => {
+    let req; try { req = JSON.parse(str(c.x[0], c.x[1])); } catch { report('unsupported', { api: 'uikit_host_font: the request is not JSON' }); return -1; }
+    const ps = String(req.postscript ?? '');
+    if (req.op === 'unregister') { fontsProvider?.unregister?.(registeredNames.get(ps) ?? [ps]); registeredNames.delete(ps); report('fontUnregistered', { postscript: ps }); return 1; }
+    let h = fontHandles.get(ps);
+    if (!h) {
+      if (!fontsProvider) { report('fontNotLoaded', { postscript: ps, origin: req.origin, why: 'this embedder loads no fonts: text in it is measured and drawn with the system text style; its vertical metrics are its own' }); return -1; }
+      const bytes = Number(c.x[2]) && Number(c.x[3]) > 0 ? mem().bytes(Number(c.x[2]), Number(c.x[3])).slice() : new Uint8Array(0);
+      h = fontsProvider.register(req, bytes) ?? { status: 'unavailable' };
+      fontHandles.set(ps, h); registeredNames.set(ps, [req.postscript, req.full, req.family]);
+    }
+    if (h.status === 'loading') { const r = p.waitForEmbedder(c, () => h.status !== 'loading', { what: `uikit_host_font ${ps} (the browser loads the font)` }); if (r === BLOCKED) return r; }
+    fontHandles.delete(ps);
+    const detail = { postscript: ps, full: req.full, family: req.family, origin: req.origin, bytes: Number(c.x[3]) };
+    if (h.status === 'loaded') { report('fontLoaded', { ...detail, as: h.family }); return 1; }
+    if (h.status === 'error') { report('fontNotLoaded', { ...detail, why: `the browser refused the font (${h.error ?? 'FontFace load error'}): text in it is measured and drawn with the system text style; its vertical metrics are its own` }); return 0; }
+    report('fontNotLoaded', { ...detail, why: `${h.error ?? 'this embedder loads no fonts'}: text in it is measured and drawn with the system text style; its vertical metrics are its own` }); return -1;
+  };
   // the launch screen UIKit lays out before the app's code runs (Info.plist's launch storyboard or UILaunchScreen): a
   // frame of its own, for the embedder to show until the app's first frame (options.onLaunchScreen); not an app frame
   lib._uikit_host_launch_screen = (p, c) => { const json = str(c.x[0], c.x[1]); report('launchScreen', {}); options.onLaunchScreen?.(json); return 0; };
@@ -237,4 +266,4 @@ export function uikitHle(options = {}) {
 export const UIKIT_HOST_FUNCTIONS = ['_uikit_host_screen', '_uikit_host_measure_text', '_uikit_host_font_metrics', '_uikit_host_event',
   '_uikit_host_open_url', '_uikit_host_image_info', '_uikit_host_color_info', '_uikit_host_next_event', '_uikit_host_present', '_uikit_host_launch_screen',
   '_uikit_host_text_input_focus', '_uikit_host_text_input_blur', '_uikit_host_text_input_copy', '_uikit_host_webview', '_uikit_host_share', '_uikit_host_bitmap', '_uikit_host_bitmap_release',
-  '_uikit_host_car_open', '_uikit_host_car_image', '_uikit_host_car_color', '_uikit_host_car_data'];
+  '_uikit_host_car_open', '_uikit_host_car_image', '_uikit_host_car_color', '_uikit_host_car_data', '_uikit_host_font'];

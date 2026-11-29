@@ -25,6 +25,8 @@
 //   'diagnostics'  d      { unsupported: [{ kind: 'symbol'|'instruction'|'syscall'|'class'|'wasi', name, where?, library?, count? }], tolerated: [...same], summary?: string, crashes?: [...] }
 //   'exit'         e      { reason: 'exit'|'crash'|'stopped'|'error', code?, message?, signal?, where? }
 //   'state'        s      { state: 'loading'|'starting'|'running'|'idle'|'stopped', text? }      status line of the page
+//   'font'         f      a font the app registered at run time: { op: 'register', family (the lab's CSS family), names [postscript, full, family], desc (names and metrics in
+//                         font units), bytes (ArrayBuffer, transferred) } or { op: 'unregister', names }: the page loads the bytes as a FontFace for the painter (app.mjs)
 //   optional:      'network' {id, method, url, status, ms, size, error?}, 'images' [{ path, base: bigint|string, size, uuid, arch }], 'container' {tree...}, 'symbols' [...], 'trace' string
 //
 // ---- the Worker protocol (WorkerEngine) --------------------------------------------------------------------------------------------------------------

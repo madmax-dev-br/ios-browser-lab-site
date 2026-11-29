@@ -14,6 +14,32 @@ export const FONT_STACKS = {
   'system-monospaced': 'ui-monospace, "SF Mono", Menlo, Consolas, monospace',
 };
 
+// Fonts an app registered at run time (CoreText's font manager, UIKit's UIAppFonts): each name the app may use for one
+// (its PostScript, full and family names) -> { family: the CSS family the lab loaded its bytes under (null when the
+// browser could not load them: the system stack is used), metrics: its vertical metrics per em, from its own tables }.
+// The Worker that measures and the page that paints each keep their own (one per realm), filled by registerFontAlias.
+const customFonts = new Map();
+export function registerFontAlias(names, family, metrics) {
+  for (const n of names) if (n && !customFonts.has(n)) customFonts.set(n, { family, metrics });
+}
+export function unregisterFontAlias(names) { for (const n of names) customFonts.delete(n); }
+export function clearFontAliases() { customFonts.clear(); }
+export function customFont(name) { return customFonts.get(name) ?? null; }
+// the vertical metrics of a registered font at a spec's size, or null (desc: the font manager's description, in font units)
+export function perEmMetrics(desc) {
+  const u = desc.unitsPerEm || 1000;
+  return { ascent: desc.ascent / u, descent: -desc.descent / u, leading: desc.leading / u, capHeight: desc.capHeight / u };
+}
+function customMetrics(spec) {
+  const f = parseSpec(spec);
+  if (!f.family.startsWith('custom:')) return null;
+  const c = customFonts.get(f.family.slice(7));
+  if (!c?.metrics) return null;
+  const m = c.metrics;
+  return { ascent: m.ascent * f.size, descent: m.descent * f.size, leading: m.leading * f.size, capHeight: m.capHeight * f.size };
+}
+let labFamilies = 0;
+
 export function parseSpec(spec) {
   const [weight, style, size, ...rest] = spec.split(' ');
   return { weight: Number(weight), italic: style === 'italic', size: Number(size), family: rest.join(' ') };
@@ -22,7 +48,10 @@ export function parseSpec(spec) {
 // The CSS font shorthand of a spec, sizes in CSS px (1 point = 1 px at scale 1).
 export function fontCSS(spec) {
   const f = parseSpec(spec);
-  const stack = f.family.startsWith('custom:')
+  const custom = f.family.startsWith('custom:') ? customFonts.get(f.family.slice(7)) : null;
+  const stack = custom
+    ? (custom.family ? `"${custom.family}", ${FONT_STACKS.system}` : FONT_STACKS.system)
+    : f.family.startsWith('custom:')
     ? `"${f.family.slice(7).replace(/"/g, '')}", ${FONT_STACKS.system}`
     : FONT_STACKS[f.family] ?? FONT_STACKS.system;
   return `${f.italic ? 'italic' : 'normal'} ${f.weight} ${f.size}px ${stack}`;
@@ -30,7 +59,9 @@ export function fontCSS(spec) {
 
 // Deterministic metrics for tests: every grapheme cluster advances 0.5 x size (0.6 x size
 // at weight 600 and above); ascent 0.8 x size, descent 0.2 x size, no leading, cap height
-// 0.7 x size. Layout expectations follow exactly from these numbers.
+// 0.7 x size. Layout expectations follow exactly from these numbers. A font registered at run
+// time keeps its own vertical metrics; its glyphs are not loaded (registerFont answers
+// 'unavailable'), so its widths are the same estimate.
 export const fakeTextMetrics = {
   name: 'fake (0.5em advance per character, 0.6em at weight >= 600)',
   measure(spec, text) {
@@ -39,9 +70,15 @@ export const fakeTextMetrics = {
     return count * f.size * (f.weight >= 600 ? 0.6 : 0.5);
   },
   metrics(spec) {
+    const own = customMetrics(spec); if (own) return own;
     const { size } = parseSpec(spec);
     return { ascent: 0.8 * size, descent: 0.2 * size, leading: 0, capHeight: 0.7 * size };
   },
+  registerFont(desc) {
+    registerFontAlias([desc.postscript, desc.full, desc.family], null, perEmMetrics(desc));
+    return { status: 'unavailable', error: 'the deterministic metrics load no glyphs' };
+  },
+  unregisterFont(names) { unregisterFontAlias(names); },
 };
 
 // Metrics from a 2D canvas measureText (OffscreenCanvas when available; no DOM needed, so
@@ -55,13 +92,41 @@ export function canvasTextMetrics() {
     const css = fontCSS(spec);
     if (ctx.font !== css) ctx.font = css;
   };
+  // the font set measureText resolves families in: the Worker's (self.fonts) or the document's
+  const fontSet = typeof self !== 'undefined' && self.fonts ? self.fonts : typeof document !== 'undefined' ? document.fonts : null;
+  const ownFaces = new Set();
   return {
     name: 'canvas measureText',
     measure(spec, text) {
       setFont(spec);
       return ctx.measureText(text).width;
     },
+    // A font an app registered (desc: { postscript, full, family, unitsPerEm, ascent, descent, leading, capHeight }
+    // in font units; bytes: the font file): loaded from the bytes as a FontFace under a family of the lab's own and
+    // added to the font set, so text in it is measured (and, by the page, drawn) with its glyphs. Answers
+    // { status: 'loaded' | 'loading' | 'error' | 'unavailable', family, error, face }. The vertical metrics are the
+    // font's own in every case; when the browser refuses the bytes the glyphs fall back to the system stack.
+    registerFont(desc, bytes) {
+      const names = [desc.postscript, desc.full, desc.family], metrics = perEmMetrics(desc);
+      if (!fontSet || typeof FontFace === 'undefined') { registerFontAlias(names, null, metrics); return { status: 'unavailable', error: 'this context has no FontFace or font set' }; }
+      const family = `lab-font-${++labFamilies}`;
+      let face;
+      try { face = new FontFace(family, bytes, { weight: '1 1000', style: 'normal' }); } catch (error) { registerFontAlias(names, null, metrics); return { status: 'error', error: String(error?.message ?? error) }; }
+      if (face.status === 'error') { registerFontAlias(names, null, metrics); return { status: 'error', error: 'the browser refused the font data', family }; }
+      fontSet.add(face); ownFaces.add(face); registerFontAlias(names, family, metrics);
+      const handle = { family, face, error: null, get status() { return face.status === 'error' ? 'error' : face.status === 'loaded' ? 'loaded' : 'loading'; } };
+      face.loaded.catch((error) => { handle.error = String(error?.message ?? error); fontSet.delete(face); unregisterFontAlias(names); registerFontAlias(names, null, metrics); });
+      return handle;
+    },
+    unregisterFont(names) {
+      const f = customFonts.get(names[0]);
+      if (f?.family) for (const face of ownFaces) if (face.family === f.family || face.family === `"${f.family}"`) { fontSet.delete(face); ownFaces.delete(face); }
+      unregisterFontAlias(names);
+    },
+    // a new run: the fonts the previous one registered are gone
+    resetFonts() { for (const face of ownFaces) fontSet?.delete(face); ownFaces.clear(); clearFontAliases(); },
     metrics(spec) {
+      const own = customMetrics(spec); if (own) return own;
       setFont(spec);
       const m = ctx.measureText('Hg');
       const h = ctx.measureText('H');

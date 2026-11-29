@@ -1,31 +1,32 @@
 // The iOS Browser Lab page: wires the controls, the device view, the dock panels, input of an .ipa / .app / folder, and the engines (engine-api.mjs).
 // Structure and behaviour follow the Android lab's src/app.js; everything runs in this browser and the page makes no request beyond its own origin.
-import { initCollapsibleSections } from './lib/panel-sections.js?b=56d24b0bba686d6576a798f3bc159670bd18f944';
-import { initHelpTips } from './lib/help-tips.js?b=56d24b0bba686d6576a798f3bc159670bd18f944';
-import { initControlPanelUI } from './lib/control-panel-ui.js?b=56d24b0bba686d6576a798f3bc159670bd18f944';
-import { createToolDock } from './lib/tool-dock.js?b=56d24b0bba686d6576a798f3bc159670bd18f944';
-import { createDeviceZoom } from './lib/device-zoom.js?b=56d24b0bba686d6576a798f3bc159670bd18f944';
-import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=56d24b0bba686d6576a798f3bc159670bd18f944';
-import { createModalHost } from './lib/lab-modal.js?b=56d24b0bba686d6576a798f3bc159670bd18f944';
-import { DEVICES, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=56d24b0bba686d6576a798f3bc159670bd18f944';
-import { createDeviceView } from './device-view.mjs?b=56d24b0bba686d6576a798f3bc159670bd18f944';
-import { createEngines, EngineUnavailable, PROTOCOL } from './engine-api.mjs?b=56d24b0bba686d6576a798f3bc159670bd18f944';
-import { parseRedirects } from './engines/binary/net-transport.mjs?b=56d24b0bba686d6576a798f3bc159670bd18f944';
-import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=56d24b0bba686d6576a798f3bc159670bd18f944';
-import { createAnalysisClient } from './analysis-client.mjs?b=56d24b0bba686d6576a798f3bc159670bd18f944';
-import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=56d24b0bba686d6576a798f3bc159670bd18f944';
-import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=56d24b0bba686d6576a798f3bc159670bd18f944';
-import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=56d24b0bba686d6576a798f3bc159670bd18f944';
-import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=56d24b0bba686d6576a798f3bc159670bd18f944';
-import { diagnosticsSummary, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=56d24b0bba686d6576a798f3bc159670bd18f944';
-import * as installedApps from './installed-apps.mjs?b=56d24b0bba686d6576a798f3bc159670bd18f944';
-import { createHomeScreen } from './home-screen.mjs?b=56d24b0bba686d6576a798f3bc159670bd18f944';
-import { createNetRulesPanel } from './net-rules-panel.mjs?b=56d24b0bba686d6576a798f3bc159670bd18f944';
-import { createWebViews } from './web-views.mjs?b=56d24b0bba686d6576a798f3bc159670bd18f944';
-import { createShareRequests } from './share-requests.mjs?b=56d24b0bba686d6576a798f3bc159670bd18f944';
-import { createServicesUI } from './services-ui.mjs?b=56d24b0bba686d6576a798f3bc159670bd18f944';
-import { createWebAuthSheet } from './web-auth-sheet.mjs?b=56d24b0bba686d6576a798f3bc159670bd18f944';
-import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=56d24b0bba686d6576a798f3bc159670bd18f944';
+import { initCollapsibleSections } from './lib/panel-sections.js?b=0eacc4ccf04127cffef9181d551eb16a327954de';
+import { initHelpTips } from './lib/help-tips.js?b=0eacc4ccf04127cffef9181d551eb16a327954de';
+import { initControlPanelUI } from './lib/control-panel-ui.js?b=0eacc4ccf04127cffef9181d551eb16a327954de';
+import { createToolDock } from './lib/tool-dock.js?b=0eacc4ccf04127cffef9181d551eb16a327954de';
+import { createDeviceZoom } from './lib/device-zoom.js?b=0eacc4ccf04127cffef9181d551eb16a327954de';
+import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=0eacc4ccf04127cffef9181d551eb16a327954de';
+import { createModalHost } from './lib/lab-modal.js?b=0eacc4ccf04127cffef9181d551eb16a327954de';
+import { DEVICES, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=0eacc4ccf04127cffef9181d551eb16a327954de';
+import { createDeviceView } from './device-view.mjs?b=0eacc4ccf04127cffef9181d551eb16a327954de';
+import { createEngines, EngineUnavailable, PROTOCOL } from './engine-api.mjs?b=0eacc4ccf04127cffef9181d551eb16a327954de';
+import { parseRedirects } from './engines/binary/net-transport.mjs?b=0eacc4ccf04127cffef9181d551eb16a327954de';
+import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=0eacc4ccf04127cffef9181d551eb16a327954de';
+import { createAnalysisClient } from './analysis-client.mjs?b=0eacc4ccf04127cffef9181d551eb16a327954de';
+import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=0eacc4ccf04127cffef9181d551eb16a327954de';
+import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=0eacc4ccf04127cffef9181d551eb16a327954de';
+import { registerFontAlias, unregisterFontAlias, clearFontAliases, perEmMetrics } from './engines/source-dev/host/text-metrics.mjs?b=0eacc4ccf04127cffef9181d551eb16a327954de';
+import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=0eacc4ccf04127cffef9181d551eb16a327954de';
+import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=0eacc4ccf04127cffef9181d551eb16a327954de';
+import { diagnosticsSummary, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=0eacc4ccf04127cffef9181d551eb16a327954de';
+import * as installedApps from './installed-apps.mjs?b=0eacc4ccf04127cffef9181d551eb16a327954de';
+import { createHomeScreen } from './home-screen.mjs?b=0eacc4ccf04127cffef9181d551eb16a327954de';
+import { createNetRulesPanel } from './net-rules-panel.mjs?b=0eacc4ccf04127cffef9181d551eb16a327954de';
+import { createWebViews } from './web-views.mjs?b=0eacc4ccf04127cffef9181d551eb16a327954de';
+import { createShareRequests } from './share-requests.mjs?b=0eacc4ccf04127cffef9181d551eb16a327954de';
+import { createServicesUI } from './services-ui.mjs?b=0eacc4ccf04127cffef9181d551eb16a327954de';
+import { createWebAuthSheet } from './web-auth-sheet.mjs?b=0eacc4ccf04127cffef9181d551eb16a327954de';
+import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=0eacc4ccf04127cffef9181d551eb16a327954de';
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = 'iosweb-lab', PERMS_KEY = 'iosweb-permissions';
@@ -52,6 +53,9 @@ const network = createNetwork({ root: $('netlog') });
 const netRules = createNetRulesPanel({ $, onChange: () => pushEnvironment(), getHits: (kind, name) => network.entries.filter((e) => (kind === 'mock' ? e.mockedBy : e.blockedBy) === name).length });
 const ruleHitsSeen = new Set(), bitmapIds = new Set();
 const freeBitmaps = () => { for (const id of bitmapIds) setBitmapPixels(id, null); bitmapIds.clear(); };
+// the web fonts of the fonts the running app registered (by PostScript name): removed when the next run starts
+const pageFonts = new Map();
+const freeFonts = () => { for (const faces of pageFonts.values()) for (const face of faces) document.fonts.delete(face); pageFonts.clear(); clearFontAliases(); };
 // Web views (WKWebView / SFSafariViewController): sandboxed iframes in the screen; the app's open-URL requests are shown to the user, never followed silently
 const analysis = createAnalysisClient({ onProgress: (p) => showOpenProgress(p), note: (l) => trace.append(l) });
 const webViews = createWebViews({ container: $('ios-content'), getSettings: () => environment().network, report: (m) => state.engine?.webReport?.(m), note: (l) => trace.append(l), log: (e) => { network.push({ run: state.runNumber ?? 0, ...e }); } });
@@ -497,6 +501,17 @@ function bindEngine(engine) {
   on('bitmap', (b) => { if (b.release) { bitmapIds.delete(b.id); setBitmapPixels(b.id, null); } else { bitmapIds.add(b.id); setBitmapPixels(b.id, { width: b.width, height: b.height, bytesPerRow: b.bytesPerRow, data: b.data }); } });
   on('memory', (m) => { state.steadyMemory = m; const mib = (n) => `${(n / 1048576).toFixed(1)} MiB`; trace.append(`memory: guest mapped ${mib(m.first.mapped)} and guest heap ${mib(m.first.heapLive)} at the first frame; ${mib(m.steady.mapped)} and ${mib(m.steady.heapLive)} ${(m.afterMs / 1000).toFixed(1)} s later (the browser's own footprint is larger and not readable by a page)`); queueMicrotask(renderDiagSummary); });
   on('container', (tree) => { containerPanel.set(tree); $('app-data-usage').textContent = `App container: ${tree.length} top-level entries (kept in this browser).`; });
+  // a font the app registered at run time: the same bytes the Worker measures with, as a web font of the document under the same lab family, so the painter draws its glyphs;
+  // a font the page cannot load is said in the trace and its text is drawn with the system text style (the Worker's measurement then differs: said too)
+  on('font', (f) => {
+    if (f.op === 'unregister') { for (const face of pageFonts.get(f.names[0]) ?? []) document.fonts.delete(face); pageFonts.delete(f.names[0]); unregisterFontAlias(f.names); return; }
+    try {
+      const face = new FontFace(f.family, f.bytes, { weight: '1 1000', style: 'normal' });
+      if (face.status === 'error') throw new Error('the browser refused the font data');
+      document.fonts.add(face); pageFonts.set(f.names[0], [face]); registerFontAlias(f.names, f.family, perEmMetrics(f.desc));
+      face.loaded.catch((e) => { trace.append(`font ${f.names[0]}: the page could not load it for drawing (${e?.message ?? e}): its text is drawn with the system text style, measured with the font`); unregisterFontAlias(f.names); registerFontAlias(f.names, null, perEmMetrics(f.desc)); });
+    } catch (e) { trace.append(`font ${f.names[0]}: the page could not load it for drawing (${e?.message ?? e}): its text is drawn with the system text style, measured with the font`); registerFontAlias(f.names, null, perEmMetrics(f.desc)); }
+  });
   on('imagebitmap', (b) => { const c = document.createElement('canvas'); c.width = b.width; c.height = b.height; c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(b.rgba.buffer, b.rgba.byteOffset, b.rgba.byteLength), b.width, b.height), 0, 0); imageBitmaps.set(b.id, c); });
   on('trace', (line) => { trace.append(line); if (/stored data:|app data storage is unavailable|build check:/.test(line)) queueMicrotask(renderDiagSummary); });
   on('download', (d) => {   // the system image's download: bytes as transferred (compressed where the site serves compressed files)
@@ -642,7 +657,7 @@ async function stopEngine() {
 /** Run: starts the selected engine. The binary engine says what is missing instead of pretending; the development engine is marked everywhere as not being the app. */
 async function run() {
   if (state.running || state.busy) return;
-  hideError(); state.failure = null; state.watchdogFired = false; imageBitmaps.clear(); state.reports = []; state.sysfwEvents = []; state.importAnalysis = null; renderImports(); webAuth.reset(); state.launchFrames = 0; state.onLaunchScreen = false; state.realFrames = 0; state.swiftLoaded = null; state.steadyMemory = null; servicesUI.clear(); webViews.clear(); shares.reset(); freeBitmaps(); state.sbNoted = false; view.resetStatus(); state.exited = false; state.lastReport = null; state.lastExit = null; trace.append(`Run: engine mode ${state.settings.tolerate === 'report' ? 'tolerant' : 'strict'}`); diagnostics.setApp(state.info); consolePanel.clear(); clearStop(); codePanel.setLoaded(null);
+  hideError(); state.failure = null; state.watchdogFired = false; imageBitmaps.clear(); state.reports = []; state.sysfwEvents = []; state.importAnalysis = null; renderImports(); webAuth.reset(); state.launchFrames = 0; state.onLaunchScreen = false; state.realFrames = 0; state.swiftLoaded = null; state.steadyMemory = null; servicesUI.clear(); webViews.clear(); shares.reset(); freeBitmaps(); freeFonts(); state.sbNoted = false; view.resetStatus(); state.exited = false; state.lastReport = null; state.lastExit = null; trace.append(`Run: engine mode ${state.settings.tolerate === 'report' ? 'tolerant' : 'strict'}`); diagnostics.setApp(state.info); consolePanel.clear(); clearStop(); codePanel.setLoaded(null);
   $('engine-report').textContent = 'Which tier ran, how the stop works and what the browser committed are reported here after Run.';
   const choice = state.settings.engine, engine = engines[choice];
   diagnostics.setEngine(engine.label);

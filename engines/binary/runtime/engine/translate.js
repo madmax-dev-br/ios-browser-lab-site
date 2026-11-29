@@ -20,9 +20,9 @@
 //  - Invalidation: a page's translations and decoded instructions go when the page is written by the interpreter or a lab function (src/arm64/decode-cache.js), when it is
 //    mprotect'ed or unmapped, and translated stores to such a page leave the translated code before storing, so the interpreter's write drops them first. Code written or
 //    unpacked at run time is decoded again before it runs.
-import { decodeBitMasks } from './cpu.js?b=56d24b0bba686d6576a798f3bc159670bd18f944';
-import { DecodeCache } from './decode-cache.js?b=56d24b0bba686d6576a798f3bc159670bd18f944';
-import { Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF } from './wasm-emit.js?b=56d24b0bba686d6576a798f3bc159670bd18f944';
+import { decodeBitMasks } from './cpu.js?b=0eacc4ccf04127cffef9181d551eb16a327954de';
+import { DecodeCache } from './decode-cache.js?b=0eacc4ccf04127cffef9181d551eb16a327954de';
+import { Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF } from './wasm-emit.js?b=0eacc4ccf04127cffef9181d551eb16a327954de';
 
 const PAGE = 4096, SLOT = 1024, MAX_SLOTS = 4096;
 // slot layout (bytes from the slot's start)
@@ -790,8 +790,15 @@ function threeSameV(e, word, q, u, rd, rn, rm) {
     return vwrite(e, rd, q, () => { vread(e, rd); vread(e, rn); vread(e, rm); e.simdOp(mul).simdOp(key === '018' ? V.add[size] : V.sub[size]); });
   }
   const code = THREE_SAME[key]?.[size]; if (!code) return null;
+  const wrapping = SATURATING[key];
+  if (wrapping) {   // SQADD / UQADD / SQSUB / UQSUB: a lane that saturates sets FPSR.QC, which only the interpreter writes; the instruction leaves for it then
+    vread(e, rn); vread(e, rm); e.simdOp(code); vread(e, rn); vread(e, rm); e.simdOp(wrapping[size]).simdOp(V.eq[size]).simdOp(V.not);
+    if (!q) e.v128(LOW).simdOp(V.and);
+    e.simdOp(83).bailIf();   // v128.any_true: some lane differs from the wrapping result
+  }
   return vwrite(e, rd, q, () => { vread(e, rn); vread(e, rm); e.simdOp(code); });
 }
+const SATURATING = { '01': V.add, '11': V.add, '05': V.sub, '15': V.sub };   // the saturating forms of THREE_SAME, and the wrapping operation that gives the same lanes when none saturates
 function twoRegMiscV(e, word, q, u, rd, rn) {
   const size = field(word, 22, 2), opcode = field(word, 12, 5), key = `${u}${opcode}`;
   if (size === 3 && !q) return null;

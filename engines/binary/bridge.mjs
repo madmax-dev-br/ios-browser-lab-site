@@ -5,17 +5,17 @@
 // as `imagebitmap` events before the frame that names them.
 // Waiting for input needs no SharedArrayBuffer: with an empty queue `events` answers `{ kind: 'wait', ms }`, the guest's main thread idles on a timer (a resumable work item), the sliced launcher
 // returns to the Worker's message loop, and the page's messages fill the queue meanwhile. The frame timer the graph asks for (`nextUpdate` seconds) is a `frame` event once it is due.
-import { swiftuiHost } from './runtime/host/swiftui-host.mjs?b=56d24b0bba686d6576a798f3bc159670bd18f944';
-import { createHostServices } from './runtime/host/host-services.mjs?b=56d24b0bba686d6576a798f3bc159670bd18f944';
-import { createCarAssets } from './runtime/host/assets-car.mjs?b=56d24b0bba686d6576a798f3bc159670bd18f944';
-import { installLibSystemAdditions } from './runtime/host/libsystem-additions.mjs?b=56d24b0bba686d6576a798f3bc159670bd18f944';
-import { installFoundationHost } from './runtime/host/foundation-host.mjs?b=56d24b0bba686d6576a798f3bc159670bd18f944';
-import { installNetworkHost } from './runtime/host/network-host.mjs?b=56d24b0bba686d6576a798f3bc159670bd18f944';
-import { installWebSocketHost } from './runtime/libsystem/websocket.js?b=56d24b0bba686d6576a798f3bc159670bd18f944';
-import { resolveDocument, toPath } from './web-files.mjs?b=56d24b0bba686d6576a798f3bc159670bd18f944';
+import { swiftuiHost } from './runtime/host/swiftui-host.mjs?b=0eacc4ccf04127cffef9181d551eb16a327954de';
+import { createHostServices } from './runtime/host/host-services.mjs?b=0eacc4ccf04127cffef9181d551eb16a327954de';
+import { createCarAssets } from './runtime/host/assets-car.mjs?b=0eacc4ccf04127cffef9181d551eb16a327954de';
+import { installLibSystemAdditions } from './runtime/host/libsystem-additions.mjs?b=0eacc4ccf04127cffef9181d551eb16a327954de';
+import { installFoundationHost } from './runtime/host/foundation-host.mjs?b=0eacc4ccf04127cffef9181d551eb16a327954de';
+import { installNetworkHost } from './runtime/host/network-host.mjs?b=0eacc4ccf04127cffef9181d551eb16a327954de';
+import { installWebSocketHost } from './runtime/libsystem/websocket.js?b=0eacc4ccf04127cffef9181d551eb16a327954de';
+import { resolveDocument, toPath } from './web-files.mjs?b=0eacc4ccf04127cffef9181d551eb16a327954de';
 // the UIKit host (../uikit/host-additions/uikit-host.mjs, copied by tools/sync-binary-engine.sh when that front has it): a UIKit-lifecycle app's main loop
 // (UIApplicationMain) asks it for events and presents through it; a SwiftUI-lifecycle app asks swiftui-host. Both read the one queue below.
-let uikitHle = null; try { ({ uikitHle } = await import('./runtime/host/uikit-host.mjs?b=56d24b0bba686d6576a798f3bc159670bd18f944')); } catch { /* not in this runtime: a UIKit-lifecycle app stops at its first uikit_host_* call, by name */ }
+let uikitHle = null; try { ({ uikitHle } = await import('./runtime/host/uikit-host.mjs?b=0eacc4ccf04127cffef9181d551eb16a327954de')); } catch { /* not in this runtime: a UIKit-lifecycle app stops at its first uikit_host_* call, by name */ }
 export const UIKIT_HOST_AVAILABLE = () => !!uikitHle;
 
 const IDLE_WAIT_MS = 16;
@@ -25,7 +25,8 @@ const IDLE_WAIT_MS = 16;
  * onPhase(name, process), steps(process). Returns { hle (an extraHle entry), push(event), close(), stats }.
  */
 export function createBridge({ surface, textMetrics, send, trace, languages = ['en'], carBytes = null, storage: storage0 = undefined, onPhase = () => {}, steps = () => 0, transport = null, wsTransport = null, onWake = () => {} }) {
-  const queue = [], stats = { frames: 0, events: { pointer: 0, wheel: 0, environment: 0, safeArea: 0, frame: 0, textInput: 0, wait: 0 }, surfaceAsked: false, measureCalls: 0, lastFrameBytes: 0, firstFrameMs: null, kvGets: 0, kvSets: 0, kvRemoves: 0, images: 0, assets: carBytes ? 'Assets.car' : 'none' };
+  textMetrics?.resetFonts?.();   // a new run starts with no font registered (the Worker's text metrics outlive a run)
+  const queue = [], stats = { fonts: { loaded: 0, refused: 0, notLoaded: 0 }, frames: 0, events: { pointer: 0, wheel: 0, environment: 0, safeArea: 0, frame: 0, textInput: 0, wait: 0 }, surfaceAsked: false, measureCalls: 0, lastFrameBytes: 0, firstFrameMs: null, kvGets: 0, kvSets: 0, kvRemoves: 0, images: 0, assets: carBytes ? 'Assets.car' : 'none' };
   // the host key-value store (@AppStorage): counted, so the report says whether the app used it
   const storage = storage0 && { getItem: (k) => { stats.kvGets++; return storage0.getItem(k); }, setItem: (k, v) => { stats.kvSets++; return storage0.setItem(k, v); }, removeItem: (k) => { stats.kvRemoves++; return storage0.removeItem(k); }, entries: () => storage0.entries() };
   let appFiles = null;   // the app's files already mounted (set by the Worker once the run's file system exists): { read(path) -> bytes|null }
@@ -116,6 +117,20 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
   const hles = [hle, ...(uikitHle ? uikitHle({
     textMetrics, images, surface: () => ({ width: surface.width, height: surface.height, scale: surface.scale, scheme: surface.scheme, safe: surface.safe }),
     events: (a) => { lifecycle('UIKit (UIApplicationMain)'); return pullEvent(a); },
+    // fonts the app registers at run time (CoreText's font manager, UIAppFonts): loaded from their bytes as web fonts in this Worker (measuring) and, by the page, in the
+    // document (painting), under the same lab family; a font the browser refuses is reported by the UIKit host and falls back to the system text style
+    fonts: textMetrics?.registerFont ? {
+      register: (desc, bytes) => {
+        const h = textMetrics.registerFont(desc, bytes);
+        if (h.status === 'loaded' || h.status === 'loading') {
+          const copy = bytes.slice(); stats.fonts.loaded++;
+          send('font', { op: 'register', family: h.family, names: [desc.postscript, desc.full, desc.family], desc: { ...desc }, bytes: copy.buffer }, [copy.buffer]);
+          trace(`font ${desc.postscript} (${desc.origin}): its ${bytes.length} bytes loaded as the web font "${h.family}" for measuring and drawing (names: ${[desc.postscript, desc.full, desc.family].filter(Boolean).join(', ')})`);
+        } else if (h.status === 'error') stats.fonts.refused++; else stats.fonts.notLoaded++;
+        return h;
+      },
+      unregister: (names) => { textMetrics.unregisterFont?.(names); send('font', { op: 'unregister', names }); },
+    } : undefined,
     createCarAssets,   // the catalog reader for the catalogs of embedded frameworks (uikit_host_car_open / _image / _color): given here, never found by a probing import
     onFrame: (json, timeMs, p) => presentFrame(json, timeMs, p, 'uikit_host_present'),
     // the app's own launch screen (Info.plist's launch storyboard or UILaunchScreen), laid out by UIKit before the application delegate exists and handed over on its own channel: shown in place of the page's splash

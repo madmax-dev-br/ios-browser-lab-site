@@ -443,11 +443,6 @@
      "why": "the common rule"
     },
     {
-     "what": "CoreText",
-     "answer": "0 implemented, 0 documented unavailable, 187 fail by name",
-     "why": "every API fails by name until the owner decides on a font"
-    },
-    {
      "what": "CryptoTokenKit",
      "answer": "0 implemented, 0 documented unavailable, 187 fail by name",
      "why": "the common rule"
@@ -461,6 +456,11 @@
      "what": "MetricKit",
      "answer": "0 implemented, 0 documented unavailable, 168 fail by name",
      "why": "the common rule"
+    },
+    {
+     "what": "CoreText",
+     "answer": "22 implemented, 0 documented unavailable, 165 fail by name",
+     "why": "the font manager for fonts the app registers and CTFonts of them (measured on Mac Catalyst, ../uikit/tests/apps/uikit-fonts); text layout and installed fonts fail by name"
     },
     {
      "what": "AVKit",
