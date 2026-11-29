@@ -6,16 +6,16 @@
 // entry (a libc or JNI function the lab provides, src/arm64/libc.js, src/arm64/jni.js; code reaches it through the 16-byte stub src/arm64/process.js gives each one): branching there calls the JavaScript body with the AAPCS64 argument
 // registers and returns to X30. An encoding this interpreter does not implement stops the run with an Arm64Unsupported error naming the encoding: nothing is
 // emulated by approximation.
-import { APKError } from './apk-error.js?b=1501ac6de2bc13cf426ed7818538cc5f9b4263d8';
-import { executeNeon } from './neon.js?b=1501ac6de2bc13cf426ed7818538cc5f9b4263d8';
-import { fma, fmaf } from './fma.js?b=1501ac6de2bc13cf426ed7818538cc5f9b4263d8';
-import { halfToNumber, numberToHalf, convertNaN } from './half.js?b=1501ac6de2bc13cf426ed7818538cc5f9b4263d8';
+import { APKError } from './apk-error.js?b=b6450b1b81949f0f27dff9397f41865572fdd060';
+import { executeNeon } from './neon.js?b=b6450b1b81949f0f27dff9397f41865572fdd060';
+import { fma, fmaf } from './fma.js?b=b6450b1b81949f0f27dff9397f41865572fdd060';
+import { halfToNumber, numberToHalf, convertNaN } from './half.js?b=b6450b1b81949f0f27dff9397f41865572fdd060';
 const nudgeView = new DataView(new ArrayBuffer(8));
 /** the double next to v towards the sign of `toward` (one ulp: it cannot cross a single-precision boundary, only break a tie the way the exact value would) */
 const nudge = (v, toward) => { nudgeView.setFloat64(0, v); const b = nudgeView.getBigUint64(0); nudgeView.setBigUint64(0, (toward > 0) === (v > 0) ? b + 1n : b - 1n); return nudgeView.getFloat64(0); };
-import { executePrecise } from './fp-precise-exec.js?b=1501ac6de2bc13cf426ed7818538cc5f9b4263d8';
-import { ALL_FLAGS } from './fp-precise.js?b=1501ac6de2bc13cf426ed7818538cc5f9b4263d8';
-import { DecodeCache, decodeTuning } from './decode-cache.js?b=1501ac6de2bc13cf426ed7818538cc5f9b4263d8';
+import { executePrecise } from './fp-precise-exec.js?b=b6450b1b81949f0f27dff9397f41865572fdd060';
+import { ALL_FLAGS } from './fp-precise.js?b=b6450b1b81949f0f27dff9397f41865572fdd060';
+import { DecodeCache, decodeTuning } from './decode-cache.js?b=b6450b1b81949f0f27dff9397f41865572fdd060';
 
 export const M64 = (1n << 64n) - 1n, M32 = 0xffffffffn;
 // Top Byte Ignore (macho adaptation): Darwin arm64 user space runs with TCR_EL1.TBI0 set and, on the PAC hardware every iOS 17/18 device has, TBID0 (TBI for data
@@ -421,7 +421,19 @@ export class Arm64Cpu {
     if (cls === 0b101) return this.pair(word, at);                                   // load/store pair
     if (cls === 0b111) return this.single(word, at);                                 // load/store register (all other forms)
     if (cls === 0b001 && v) { if (executeNeon(this, word, at)) return; return this.unsupported(word, at, 'an Advanced SIMD structure load/store form'); }   // LD1-4 / ST1-4 / LD1R, src/arm64/neon.js
-    return this.unsupported(word, at, 'a load/store encoding (LDAPR/STLUR or memory tagging)');
+    if (cls === 0b011 && !v && bit(word, 24) && !bit(word, 21) && field(word, 10, 2) === 0) return this.rcpcUnscaled(word, at);   // LDAPUR / STLUR (FEAT_LRCPC2)
+    return this.unsupported(word, at, 'a load/store encoding (memory tagging)');
+  }
+  /** LDAPUR, LDAPURS* and STLUR (FEAT_LRCPC2, unscaled signed 9-bit offset): the LDUR/STUR forms with acquire / release order. The lab's guest threads run
+   *  one at a time on one thread of memory, so every access is already seen in program order and the ordering adds nothing to do (as DMB). */
+  rcpcUnscaled(word, at) {
+    const size = field(word, 30, 2), opc = field(word, 22, 2), rt = word & 31, bytes = 1 << size;
+    const address = tbiAddr(this.rsp(field(word, 5, 5))) + signExtendInt(field(word, 12, 9), 9);
+    if (opc === 0) this.mem.write(address, this.r(rt), bytes);                               // STLURB / STLURH / STLUR (W, X)
+    else if (opc === 1) this.w(rt, this.mem.read(address, bytes));                           // LDAPURB / LDAPURH / LDAPUR (W, X): zero-extended
+    else if (opc === 2 && size < 3) this.w(rt, this.load(address, bytes, true, 64));         // LDAPURSB / LDAPURSH / LDAPURSW to X
+    else if (opc === 3 && size < 2) this.w(rt, this.load(address, bytes, true, 32));         // LDAPURSB / LDAPURSH to W
+    else return this.unsupported(word, at, 'a reserved LDAPUR/STLUR form');
   }
   load(address, bytes, signed, destWidth) {
     const value = this.mem.read(address, bytes);

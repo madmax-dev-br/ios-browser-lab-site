@@ -10,15 +10,15 @@
 //   openURL      (url) => boolean: the embedder opens (or refuses) a URL the app asked UIApplication to open; default: refused
 //   onEvent      (kind, detail) => void: every reported event (pasteboard writes, haptics, symbol placeholders, unsupported
 //                APIs, layout reports); they are also kept in ctx.uikitEvents
-import { fakeTextMetrics } from '../../../source-dev/host/text-metrics.mjs?b=1501ac6de2bc13cf426ed7818538cc5f9b4263d8';
-import { BLOCKED } from '../engine/cpu.js?b=1501ac6de2bc13cf426ed7818538cc5f9b4263d8';
+import { fakeTextMetrics } from '../../../source-dev/host/text-metrics.mjs?b=b6450b1b81949f0f27dff9397f41865572fdd060';
+import { BLOCKED } from '../engine/cpu.js?b=b6450b1b81949f0f27dff9397f41865572fdd060';
 
 const dec = new TextDecoder();
 // The compiled asset catalog reader for the catalogs of bundles other than the main one (an embedded framework's
 // Assets.car, read by UIKit from the app's files and handed over once): options.createCarAssets, else the abi front's
 // assets-car.mjs, found next to this file (the page's runtime/host copy) or in the repository's layout.
 let createCarAssetsShared = null;
-for (const rel of ['./assets-car.mjs?b=1501ac6de2bc13cf426ed7818538cc5f9b4263d8']) {
+for (const rel of ['./assets-car.mjs?b=b6450b1b81949f0f27dff9397f41865572fdd060']) {
   try { ({ createCarAssets: createCarAssetsShared } = await import(new URL(rel, import.meta.url).href)); break; } catch {}
 }
 
