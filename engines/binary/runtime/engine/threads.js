@@ -4,9 +4,9 @@
 // A thread at the top of its own run is suspended (its pc stays on the waiting call, retried later); code called synchronously from Java (a native method, a
 // JNI_OnLoad) cannot suspend the Java thread, so its wait runs the other native threads itself until the condition holds. When every thread waits and nothing
 // can wake one, the run fails naming the wait (a deadlock or a missing waker), never silently.
-import { APKError } from './apk-error.js?b=d4116565ba6547d9f63ea779308dcf83790544b1';
-import { Arm64Cpu, BLOCKED, RETURN_SENTINEL } from './cpu.js?b=d4116565ba6547d9f63ea779308dcf83790544b1';
-const ART_BLOCKED = 0n;   // macho adaptation: Darwin threads start with no signal blocked (the Android lab's ART mask does not apply)
+import { APKError } from './apk-error.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
+import { Arm64Cpu, BLOCKED, RETURN_SENTINEL } from './cpu.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
+const ART_BLOCKED = 0;   // macho adaptation: Darwin threads start with no signal blocked (the Android lab's ART mask does not apply); a 32-bit mask (libsystem/signals.js)
 
 // macho adaptation: a synchronous wait with nothing else to run sleeps until its time (Atomics.wait where the engine allows it, a Node main thread or a Worker; a clock
 // loop otherwise), the same wake time on every path
@@ -260,10 +260,13 @@ export class NativeThreads {
   mutexLock(cpu, m) {
     const mem = this.process.memory, type = (mem.readU32(m) >> 14) & 3, me = this.current.tid, owner = () => mem.readU32(m + 4);
     if (owner() === me) { if (type === 1) { mem.writeU32(m + 8, mem.readU32(m + 8) + 1); return 0; } if (type === 2) return 35; }   // recursive / EDEADLK
-    const held = this.lockSites?.get(m), javaThread = this.javaThreadName?.() ?? null;
-    const got = this.wait(cpu, () => owner() === 0, { what: `a pthread mutex at 0x${m.toString(16)} held by thread ${owner()}${held ? ` (locked from ${held.where}${held.java ? ` on Java thread "${held.java}"` : ''})` : ''}${owner() === me ? `; this thread already holds it (non-recursive), now from ${cpu.where(Number(cpu.x[30]))}${javaThread ? ` on Java thread "${javaThread}"` : ''}` : ''}` });
+    const javaThread = this.javaThreadName?.() ?? null, lr = Number(cpu.x[30]);
+    // the description is made only when it is shown (a deadlock, an idle report): naming an address builds that image's symbol table, which on every lock
+    // cost about 60 ms of a large app's start-up in Chrome (tools/chrome-startup.mjs)
+    const what = () => { const held = this.lockSites?.get(m); return `a pthread mutex at 0x${m.toString(16)} held by thread ${owner()}${held ? ` (locked from ${cpu.where(held.lr)}${held.java ? ` on Java thread "${held.java}"` : ''})` : ''}${owner() === me ? `; this thread already holds it (non-recursive), now from ${cpu.where(lr)}${javaThread ? ` on Java thread "${javaThread}"` : ''}` : ''}`; };
+    const got = this.wait(cpu, () => owner() === 0, { what });
     if (got === BLOCKED) return BLOCKED;
-    mem.writeU32(m + 4, me); mem.writeU32(m + 8, 1); (this.lockSites ??= new Map()).set(m, { where: cpu.where(Number(cpu.x[30])), java: javaThread }); return 0;
+    mem.writeU32(m + 4, me); mem.writeU32(m + 8, 1); (this.lockSites ??= new Map()).set(m, { lr, java: javaThread }); return 0;
   }
   mutexTrylock(m) { const mem = this.process.memory, me = this.current.tid, owner = mem.readU32(m + 4); if (owner === 0) { mem.writeU32(m + 4, me); mem.writeU32(m + 8, 1); return 0; } if (owner === me && ((mem.readU32(m) >> 14) & 3) === 1) { mem.writeU32(m + 8, mem.readU32(m + 8) + 1); return 0; } return 16; }   // EBUSY
   mutexUnlock(m) { const mem = this.process.memory; if (mem.readU32(m + 4) !== this.current.tid) return 1; const count = mem.readU32(m + 8) - 1; if (count > 0) { mem.writeU32(m + 8, count); return 0; } mem.writeU32(m + 4, 0); mem.writeU32(m + 8, 0); this.wake(); return 0; }   // EPERM when not the owner

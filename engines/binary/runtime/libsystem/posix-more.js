@@ -1,10 +1,10 @@
 // More of libSystem, each one exact for the arguments it accepts (tests/src/posix-more.c against macOS; NEEDED-FROM-LIBSYSTEM.md lists what is still missing):
 // fcntl (descriptor flags, status flags, duplication, POSIX record locks in a process that is alone, Darwin's sync and path commands), getline / getdelim,
 // strncasecmp_l / strcasecmp_l, readdir_r, remquo / remquof, statvfs / fstatvfs, uname, dispatch_apply and MB_CUR_MAX.
-import { APKError } from '../engine/apk-error.js?b=d4116565ba6547d9f63ea779308dcf83790544b1';
-import { varargs } from './format.js?b=d4116565ba6547d9f63ea779308dcf83790544b1';
-import { refuse } from './tolerant.js?b=d4116565ba6547d9f63ea779308dcf83790544b1';
-import { n, s32, u32, setErrno, E } from './libc.js?b=d4116565ba6547d9f63ea779308dcf83790544b1';
+import { APKError } from '../engine/apk-error.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
+import { varargs } from './format.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
+import { refuse } from './tolerant.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
+import { n, s32, u32, setErrno, E } from './libc.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
 
 const F = { DUPFD: 0, GETFD: 1, SETFD: 2, GETFL: 3, SETFL: 4, GETOWN: 5, SETOWN: 6, GETLK: 7, SETLK: 8, SETLKW: 9, FLUSH_DATA: 40, CHKCLEAN: 41, PREALLOCATE: 42, SETSIZE: 43,
   RDADVISE: 44, RDAHEAD: 45, NOCACHE: 48, GETPATH: 50, FULLFSYNC: 51, DUPFD_CLOEXEC: 67, BARRIERFSYNC: 85 };
@@ -47,7 +47,7 @@ export function addPosixMore(lib, data, ctx) {
   // ptrace: PT_DENY_ATTACH (31) is what a process that no debugger is attached to may ask for itself, and succeeds (0), as on macOS; any other request is refused
   lib.ptrace = (p, c) => (s32(c, 0) === 31 ? 0 : refuseProc('ptrace')(p, c));
   // kill: to the process itself (its pid or its group 0) a signal is raise(); signal 0 is the existence check; another process is refused
-  lib.kill = (p, c) => { const pid = s32(c, 0), sig = s32(c, 1); if (pid !== p.pid && pid !== 0) return refuseProc('kill')(p, c); if (sig < 0 || sig > 31) return setErrno(p, E.INVAL); return sig === 0 ? 0 : lib.raise(p, { x: [BigInt(sig), ...c.x.slice(1)] }); };
+  lib.kill = (p, c) => { const pid = s32(c, 0), sig = s32(c, 1); if (pid !== p.pid && pid !== 0) return refuseProc('kill')(p, c); if (sig < 0 || sig > 31) return setErrno(p, E.INVAL); return ctx.killSelf(p, sig); };   // to the process (libsystem/signals.js)
   lib.fcntl = (p, c) => {
     const fd = s32(c, 0), cmd = s32(c, 1), d = ctx.fds.get(fd), arg = () => varargs(c).int();
     if (!d) return setErrno(p, E.BADF);

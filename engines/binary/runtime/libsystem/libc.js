@@ -1,9 +1,9 @@
 // libSystem's C library at the symbol boundary (libsystem_c, libsystem_malloc, libsystem_platform, libsystem_kernel's file calls): lab functions the guest
 // calls through real-code stubs. Layouts are Darwin arm64's (FILE, jmp_buf, _RuneLocale, struct stat, struct timespec). Anything not here is an unresolved
 // import that stops by name when called.
-import { APKError } from '../engine/apk-error.js?b=d4116565ba6547d9f63ea779308dcf83790544b1';
-import { formatC, slots, varargs, latinToBytes } from './format.js?b=d4116565ba6547d9f63ea779308dcf83790544b1';
-import { parseCFloat, roundBinary, bitsToNumber, BINARY32, BINARY64 } from '../engine/strtod.js?b=d4116565ba6547d9f63ea779308dcf83790544b1';
+import { APKError } from '../engine/apk-error.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
+import { formatC, slots, varargs, latinToBytes } from './format.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
+import { parseCFloat, roundBinary, bitsToNumber, BINARY32, BINARY64 } from '../engine/strtod.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
 
 export class ProcessExit extends Error { constructor(status) { super(`exit(${status})`); this.status = status; } }
 
@@ -13,8 +13,8 @@ export const ERRNO_TEXT = ["Undefined error: 0", "Operation not permitted", "No 
 
 // an argument as a Number. Pointers lose their top byte (Top Byte Ignore, engine/cpu.js TBI): the userspace libc the lab stands in for reads through tagged
 // pointers like any load. (xnu's system calls would refuse a tagged buffer with EFAULT; the lab's file and mach calls accept it: a known difference.)
-import { fpHostCall } from './fp-host.js?b=d4116565ba6547d9f63ea779308dcf83790544b1';
-import { C as CTYPE_C } from './ctype-tables.js?b=d4116565ba6547d9f63ea779308dcf83790544b1';
+import { fpHostCall } from './fp-host.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
+import { C as CTYPE_C, UTF8 as CTYPE_UTF8 } from './ctype-tables.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
 export const n = (c, i) => Number(c.x[i] & 0x00ffffffffffffffn);
 export const s32 = (c, i) => Number(BigInt.asIntN(32, c.x[i]));
 export const u32 = (c, i) => Number(c.x[i] & 0xffffffffn);
@@ -245,6 +245,30 @@ export function addLibc(lib, data, ctx) {
     return a;
   };
   lib.__maskrune = lib.__maskrune_l = (p, c) => { const ch = s32(c, 0); return ch >= 0 && ch < 256 ? runetype(ch) & Number(c.x[1] & 0xffffffffn) : 0; };
+  // _CurrentRuneLocale (<runetype.h>: a pointer variable): the global locale's LC_CTYPE as a _RuneLocale, which setlocale changes (uselocale does not). C:
+  // _DefaultRuneLocale itself; UTF-8: one made from the classes and case mappings measured on macOS for every code point (libsystem/ctype-tables.js):
+  // encoding "UTF-8", __invalid_rune 0, the first 256 code points in the tables, and above them the extension ranges (a maximal run of one class; of one
+  // lower or upper case delta, mapped from its first code point), the same 2822 / 660 / 679 ranges macOS 27.2's en_US.UTF-8 has (tests/src/rune-locale.c).
+  // The legacy __sgetrune / __sputrune entries stop by name if called.
+  const defaultRune = p => p.dyld.hle.get('/usr/lib/libSystem.B.dylib').lookup('__DefaultRuneLocale');
+  const utf8Rune = (p, name) => {   // one structure per locale name, as macOS (setlocale to the same name again keeps it; another UTF-8 name makes its own)
+    const runes = ctx.utf8Runes ??= new Map(); if (runes.has(name)) return runes.get(name);
+    const t = CTYPE_UTF8, segs = []; for (let i = 0; i < t.STARTS.length; i++) segs.push([t.STARTS[i], i + 1 < t.STARTS.length ? t.STARTS[i + 1] - 1 : 0x10ffff, t.KINDS[t.INDEX[i]]]);
+    const kindAt = ch => { for (let i = segs.length - 1; i >= 0; i--) if (segs[i][0] <= ch) return segs[i][2]; return [0, 0, 0]; };
+    const ranges = which => { const out = []; for (const [a0, b, k] of segs) { if (b < 256 || !k[which]) continue; const a = Math.max(a0, 256), last = out.at(-1);
+      if (last && last.max === a - 1 && last.key === k[which]) last.max = b; else out.push({ min: a, max: b, key: k[which], map: which === 0 ? k[0] >>> 0 : a + k[which] }); } return out; };
+    const mem = p.memory, a = p.malloc(3208); mem.fill(a, 0, 3208); mem.copyIn(a, enc.encode('RuneMagA')); mem.copyIn(a + 8, enc.encode('UTF-8'));
+    const legacy = name => p.hostEntry(`_RuneLocale.${name}`, () => { throw new APKError(`the UTF-8 _RuneLocale's legacy ${name} entry was called: the lab does not provide it (use mbrtowc / wcrtomb)`, { kind: 'libsystem-locale' }); });
+    mem.writePtr(a + 40, legacy('__sgetrune')); mem.writePtr(a + 48, legacy('__sputrune')); mem.setInt32(a + 56, 0);
+    for (let ch = 0; ch < 256; ch++) { const k = kindAt(ch); mem.writeU32(a + 60 + 4 * ch, k[0] >>> 0); mem.writeU32(a + 1084 + 4 * ch, ch + k[1]); mem.writeU32(a + 2108 + 4 * ch, ch + k[2]); }
+    [0, 1, 2].forEach((which, i) => { const list = ranges(which), e = p.malloc(24 * list.length); mem.fill(e, 0, 24 * list.length);
+      list.forEach((r, j) => { mem.setInt32(e + 24 * j, r.min); mem.setInt32(e + 24 * j + 4, r.max); mem.writeU32(e + 24 * j + 8, r.map >>> 0); });
+      mem.setInt32(a + 3136 + 16 * i, list.length); mem.writePtr(a + 3144 + 16 * i, e); });
+    runes.set(name, a); return a;
+  };
+  const runeOf = p => (ctx.globalCtype && ctx.globalCtype !== 'C' ? utf8Rune(p, ctx.globalCtype) : defaultRune(p));
+  data._CurrentRuneLocale = p => { const v = p.malloc(8); ctx.currentRuneVar = v; p.memory.writePtr(v, runeOf(p)); return v; };
+  ctx.ctypeChanged = (p, name) => { ctx.globalCtype = name; if (ctx.currentRuneVar) p.memory.writePtr(ctx.currentRuneVar, runeOf(p)); };
   lib.__istype = (p, c) => (lib.__maskrune(p, c) ? 1 : 0);   // Apple's: 0 or 1, where __maskrune answers the masked bits
   lib.__tolower = lib.tolower = (p, c) => { const ch = s32(c, 0); return BigInt.asUintN(64, BigInt(ch >= 65 && ch <= 90 ? ch + 32 : ch)); };
   lib.__toupper = lib.toupper = (p, c) => { const ch = s32(c, 0); return BigInt.asUintN(64, BigInt(ch >= 97 && ch <= 122 ? ch - 32 : ch)); };

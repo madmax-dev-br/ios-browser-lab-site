@@ -2,10 +2,10 @@
 // @rpath, @executable_path and @loader_path resolved inside the app bundle and the system image), applies chained fixups or the legacy rebase/bind opcodes, binds
 // two-level (flat fallback recorded), runs initializers and terminators, sets up thread-local variables, and answers the dyld API (macho/dyld-api.js).
 // Libraries the lab implements itself (libSystem) are "HLE images": their exports are lab functions and data objects.
-import { APKError } from '../engine/apk-error.js?b=d4116565ba6547d9f63ea779308dcf83790544b1';
-import { parseMachO, LazyExports, readSymbols, cstr, decodeName, MH, S, EXPORT, VM_PROT } from './macho.js?b=d4116565ba6547d9f63ea779308dcf83790544b1';
-import { chainedImports, walkChains, walkRebaseOpcodes, walkBindOpcodes, ORDINAL } from './fixups.js?b=d4116565ba6547d9f63ea779308dcf83790544b1';
-import { PAGE, UNRESOLVED_BASE } from './process.js?b=d4116565ba6547d9f63ea779308dcf83790544b1';
+import { APKError } from '../engine/apk-error.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
+import { parseMachO, LazyExports, readSymbols, cstr, decodeName, MH, S, EXPORT, VM_PROT } from './macho.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
+import { chainedImports, walkChains, walkRebaseOpcodes, walkBindOpcodes, ORDINAL } from './fixups.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
+import { PAGE, UNRESOLVED_BASE } from './process.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
 const UNRESOLVED_HI = Math.floor(UNRESOLVED_BASE / 4294967296);
 
 const dirname = p => p.slice(0, p.lastIndexOf('/')) || '/';
@@ -448,53 +448,67 @@ export class Dyld {
   objcInit(image) { const cb = this.objcCallbacks; if (cb?.init) { this.at('objc setup', image); cb.init(image); } }
   // ---- queries
   imageAt(address) { return this.images.find(i => address >= i.start && address < i.end) ?? null; }
+  // Every named section symbol of an image in table order, then the sidecar's: visit(address, ref) (ref >= 0: an offset into the string table; below 0: -(offset
+  // into the sidecar's bytes) - 1). The sidecar's bytes are read once and kept on the image (symbolSide) for every later naming.
+  eachSymbol(image, visit) {
+    const m = image.m, st = m.symtab;
+    if (st) {
+      const b = m.bytes, dv = new DataView(b.buffer, b.byteOffset, b.byteLength), slide = image.slide;
+      for (let i = 0; i < st.nsyms; i++) {
+        const o = st.symoff + 16 * i, type = b[o + 4], strx = dv.getUint32(o, true), hi = dv.getUint32(o + 12, true);
+        if ((type & 0x0e) !== 0x0e || (type & 0xe0) || !strx || hi >= 0x200000 || strx >= st.strsize || b[st.stroff + strx] === 0) continue;   // N_SECT, not a debugging entry, named, an exact Number
+        visit(hi * 4294967296 + dv.getUint32(o + 8, true) + slide, st.stroff + strx);
+      }
+    }
+    // a served image strips local symbols (strip -x) into a sidecar next to the file (tools/build-served-image.mjs): "<vmaddr hex> <name>" per line, read
+    // only here, when an address is named, never to run. Its bytes are kept (names are decoded from them on demand); a ref below 0 points into them.
+    if (image.symbolSide === undefined) {
+      const sidecar = image.path + '.symbols'; image.symbolSide = null;
+      if (this.exists(sidecar)) { const bytes = this.vfs(sidecar); if (bytes) { image.symbolSide = bytes.slice(); this.release(sidecar); } }   // our own copy: the vfs may drop or reuse its buffer once released
+    }
+    const side = image.symbolSide;
+    if (side) for (let at = 0; at < side.length;) {
+      let end = side.indexOf(10, at); if (end < 0) end = side.length;
+      const sp = side.indexOf(32, at);
+      if (sp > at && sp < end - 1) { let v = 0; for (let k = at; k < sp; k++) { const ch = side[k]; v = v * 16 + (ch <= 57 ? ch - 48 : (ch | 32) - 87); } visit(v + image.slide, -(sp + 2)); }
+      at = end + 1;
+    }
+  }
+  symbolName(image, r) {
+    if (r >= 0) { const st = image.m.symtab; return cstr(image.m.bytes, r, st.stroff + st.strsize); }
+    const side = image.symbolSide, from = -r - 1; let end = side.indexOf(10, from); if (end < 0) end = side.length; return decodeName(side, from, end);
+  }
   // The defined section symbols of an image, sorted by address, for naming an address (dladdr, fault reports, backtraces). Kept compact: an address and
   // where its name is (an offset into the image's string table, or into the symbol sidecar's bytes) per symbol, in typed arrays; a name is decoded only
   // when it is asked for. A SwiftUI image has about 250,000 of them: as { name, address } objects with decoded names they held about 30 MiB for the whole run
   // after a single dladdr (measured in Chrome, tools/chrome-memory.mjs).
   symbols(image) {
     if (!image.sorted) {
-      const m = image.m, st = m.symtab, addr = [], ref = [];
-      if (st) {
-        const dv = new DataView(m.bytes.buffer, m.bytes.byteOffset, m.bytes.byteLength);
-        for (let i = 0; i < st.nsyms; i++) {
-          const o = st.symoff + 16 * i, type = m.bytes[o + 4], strx = dv.getUint32(o, true), hi = dv.getUint32(o + 12, true);
-          if ((type & 0x0e) !== 0x0e || (type & 0xe0) || !strx || hi >= 0x200000 || strx >= st.strsize || m.bytes[st.stroff + strx] === 0) continue;   // N_SECT, not a debugging entry, named, an exact Number
-          addr.push(hi * 4294967296 + dv.getUint32(o + 8, true) + image.slide); ref.push(st.stroff + strx);
-        }
-      }
-      // a served image strips local symbols (strip -x) into a sidecar next to the file (tools/build-served-image.mjs): "<vmaddr hex> <name>" per line, read
-      // only here, when an address is named, never to run. Its bytes are kept (names are decoded from them on demand); a ref below 0 points into them.
-      const sidecar = image.path + '.symbols'; let side = null;
-      if (this.exists(sidecar)) {
-        const bytes = this.vfs(sidecar);
-        if (bytes) {
-          side = bytes.slice();   // our own copy: the vfs may drop or reuse its buffer once released
-          for (let at = 0; at < side.length;) {
-            let end = side.indexOf(10, at); if (end < 0) end = side.length;
-            const sp = side.indexOf(32, at);
-            if (sp > at && sp < end - 1) { let v = 0; for (let k = at; k < sp; k++) { const ch = side[k]; v = v * 16 + (ch <= 57 ? ch - 48 : (ch | 32) - 87); } addr.push(v + image.slide); ref.push(-(sp + 2)); }
-            at = end + 1;
-          }
-          this.release(sidecar);
-        }
-      }
+      const addr = [], ref = [];
+      this.eachSymbol(image, (a, r) => { addr.push(a); ref.push(r); });
       const order = Array.from(addr.keys()).sort((a, b) => addr[a] - addr[b] || a - b);   // stable: equal addresses keep the table's order, the sidecar's after
-      const s = image.sorted = { addresses: Float64Array.from(order, i => addr[i]), refs: Int32Array.from(order, i => ref[i]), side, cache: new Map() };
+      const s = image.sorted = { addresses: Float64Array.from(order, i => addr[i]), refs: Int32Array.from(order, i => ref[i]), cache: new Map() };
       s.at = k => {   // the k-th symbol as { name, address } (one object per symbol asked for, so dladdr's namePtr stays cached on it)
         let sym = s.cache.get(k);
-        if (!sym) {
-          const r = s.refs[k];
-          if (r >= 0) sym = { name: cstr(m.bytes, r, st.stroff + st.strsize), address: s.addresses[k] };
-          else { const from = -r - 1; let end = s.side.indexOf(10, from); if (end < 0) end = s.side.length; sym = { name: decodeName(s.side, from, end), address: s.addresses[k] }; }
-          s.cache.set(k, sym);
-        }
+        if (!sym) { sym = image.scanned?.get(s.refs[k]) ?? { name: this.symbolName(image, s.refs[k]), address: s.addresses[k] }; s.cache.set(k, sym); }   // the object a first scan gave keeps its namePtr
         return sym;
       };
     }
     return image.sorted;
   }
-  symbolAt(image, address) { const s = this.symbols(image), a = s.addresses; let lo = 0, hi = a.length - 1, best = -1; while (lo <= hi) { const mid = (lo + hi) >> 1; if (a[mid] <= address) { best = mid; lo = mid + 1; } else hi = mid - 1; } return best < 0 ? null : s.at(best); }
+  // The symbol at or before an address: the first query of an image scans its symbols once without building the table (one dladdr per image, as
+  // NSBundle bundleForClass: does, cost about 60 ms of tables at a large app's start-up in Chrome); the second builds the table. Both answer the same symbol:
+  // the highest address at or below, the later one in table-then-sidecar order on equal addresses.
+  symbolAt(image, address) {
+    if (!image.sorted && !image.scanned) {
+      let bestA = -1, bestR = 0;
+      this.eachSymbol(image, (a, r) => { if (a <= address && a >= bestA) { bestA = a; bestR = r; } });
+      image.scanned = new Map(); if (bestA < 0) return null;
+      const sym = { name: this.symbolName(image, bestR), address: bestA }; image.scanned.set(bestR, sym); return sym;
+    }
+    return this.symbolAtSorted(image, address);
+  }
+  symbolAtSorted(image, address) { const s = this.symbols(image), a = s.addresses; let lo = 0, hi = a.length - 1, best = -1; while (lo <= hi) { const mid = (lo + hi) >> 1; if (a[mid] <= address) { best = mid; lo = mid + 1; } else hi = mid - 1; } return best < 0 ? null : s.at(best); }
   section(image, segname, sectname) { const s = image.m.sections.find(x => x.segname === segname && x.name === sectname); return s ? { address: s.addr + image.slide, size: s.size } : null; }
   imageByHeader(mh) { return this.images.find(i => i.base === mh) ?? null; }
   /** The per-library summary of imports nobody provides: [{ library, count, symbols, requesters }]. */

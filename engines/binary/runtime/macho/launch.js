@@ -5,16 +5,16 @@
 //   launchSliced(options)    async: main runs in slices of instructions with the embedder's turn between them (a browser Worker handles messages there); the
 //                            main thread is suspendable, so its waits (dispatch_main, a mutex, a join) return to the embedder, which runs the other threads
 //                            and sleeps (a timer, not a spin) until the wait can end. Same start-up code, same result record.
-import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=d4116565ba6547d9f63ea779308dcf83790544b1';
-import { APKError } from '../engine/apk-error.js?b=d4116565ba6547d9f63ea779308dcf83790544b1';
-import { RETURN_SENTINEL } from '../engine/cpu.js?b=d4116565ba6547d9f63ea779308dcf83790544b1';
-import { MachProcess } from './process.js?b=d4116565ba6547d9f63ea779308dcf83790544b1';
-import { VirtualClock } from '../engine/clock.js?b=d4116565ba6547d9f63ea779308dcf83790544b1';
-import { Dyld, asBytes } from './dyld.js?b=d4116565ba6547d9f63ea779308dcf83790544b1';
-import { parseMachO } from './macho.js?b=d4116565ba6547d9f63ea779308dcf83790544b1';
-import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=d4116565ba6547d9f63ea779308dcf83790544b1';
-import { ProcessExit } from '../libsystem/libc.js?b=d4116565ba6547d9f63ea779308dcf83790544b1';
-import { provenance } from './provenance.js?b=d4116565ba6547d9f63ea779308dcf83790544b1';
+import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
+import { APKError } from '../engine/apk-error.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
+import { RETURN_SENTINEL } from '../engine/cpu.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
+import { MachProcess } from './process.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
+import { VirtualClock } from '../engine/clock.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
+import { Dyld, asBytes } from './dyld.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
+import { parseMachO } from './macho.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
+import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
+import { ProcessExit } from '../libsystem/libc.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
+import { provenance } from './provenance.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
 
 /** The persistent translation cache provider for runs that do not pass one: { load(executable) -> Uint8Array | null, save(executable, Uint8Array) }. */
 let defaultTranslationCache = null, defaultClock = null;
@@ -27,12 +27,33 @@ export class StopRequested extends Error { constructor(how) { super('stopped by 
 /** Everything up to (not including) the call into main: the process, dyld, libSystem, the loaded images, initializers run. */
 function start(options, result) { const s = prepare(options, result); result.phase = null; return finishStart(s, s.dyld.loadMain(options.executable), result); }
 /** The first half of start(): the process, libSystem, dyld and the program's arguments, before any image is loaded. */
+/** The embedder's vfs, remembering the size and the first four bytes (the Mach-O magic, for the mode) of every file it answered. The bundle and the
+ *  system image are read-only, so these never change: stat, access and exists of a file the loader mapped and released (its bytes dropped by the
+ *  embedder) answer from them instead of reading the whole file again (in the page a released system image file is fetched again synchronously,
+ *  15 MiB for Foundation: tools/chrome-startup.mjs). `vfs.meta(path)` -> { size, magic } or null; an embedder's own `vfs.meta` answers files not yet read. */
+export function metadataVfs(vfs) {
+  if (vfs.meta?.labRecorder) return vfs;
+  const seen = new Map(), own = typeof vfs.meta === 'function' ? vfs.meta.bind(vfs) : null;
+  const rec = path => {
+    const v = vfs(path);
+    if (v !== null && v !== undefined && !seen.has(path) && (ArrayBuffer.isView(v) || v instanceof ArrayBuffer || (typeof SharedArrayBuffer === 'function' && v instanceof SharedArrayBuffer))) {
+      const b = v instanceof Uint8Array ? v : ArrayBuffer.isView(v) ? new Uint8Array(v.buffer, v.byteOffset, v.byteLength) : new Uint8Array(v);
+      seen.set(path, { size: b.length, magic: b.length >= 4 ? (b[0] | b[1] << 8 | b[2] << 16 | b[3] << 24) >>> 0 : 0 });
+    }
+    return v;
+  };
+  Object.assign(rec, vfs);
+  for (const k of ['exists', 'list', 'release', 'identity']) if (typeof vfs[k] === 'function') rec[k] = vfs[k].bind(vfs);
+  rec.meta = path => seen.get(path) ?? own?.(path) ?? null; rec.meta.labRecorder = true;
+  return rec;
+}
 function prepare({ executable, args = [], env = {}, vfs, exists = null, release = () => {}, identity = null, isDir = () => false, write = () => {}, osLog = () => {}, osSignpost = null, log = () => {}, translate = true, extraHle = [], home = null, stopFlag = null, onLoaded = null, translationCache = defaultTranslationCache, container = null, tolerant = false, network = null, clock = defaultClock, device = null, faultReport = false }, result) {
   // clock: 'virtual' (or { nsPerInstruction, readNs, startEpochMs }): guest time from the instructions run and the waits, not the host's (engine/clock.js);
   // a scripted run (tests, an embedder replaying events) is then the same at any host speed. Default: the host's clocks.
   // clock: 'hybrid': the same while a thread can run, host time 1:1 while every thread waits (engine/clock.js): proposed for a live app, not the default
   if (typeof executable !== 'string' || !executable.startsWith('/')) throw new APKError(`launch: the executable's path is ${executable === undefined ? 'undefined' : JSON.stringify(executable)}: the embedder must give the main executable's absolute path in the device (its install record or Info.plist CFBundleExecutable)`, { kind: 'embedder', phase: 'prepare' });
   if (typeof vfs !== 'function') throw new APKError(`launch: no file system (options.vfs is ${typeof vfs})`, { kind: 'embedder', phase: 'prepare' });
+  vfs = metadataVfs(vfs);   // stat and exists of a file already read answer from what was seen, without reading it again (the loader releases images)
   const vclock = clock === 'virtual' ? new VirtualClock() : clock === 'hybrid' ? new VirtualClock({ hybrid: true }) : clock && typeof clock === 'object' ? new VirtualClock(clock) : null;
   const process = new MachProcess({ translate, log, clock: vclock }); vclock?.attach(process);
   if (faultReport === true) { process.faultReportOn = true; process.heapHistoryOn = true; }   // the full fault report at a crash, and the heap history it shows (a debug setting, off by default: macho/process.js faultReport)
@@ -278,6 +299,7 @@ async function launchSlicedInner(options) {
       if (lastYield - lastProgress >= progressMs) { lastProgress = lastYield; onProgress({ steps: stepsOf(process), wallMs: lastYield - result.t0 }); }
     };
     for (;;) {
+      process.signals?.deliver(process, mainRecord);   // a signal another thread sent to the main thread: its handler runs before the slice (libsystem/signals.js)
       const s0 = performance.now(), outcome = cpu.run(RETURN_SENTINEL, budget), dt = performance.now() - s0;
       result.slices++; result.maxSliceMs = Math.max(result.maxSliceMs, dt);
       if (outcome === 'done') break;

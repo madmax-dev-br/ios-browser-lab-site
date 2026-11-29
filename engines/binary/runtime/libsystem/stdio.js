@@ -1,12 +1,12 @@
 // stdio and file descriptors of the lab's libSystem. Descriptors 0/1/2 are the runner's stdin (empty unless given), stdout and stderr; files of the virtual
 // device (the app bundle, the system image) open read-only; nothing reaches the host's file system. FILE is Darwin's 152-byte struct with _p/_r/_w kept at 0,
 // so the inline __sputc / __sgetc macros always call __swbuf / __srget, which are the lab's.
-import { tolerate } from './tolerant.js?b=d4116565ba6547d9f63ea779308dcf83790544b1';
-import { APKError } from '../engine/apk-error.js?b=d4116565ba6547d9f63ea779308dcf83790544b1';
-import { formatC, slots, varargs, latinToBytes, EncodingError } from './format.js?b=d4116565ba6547d9f63ea779308dcf83790544b1';
-import { scanC, stringInput, streamInput } from './scanf.js?b=d4116565ba6547d9f63ea779308dcf83790544b1';
-import { fpHostCall, hasFloatConversion } from './fp-host.js?b=d4116565ba6547d9f63ea779308dcf83790544b1';
-import { n, s32, u32, setErrno, E } from './libc.js?b=d4116565ba6547d9f63ea779308dcf83790544b1';
+import { tolerate } from './tolerant.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
+import { APKError } from '../engine/apk-error.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
+import { formatC, slots, varargs, latinToBytes, EncodingError } from './format.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
+import { scanC, stringInput, streamInput } from './scanf.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
+import { fpHostCall, hasFloatConversion } from './fp-host.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
+import { n, s32, u32, setErrno, E } from './libc.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
 
 const O_ACCMODE = 3, O_CREAT = 0x200, O_TRUNC = 0x400, O_APPEND = 8;
 
@@ -19,14 +19,15 @@ export function addStdio(lib, data, ctx) {
   const format = (p, fmtPtr, args) => { if (p.memory.fpPrecise === true && hasFloatConversion(p.readString(fmtPtr))) fpHostCall(p.activeCpu, 'printf'); try { return latinToBytes(formatC(p.memory.cString(fmtPtr), args, fmtOpts(p))); } catch (error) { if (!(error instanceof EncodingError)) throw error; setErrno(p, error.errno); return null; } };
   ctx.formatBytes = format;
   const makeFile = (p, fd) => { const f = p.malloc(152); p.memory.fill(f, 0, 152); p.memory.setInt16(f + 18, fd); files.set(f, { fd, eof: false, error: false, ungot: [] }); return f; };
+  ctx.makeFile = makeFile;   // libsystem/memstreams.js
   ctx.stdFiles = p => ctx.std ??= [makeFile(p, 0), makeFile(p, 1), makeFile(p, 2)];
   for (const [name, i] of [['__stdinp', 0], ['__stdoutp', 1], ['__stderrp', 2]]) data[name] = p => { const v = p.malloc(8); p.memory.writePtr(v, ctx.stdFiles(p)[i]); return v; };
   ctx.fileState = (p, f) => files.get(Number(f)) ?? null;   // a stream's state (error, eof) for the wide-character functions (libsystem/wide.js)
   ctx.formatBytes = (p, fmtPtr, args) => format(p, fmtPtr, args); ctx.fileWrite = (p, f, bytes) => fwrite(p, f, bytes); ctx.fileOf = (p, f) => fileOf(p, f); ctx.fileGetc = (p, f) => getc(p, f);
   const fileOf = (p, f) => { const s = files.get(Number(f)); if (!s) throw new APKError(`stdio: FILE* 0x${Number(f).toString(16)} is not a stream the lab opened`, { kind: 'libsystem-stdio' }); return s; };
 
-  const fdWrite = (p, fd, bytes) => { if (bytes === null) return -1; const d = fds.get(fd); if (!d) return setErrno(p, E.BADF); if (d.kind === 'out') { d.write(bytes); return bytes.length; } if (d.kind === 'file' && d.writable) { if (d.append) d.pos = d.node.data.length; const cur = d.node.data, end = d.pos + bytes.length; let out = cur; if (end > cur.length) { out = new Uint8Array(end); out.set(cur); } out.set(bytes, d.pos); d.node.data = d.data = out; d.pos = end; d.node.mtime = Math.floor((ctx.wallMs?.() ?? Date.now()) / 1000); return bytes.length; } return setErrno(p, E.BADF); };
-  const fdRead = (p, fd, len) => { const d = fds.get(fd); if (!d) return null; if (d.kind === 'out') return null; const out = d.data.subarray(d.pos, Math.min(d.data.length, d.pos + len)); d.pos += out.length; return out; };
+  const fdWrite = (p, fd, bytes) => { if (bytes === null) return -1; const d = fds.get(fd); if (!d) return setErrno(p, E.BADF); if (d.kind === 'mem') return d.write ? d.write(p, bytes) : setErrno(p, E.BADF); if (d.kind === 'out') { d.write(bytes); return bytes.length; } if (d.kind === 'file' && d.writable) { if (d.append) d.pos = d.node.data.length; const cur = d.node.data, end = d.pos + bytes.length; let out = cur; if (end > cur.length) { out = new Uint8Array(end); out.set(cur); } out.set(bytes, d.pos); d.node.data = d.data = out; d.pos = end; d.node.mtime = Math.floor((ctx.wallMs?.() ?? Date.now()) / 1000); return bytes.length; } return setErrno(p, E.BADF); };
+  const fdRead = (p, fd, len) => { const d = fds.get(fd); if (!d) return null; if (d.kind === 'mem') { if (!d.read) { setErrno(p, E.BADF); return null; } return d.read(p, len); } if (d.kind === 'out') return null; const out = d.data.subarray(d.pos, Math.min(d.data.length, d.pos + len)); d.pos += out.length; return out; };
   // a small writable tree for files the program creates (in memory, per process): /tmp and the app's own data container
   const scratch = ctx.scratch = new Map();
   const openPath = (p, path, flags, mode = 0o644) => {
@@ -115,9 +116,10 @@ export function addStdio(lib, data, ctx) {
       if (fd >= 0) { const at = p.allocString(path); lib.unlink?.(p, { x: [BigInt(at)] }); p.free(at); return makeFile(p, fd); }
       if (p.memory.readU32(p.errnoAddress) !== E.EXIST) return 0; }
   };
-  lib.fclose = (p, c) => { const s = fileOf(p, n(c, 0)); fds.delete(s.fd); files.delete(n(c, 0)); p.free(n(c, 0)); return 0; };
-  lib.fileno = (p, c) => fileOf(p, n(c, 0)).fd;
-  const fwrite = (p, f, bytes) => { const s = fileOf(p, f); s.orient ||= -1; const r = fdWrite(p, s.fd, bytes);   // a byte operation orients an unoriented stream (fwide, libsystem/wide.js)
+  lib.fclose = (p, c) => { const s = fileOf(p, n(c, 0)), d = fds.get(s.fd); const r = d?.kind === 'mem' && d.close ? d.close(p) : 0; fds.delete(s.fd); files.delete(n(c, 0)); p.free(n(c, 0)); return r < 0 ? -1 : 0; };
+  lib.fileno = (p, c) => Math.max(-1, fileOf(p, n(c, 0)).fd);   // a memory or callback stream has none (-1, as macOS)
+  const fwrite = (p, f, bytes) => { const s = fileOf(p, f); s.orient ||= -1; const r = fdWrite(p, s.fd, bytes); if (r >= 0 && r < bytes.length) s.error = true;   // a short write (a full fmemopen buffer, a callback's short count)
+    // a byte operation orients an unoriented stream (fwide, libsystem/wide.js)
   if (r < 0) { s.error = true; return -1; } return r; };
   lib.fwrite = (p, c) => { const size = n(c, 1), count = n(c, 2); if (!size || !count) return 0; const r = fwrite(p, n(c, 3), p.memory.bytes(n(c, 0), size * count).slice()); return r < 0 ? 0 : Math.floor(r / size); };
   // fread: bytes pushed back with ungetc come first
@@ -138,8 +140,8 @@ export function addStdio(lib, data, ctx) {
   lib.clearerr = (p, c) => { const s = fileOf(p, n(c, 0)); s.eof = s.error = false; };
   lib.fflush = () => 0;   // the lab's streams are unbuffered: each write reaches the descriptor at once
   lib.setvbuf = lib.setbuf = lib.setlinebuf = p => { tolerate(p, 'stdio buffering'); return 0; };
-  lib.fseek = lib.fseeko = (p, c) => { const s = fileOf(p, n(c, 0)), d = fds.get(s.fd); if (!d || d.kind !== 'file') return setErrno(p, E.SPIPE); const off = Number(BigInt.asIntN(64, c.x[1])), whence = s32(c, 2); d.pos = whence === 0 ? off : whence === 1 ? d.pos + off : d.data.length + off; s.eof = false; s.ungot = []; return 0; };
-  lib.ftell = lib.ftello = (p, c) => { const d = fds.get(fileOf(p, n(c, 0)).fd); return d?.kind === 'file' ? d.pos : setErrno(p, E.SPIPE); };
+  lib.fseek = lib.fseeko = (p, c) => { const s = fileOf(p, n(c, 0)), d = fds.get(s.fd); if (d?.kind === 'mem') { const r = d.seek(p, Number(BigInt.asIntN(64, c.x[1])), s32(c, 2)); if (r < 0) return -1; s.eof = false; s.ungot = []; return 0; } if (!d || d.kind !== 'file') return setErrno(p, E.SPIPE); const off = Number(BigInt.asIntN(64, c.x[1])), whence = s32(c, 2); d.pos = whence === 0 ? off : whence === 1 ? d.pos + off : d.data.length + off; s.eof = false; s.ungot = []; return 0; };
+  lib.ftell = lib.ftello = (p, c) => { const d = fds.get(fileOf(p, n(c, 0)).fd); if (d?.kind === 'mem') return d.tell(); return d?.kind === 'file' ? d.pos : setErrno(p, E.SPIPE); };
   lib.rewind = (p, c) => { c.x[1] = 0n; c.x[2] = 0n; lib.fseek(p, c); };
   lib.flockfile = lib.funlockfile = p => { tolerate(p, 'stream locks'); }; lib.ftrylockfile = p => { tolerate(p, 'stream locks'); return 0; };
   lib.perror = (p, c) => { const e = p.memory.readU32(p.errnoAddress), prefix = n(c, 0) ? p.readString(n(c, 0)) + ': ' : ''; c.x[0] = BigInt(e); const text = p.readString(lib.strerror(p, c)); ctx.write(2, new TextEncoder().encode(`${prefix}${text}\n`)); };

@@ -5,11 +5,11 @@
 // Symbolic links (symlink, readlink, lstat) and hard links (link: two names of one node) live in the writable part; every path-taking call resolves the links
 // of its path as namei does (the last component too, except for the calls that act on a link itself: lstat, readlink, unlink, rename, remove, lchown).
 // The read-only part (the bundle, the system image) has no links of its own: the embedder mounts it with links already followed.
-import { APKError } from '../engine/apk-error.js?b=d4116565ba6547d9f63ea779308dcf83790544b1';
-import { n, s32, u32, setErrno, E } from './libc.js?b=d4116565ba6547d9f63ea779308dcf83790544b1';
-import { tolerate } from './tolerant.js?b=d4116565ba6547d9f63ea779308dcf83790544b1';
-import { systemVersionPlist, SYSTEM_VERSION_PLIST, frameworkInfoPlist } from './device.js?b=d4116565ba6547d9f63ea779308dcf83790544b1';
-import { FRAMEWORK_BUNDLES } from './framework-bundles.js?b=d4116565ba6547d9f63ea779308dcf83790544b1';
+import { APKError } from '../engine/apk-error.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
+import { n, s32, u32, setErrno, E } from './libc.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
+import { tolerate } from './tolerant.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
+import { systemVersionPlist, SYSTEM_VERSION_PLIST, frameworkInfoPlist } from './device.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
+import { FRAMEWORK_BUNDLES } from './framework-bundles.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
 
 const O = { ACCMODE: 3, APPEND: 8, CREAT: 0x200, TRUNC: 0x400, EXCL: 0x800, DIRECTORY: 0x100000 };
 const ENOTEMPTY = 66, EPERM = 1, ELOOP = 62, EXDEV = 18;
@@ -91,7 +91,10 @@ export function addContainer(lib, data, ctx) {
     ctx.vfs = vfs; }
   const coreServices = path => path === '/System/Library/CoreServices' || path === '/System/Library' || path === '/System';
   const isDir = path => nodes.get(path)?.dir === true || (!nodes.has(path) && (!!ctx.isDir?.(path) || coreServices(path)));
-  const exists = path => nodes.has(path) || !!ctx.vfs(path) || !!ctx.isDir?.(path);
+  // a file of the bundle or the system image exists without its bytes being read: one already seen (ctx.vfs.meta, macho/launch.js metadataVfs), or one the
+  // embedder lists (its exists); only without either is it read
+  const listed = typeof inner?.exists === 'function';
+  const exists = path => nodes.has(path) || !!ctx.vfs.meta?.(path) || (listed ? !!ctx.vfs.exists(path) : !!ctx.vfs(path)) || !!ctx.isDir?.(path);
   ctx.fsIsDir = isDir; ctx.fsExists = exists;
   ctx.fsList = path => { const out = new Map(); for (const e of ctx.vfs.list?.(path) ?? []) out.set(e.name, e.kind); const prefix = path === '/' ? '/' : path + '/'; for (const [k, v] of nodes) if (k.startsWith(prefix) && k.length > prefix.length && !k.slice(prefix.length).includes('/')) out.set(k.slice(prefix.length), v.dir ? 'dir' : v.link !== undefined ? 'link' : 'file'); return isDir(path) ? [...out].map(([name, kind]) => ({ name, kind })) : null; };
   if (ctx.container?.load) { const snap = ctx.container.load(); if (snap) for (const [k0, v] of Object.entries(snap)) { const k = k0 === '/tmp' || k0.startsWith('/tmp/') ? '/private' + k0 : k0; if (writable(k)) { nodes.set(k, v.dir ? { dir: true, mode: v.mode, mtime: v.mtime } : v.link !== undefined ? { link: v.link, mode: v.mode, mtime: v.mtime } : { data: new Uint8Array(v.data), mode: v.mode, mtime: v.mtime }); if (v.xattrs) nodes.get(k).xattrs = Object.fromEntries(Object.entries(v.xattrs).map(([a, b]) => [a, new Uint8Array(b)])); } } }
@@ -126,7 +129,8 @@ export function addContainer(lib, data, ctx) {
   // a file the system image lists but whose bytes cannot be read (an on-demand file of the served image, such as an ICU locale item, that failed to
   // download) stops the run by name: answering ENOENT would make ICU fall back to other data and give different results
   const vfsBytes = path => { const b = ctx.vfs(path); if (!b && ctx.vfs.exists?.(path)) throw new APKError(/^\/(private\/)?var\/containers\//.test(path) || (ctx.home && path.startsWith(ctx.home)) ? `the file ${path} exists but its bytes could not be read (an app file the embedder did not deliver)` : `the file ${path} exists but its bytes could not be read (a file of the system image that was not delivered on demand)`, { kind: 'libsystem-vfs-missing', path }); return b; };
-  const vfsMode = b => { const m = b.length >= 4 ? (b[0] | b[1] << 8 | b[2] << 16 | b[3] << 24) >>> 0 : 0; return m === 0xfeedfacf || m === 0xbebafeca || m === 0xcafebabe ? 0o100755 : 0o100644; };
+  const magicMode = m => m === 0xfeedfacf || m === 0xbebafeca || m === 0xcafebabe ? 0o100755 : 0o100644;
+  const vfsMode = b => magicMode(b.length >= 4 ? (b[0] | b[1] << 8 | b[2] << 16 | b[3] << 24) >>> 0 : 0);
   const links = node => { let k = 0; for (const v of nodes.values()) if (v === node) k++; return k; };
   // inode numbers: one per file of the device, stable for the run. A node of the data container has its own (hard links share the node, so the number; a file
   // made again after an unlink is a new node, so a new number); a file or directory of the bundle or the system image has one per path. st_dev is the one
@@ -140,6 +144,7 @@ export function addContainer(lib, data, ctx) {
     if (path === LOOP) return null;
     const node = nodes.get(path);
     if (node) return statOfNode(node);
+    const k = ctx.vfs.meta?.(path); if (k) return { mode: magicMode(k.magic), size: k.size, mtime: 0, ino: inoOfPath(path) };   // read-only: as when it was read
     const b = vfsBytes(path); if (b) return { mode: vfsMode(b), size: b.length, mtime: 0, ino: inoOfPath(path) }; if (ctx.isDir?.(path)) return { mode: 0o40755, size: 0, mtime: 0, ino: inoOfPath(path) }; return null;
   };
   ctx.inodeOf = path => { const node = nodes.get(path); return node ? inoOfNode(node) : inoOfPath(path); };   // readdir's d_ino (stdio.js), the entry itself (no link followed)

@@ -132,6 +132,11 @@
      "why": "on a device the guard page stops that program with a fault; only a program that overflows its stack is affected"
     },
     {
+     "what": "open_memstream / open_wmemstream / funopen / fropen / fwopen (libsystem/memstreams.js)",
+     "answer": "the stream is unbuffered: *bufp and *sizep are current after every write (not only after fflush or fclose), and a funopen callback is called with each stdio call's bytes instead of 1024-byte blocks",
+     "why": "POSIX defines the buffer and the size only after fflush or fclose, and a callback must accept any count; the bytes are the same"
+    },
+    {
      "what": "setvbuf / setbuf / setlinebuf",
      "answer": "accepted; the streams stay unbuffered (each write reaches the descriptor at once)",
      "why": "the bytes written are the same; only when they reach the descriptor differs"
@@ -165,6 +170,11 @@
      "what": "os_workgroup_join / os_workgroup_interval_start (os_workgroup)",
      "answer": "the joins, cancellation, working arena and interval state are kept; the scheduling the device would do with them (running the group together, the deadlines) is not applied",
      "why": "scheduling changes only when a thread runs, never what it computes, as for the pthread scheduling attributes"
+    },
+    {
+     "what": "a signal handler that ran on a thread waiting in a blocking call, for an action without SA_RESTART (libsystem/signals.js)",
+     "answer": "the call goes on waiting after the handler (as with SA_RESTART) instead of returning -1 with EINTR; sigsuspend, pause and sigwait do end",
+     "why": "a program that installs a handler without SA_RESTART must already retry on EINTR (a device may restart some calls anyway); it sees the call finish later instead of failing once"
     },
     {
      "what": "getxattr / listxattr on files of the app bundle and the system image",

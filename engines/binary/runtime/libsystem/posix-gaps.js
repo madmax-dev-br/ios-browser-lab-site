@@ -2,12 +2,12 @@
 // (FreeBSD-derived) behavior: the exported ctype internals, the remaining OSAtomic operations and the atomic LIFO queue, pthread odds and ends, time
 // conversions, err.h, the wide string functions, stdlib extras, signal tables and pending set, stdio positions and lines, fmtcheck, scandir. Checked against
 // macOS by tests/src/posix-gaps.c. Also Mach semaphores, the floating-point environment, search.h, getopt and the BSD signal-mask calls.
-import { APKError } from '../engine/apk-error.js?b=d4116565ba6547d9f63ea779308dcf83790544b1';
-import { BLOCKED } from '../engine/cpu.js?b=d4116565ba6547d9f63ea779308dcf83790544b1';
-import { n, s32, u32, E, setErrno, ERRNO_TEXT, ProcessExit } from './libc.js?b=d4116565ba6547d9f63ea779308dcf83790544b1';
-import { slots, varargs } from './format.js?b=d4116565ba6547d9f63ea779308dcf83790544b1';
-import { tolerate } from './tolerant.js?b=d4116565ba6547d9f63ea779308dcf83790544b1';
-import { C as CTYPE_C, UTF8 as CTYPE_UTF8 } from './ctype-tables.js?b=d4116565ba6547d9f63ea779308dcf83790544b1';
+import { APKError } from '../engine/apk-error.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
+import { BLOCKED } from '../engine/cpu.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
+import { n, s32, u32, E, setErrno, ERRNO_TEXT, ProcessExit } from './libc.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
+import { slots, varargs } from './format.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
+import { tolerate } from './tolerant.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
+import { C as CTYPE_C, UTF8 as CTYPE_UTF8 } from './ctype-tables.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
 
 const enc = new TextEncoder();
 const SIGNAME = ['Signal 0', 'hup', 'int', 'quit', 'ill', 'trap', 'abrt', 'emt', 'fpe', 'kill', 'bus', 'segv', 'sys', 'pipe', 'alrm', 'term', 'urg', 'stop', 'tstp', 'cont', 'chld', 'ttin', 'ttou', 'io', 'xcpu', 'xfsz', 'vtalrm', 'prof', 'winch', 'info', 'usr1', 'usr2'];
@@ -79,8 +79,7 @@ export function addPosixGaps(lib, data, ctx) {
   lib.OSAtomicDequeue = (p, c) => { const head = n(c, 0), off = n(c, 1), item = p.memory.readPtr(head); if (item) p.memory.writePtr(head, p.memory.readPtr(item + off)); return item; };
 
   // ---- pthread odds and ends. Cancellation: no thread is ever cancelled in the lab (pthread_cancel is not provided), so the state and type are kept per
-  // thread and read back, and pthread_testcancel has nothing to act on. pthread_kill with signal 0 checks the thread; a real signal would have to be
-  // delivered, which the lab does not do: stopped by name.
+  // thread and read back, and pthread_testcancel has nothing to act on. (pthread_kill and the other signal calls: libsystem/signals.js)
   let concurrency = 0;
   lib.pthread_getconcurrency = () => concurrency;
   lib.pthread_setconcurrency = (p, c) => { const v = s32(c, 0); if (v < 0) return E.INVAL; concurrency = v; return 0; };
@@ -88,12 +87,6 @@ export function addPosixGaps(lib, data, ctx) {
   lib.pthread_setcancelstate = (p, c) => { const v = s32(c, 0), t = self(p); if (v !== 0 && v !== 1) return E.INVAL; if (n(c, 1)) p.memory.writeU32(n(c, 1), t.cancelState ?? 1); t.cancelState = v; return 0; };   // ENABLE 1, DISABLE 0
   lib.pthread_setcanceltype = (p, c) => { const v = s32(c, 0), t = self(p); if (v !== 0 && v !== 2) return E.INVAL; if (n(c, 1)) p.memory.writeU32(n(c, 1), t.cancelType ?? 2); t.cancelType = v; return 0; };   // DEFERRED 2, ASYNCHRONOUS 0
   lib.pthread_testcancel = () => {};
-  lib.pthread_kill = (p, c) => {
-    const sig = s32(c, 1); if (sig < 0 || sig > 31) return E.INVAL;
-    if (p.threads && !p.threads.byPthread(c.x[0])) return E.SRCH;
-    if (sig === 0) return 0;
-    throw new APKError(`pthread_kill(${sig}) from ${p.describe(Number(c.x[30]) - 4)}: the lab does not deliver signals to threads`, { kind: 'libsystem-signal', signal: sig });
-  };
   lib.pthread_setschedparam = (p, c) => { const policy = s32(c, 1); if (![1, 2, 4].includes(policy)) return E.INVAL; if (p.threads && !p.threads.byPthread(c.x[0])) return E.SRCH; tolerate(p, 'thread scheduling', 'pthread_setschedparam'); return 0; };
 
   // ---- time
@@ -267,11 +260,10 @@ export function addPosixGaps(lib, data, ctx) {
   lib.at_quick_exit = (p, c) => { quick.push(n(c, 0)); return 0; };
   lib.quick_exit = (p, c) => { while (quick.length) p.call(quick.pop(), []); throw new ProcessExit(s32(c, 0)); };
 
-  // ---- signals: the tables, and the pending set (a SIGPIPE raised while blocked stays pending: the lab never delivers it)
+  // ---- signals: the name tables
   const table = texts => p => { const a = p.malloc(8 * texts.length); texts.forEach((t, i) => p.memory.writePtr(a + 8 * i, p.allocString(t))); return a; };
   data.sys_signame = table(SIGNAME); data.sys_siglist = table(SIGLIST);
   data.sys_errlist = table(ERRNO_TEXT); data.sys_nerr = p => { const a = p.malloc(4); p.memory.writeU32(a, ERRNO_TEXT.length); return a; };
-  lib.sigpending = (p, c) => { p.memory.writeU32(n(c, 0), self(p).sigpending ?? 0); return 0; };
 
   // ---- stdio: positions as offsets (fpos_t is an off_t), fgetln over a per-stream buffer, getw / putw (a native int), fmtcheck
   lib.fgetpos = (p, c) => { const at = call(p, lib.ftell, n(c, 0)); const v = typeof at === 'bigint' ? at : BigInt(at); if (BigInt.asIntN(64, v) < 0n) return -1; p.memory.write64(n(c, 1), v); return 0; };
@@ -468,21 +460,10 @@ export function addPosixGaps(lib, data, ctx) {
     return o;
   };
 
-  // ---- the BSD signal-mask calls over the calling thread's mask (the one sigprocmask keeps), and the calls that wait for a signal: the lab delivers none,
-  // so such a thread waits until the run ends, named as that wait
+  // ---- signals: libsystem/signals.js has the masks, the waits and the delivery; here the names
   const maskOf = p => p.threads?.current ?? (ctx.mainThreadState ??= {}), bitOf = sig => 1 << (sig - 1), validSig = sig => sig >= 1 && sig <= 31;
-  lib.sigblock = (p, c) => { const t = maskOf(p), old = t.sigmask ?? 0; t.sigmask = (old | u32(c, 0)) >>> 0; return old; };
-  lib.sigsetmask = (p, c) => { const t = maskOf(p), old = t.sigmask ?? 0; t.sigmask = u32(c, 0); return old; };
-  lib.sighold = (p, c) => { const sig = s32(c, 0); if (!validSig(sig)) return setErrno(p, E.INVAL); const t = maskOf(p); t.sigmask = ((t.sigmask ?? 0) | bitOf(sig)) >>> 0; return 0; };
-  lib.sigrelse = (p, c) => { const sig = s32(c, 0); if (!validSig(sig)) return setErrno(p, E.INVAL); const t = maskOf(p); t.sigmask = ((t.sigmask ?? 0) & ~bitOf(sig)) >>> 0; return 0; };
-  lib.sigignore = (p, c) => { const sig = s32(c, 0); if (!validSig(sig) || sig === 9 || sig === 17) return setErrno(p, E.INVAL); lib.signal(p, { x: [BigInt(sig), 1n] }); return 0; };
-  lib.bsd_signal = (p, c) => lib.signal(p, c);
-  lib.siginterrupt = (p, c) => (validSig(s32(c, 0)) ? 0 : setErrno(p, E.INVAL));   // whether a delivered signal restarts calls: the lab delivers none
   lib.sigismember = (p, c) => { const sig = s32(c, 1); if (!validSig(sig)) return setErrno(p, E.INVAL); return (p.memory.readU32(n(c, 0)) >>> (sig - 1)) & 1; };
   lib.psignal = (p, c) => { const sig = u32(c, 0), s = n(c, 1) ? p.readString(n(c, 1)) : ''; ctx.write?.(2, enc.encode(`${s ? s + ': ' : ''}${sig < 32 ? SIGLIST[sig] : 'Unknown signal'}\n`)); };
-  const forever = (what, name) => (p, c) => { const got = p.threads.wait(c, () => false, { what: `${name}: ${what} (the lab delivers no signals)` }); return got === BLOCKED ? BLOCKED : setErrno(p, E.INTR); };
-  lib.sigsuspend = forever('waiting for a signal', 'sigsuspend'); lib.sigpause = forever('waiting for a signal', 'sigpause'); lib.pause = forever('waiting for a signal', 'pause');
-  lib.sigwait = forever('waiting for a signal of its set', 'sigwait');
 
   // ---- odds and ends: the 64-bit stat names (struct stat64 is the arm64 struct stat), the descriptor table size (RLIMIT_NOFILE's soft limit, below the device's kern.maxfilesperproc), the
   // locale forms whose locale argument comes first (C-locale functions, as libsystem/locale.js's), atof_l and friends (the locale last)
