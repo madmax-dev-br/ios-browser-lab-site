@@ -5,16 +5,18 @@
 //   launchSliced(options)    async: main runs in slices of instructions with the embedder's turn between them (a browser Worker handles messages there); the
 //                            main thread is suspendable, so its waits (dispatch_main, a mutex, a join) return to the embedder, which runs the other threads
 //                            and sleeps (a timer, not a spin) until the wait can end. Same start-up code, same result record.
-import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=b6450b1b81949f0f27dff9397f41865572fdd060';
-import { APKError } from '../engine/apk-error.js?b=b6450b1b81949f0f27dff9397f41865572fdd060';
-import { RETURN_SENTINEL } from '../engine/cpu.js?b=b6450b1b81949f0f27dff9397f41865572fdd060';
-import { MachProcess } from './process.js?b=b6450b1b81949f0f27dff9397f41865572fdd060';
-import { VirtualClock } from '../engine/clock.js?b=b6450b1b81949f0f27dff9397f41865572fdd060';
-import { Dyld, asBytes } from './dyld.js?b=b6450b1b81949f0f27dff9397f41865572fdd060';
-import { parseMachO } from './macho.js?b=b6450b1b81949f0f27dff9397f41865572fdd060';
-import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=b6450b1b81949f0f27dff9397f41865572fdd060';
-import { ProcessExit } from '../libsystem/libc.js?b=b6450b1b81949f0f27dff9397f41865572fdd060';
-import { provenance } from './provenance.js?b=b6450b1b81949f0f27dff9397f41865572fdd060';
+import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=0f0e4fcfe3f7d6bc382d182569a111ffebb23ee2';
+export { formatInstructionScan };
+import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=0f0e4fcfe3f7d6bc382d182569a111ffebb23ee2';
+import { APKError } from '../engine/apk-error.js?b=0f0e4fcfe3f7d6bc382d182569a111ffebb23ee2';
+import { RETURN_SENTINEL } from '../engine/cpu.js?b=0f0e4fcfe3f7d6bc382d182569a111ffebb23ee2';
+import { MachProcess } from './process.js?b=0f0e4fcfe3f7d6bc382d182569a111ffebb23ee2';
+import { VirtualClock } from '../engine/clock.js?b=0f0e4fcfe3f7d6bc382d182569a111ffebb23ee2';
+import { Dyld, asBytes } from './dyld.js?b=0f0e4fcfe3f7d6bc382d182569a111ffebb23ee2';
+import { parseMachO } from './macho.js?b=0f0e4fcfe3f7d6bc382d182569a111ffebb23ee2';
+import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=0f0e4fcfe3f7d6bc382d182569a111ffebb23ee2';
+import { ProcessExit } from '../libsystem/libc.js?b=0f0e4fcfe3f7d6bc382d182569a111ffebb23ee2';
+import { provenance } from './provenance.js?b=0f0e4fcfe3f7d6bc382d182569a111ffebb23ee2';
 
 /** The persistent translation cache provider for runs that do not pass one: { load(executable) -> Uint8Array | null, save(executable, Uint8Array) }. */
 let defaultTranslationCache = null, defaultClock = null;
@@ -233,7 +235,9 @@ export function analyzeImports(options) {
   const images = [...per].map(([image, libs]) => { const libraries = [...libs.values()].map(l => ({ ...l, functions: l.functions.sort(), data: l.data.sort(), classes: l.classes.sort() })).sort((a, b) => (b.functions.length + b.data.length + b.classes.length) - (a.functions.length + a.data.length + a.classes.length));
     return { image, inBundle: inBundle(image), total: libraries.reduce((a, l) => a + l.functions.length + l.data.length + l.classes.length, 0), libraries }; })
     .sort((a, b) => (b.inBundle - a.inBundle) || (a.image === main.shortName ? -1 : b.image === main.shortName ? 1 : b.total - a.total));
-  return { executable: options.executable, images, total: images.filter(i => i.inBundle).reduce((a, i) => a + i.total, 0), libraries: dyld.libraryStates?.() ?? [] };
+  // options.scanInstructions: also decode every word of the app's own code sections (macho/insn-scan.js): the instructions the engine does not execute
+  const instructions = options.scanInstructions ? scanInstructions(p, dyld.images.filter(i => i === main || i.path.startsWith(bundle + '/'))) : null;
+  return { executable: options.executable, images, total: images.filter(i => i.inBundle).reduce((a, i) => a + i.total, 0), libraries: dyld.libraryStates?.() ?? [], instructions };
 }
 /** The analysis as text lines for the diagnostics summary. */
 export function formatImportAnalysis(a, { limit = 12 } = {}) {

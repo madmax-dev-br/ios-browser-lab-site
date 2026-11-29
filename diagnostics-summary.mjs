@@ -1,7 +1,7 @@
 // The text of Controls › Execution › Diagnostics summary: what the last run did and where it stopped, in one text the visitor copies and sends.
 // It names nothing of the visitor's machine beyond the browser's name and version, and any host path that reaches it is cut (scrubPaths).
 
-import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=b6450b1b81949f0f27dff9397f41865572fdd060';
+import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=0f0e4fcfe3f7d6bc382d182569a111ffebb23ee2';
 
 /** What an end message adds to the stop it repeats (the last line the app wrote to stderr before abort(), as the Worker appends it):
  *  printed after 'as in "stopped at" above', so the reason of an uncaught exception is never hidden. */
@@ -62,6 +62,7 @@ export function importAnalysisLines(a, { limit = 12 } = {}) {
       for (const r of l.reasons ?? []) L.push(`      ${r.id}: ${r.count} (${r.names.slice(0, limit).join(' ')}${r.count > limit ? ' ...' : ''}) — ${r.reason}`);   // libSystem: why each function is missing
     }
   }
+  for (const line of a.instructionLines ?? []) L.push(line);   // the instructions of the app's own code the engine does not execute (macho/insn-scan.js), found in the same pass
   return L;
 }
 /**
@@ -118,6 +119,10 @@ export function headlineLines({ dg, failure, exit, reports = [], settings, repor
     L.push(`  next likely stops: ${total} more symbols the stopped image imports and nobody provides; strict mode stops at each where it is first used. First ${shown}: ${parts.join('; ')}${total > shown ? ` … +${total - shown} more (all listed below)` : ''}`);
   } else if (importAnalysis && !importAnalysis.skipped) L.push(`  next likely stops: none found from the imports (the analysis before the run found ${importAnalysis.total} unresolved imports in the app's own images${importAnalysis.total ? ', all named below' : ''}); a stop that is not a missing import cannot be predicted`);
   else L.push('  next likely stops: not known (no import analysis for this run)');
+  { const n = importAnalysis?.instructions?.found ?? 0, lines = importAnalysis?.instructionLines ?? [];   // the instruction scan: unexecuted instructions stop the run in both modes
+    const real = lines.filter((l) => /^    /.test(l)).length;
+    if (real) L.push(`  next likely stops (instructions): ${lines[0].replace(/^instructions the engine does not execute \(found before the run[^)]*\): /, '')} instructions in the app's own code the engine does not execute (they stop the run in both modes where they are reached; listed below)`);
+    else if (importAnalysis?.instructions && n === 0) L.push('  next likely stops (instructions): none (every instruction of the app\'s own code decodes)'); }
   return L;
 }
 export function diagnosticsSummary({ rules = null, installed = null, info, report, exit, reports = [], settings, build, network = [], webViews = [], steadyMemory = null, failure = null, traceTail = [], imageFiles = null, swiftcore = null, swiftLoaded = null, sysfwEvents = [], importAnalysis = null, storedNotes = [] }) {

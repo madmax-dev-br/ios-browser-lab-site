@@ -1,6 +1,6 @@
 // Mach-O reader (arm64): fat/thin headers and the load commands the loader uses (<mach-o/loader.h>, <mach-o/fat.h>, <mach-o/fixup-chains.h>).
 // Pure data: no memory, no process. Everything not understood is recorded, never skipped silently.
-import { APKError } from '../engine/apk-error.js?b=b6450b1b81949f0f27dff9397f41865572fdd060';
+import { APKError } from '../engine/apk-error.js?b=0f0e4fcfe3f7d6bc382d182569a111ffebb23ee2';
 
 export const MH_MAGIC_64 = 0xfeedfacf, FAT_MAGIC = 0xcafebabe, FAT_MAGIC_64 = 0xcafebabf;
 export const CPU_TYPE_ARM64 = 0x0100000c, CPU_SUBTYPE_ARM64E = 2;
@@ -18,7 +18,7 @@ export const PLATFORM = { 1: 'macOS', 2: 'iOS', 3: 'tvOS', 4: 'watchOS', 5: 'bri
 export const S = { ZEROFILL: 0x1, MOD_INIT_FUNC_POINTERS: 0x9, MOD_TERM_FUNC_POINTERS: 0xa, GB_ZEROFILL: 0xc, THREAD_LOCAL_REGULAR: 0x11, THREAD_LOCAL_ZEROFILL: 0x12, THREAD_LOCAL_VARIABLES: 0x13, THREAD_LOCAL_VARIABLE_POINTERS: 0x14, THREAD_LOCAL_INIT_FUNCTION_POINTERS: 0x15, INIT_FUNC_OFFSETS: 0x16 };
 export const VM_PROT = { READ: 1, WRITE: 2, EXECUTE: 4 };
 
-import { utf8 as utf8text } from '../engine/text.js?b=b6450b1b81949f0f27dff9397f41865572fdd060';
+import { utf8 as utf8text } from '../engine/text.js?b=0f0e4fcfe3f7d6bc382d182569a111ffebb23ee2';
 const utf8 = new TextEncoder();
 // Names are decoded without handing a view to TextDecoder: after fixups __LINKEDIT is read in place from the guest memory, a resizable buffer, and browsers'
 // TextDecoder rejects views of one (engine/text.js). ASCII (every symbol name in practice) is decoded by hand, which measured slightly faster than copying
@@ -101,7 +101,12 @@ function parseMachOInner(fileBytes, path) {
       case LC.CODE_SIGNATURE: m.codeSignature = { dataoff: u32(o + 8), datasize: u32(o + 12) }; break;
       case LC.UUID: m.uuid = [...bytes.subarray(o + 8, o + 24)].map(b => b.toString(16).padStart(2, '0')).join(''); break;
       case LC.FUNCTION_STARTS: m.functionStarts = [u32(o + 8), u32(o + 12)]; break;
-      case LC.SOURCE_VERSION: case LC.DATA_IN_CODE: case LC.DYLIB_CODE_SIGN_DRS: case LC.LINKER_OPTION: case LC.LINKER_OPTIMIZATION_HINT: case LC.SEGMENT_SPLIT_INFO: case LC.ATOM_INFO: break;
+      case LC.DATA_IN_CODE: {   // the data the compiler placed in code sections (jump tables, literal pools): [{ fileoff, length }] of the slice; the instruction scan skips them
+        const dataoff = u32(o + 8), datasize = u32(o + 12); m.dataInCode = [];
+        for (let e = dataoff; e + 8 <= dataoff + datasize && e + 8 <= bytes.length; e += 8) m.dataInCode.push({ fileoff: u32(e), length: dv.getUint16(e + 4, true) });
+        break;
+      }
+      case LC.SOURCE_VERSION: case LC.DYLIB_CODE_SIGN_DRS: case LC.LINKER_OPTION: case LC.LINKER_OPTIMIZATION_HINT: case LC.SEGMENT_SPLIT_INFO: case LC.ATOM_INFO: break;
       case LC.DYLD_ENVIRONMENT: (m.dyldEnvironment ??= []).push(cstr(bytes, o + u32(o + 8), o + size)); break;
       default: m.unknownCommands.push(`0x${cmd.toString(16)}`);
     }
