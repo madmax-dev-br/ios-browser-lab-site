@@ -1,12 +1,12 @@
 // stdio and file descriptors of the lab's libSystem. Descriptors 0/1/2 are the runner's stdin (empty unless given), stdout and stderr; files of the virtual
 // device (the app bundle, the system image) open read-only; nothing reaches the host's file system. FILE is Darwin's 152-byte struct with _p/_r/_w kept at 0,
 // so the inline __sputc / __sgetc macros always call __swbuf / __srget, which are the lab's.
-import { tolerate } from './tolerant.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
-import { APKError } from '../engine/apk-error.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
-import { formatC, slots, varargs, latinToBytes, EncodingError } from './format.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
-import { scanC, stringInput, streamInput } from './scanf.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
-import { fpHostCall, hasFloatConversion } from './fp-host.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
-import { n, s32, u32, setErrno, E } from './libc.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { tolerate } from './tolerant.js?b=d4116565ba6547d9f63ea779308dcf83790544b1';
+import { APKError } from '../engine/apk-error.js?b=d4116565ba6547d9f63ea779308dcf83790544b1';
+import { formatC, slots, varargs, latinToBytes, EncodingError } from './format.js?b=d4116565ba6547d9f63ea779308dcf83790544b1';
+import { scanC, stringInput, streamInput } from './scanf.js?b=d4116565ba6547d9f63ea779308dcf83790544b1';
+import { fpHostCall, hasFloatConversion } from './fp-host.js?b=d4116565ba6547d9f63ea779308dcf83790544b1';
+import { n, s32, u32, setErrno, E } from './libc.js?b=d4116565ba6547d9f63ea779308dcf83790544b1';
 
 const O_ACCMODE = 3, O_CREAT = 0x200, O_TRUNC = 0x400, O_APPEND = 8;
 
@@ -158,9 +158,10 @@ export function addStdio(lib, data, ctx) {
   lib.snprintf = (p, c) => toBuffer(p, n(c, 0), n(c, 1), format(p, n(c, 2), varargs(c)));
   // ---- the scanf family (libsystem/scanf.js); the result is the number of assignments, or EOF (-1)
   const scanRet = r => BigInt.asUintN(64, BigInt(r));
-  const scanString = (p, str, fmt, args) => scanFloat(p, fmt) ?? scanRet(scanC(p.memory.cString(fmt).slice(), stringInput(p.memory, str), args, p.memory));
+  const scanString = (p, str, fmt, args) => scanFloat(p, fmt) ?? scanRet(scanC(p.memory.cString(fmt).slice(), stringInput(p.memory, str), args, p.memory, { utf8: !!ctx.ctypeUtf8?.(p) }));
   const scanFloat = (p, fmt) => { if (p.memory.fpPrecise === true && hasFloatConversion(p.readString(fmt))) fpHostCall(p.activeCpu, 'scanf'); };
-  const scanFile = (p, f, fmt, args) => { scanFloat(p, fmt); const s = fileOf(p, f); return scanRet(scanC(p.memory.cString(fmt).slice(), streamInput(() => getc(p, f), ch => { s.ungot.push(ch); s.eof = false; }), args, p.memory)); };
+  const scanFile = (p, f, fmt, args) => { scanFloat(p, fmt); const s = fileOf(p, f); return scanRet(scanC(p.memory.cString(fmt).slice(), streamInput(() => getc(p, f), ch => { s.ungot.push(ch); s.eof = false; }), args, p.memory, { utf8: !!ctx.ctypeUtf8?.(p) })); };
+  ctx.scanString = scanString; ctx.scanFile = scanFile;   // the wscanf family (libsystem/wide.js)
   lib.sscanf = (p, c) => scanString(p, n(c, 0), n(c, 1), varargs(c));
   lib.vsscanf = (p, c) => scanString(p, n(c, 0), n(c, 1), slots(p.memory, c.x[2]));
   lib.fscanf = (p, c) => scanFile(p, n(c, 0), n(c, 1), varargs(c));

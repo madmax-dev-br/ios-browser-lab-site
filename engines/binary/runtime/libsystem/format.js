@@ -1,7 +1,7 @@
 // printf formatting for the lab's libSystem, with Apple's arm64 variadic convention: every argument after the last named one is in its own 8-byte stack slot
 // (integers of any size, pointers, doubles; float is promoted to double), starting at the caller's SP; a va_list is a plain pointer to the next slot.
 // Floating-point conversions are exact (BigInt arithmetic over the double's bits, round-half-even as Apple's libc does in the default rounding mode).
-import { APKError } from '../engine/apk-error.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { APKError } from '../engine/apk-error.js?b=d4116565ba6547d9f63ea779308dcf83790544b1';
 
 /** Argument reader over consecutive 8-byte slots at `address`. */
 export function slots(mem, address) {
@@ -99,7 +99,8 @@ export function formatFloat(x, conv, prec, alt) {
 export class EncodingError extends Error { constructor(cp) { super(`printf: wide character U+${cp.toString(16).toUpperCase().padStart(4, '0')} has no encoding in the C locale (EILSEQ)`); this.errno = 92; } }
 // `wide`: how %lc / %ls become bytes: 'c' (the C locale's NONE encoding: one byte per character, EILSEQ above 0xff) or 'utf8' (os_log's text)
 export function formatC(format, args, { readString, readWide = null, storeCount = null, wide = 'c' } = {}) {
-  const encode = cp => { if (wide === 'utf8') return utf8Latin(cp); if (cp > 0xff) throw new EncodingError(cp); return String.fromCharCode(cp); };
+  const encode = cp => { if (wide === 'utf8') return utf8Latin(cp); if (wide === 'raw') return String.fromCodePoint(cp);   // 'raw': the character itself (the wide printf family in the C locale, libsystem/wide.js)
+    if (cp > 0xff) throw new EncodingError(cp); return String.fromCharCode(cp); };
   let out = '';
   for (let i = 0; i < format.length; i++) {
     const ch = format[i];

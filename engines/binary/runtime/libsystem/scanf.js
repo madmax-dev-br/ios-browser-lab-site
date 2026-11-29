@@ -1,12 +1,12 @@
 // The scanf family of the lab's libSystem (C11 7.21.6.2, as Darwin's libc, which is FreeBSD's vfscanf): sscanf, vsscanf, fscanf, vfscanf, scanf, vscanf.
 // Conversions d i o u x X p (integers, with the strtol/strtoul rules and width limits), a e f g A E F G (floating point, converted once from the exact
 // decimal or hexadecimal text, as strtod; "inf", "infinity", "nan" and "nan(...)"), s c [ (strings and scan sets, with ranges), n and %%; the
-// assignment-suppressing '*', field widths and the length modifiers hh h l ll q j z t L. Wide forms (%lc, %ls, %l[) and the wide functions are not
+// assignment-suppressing '*', field widths and the length modifiers hh h l ll q j z t L. Wide forms (%lc, %ls, %l[, %C, %S) store wchar_t from the locale's encoding (the wscanf family of libsystem/wide.js scans through them); the rest are not
 // provided: they stop the run by name. As in FreeBSD, a number that ends in a part that cannot complete it ("0x", "1e+", a lone sign) is taken up to the
 // last point where it was a number, and the rest is left in the input.
 // Arguments: Apple arm64 passes every variadic argument in its own 8-byte stack slot; a va_list points to the next slot (format.js slots).
-import { APKError } from '../engine/apk-error.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
-import { parseCFloat, roundBinary, BINARY32, BINARY64 } from '../engine/strtod.js?b=8cc75692a020143d1e3c1eaa4ccae4d0b202c6b8';
+import { APKError } from '../engine/apk-error.js?b=d4116565ba6547d9f63ea779308dcf83790544b1';
+import { parseCFloat, roundBinary, BINARY32, BINARY64 } from '../engine/strtod.js?b=d4116565ba6547d9f63ea779308dcf83790544b1';
 
 const isSpace = ch => ch === 32 || (ch >= 9 && ch <= 13);
 const digitValue = ch => ch >= 48 && ch <= 57 ? ch - 48 : (ch | 32) >= 97 && (ch | 32) <= 122 ? (ch | 32) - 87 : 99;
@@ -26,7 +26,15 @@ export function streamInput(getc, ungetc) {
  * Runs `format` (Uint8Array, no NUL) over `input`, storing through pointers read from `args` ({ int() -> BigInt }) into `mem`. Returns the number of
  * assignments, or -1 (EOF) when the input ends before the first conversion.
  */
-export function scanC(format, input, args, mem) {
+/** One character of a UTF-8 input (its code point; -1 at the end, -2 for a bad sequence, whose bytes are given back). */
+export function utf8Char(take, back) {
+  const b0 = take(); if (b0 < 0x80) return b0;
+  const k = b0 >= 0xc2 && b0 <= 0xdf ? 1 : b0 >= 0xe0 && b0 <= 0xef ? 2 : b0 >= 0xf0 && b0 <= 0xf4 ? 3 : -1; if (k < 0) { back(b0); return -2; }
+  let cp = b0 & (0x3f >> k); const got = [b0];
+  for (let i = 0; i < k; i++) { const b = take(); if (b < 0 || (b & 0xc0) !== 0x80) { if (b >= 0) back(b); for (let j = got.length - 1; j >= 0; j--) back(got[j]); return -2; } got.push(b); cp = (cp << 6) | (b & 0x3f); }
+  return cp;
+}
+export function scanC(format, input, args, mem, opts = {}) {
   let fi = 0, assigned = 0, converted = false;
   const fail = () => (converted ? assigned : -1);   // an input failure: EOF if nothing was converted yet
   // a stream's unget needs the character; a string's does not (it steps back)
@@ -47,8 +55,29 @@ export function scanC(format, input, args, mem) {
     const store = (value, size) => { const ptr = Number(args.int()); if (size === 1) mem.setByte(ptr, Number(BigInt.asUintN(8, value))); else mem.write(ptr, BigInt.asUintN(size * 8, value), size); };
     const intSize = () => len === 'hh' ? 1 : len === 'h' ? 2 : len === '' ? 4 : 8;   // l ll q j z t (and L, which FreeBSD also takes as long long)
     if (conv === 'n') { if (!suppress) store(BigInt(input.consumed), intSize()); continue; }
-    if ((len === 'l' && (conv === 'c' || conv === 's' || conv === '[')) || conv === 'C' || conv === 'S')
-      throw new APKError(`scanf: the wide conversion %${len}${conv} is not provided by the lab's libSystem`, { kind: 'libsystem-scanf' });
+    if ((len === 'l' && (conv === 'c' || conv === 's' || conv === '[')) || conv === 'C' || conv === 'S') {   // wide: characters of the locale's encoding stored as wchar_t
+      const readChar = opts.utf8 ? () => utf8Char(take, ch => input.unget(ch)) : take, kind = conv === 'C' ? 'c' : conv === 'S' ? 's' : conv;
+      const store4 = (ptr, k, w) => mem.writeU32(ptr + 4 * k, w);
+      if (kind === 'c') {
+        const w = width || 1, ptr = suppress ? 0 : Number(args.int()); let k = 0;
+        for (; k < w; k++) { const ch = readChar(); if (ch === -2) return converted ? assigned : -1; if (ch < 0) break; if (!suppress) store4(ptr, k, ch); }
+        if (k === 0) return fail(); converted = true; if (!suppress) assigned++; continue;
+      }
+      let set = null, negate = false;
+      if (kind === '[') {
+        set = new Set(); if (format[fi] === 94) { negate = true; fi++; }
+        const first = fi; while (fi < format.length && (format[fi] !== 93 || fi === first)) {
+          const a = format[fi];
+          if (format[fi + 1] === 45 && fi + 2 < format.length && format[fi + 2] !== 93 && format[fi + 2] >= a) { for (let x = a; x <= format[fi + 2]; x++) set.add(x); fi += 3; } else { set.add(a); fi++; }
+        }
+        if (fi >= format.length) return assigned; fi++;
+      } else if (!skipSpace()) return fail();
+      const ok = ch => kind === 's' ? !isSpace(ch) : set.has(ch) !== negate;
+      const ptr = suppress ? 0 : Number(args.int()); let k = 0;
+      for (; !width || k < width; k++) { const ch = readChar(); if (ch === -2) break; if (ch < 0) break; if (!ok(ch)) { if (opts.utf8) { const enc = new TextEncoder().encode(String.fromCodePoint(ch)); for (let j = enc.length - 1; j >= 0; j--) input.unget(enc[j]); } else back(ch); break; } if (!suppress) store4(ptr, k, ch); }
+      if (k === 0) { if (kind === '[') { const ch = take(); if (ch < 0) return fail(); back(ch); return assigned; } return fail(); }
+      if (!suppress) { store4(ptr, k, 0); assigned++; } converted = true; continue;
+    }
     if (conv === 'c') {
       const w = width || 1; let k = 0; const ptr = suppress ? 0 : Number(args.int());
       for (; k < w; k++) { const ch = take(); if (ch < 0) break; if (!suppress) mem.setByte(ptr + k, ch); }
