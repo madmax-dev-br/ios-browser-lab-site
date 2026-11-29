@@ -1,12 +1,12 @@
 // stdio and file descriptors of the lab's libSystem. Descriptors 0/1/2 are the runner's stdin (empty unless given), stdout and stderr; files of the virtual
 // device (the app bundle, the system image) open read-only; nothing reaches the host's file system. FILE is Darwin's 152-byte struct with _p/_r/_w kept at 0,
 // so the inline __sputc / __sgetc macros always call __swbuf / __srget, which are the lab's.
-import { tolerate } from './tolerant.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
-import { APKError } from '../engine/apk-error.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
-import { formatC, slots, varargs, latinToBytes, EncodingError } from './format.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
-import { scanC, stringInput, streamInput } from './scanf.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
-import { fpHostCall, hasFloatConversion } from './fp-host.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
-import { n, s32, u32, setErrno, E } from './libc.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
+import { tolerate } from './tolerant.js?b=64892d439208395aca68a62a30555cb1d13b4828';
+import { APKError } from '../engine/apk-error.js?b=64892d439208395aca68a62a30555cb1d13b4828';
+import { formatC, slots, varargs, latinToBytes, EncodingError } from './format.js?b=64892d439208395aca68a62a30555cb1d13b4828';
+import { scanC, stringInput, streamInput } from './scanf.js?b=64892d439208395aca68a62a30555cb1d13b4828';
+import { fpHostCall, hasFloatConversion } from './fp-host.js?b=64892d439208395aca68a62a30555cb1d13b4828';
+import { n, s32, u32, setErrno, E } from './libc.js?b=64892d439208395aca68a62a30555cb1d13b4828';
 
 const O_ACCMODE = 3, O_CREAT = 0x200, O_TRUNC = 0x400, O_APPEND = 8;
 
@@ -32,7 +32,7 @@ export function addStdio(lib, data, ctx) {
   ctx.formatBytes = (p, fmtPtr, args) => format(p, fmtPtr, args); ctx.fileWrite = (p, f, bytes) => fwrite(p, f, bytes); ctx.fileOf = (p, f) => fileOf(p, f); ctx.fileGetc = (p, f) => getc(p, f);
   const fileOf = (p, f) => { const s = files.get(Number(f)); if (!s) throw new APKError(`stdio: FILE* 0x${Number(f).toString(16)} is not a stream the lab opened`, { kind: 'libsystem-stdio' }); return s; };
 
-  const fdWrite = (p, fd, bytes) => { if (bytes === null) return -1; const d = fds.get(fd); if (!d) return setErrno(p, E.BADF); if (d.kind === 'mem') return d.write ? d.write(p, bytes) : setErrno(p, E.BADF); if (d.kind === 'out') { d.write(bytes); return bytes.length; } if (d.kind === 'file' && d.writable) { if (d.append) d.pos = d.node.data.length; const cur = d.node.data, end = d.pos + bytes.length; let out = cur; if (end > cur.length) { out = new Uint8Array(end); out.set(cur); } out.set(bytes, d.pos); d.node.data = d.data = out; d.pos = end; d.node.mtime = Math.floor((ctx.wallMs?.() ?? Date.now()) / 1000); return bytes.length; } return setErrno(p, E.BADF); };
+  const fdWrite = (p, fd, bytes) => { if (bytes === null) return -1; const d = fds.get(fd); if (!d) return setErrno(p, E.BADF); if (d.kind === 'mem') return d.write ? d.write(p, bytes) : setErrno(p, E.BADF); if (d.kind === 'out') { d.write(bytes); return bytes.length; } if (d.kind === 'file' && d.writable) { if (d.append) d.pos = d.node.data.length; const cur = d.node.data, end = d.pos + bytes.length; let out = cur; if (end > cur.length) { out = new Uint8Array(end); out.set(cur); } out.set(bytes, d.pos); d.node.data = d.data = out; d.pos = end; if (ctx.stampNode) ctx.stampNode(d.node); else d.node.mtime = Math.floor((ctx.wallMs?.() ?? Date.now()) / 1000); return bytes.length; } return setErrno(p, E.BADF); };
   const fdRead = (p, fd, len) => { const d = fds.get(fd); if (!d) return null; if (d.kind === 'mem') { if (!d.read) { setErrno(p, E.BADF); return null; } return d.read(p, len); } if (d.kind === 'out') return null; const out = d.data.subarray(d.pos, Math.min(d.data.length, d.pos + len)); d.pos += out.length; return out; };
   // a small writable tree for files the program creates (in memory, per process): /tmp and the app's own data container
   const scratch = ctx.scratch = new Map();

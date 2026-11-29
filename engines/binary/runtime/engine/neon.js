@@ -1,7 +1,7 @@
 // Advanced SIMD (NEON) for the ARM64 interpreter (src/arm64/cpu.js): the integer and floating-point vector groups compilers emit for copies, string scans,
 // hashing, image and math code. Lanes are read and written as BigInt (integers) or numbers (floats) over the 16-byte registers; each instruction is computed
 // lane by lane as the Arm ARM pseudocode defines it. An encoding outside these groups stops the run naming it (Arm64Unsupported), never an approximation.
-import { fma, fmaf } from './fma.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';   // FMLA / FMLS round once, as the instructions do
+import { fma, fmaf } from './fma.js?b=64892d439208395aca68a62a30555cb1d13b4828';   // FMLA / FMLS round once, as the instructions do
 const ONES = Array.from({ length: 129 }, (_, n) => (1n << BigInt(n)) - 1n);   // the lane masks, made once: every vector instruction asks for one
 const ones = n => ONES[n] ?? (1n << BigInt(n)) - 1n;
 const sx = (v, bits) => BigInt.asIntN(bits, v), ux = (v, bits) => BigInt.asUintN(bits, v);
@@ -11,8 +11,9 @@ const bit = (word, n) => (word >>> n) & 1, field = (word, lo, width) => (word >>
 // byte through BigInt shifts; a 128-bit lane (PMULL's) keeps the byte loop. Same values, same bytes: only the cost of moving them changes.
 const logicalWords = new Int32Array(4);   // the result of a vector logical operation before it is written (the destination may be a source)
 const lanesBytewise =(cpu, o, eb, count, out) => { for (let i = 0; i < count; i++) { let v = 0n; for (let b = eb - 1; b >= 0; b--) v = (v << 8n) | BigInt(cpu.vbuf[o + i * eb + b]); out[i] = v; } return out; };
-import { tbiAddr } from './cpu.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
-import { PreciseUnsupported, FpState, FMT, MODE, convert, mulx, recipEstimate, rsqrtEstimate, recpX, stepFused, recipEstimateInt, rsqrtEstimateInt } from './fp-precise.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
+import { tbiAddr } from './cpu.js?b=64892d439208395aca68a62a30555cb1d13b4828';
+import { threeSameFp16, twoRegMiscFp16, byElementFp16, acrossLanesFp16, scalarPairwiseFp16, shiftFixedFp16 } from './neon-fp16.js?b=64892d439208395aca68a62a30555cb1d13b4828';   // the half-precision groups (FEAT_FP16)
+import { PreciseUnsupported, FpState, FMT, MODE, convert, mulx, recipEstimate, rsqrtEstimate, recpX, stepFused, recipEstimateInt, rsqrtEstimateInt } from './fp-precise.js?b=64892d439208395aca68a62a30555cb1d13b4828';
 export function lanes(cpu, reg, esize, count) {
   const out = new Array(count), o = reg * 16, view = cpu.vview, buf = cpu.vbuf;
   switch (esize) {
@@ -53,8 +54,12 @@ export function executeNeon(cpu, word, at) {
     if (bit(word, 21) && bit(word, 10)) return threeSame(cpu, word, scalar);
     if (bit(word, 21) && field(word, 10, 2) === 0b00 && !scalar) return threeDifferent(cpu, word);
     if (bit(word, 21) && field(word, 10, 2) === 0b10 && field(word, 17, 4) === 0b0000) return twoRegMisc(cpu, word, scalar);
+    if (bit(word, 21) && field(word, 10, 2) === 0b10 && field(word, 17, 4) === 0b1000 && !u && !bit(word, 22) && (field(word, 12, 5) === 0b01100 || field(word, 12, 5) === 0b01111)) return scalar ? scalarPairwiseFp16(cpu, word) : acrossLanesFp16(cpu, word);   // (FP16)
+    if (bit(word, 21) && field(word, 10, 2) === 0b10 && field(word, 17, 4) === 0b1000 && scalar && !u && !bit(word, 22) && field(word, 12, 5) === 0b01101) return scalarPairwiseFp16(cpu, word);   // FADDP (scalar, FP16)
     if (bit(word, 21) && field(word, 10, 2) === 0b10 && field(word, 17, 4) === 0b1000 && !scalar) return acrossLanes(cpu, word);
     if (bit(word, 21) && field(word, 10, 2) === 0b10 && field(word, 17, 4) === 0b1000 && scalar) return scalarPairwise(cpu, word);
+    if (bit(word, 21) && field(word, 10, 2) === 0b10 && field(word, 17, 4) === 0b1100) return twoRegMiscFp16(cpu, word, scalar);   // two-register miscellaneous (FP16)
+    if (!bit(word, 21) && bit(word, 22) && bit(word, 10) && field(word, 14, 2) === 0) return threeSameFp16(cpu, word, scalar);   // three same (FP16)
     // the copy group (DUP, INS, SMOV, UMOV) has bits 23:21 = 000; with bit 22 set the same bits are the half-precision three-same group (FMAXNM, FMULX ...)
     const copyGroup = field(word, 21, 3) === 0;
     if (copyGroup && bit(word, 10) && field(word, 11, 4) === 0b0000 && u === 0 && field(word, 15, 1) === 0) return copy(cpu, word, scalar);
@@ -68,6 +73,8 @@ export function executeNeon(cpu, word, at) {
     if (copyGroup && bit(word, 10) && !scalar && field(word, 11, 4) === 0b0011 && !u) return insGeneral(cpu, word);
     if (top === 0b01110 && copyGroup && bit(word, 10) && u && bit(word, 30)) return insElement(cpu, word);   // INS (element): op=1, Q=1
   }
+  if ((top === 0b01111 || top === 0b11111) && bit(word, 10) && (field(word, 19, 4) >> 1) === 1 && (field(word, 11, 5) === 0b11100 || field(word, 11, 5) === 0b11111)) return shiftFixedFp16(cpu, word, top === 0b11111);   // fixed-point conversions (FP16)
+  if ((top === 0b01111 || top === 0b11111) && !bit(word, 10) && field(word, 22, 2) === 0 && [0b0001, 0b0101, 0b1001].includes(field(word, 12, 4)) && (!u || field(word, 12, 4) === 0b1001)) return byElementFp16(cpu, word, top === 0b11111);   // by element (FP16)
   if ((top === 0b01111 || top === 0b11111) && bit(word, 10) && field(word, 19, 4) !== 0) return shiftImmediate(cpu, word, top === 0b11111);
   if ((top === 0b01111 || top === 0b11111) && !bit(word, 10)) return byElement(cpu, word, top === 0b11111);
   void rd; void at;
@@ -197,6 +204,8 @@ function twoRegMisc(cpu, word, scalar) {
     const fr = esize === 32 ? Math.fround : x => x;
     if (TWO_REG_FP_KEYS.has(key)) {   // (an integer form with the same size bits, such as XTN, goes on to the integer set below)
     if (key === '0029' || key === '1029') { const a = lanes(cpu, rn, esize, count); setFlanes(cpu, rd, esize, a.map(v => fr(u ? Number(v) : Number(sx(v, esize))))); return true; }   // SCVTF / UCVTF (vector)
+    // FABS / FNEG: the sign bit cleared or flipped, every other bit kept (a NaN too: clang builds copysign from FNEG of an all-ones lane, a NaN pattern)
+    if (key === '0115' || key === '1115') { const sign = 1n << BigInt(esize - 1); setLanes(cpu, rd, esize, lanes(cpu, rn, esize, count).map(v => key === '0115' ? v & ~sign : v ^ sign)); return true; }
     const a = flanes(cpu, rn, esize, count);
     const toInt = (x, signed, round = Math.trunc) => { const t = round(x); if (isNaN(t)) return 0n; const min = signed ? -(2 ** (esize - 1)) : 0, max = signed ? 2 ** (esize - 1) - 1 : 2 ** esize - 1; return ux(BigInt(t <= min ? min : t >= max ? max : t), esize); };
     switch (key) {
@@ -212,8 +221,6 @@ function twoRegMisc(cpu, word, scalar) {
       case '0028': case '1028': setLanes(cpu, rd, esize, a.map(x => toInt(x, !u, roundAway))); return true;   // FCVTAS / FCVTAU
       case '0126': case '1126': setLanes(cpu, rd, esize, a.map(x => toInt(x, !u, Math.ceil))); return true;   // FCVTPS / FCVTPU
       case '1127': setLanes(cpu, rd, esize, a.map(x => toInt(x, false))); return true;  // FCVTZU
-      case '0115': setFlanes(cpu, rd, esize, a.map(Math.abs)); return true;             // FABS
-      case '1115': setFlanes(cpu, rd, esize, a.map(x => -x)); return true;              // FNEG
       case '1131': setFlanes(cpu, rd, esize, a.map(x => fr(Math.sqrt(x)))); return true; // FSQRT
       case '0113': setLanes(cpu, rd, esize, a.map(x => x === 0 ? ones(esize) : 0n)); return true;   // FCMEQ #0 (opcode 01101; the key '0126' is FCVTPS)
       case '0112': setLanes(cpu, rd, esize, a.map(x => x > 0 ? ones(esize) : 0n)); return true;     // FCMGT #0

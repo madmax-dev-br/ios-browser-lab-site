@@ -1,6 +1,6 @@
 # Third-party components served by the iOS Browser Lab site
 
-Build 71aad7d1630a. Every file the site serves that contains third-party code or data is listed here with its component. Everything else
+Build 64892d439208. Every file the site serves that contains third-party code or data is listed here with its component. Everything else
 (the page, its engine and Workers, the CoreGraphics, QuartzCore, CFNetwork and os libraries) is the lab's own work.
 No GPL or LGPL code is served. No Apple binary, font or artwork is served.
 
@@ -46,6 +46,7 @@ them and their build are in [`third-party/apsl/`](third-party/apsl/).
 | Roboto (the page's interface font) | https://github.com/googlefonts/roboto-classic | as shipped by the owner's Android lab page (css/fonts/Roboto.ttf) | OFL-1.1 | `css/fonts/Roboto.ttf` |
 | cmark-gfm | https://github.com/github/cmark-gfm | 0.29.0.gfm.14, commit 7fe8904ee31fa24b772ae565c4908b1394850de6 | BSD-2-Clause (cmark and its extensions); MIT (houdini, buffer/chunk, utf8) | `system-image/System/Library/Frameworks/Foundation.framework/Foundation` |
 | TRE regular expressions as shipped in Apple's open-source libc (regex/TRE), with libc's regerror | https://github.com/apple-oss-distributions/Libc | Libc-1752.120.2 (4e34d0559e3a1b081afeb8604d9e204a1f31321d) | BSD-2-Clause AND BSD-3-Clause AND APSL-2.0 | `system-image/usr/lib/system/liblab_tre.dylib` |
+| FreeBSD math library (msun), the C99 complex functions | https://github.com/freebsd/freebsd-src | release/14.2.0 (c8918d6c7412fce87922e9bd7e4f5c7d7ca96eb7) | BSD-2-Clause AND ISC AND LicenseRef-public-domain | `system-image/usr/lib/system/liblab_complex.dylib` |
 | swift-system | https://github.com/apple/swift-system | 1.8.1, commit 869129b7bf4ecc57b97d0193ad29690ca2134750 | Apache-2.0 WITH Swift-exception | `system-image/usr/lib/swift/libswiftSystem.dylib` |
 
 ## How each component was built
@@ -87,6 +88,7 @@ them and their build are in [`third-party/apsl/`](third-party/apsl/).
 - **Roboto (the page's interface font)**: The page's own UI font, a local file (no font service). License files: [`third-party/licenses/roboto/OFL.txt`](third-party/licenses/roboto/OFL.txt).
 - **cmark-gfm**: The cmark-gfm parser and its table, strikethrough and autolink extensions (src/ and extensions/ only; no tests, no programs), compiled with hidden symbols into the lab's Foundation slice (ios-binary/foundation build-foundation-slice.sh) as the block-level Markdown parser of AttributedString. License files: [`third-party/licenses/cmark-gfm/COPYING`](third-party/licenses/cmark-gfm/COPYING), [`third-party/licenses/cmark-gfm/LICENSES.md`](third-party/licenses/cmark-gfm/LICENSES.md).
 - **TRE regular expressions as shipped in Apple's open-source libc (regex/TRE), with libc's regerror**: Built unmodified as usr/lib/system/liblab_tre.dylib (ios-binary/macho/regex/ORIGIN.md): Ville Laurikari's TRE 0.8.0 with Apple's changes (its files are under TRE's BSD-style license) and Henry Spencer's regerror.c (3-clause BSD), from Apple's Libc (APSL 2.0 as a distribution); libc's three private collation functions are written in the lab (regex/lab-collate.c). License files: [`third-party/licenses/apple-libc-regex/LICENSE.TRE`](third-party/licenses/apple-libc-regex/LICENSE.TRE), [`third-party/licenses/apple-libc-regex/COPYRIGHT`](third-party/licenses/apple-libc-regex/COPYRIGHT), [`third-party/licenses/apple-libc-regex/APPLE_LICENSE`](third-party/licenses/apple-libc-regex/APPLE_LICENSE).
+- **FreeBSD math library (msun), the C99 complex functions**: lib/msun/src complex functions built unmodified as usr/lib/system/liblab_complex.dylib (ios-binary/macho/complex/ORIGIN.md lists the files and each author's license: BSD-2-Clause, an ISC-style permission notice for cpow, public domain for cabs). License files: [`third-party/licenses/freebsd-msun-complex/COPYRIGHT`](third-party/licenses/freebsd-msun-complex/COPYRIGHT), [`third-party/licenses/freebsd-msun-complex/ORIGIN.md`](third-party/licenses/freebsd-msun-complex/ORIGIN.md).
 - **swift-system**: Built as usr/lib/swift/libswiftSystem.dylib in the ABI-stable configuration (ios-binary/foundation build-system.sh), with two internal entry points made throwing as Apple's ABI binds them. License files: [`third-party/licenses/swift-system/LICENSE.txt`](third-party/licenses/swift-system/LICENSE.txt).
 
 ## Apple Public Source License 2.0

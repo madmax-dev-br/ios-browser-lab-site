@@ -20,7 +20,7 @@
 // timeout }; `emit(event)` queues { kind: 'response', status, url, headers } | { kind: 'data', bytes } | { kind: 'finished' }
 // | { kind: 'failed', code, message } for that request, in order, from any later point (a promise, a timer). Each started
 // request is recorded in ctx.labNetworkLog ({ id, method, url, status, bytes, error }) for the run's trace.
-import { n, s32 } from '../libsystem/libc.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
+import { n, s32 } from '../libsystem/libc.js?b=64892d439208395aca68a62a30555cb1d13b4828';
 
 const KIND = { response: 1, data: 2, finished: 3, failed: 4 };
 
@@ -79,7 +79,8 @@ export function installNetworkHost(libSystem, ctx, process, transport = defaultT
 }
 
 /** A transport answering from a route table, for tests: { "GET https://host.test/path": { status, headers, body (string), chunks?,
- *  releasedBy?, failure? { code, message }, authorization?, challenge? } }. With `releasedBy` ("METHOD URL" of another route), only the first chunk is sent at
+ *  releasedBy?, failure? { code, message }, authorization?, challenge?, url? } }. `url`
+ *  answers as a transport that followed a redirect itself (the page's fetch): the response names that URL. With `releasedBy` ("METHOD URL" of another route), only the first chunk is sent at
  *  once; the rest of the body and the end follow when a request for that route starts, so a test can show that the app read the
  *  first chunk before the rest existed. An unknown URL fails with -1003 (cannot find host), as a lookup of a name that does not
  *  exist does. No network is used. */
@@ -100,7 +101,7 @@ export function createFakeTransport(routes) {
       }
       const headers = { ...(route.headers ?? {}) };
       if (route.echo) headers['X-Echo-Request'] = JSON.stringify({ method: req.method, headers: req.headers, body: new TextDecoder().decode(req.body) });
-      emit({ kind: 'response', status: route.status ?? 200, url: req.url, headers });
+      emit({ kind: 'response', status: route.status ?? 200, url: route.url ?? req.url, headers });   // `url`: as a transport that followed a redirect itself
       const body = new TextEncoder().encode(route.body ?? '');
       const parts = route.chunks ?? 1, size = Math.ceil(body.length / parts) || 0;
       const chunks = []; for (let i = 0; i < body.length; i += size) chunks.push(body.subarray(i, i + size));

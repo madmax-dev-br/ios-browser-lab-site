@@ -12,6 +12,7 @@ export const DEFAULT_DEVICE = Object.freeze({
   machine: 'iPhone',               // sysctl hw.machine / hw.model: generic, no real model identifier
   hostname: 'localhost',
   cpuCount: 4, memoryBytes: 4n * 1024n * 1024n * 1024n, pageSize: 0x4000,   // sysctl hw.ncpu / hw.*cpu*, sysconf(_SC_NPROCESSORS_*), the dispatch worker pool, os_workgroup_max_parallel_threads; hw.memsize, sysconf(_SC_PHYS_PAGES); hw.pagesize, getpagesize, sysconf(_SC_PAGESIZE)
+  memoryUsableBytes: 4n * 1024n ** 3n - 256n * 1024n ** 2n,   // sysctl hw.memsize_usable, and its low 32 bits hw.physmem (NSRealMemoryAvailable): what the kernel keeps after its own reserve. PROPOSAL: a generic 256 MiB reserve for the 4 GiB device; NOT MEASURED
   appMemoryLimitBytes: 3n * 1024n ** 3n,   // os_proc_available_memory: what an app may map before iOS ends it (its per-app memory limit). PROPOSAL: a generic 3 GiB for the 4 GiB device; NOT MEASURED
   // the audio hardware as AVAudioSession reports it (the sysframeworks front): PROPOSAL, NOT YET MEASURED on the iOS reference; the owner decides
   audio: Object.freeze({

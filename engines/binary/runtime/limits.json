@@ -92,6 +92,11 @@
      "why": "only an access after the unmap (a use-after-free, which faults on a device) sees the difference; no other mapping can appear there"
     },
     {
+     "what": "complex.h (cabs, carg, cexp, clog, cpow, csqrt, the trigonometric and hyperbolic functions and their inverses; double, float, long double), named when an image imports one",
+     "answer": "FreeBSD msun's C99 Annex G functions, built unmodified (complex/build-complex.sh) over the lab's libm: ordinary values differ from Apple's libm in the last places (cpow, by its polar form, more), and some special values follow msun where Apple's libm makes another choice (cexp(x - 0i) has imaginary part -0 where Apple's gives +0, cexp(inf - inf i) is inf + nan i where Apple's gives nan + nan i)",
+     "why": "Apple's libm for iOS is not published; measured on macOS 27.2.1 over tests/src/complex.c's 8,451 probes, msun differs from Apple's libm on 2,273 (1,148 of the 5,251 special-value probes). Apple's open Libm-2026 complex.c (APSL 1.1) differs on 195 and waits for the owner's licence decision (NOTES-FOR-SITE.md)"
+    },
+    {
      "what": "simd vector math (_simd_<function>_f4 / _d2, __sin_f4, __cos_f4, __sin_d2, __cos_d2)",
      "answer": "each lane is the lab's scalar libm function of the same name (libsystem/simd.js)",
      "why": "Apple's vector routines are separate algorithms that are not bit-identical to its scalar libm either: on tests/src/simd-math.c 99% of the lanes are within one ulp of Apple's (worst 4), Apple's vector cosf(0) is 0x3f7fffff, and the sign of some zeros (a zero vector remainder, tanf(-0)) and NaNs (fmod of a zero divisor, cos of an infinity) can differ; rounding, fma, nextafter, the inverses and the predicates are exact (tests/simd-math.test.mjs)"

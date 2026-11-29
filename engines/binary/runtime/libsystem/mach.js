@@ -1,11 +1,11 @@
 // The kernel-facing part of the lab's libSystem: clocks, virtual memory (mmap / vm_allocate / mach_vm_*), sysctl for the keys runtimes read, sysconf, sleeps.
 // The device it answers for: an arm64 iPhone-class machine with 16 KiB pages and the CPU features the interpreter executes (FP, AdvSIMD, LSE atomics);
 // optional extensions it does not execute (crypto, CRC32, FP16, dot product, PAC) are reported absent so code takes its portable paths.
-import * as MACH_ERRORS from './mach-errors.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
-import { APKError } from '../engine/apk-error.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
-import { BLOCKED } from '../engine/cpu.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
-import { n, s32, u32, setErrno, E } from './libc.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
-import { tolerate, refuse } from './tolerant.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
+import * as MACH_ERRORS from './mach-errors.js?b=64892d439208395aca68a62a30555cb1d13b4828';
+import { APKError } from '../engine/apk-error.js?b=64892d439208395aca68a62a30555cb1d13b4828';
+import { BLOCKED } from '../engine/cpu.js?b=64892d439208395aca68a62a30555cb1d13b4828';
+import { n, s32, u32, setErrno, E } from './libc.js?b=64892d439208395aca68a62a30555cb1d13b4828';
+import { tolerate, refuse } from './tolerant.js?b=64892d439208395aca68a62a30555cb1d13b4828';
 
 const KERN_SUCCESS = 0, KERN_INVALID_ARGUMENT = 4, KERN_NO_SPACE = 3;
 const MAP_ANON = 0x1000, MAP_FIXED = 0x10, MAP_SHARED = 1, PROT_NONE = 0, PROT_WRITE = 2;
@@ -76,14 +76,18 @@ export function addMach(lib, data, ctx) {
   const NCPU = ctx.device.cpuCount, intKeys = { 'hw.pagesize': ctx.device.pageSize, 'hw.ncpu': NCPU, 'hw.activecpu': NCPU, 'hw.physicalcpu': NCPU, 'hw.logicalcpu': NCPU, 'hw.physicalcpu_max': NCPU, 'hw.logicalcpu_max': NCPU, 'hw.cachelinesize': 64, 'hw.l1dcachesize': 65536, 'hw.l2cachesize': 4194304, 'hw.cputype': 0x0100000c, 'hw.cpusubtype': 0, 'hw.byteorder': 1234,
     'hw.optional.floatingpoint': 1, 'hw.optional.neon': 1, 'hw.optional.AdvSIMD': 1, 'hw.optional.arm64': 1, 'hw.optional.armv8_1_atomics': 1, 'hw.optional.arm.FEAT_LSE': 1, 'hw.optional.arm.FEAT_FP16': 0, 'hw.optional.neon_fp16': 0, 'hw.optional.neon_hpfp': 0, 'hw.optional.armv8_crc32': 0, 'hw.optional.arm.FEAT_CRC32': 0, 'hw.optional.arm.FEAT_AES': 0, 'hw.optional.arm.FEAT_SHA1': 0, 'hw.optional.arm.FEAT_SHA256': 0, 'hw.optional.arm.FEAT_SHA512': 0, 'hw.optional.arm.FEAT_SHA3': 0, 'hw.optional.arm.FEAT_DotProd': 0, 'hw.optional.arm.FEAT_PAuth': 0, 'hw.optional.arm.FEAT_BF16': 0, 'hw.optional.arm.FEAT_I8MM': 0, 'hw.optional.arm.FEAT_JSCVT': 0, 'hw.optional.arm.FEAT_FCMA': 0, 'hw.optional.arm.FEAT_LRCPC': 0, 'hw.optional.arm.FEAT_LRCPC2': 0, 'hw.optional.arm.FEAT_FHM': 0, 'hw.optional.arm.FEAT_SME': 0, 'hw.optional.arm.FEAT_SME2': 0, 'hw.optional.armv8_2_sha512': 0, 'hw.optional.armv8_2_sha3': 0, 'hw.optional.armv8_2_fhm': 0, 'hw.optional.armv8_3_compnum': 0,
     'kern.osrevision': 199506, 'kern.maxproc': 2000, 'kern.argmax': 1048576, 'kern.hz': 100, 'vm.overcommit': 0, 'kern.secure_kernel': 0, 'sysctl.proc_translated': 0 };
-  const int64Keys = { 'hw.memsize': ctx.device.memoryBytes, 'hw.cpufrequency': ctx.device.cpuFrequencyHz, 'hw.tbfrequency': BigInt(ctx.device.timebaseHz) };
+  const int64Keys = { 'hw.memsize': ctx.device.memoryBytes, 'hw.memsize_usable': ctx.device.memoryUsableBytes ?? ctx.device.memoryBytes, 'hw.cpufrequency': ctx.device.cpuFrequencyHz, 'hw.tbfrequency': BigInt(ctx.device.timebaseHz) };
+  // hw.physmem: a 32-bit sysctl holding the low 32 bits of the usable memory (hw.memsize_usable), 4 bytes whatever the buffer (measured on macOS 27.2.1:
+  // 64 GiB, usable 67,903,193,088, physmem 3,478,683,648, length 4 with an 8-byte buffer). NSRealMemoryAvailable reads it.
+  const u32Keys = { 'hw.physmem': Number(BigInt.asUintN(32, ctx.device.memoryUsableBytes ?? ctx.device.memoryBytes)) };
   const D = ctx.device, stringKeys = { 'hw.machine': D.machine, 'hw.model': D.machine, 'kern.ostype': 'Darwin', 'kern.osrelease': D.kernelRelease, 'kern.version': D.kernelVersion, 'kern.osversion': D.osBuild, 'kern.osproductversion': D.osVersion.replace(/\.0$/, ''), 'kern.hostname': D.hostname, 'hw.targettype': 'virtual' };   // libsystem/device.js
-  const MIB = { '6.7': 'hw.pagesize', '6.3': 'hw.ncpu', '6.25': 'hw.activecpu', '6.24': 'hw.memsize', '6.1': 'hw.machine', '6.2': 'hw.model', '1.1': 'kern.ostype', '1.2': 'kern.osrelease', '1.4': 'kern.version', '1.10': 'kern.hostname', '1.65': 'kern.osversion' };
+  const MIB = { '6.7': 'hw.pagesize', '6.3': 'hw.ncpu', '6.25': 'hw.activecpu', '6.24': 'hw.memsize', '6.5': 'hw.physmem', '6.1': 'hw.machine', '6.2': 'hw.model', '1.1': 'kern.ostype', '1.2': 'kern.osrelease', '1.4': 'kern.version', '1.10': 'kern.hostname', '1.65': 'kern.osversion' };
   const answer = (p, name, oldp, oldlenp, newp) => {
     const mem = p.memory;
     if (newp) throw new APKError(`sysctl: setting ${name} is not supported`, { kind: 'libsystem-sysctl' });
     let bytes;
     if (name in intKeys) { bytes = new Uint8Array(4); new DataView(bytes.buffer).setInt32(0, intKeys[name], true); }
+    else if (name in u32Keys) { bytes = new Uint8Array(4); new DataView(bytes.buffer).setUint32(0, u32Keys[name], true); }
     else if (name in int64Keys) { bytes = new Uint8Array(8); new DataView(bytes.buffer).setBigInt64(0, int64Keys[name], true); }
     else if (name in stringKeys) { const t = new TextEncoder().encode(stringKeys[name]); bytes = new Uint8Array(t.length + 1); bytes.set(t); }
     else if (name === 'kern.boottime') { const s = BigInt(Math.floor((p.wallMs() - p.now()) / 1000)); bytes = new Uint8Array(16); new DataView(bytes.buffer).setBigInt64(0, s, true); }

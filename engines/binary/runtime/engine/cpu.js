@@ -6,16 +6,16 @@
 // entry (a libc or JNI function the lab provides, src/arm64/libc.js, src/arm64/jni.js; code reaches it through the 16-byte stub src/arm64/process.js gives each one): branching there calls the JavaScript body with the AAPCS64 argument
 // registers and returns to X30. An encoding this interpreter does not implement stops the run with an Arm64Unsupported error naming the encoding: nothing is
 // emulated by approximation.
-import { APKError } from './apk-error.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
-import { executeNeon } from './neon.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
-import { fma, fmaf } from './fma.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
-import { halfToNumber, numberToHalf, convertNaN } from './half.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
+import { APKError } from './apk-error.js?b=64892d439208395aca68a62a30555cb1d13b4828';
+import { executeNeon } from './neon.js?b=64892d439208395aca68a62a30555cb1d13b4828';
+import { fma, fmaf } from './fma.js?b=64892d439208395aca68a62a30555cb1d13b4828';
+import { halfToNumber, numberToHalf, convertNaN } from './half.js?b=64892d439208395aca68a62a30555cb1d13b4828';
 const nudgeView = new DataView(new ArrayBuffer(8));
 /** the double next to v towards the sign of `toward` (one ulp: it cannot cross a single-precision boundary, only break a tie the way the exact value would) */
 const nudge = (v, toward) => { nudgeView.setFloat64(0, v); const b = nudgeView.getBigUint64(0); nudgeView.setBigUint64(0, (toward > 0) === (v > 0) ? b + 1n : b - 1n); return nudgeView.getFloat64(0); };
-import { executePrecise } from './fp-precise-exec.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
-import { ALL_FLAGS } from './fp-precise.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
-import { DecodeCache, decodeTuning } from './decode-cache.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
+import { executePrecise } from './fp-precise-exec.js?b=64892d439208395aca68a62a30555cb1d13b4828';
+import { ALL_FLAGS } from './fp-precise.js?b=64892d439208395aca68a62a30555cb1d13b4828';
+import { DecodeCache, decodeTuning } from './decode-cache.js?b=64892d439208395aca68a62a30555cb1d13b4828';
 
 export const M64 = (1n << 64n) - 1n, M32 = 0xffffffffn;
 // Top Byte Ignore (macho adaptation): Darwin arm64 user space runs with TCR_EL1.TBI0 set and, on the PAC hardware every iOS 17/18 device has, TBID0 (TBI for data
@@ -643,6 +643,11 @@ export class Arm64Cpu {
     // MOVI / MVNI / ORR / BIC (vector, immediate)
     if ((word & 0x9ff80400) === 0x0f000400) {
       const op = bit(word, 29), cmode = field(word, 12, 4), abc = field(word, 16, 3), defgh = field(word, 5, 5), imm8 = (abc << 5) | defgh;
+      if (bit(word, 11)) {   // o2 = 1: FMOV (vector, immediate), half precision (FEAT_FP16) is the only form: VFPExpandImm for N = 16, a:NOT(b):b:b:cd:efgh:000000
+        if (cmode !== 15 || op) return this.unsupported(word, at, 'an Advanced SIMD modified immediate with o2 = 1');
+        const b6 = (imm8 >> 6) & 1, h = ((imm8 >> 7) << 15) | ((b6 ? 0 : 1) << 14) | (b6 ? 0x3000 : 0) | ((imm8 & 0x3f) << 6), imm64 = replicate(BigInt(h), 16, 64);
+        this.vWriteBig(rd, q ? imm64 | (imm64 << 64n) : imm64, bytes); return;
+      }
       let imm64;
       const rep = (v, esize) => replicate(BigInt(v >>> 0), esize, 64);   // >>> 0: imm8 << 24 is negative as a JS int
       const shifted32 = cmode < 8, shifted16 = cmode >= 8 && cmode < 12;

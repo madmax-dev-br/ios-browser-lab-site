@@ -1,7 +1,7 @@
 // The text of Controls › Execution › Diagnostics summary: what the last run did and where it stopped, in one text the visitor copies and sends.
 // It names nothing of the visitor's machine beyond the browser's name and version, and any host path that reaches it is cut (scrubPaths).
 
-import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
+import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=64892d439208395aca68a62a30555cb1d13b4828';
 
 /** Any path of the machine that built or serves the lab (home directories, temporary folders) is cut from text shown to or copied by the visitor. */
 export function scrubPaths(text) {

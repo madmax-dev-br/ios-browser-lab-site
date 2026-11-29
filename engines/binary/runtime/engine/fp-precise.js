@@ -14,13 +14,14 @@
 // steps (FRECPE FRSQRTE FRECPX FRECPS FRSQRTS, scalar and vector), FMULX (scalar, vector, by element) and FCVTXN (round to odd). Half precision is not
 // covered.
 // A vector floating-point instruction outside this set stops by name in the precise mode (engine/neon.js flanes).
-import { APKError } from './apk-error.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
+import { APKError } from './apk-error.js?b=64892d439208395aca68a62a30555cb1d13b4828';
 
 export const IOC = 1, DZC = 2, OFC = 4, UFC = 8, IXC = 16, IDC = 128, ALL_FLAGS = 0x9f;
 const RN = 0, RP = 1, RM = 2, RZ = 3, TA = 4, RO = 5;   // FPCR.RMode values, ties-away (FRINTA / FCVTA) and round to odd (FCVTXN)
 export const FMT = {
   s: { N: 32, p: 24, E: 8, bias: 127, emin: -126, bytes: 4 },
   d: { N: 64, p: 53, E: 11, bias: 1023, emin: -1022, bytes: 8 },
+  h: { N: 16, p: 11, E: 5, bias: 15, emin: -14, bytes: 2 },   // half precision (FEAT_FP16): flushed by FPCR.FZ16, never by FZ, and an input flushed by FZ16 raises no Input Denormal
 };
 for (const f of Object.values(FMT)) { f.frac = BigInt(f.p - 1); f.fracMask = (1n << f.frac) - 1n; f.expMax = (1 << f.E) - 1; f.sign = 1n << BigInt(f.N - 1); f.qbit = 1n << (f.frac - 1n); f.dnan = (BigInt(f.expMax) << f.frac) | f.qbit; f.inf = BigInt(f.expMax) << f.frac; }
 
@@ -30,7 +31,7 @@ export class PreciseUnsupported extends APKError {
 
 /** The state of one instruction: FPCR's controls and the flags it raises. */
 export class FpState {
-  constructor(fpcr) { this.flags = 0; this.rmode = Number((fpcr >> 22n) & 3n); this.fz = ((fpcr >> 24n) & 1n) === 1n; this.dn = ((fpcr >> 25n) & 1n) === 1n; }
+  constructor(fpcr) { this.flags = 0; this.rmode = Number((fpcr >> 22n) & 3n); this.fz = ((fpcr >> 24n) & 1n) === 1n; this.dn = ((fpcr >> 25n) & 1n) === 1n; this.fz16 = ((fpcr >> 19n) & 1n) === 1n; }
 }
 
 const bitlen = m => m.toString(2).length;
@@ -38,7 +39,7 @@ export function unpack(bits, f, st) {
   const s = Number(bits >> BigInt(f.N - 1)) & 1, exp = Number((bits >> f.frac) & BigInt(f.expMax)), frac = bits & f.fracMask;
   if (exp === 0) {
     if (frac === 0n) return { k: 'zero', s, bits };
-    if (st.fz) { st.flags |= IDC; return { k: 'zero', s, bits }; }
+    if (f.N === 16 ? st.fz16 : st.fz) { if (f.N !== 16) st.flags |= IDC; return { k: 'zero', s, bits }; }
     return { k: 'num', s, m: frac, e: f.emin - (f.p - 1), bits };
   }
   if (exp === f.expMax) return frac === 0n ? { k: 'inf', s, bits } : { k: frac & f.qbit ? 'qnan' : 'snan', s, bits };
@@ -53,7 +54,7 @@ const invalid = (f, st) => { st.flags |= IOC; return f.dnan; };
 /** FPRound: the exact value (-1)^s * m * 2^e (m > 0) in format f, rounded with `mode`; flags into st. */
 export function round(s, m, e, f, st, mode = st.rmode) {
   const exponent = e + bitlen(m) - 1, tiny = exponent < f.emin;
-  if (st.fz && tiny) { st.flags |= UFC; return zero(s, f); }   // flush to zero: Underflow, not Inexact
+  if ((f.N === 16 ? st.fz16 : st.fz) && tiny) { st.flags |= UFC; return zero(s, f); }   // flush to zero: Underflow, not Inexact
   let q = (tiny ? f.emin : exponent) - (f.p - 1), mant, inexact = false;
   const shift = q - e;
   if (shift <= 0) mant = m << BigInt(-shift);
@@ -165,7 +166,7 @@ export function roundInt(a, f, st, mode, exact) {
   if (x.k === 'zero') return zero(x.s, f); if (x.k === 'inf') return inf(x.s, f);
   const { mag, inexact } = toIntegral(x.s, x.m, x.e, mode);
   if (exact && inexact) st.flags |= IXC;
-  return mag === 0n ? zero(x.s, f) : round(x.s, mag, 0, f, { ...st, flags: 0, fz: false });
+  return mag === 0n ? zero(x.s, f) : round(x.s, mag, 0, f, { ...st, flags: 0, fz: false, fz16: false });
 }
 /** FPToFixed: the value times 2^fbits rounded with `mode` into a width-bit integer (as an unsigned BigInt), saturated with Invalid */
 export function toFixed(a, f, st, fbits, width, unsigned, mode) {
@@ -231,14 +232,14 @@ export function recipEstimate(a, f, st) {
   if (x.k === 'inf') return zero(x.s, f);
   if (x.k === 'zero') { st.flags |= DZC; return inf(x.s, f); }
   const top = x.e + bitlen(x.m) - 1;   // floor(log2 |value|)
-  if (top < (f.N === 32 ? -128 : -1024)) {   // the reciprocal overflows
+  if (top < -(1 << (f.E - 1))) {   // the reciprocal overflows
     const toInf = st.rmode === RN ? true : st.rmode === RP ? !x.s : st.rmode === RM ? !!x.s : false;
     st.flags |= OFC | IXC; return toInf ? inf(x.s, f) : maxNormal(x.s, f);
   }
-  if (st.fz && top >= (f.N === 32 ? 126 : 1022)) { st.flags |= UFC; return zero(x.s, f); }   // the result would be subnormal: flushed to zero
+  if ((f.N === 16 ? st.fz16 : st.fz) && top >= f.bias - 1) { st.flags |= UFC; return zero(x.s, f); }   // the result would be subnormal: flushed to zero
   let { fraction, exp } = fraction52(a, f);
   if (exp === 0) { if (!((fraction >> 51n) & 1n)) { exp = -1; fraction = (fraction << 2n) & M52; } else fraction = (fraction << 1n) & M52; }
-  let resultExp = (f.N === 32 ? 253 : 2045) - exp, frac = BigInt(RECIP[0x100 | Number(fraction >> 44n)] & 0xff) << 44n;
+  let resultExp = 2 * f.bias - 1 - exp, frac = BigInt(RECIP[0x100 | Number(fraction >> 44n)] & 0xff) << 44n;
   if (resultExp === 0) frac = (1n << 51n) | (frac >> 1n);
   else if (resultExp === -1) { frac = (1n << 50n) | (frac >> 2n); resultExp = 0; }
   return (x.s ? f.sign : 0n) | (BigInt(resultExp) << f.frac) | (frac >> (52n - f.frac));
@@ -252,7 +253,7 @@ export function rsqrtEstimate(a, f, st) {
   if (x.k === 'inf') return 0n;
   let { fraction, exp } = fraction52(a, f);
   if (exp === 0) { while (!((fraction >> 51n) & 1n)) { fraction = (fraction << 1n) & M52; exp--; } fraction = (fraction << 1n) & M52; }
-  const scaled = exp & 1 ? 0x80 | Number(fraction >> 45n) : 0x100 | Number(fraction >> 44n), resultExp = Math.floor(((f.N === 32 ? 380 : 3068) - exp) / 2);
+  const scaled = exp & 1 ? 0x80 | Number(fraction >> 45n) : 0x100 | Number(fraction >> 44n), resultExp = Math.floor((3 * f.bias - 1 - exp) / 2);
   return (BigInt(resultExp) << f.frac) | (BigInt(RSQRT[scaled] & 0xff) << (f.frac - 8n));
 }
 /** FPRecpX (FRECPX): the exponent inverted, the fraction cleared */

@@ -2,10 +2,12 @@
 // @rpath, @executable_path and @loader_path resolved inside the app bundle and the system image), applies chained fixups or the legacy rebase/bind opcodes, binds
 // two-level (flat fallback recorded), runs initializers and terminators, sets up thread-local variables, and answers the dyld API (macho/dyld-api.js).
 // Libraries the lab implements itself (libSystem) are "HLE images": their exports are lab functions and data objects.
-import { APKError } from '../engine/apk-error.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
-import { parseMachO, LazyExports, readSymbols, cstr, decodeName, MH, S, EXPORT, VM_PROT } from './macho.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
-import { chainedImports, walkChains, walkRebaseOpcodes, walkBindOpcodes, ORDINAL } from './fixups.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
-import { PAGE, UNRESOLVED_BASE } from './process.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
+import { APKError } from '../engine/apk-error.js?b=64892d439208395aca68a62a30555cb1d13b4828';
+import { parseMachO, LazyExports, readSymbols, cstr, decodeName, MH, S, EXPORT, VM_PROT } from './macho.js?b=64892d439208395aca68a62a30555cb1d13b4828';
+import { chainedImports, walkChains, walkRebaseOpcodes, walkBindOpcodes, ORDINAL } from './fixups.js?b=64892d439208395aca68a62a30555cb1d13b4828';
+import { PAGE, UNRESOLVED_BASE } from './process.js?b=64892d439208395aca68a62a30555cb1d13b4828';
+import { tolerate } from '../libsystem/tolerant.js?b=64892d439208395aca68a62a30555cb1d13b4828';
+const COMPLEX_NAMES = new Set(['cabs', 'cacos', 'cacosh', 'carg', 'casin', 'casinh', 'catan', 'catanh', 'ccos', 'ccosh', 'cexp', 'cimag', 'clog', 'conj', 'cpow', 'cproj', 'creal', 'csin', 'csinh', 'csqrt', 'ctan', 'ctanh'].flatMap(n => [`_${n}`, `_${n}f`, `_${n}l`]));
 const UNRESOLVED_HI = Math.floor(UNRESOLVED_BASE / 4294967296);
 
 const dirname = p => p.slice(0, p.lastIndexOf('/')) || '/';
@@ -55,7 +57,7 @@ export class Dyld {
    * `vfs(path)`: the bytes of a file of the virtual device (the app bundle and the system image), or null. `hle`: install name -> { name, lookup(symbol) -> address|null }
    * for libraries the lab implements. Paths are virtual: the app bundle is wherever the runner mounts it, the system image is the root.
    */
-  constructor(process, { vfs, hle = new Map(), log = null, libSystemFiles = ['/usr/lib/system/libunwind.dylib', '/usr/lib/system/libsystem_blocks.dylib', '/usr/lib/system/libcommonCrypto.dylib', '/usr/lib/system/liblab_tre.dylib'], exists = null, release = () => {}, identity = null } = {}) {
+  constructor(process, { vfs, hle = new Map(), log = null, libSystemFiles = ['/usr/lib/system/libunwind.dylib', '/usr/lib/system/libsystem_blocks.dylib', '/usr/lib/system/libcommonCrypto.dylib', '/usr/lib/system/liblab_tre.dylib', '/usr/lib/system/liblab_complex.dylib'], exists = null, release = () => {}, identity = null } = {}) {
     this.identity = identity;   // identity(path): a key that is equal for two paths of one file (realpath), or null
     this.exists = exists ?? (path => !!vfs(path)); this.release = release;   // exists: is there such a file (without reading it); release: the loader no longer needs the file's bytes
     this.libSystemFiles = libSystemFiles;
@@ -372,6 +374,9 @@ export class Dyld {
       image.pointerFormats = ['LC_DYLD_INFO opcodes'];
     }
     this.setupThreadLocals(image);
+    // complex.h is served by FreeBSD msun (liblab_complex.dylib, complex/build-complex.sh), whose answers are not Apple's libm's in every case: named
+    // ('complex math', libsystem/tolerant.js) when an image imports one of its functions
+    if (image.imports?.some(i => COMPLEX_NAMES.has(i.name)) && this.libSystemImages?.some(i => i.path === '/usr/lib/system/liblab_complex.dylib')) tolerate(this.process, 'complex math');
     image.fixupCounts = { rebases, binds };
     this.compact(image);
     this.log(`dyld: ${image.shortName}: ${rebases} rebases, ${binds} binds (${image.pointerFormats?.join(', ') ?? 'no fixups'})`);

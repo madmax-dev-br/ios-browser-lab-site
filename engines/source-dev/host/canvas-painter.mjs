@@ -39,8 +39,8 @@
 //   path data d: 0 x y | 1 x y | 2 cx cy x y | 3 c1x c1y c2x c2y x y | 4 (move line quad cubic close)
 // What the painter cannot paint is returned by name (and the walker lists its own in
 // frame.unsupported).
-import { fontCSS } from './text-metrics.mjs?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
-import { paintImageCommand } from './image-painter.mjs?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
+import { fontCSS } from './text-metrics.mjs?b=64892d439208395aca68a62a30555cb1d13b4828';
+import { paintImageCommand } from './image-painter.mjs?b=64892d439208395aca68a62a30555cb1d13b4828';
 
 const clamp8 = (v) => Math.round(Math.min(1, Math.max(0, v)) * 255);
 const css = ([r, g, b, a]) => `rgba(${clamp8(r)}, ${clamp8(g)}, ${clamp8(b)}, ${Math.min(1, Math.max(0, a))})`;
@@ -267,6 +267,8 @@ function drawBitmap(ctx, c, skipped) {
   const bm = bitmaps.get(c.id);
   if (!bm) { skipped.push(`bitmap ${c.id} (pixels not supplied)`); return; }
   const q = c.quality ?? 'low';
+  // SwiftUI's Image(uiImage:) of a bitmap carries the opacity of the effects around it (UIKit's own ops have none)
+  if (c.opacity != null && c.opacity < 1) ctx.globalAlpha *= c.opacity;
   ctx.imageSmoothingEnabled = q !== 'none';
   if (q !== 'none') ctx.imageSmoothingQuality = q === 'high' ? 'high' : q === 'medium' ? 'medium' : 'low';
   const m = ctx.getTransform();
