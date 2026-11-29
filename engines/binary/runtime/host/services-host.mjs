@@ -17,8 +17,8 @@
 //                request waits for an answer, as an alert nobody answers).
 //   onEvent      (kind, detail) => void: every permission status read, request, answer and report; also kept in
 //                ctx.servicesEvents (the trace)
-import { APKError } from '../engine/apk-error.js?b=0f0e4fcfe3f7d6bc382d182569a111ffebb23ee2';
-import { BLOCKED } from '../engine/cpu.js?b=0f0e4fcfe3f7d6bc382d182569a111ffebb23ee2';
+import { APKError } from '../engine/apk-error.js?b=56d24b0bba686d6576a798f3bc159670bd18f944';
+import { BLOCKED } from '../engine/cpu.js?b=56d24b0bba686d6576a798f3bc159670bd18f944';
 
 const dec = new TextDecoder();
 export const PERMISSION = { notDetermined: 0, restricted: 1, denied: 2, authorized: 3, authorizedWhenInUse: 4, provisional: 5, ephemeral: 6 };

@@ -10,15 +10,15 @@
 //   openURL      (url) => boolean: the embedder opens (or refuses) a URL the app asked UIApplication to open; default: refused
 //   onEvent      (kind, detail) => void: every reported event (pasteboard writes, haptics, symbol placeholders, unsupported
 //                APIs, layout reports); they are also kept in ctx.uikitEvents
-import { fakeTextMetrics } from '../../../source-dev/host/text-metrics.mjs?b=0f0e4fcfe3f7d6bc382d182569a111ffebb23ee2';
-import { BLOCKED } from '../engine/cpu.js?b=0f0e4fcfe3f7d6bc382d182569a111ffebb23ee2';
+import { fakeTextMetrics } from '../../../source-dev/host/text-metrics.mjs?b=56d24b0bba686d6576a798f3bc159670bd18f944';
+import { BLOCKED } from '../engine/cpu.js?b=56d24b0bba686d6576a798f3bc159670bd18f944';
 
 const dec = new TextDecoder();
 // The compiled asset catalog reader for the catalogs of bundles other than the main one (an embedded framework's
 // Assets.car, read by UIKit from the app's files and handed over once): options.createCarAssets, else the abi front's
 // assets-car.mjs, found next to this file (the page's runtime/host copy) or in the repository's layout.
 let createCarAssetsShared = null;
-for (const rel of ['./assets-car.mjs?b=0f0e4fcfe3f7d6bc382d182569a111ffebb23ee2']) {
+for (const rel of ['./assets-car.mjs?b=56d24b0bba686d6576a798f3bc159670bd18f944']) {
   try { ({ createCarAssets: createCarAssetsShared } = await import(new URL(rel, import.meta.url).href)); break; } catch {}
 }
 
@@ -204,6 +204,20 @@ export function uikitHost(process, ctx, options = {}) {
     const r = car.assets.color(str(c.x[2], c.x[3]), Number(c.x[4]) !== 0); if (!r) return 0;
     out8(c.x[5], r); return 1;
   };
+  // a data set of the catalog (NSDataAsset): uikit_host_car_data(path, len, name, len, buf, cap, utiBuf, utiCap) answers the
+  // data's byte length (-1 when the catalog has no data set of that name), copies min(length, cap) bytes to buf when buf is
+  // not 0 and the UTI, NUL-terminated and cut to utiCap, to utiBuf when it is not 0
+  lib._uikit_host_car_data = (p, c) => {
+    const car = carOf(c); if (!car) return -1;
+    let d; try { d = car.assets.data(str(c.x[2], c.x[3])); } catch (e) { report('unsupported', { api: `data set "${str(c.x[2], c.x[3])}": ${e.message}` }); return -1; }
+    if (!d) return -1;
+    if (Number(c.x[4])) mem().copyIn(Number(c.x[4]), d.bytes.subarray(0, Math.min(d.bytes.length, Number(c.x[5]))));
+    if (Number(c.x[6]) && Number(c.x[7]) > 0) {
+      const u = new TextEncoder().encode(d.uti).subarray(0, Number(c.x[7]) - 1), z = new Uint8Array(u.length + 1); z.set(u);
+      mem().copyIn(Number(c.x[6]), z);
+    }
+    return d.bytes.length;
+  };
   // the launch screen UIKit lays out before the app's code runs (Info.plist's launch storyboard or UILaunchScreen): a
   // frame of its own, for the embedder to show until the app's first frame (options.onLaunchScreen); not an app frame
   lib._uikit_host_launch_screen = (p, c) => { const json = str(c.x[0], c.x[1]); report('launchScreen', {}); options.onLaunchScreen?.(json); return 0; };
@@ -223,4 +237,4 @@ export function uikitHle(options = {}) {
 export const UIKIT_HOST_FUNCTIONS = ['_uikit_host_screen', '_uikit_host_measure_text', '_uikit_host_font_metrics', '_uikit_host_event',
   '_uikit_host_open_url', '_uikit_host_image_info', '_uikit_host_color_info', '_uikit_host_next_event', '_uikit_host_present', '_uikit_host_launch_screen',
   '_uikit_host_text_input_focus', '_uikit_host_text_input_blur', '_uikit_host_text_input_copy', '_uikit_host_webview', '_uikit_host_share', '_uikit_host_bitmap', '_uikit_host_bitmap_release',
-  '_uikit_host_car_open', '_uikit_host_car_image', '_uikit_host_car_color'];
+  '_uikit_host_car_open', '_uikit_host_car_image', '_uikit_host_car_color', '_uikit_host_car_data'];

@@ -1,7 +1,7 @@
 // Advanced SIMD (NEON) for the ARM64 interpreter (src/arm64/cpu.js): the integer and floating-point vector groups compilers emit for copies, string scans,
 // hashing, image and math code. Lanes are read and written as BigInt (integers) or numbers (floats) over the 16-byte registers; each instruction is computed
 // lane by lane as the Arm ARM pseudocode defines it. An encoding outside these groups stops the run naming it (Arm64Unsupported), never an approximation.
-import { fma, fmaf } from './fma.js?b=0f0e4fcfe3f7d6bc382d182569a111ffebb23ee2';   // FMLA / FMLS round once, as the instructions do
+import { fma, fmaf } from './fma.js?b=56d24b0bba686d6576a798f3bc159670bd18f944';   // FMLA / FMLS round once, as the instructions do
 const ONES = Array.from({ length: 129 }, (_, n) => (1n << BigInt(n)) - 1n);   // the lane masks, made once: every vector instruction asks for one
 const ones = n => ONES[n] ?? (1n << BigInt(n)) - 1n;
 const sx = (v, bits) => BigInt.asIntN(bits, v), ux = (v, bits) => BigInt.asUintN(bits, v);
@@ -11,9 +11,10 @@ const bit = (word, n) => (word >>> n) & 1, field = (word, lo, width) => (word >>
 // byte through BigInt shifts; a 128-bit lane (PMULL's) keeps the byte loop. Same values, same bytes: only the cost of moving them changes.
 const logicalWords = new Int32Array(4);   // the result of a vector logical operation before it is written (the destination may be a source)
 const lanesBytewise =(cpu, o, eb, count, out) => { for (let i = 0; i < count; i++) { let v = 0n; for (let b = eb - 1; b >= 0; b--) v = (v << 8n) | BigInt(cpu.vbuf[o + i * eb + b]); out[i] = v; } return out; };
-import { tbiAddr } from './cpu.js?b=0f0e4fcfe3f7d6bc382d182569a111ffebb23ee2';
-import { threeSameFp16, twoRegMiscFp16, byElementFp16, acrossLanesFp16, scalarPairwiseFp16, shiftFixedFp16 } from './neon-fp16.js?b=0f0e4fcfe3f7d6bc382d182569a111ffebb23ee2';   // the half-precision groups (FEAT_FP16)
-import { PreciseUnsupported, FpState, FMT, MODE, convert, mulx, recipEstimate, rsqrtEstimate, recpX, stepFused, recipEstimateInt, rsqrtEstimateInt } from './fp-precise.js?b=0f0e4fcfe3f7d6bc382d182569a111ffebb23ee2';
+import { tbiAddr } from './cpu.js?b=56d24b0bba686d6576a798f3bc159670bd18f944';
+import { threeSameFp16, twoRegMiscFp16, byElementFp16, acrossLanesFp16, scalarPairwiseFp16, shiftFixedFp16 } from './neon-fp16.js?b=56d24b0bba686d6576a798f3bc159670bd18f944';   // the half-precision groups (FEAT_FP16)
+import { executeCrypto, inCryptoSpace } from './neon-crypto.js?b=56d24b0bba686d6576a798f3bc159670bd18f944';   // AES, SHA-1, SHA-256, SHA-512, SHA-3 (the Cryptographic Extension)
+import { PreciseUnsupported, FpState, FMT, MODE, convert, mulx, recipEstimate, rsqrtEstimate, recpX, stepFused, recipEstimateInt, rsqrtEstimateInt } from './fp-precise.js?b=56d24b0bba686d6576a798f3bc159670bd18f944';
 export function lanes(cpu, reg, esize, count) {
   const out = new Array(count), o = reg * 16, view = cpu.vview, buf = cpu.vbuf;
   switch (esize) {
@@ -41,6 +42,10 @@ const flanes = (cpu, reg, esize, count) => { notPrecise(cpu); const out = []; fo
 const setFlanes = (cpu, reg, esize, values) => { notPrecise(cpu); const o = reg * 16; cpu.vbuf.fill(0, o, o + 16); values.forEach((v, i) => esize === 64 ? cpu.vview.setFloat64(o + 8 * i, v, true) : cpu.vview.setFloat32(o + 4 * i, v, true)); };
 const satS = (v, bits) => { const max = (1n << BigInt(bits - 1)) - 1n, min = -(1n << BigInt(bits - 1)); return v > max ? max : v < min ? min : v; };
 const satU = (v, bits) => { const max = ones(bits); return v > max ? max : v < 0n ? 0n : v; };
+// the saturating forms below that set FPSR.QC (bit 27, cumulative) when a lane saturates, as Arm's SignedSatQ / UnsignedSatQ do
+const QC = 1n << 27n;
+const satSQ = (cpu, v, bits) => { const r = satS(v, bits); if (r !== v) cpu.fpsr |= QC; return r; };
+const satUQ = (cpu, v, bits) => { const r = satU(v, bits); if (r !== v) cpu.fpsr |= QC; return r; };
 
 /** Executes an Advanced SIMD instruction or returns false when the encoding is not one this module implements. */
 export function executeNeon(cpu, word, at) {
@@ -48,7 +53,9 @@ export function executeNeon(cpu, word, at) {
   const q = bit(word, 30), u = bit(word, 29), rd = word & 31, rn = field(word, 5, 5), rm = field(word, 16, 5), bytes = q ? 16 : 8;
   // ---- load/store multiple structures (LD1-4 / ST1-4), post-indexed forms, and single structure (LD1 lane / LD1R)
   if ((word & 0xbf000000) === 0x0c000000 || (word & 0xbf000000) === 0x0d000000) return structures(cpu, word, at);
+  if (inCryptoSpace(word)) return executeCrypto(cpu, word);   // the cryptographic groups (and nothing else with bit 31 set): engine/neon-crypto.js
   const top = field(word, 24, 5);   // bits 28:24
+  if (top === 0b01110 && !bit(word, 21) && bit(word, 15) && bit(word, 10)) return threeSameExtra(cpu, word);   // SDOT / UDOT / USDOT, SMMLA / UMMLA / USMMLA
   if (top === 0b01110 || top === 0b11110) {
     const scalar = top === 0b11110;
     if (bit(word, 21) && bit(word, 10)) return threeSame(cpu, word, scalar);
@@ -171,7 +178,12 @@ function threeDifferent(cpu, word) {
     case 0b1010: out = a.map((x, i) => (acc[i] - ux(u ? x * b[i] : sx(x, esize) * sx(b[i], esize), wide)) & mask); break;   // UMLSL / SMLSL
     case 0b0111: out = a.map((x, i) => { const v = u ? (x > b[i] ? x - b[i] : b[i] - x) : (() => { const d = sx(x, esize) - sx(b[i], esize); return d < 0n ? -d : d; })(); return v & mask; }); break;   // UABDL / SABDL
     case 0b0101: out = a.map((x, i) => (acc[i] + (u ? (x > b[i] ? x - b[i] : b[i] - x) : ux((() => { const d = sx(x, esize) - sx(b[i], esize); return d < 0n ? -d : d; })(), wide))) & mask); break;   // UABAL / SABAL
-    case 0b1110: if (u || size !== 0) return false; out = a.map((x, i) => { let r = 0n; for (let k = 0; k < 8; k++) if ((x >> BigInt(k)) & 1n) r ^= b[i] << BigInt(k); return r; }); break;   // PMULL (8-bit)
+    case 0b1110:
+      if (!u && size === 3) {   // PMULL / PMULL2 (64 x 64 -> 128, FEAT_PMULL): the carry-less product of the low (high) doublewords
+        const x = a[0], y = b[0]; let r = 0n; for (let k = 0n; k < 64n; k++) if ((x >> k) & 1n) r ^= y << k;
+        setLanes(cpu, rd, 128, [r]); return true;
+      }
+      if (u || size !== 0) return false; out = a.map((x, i) => { let r = 0n; for (let k = 0; k < 8; k++) if ((x >> BigInt(k)) & 1n) r ^= b[i] << BigInt(k); return r; }); break;   // PMULL (8-bit)
     default: return false;
   }
   setLanes(cpu, rd, wide, out); return true;
@@ -180,6 +192,10 @@ function threeDifferent(cpu, word) {
 const TWO_REG_FP_KEYS = new Set(['0029', '1029', '0127', '0024', '1025', '1125', '0025', '0124', '0125', '1024', '0026', '1026', '0027', '1027', '0028', '1028', '0126', '1126', '1127', '0115', '1115', '1131', '0113', '0112', '1112', '1113', '0114']);
 function twoRegMisc(cpu, word, scalar) {
   const q = bit(word, 30) || scalar, u = bit(word, 29), size = field(word, 22, 2), opcode = field(word, 12, 5), rd = word & 31, rn = field(word, 5, 5), total = q ? 16 : 8;
+  if (opcode === 0b10010 || opcode === 0b10100) return narrow(cpu, word, scalar);   // XTN, SQXTN, UQXTN, SQXTUN (vector, and scalar but XTN)
+  if (opcode === 0b00011 || opcode === 0b00111) return saturatingMisc(cpu, word, scalar);   // SUQADD, USQADD, SQABS, SQNEG
+  if ((opcode === 0b00010 || opcode === 0b00110) && (scalar || size === 3)) return false;   // SADDLP / UADDLP / SADALP / UADALP: no scalar form, size 11 reserved
+  if (scalar && (opcode <= 0b00001 || opcode === 0b00100 || opcode === 0b00101)) return false;   // REV*, CLS / CLZ, CNT / NOT / RBIT: no scalar form
   if (u && opcode === 0b10011 && !scalar && size < 3) {   // SHLL / SHLL2: widen each element of the lower (upper) half and shift it left by the element size
     const esize = 8 << size, half = lanes(cpu, rn, esize, 128 / esize).slice(bit(word, 30) ? 64 / esize : 0, (bit(word, 30) ? 2 : 1) * 64 / esize);
     setLanes(cpu, rd, esize * 2, half.map(v => (v << BigInt(esize)) & ones(esize * 2))); return true;
@@ -248,15 +264,51 @@ function twoRegMisc(cpu, word, scalar) {
     case '010': out = a.map(x => S(x) < 0n ? mask : 0n); break;                        // CMLT #0
     case '04': out = a.map(x => { let c = 0n; for (let k = esize - 2; k >= 0 && (((x >> BigInt(k)) & 1n) === ((x >> BigInt(esize - 1)) & 1n)); k--) c++; return c; }); break;   // CLS
     case '14': out = a.map(x => { let c = 0n; for (let k = esize - 1; k >= 0 && !((x >> BigInt(k)) & 1n); k--) c++; return c; }); break;   // CLZ
-    case '018': case '118': {   // XTN / SQXTN / UQXTN (narrow to half width, written to the low or high half)
-      const src = lanes(cpu, rn, esize * 2, 128 / (esize * 2)), narrow = src.map(v => v & mask), base = bit(word, 30) ? lanes(cpu, rd, esize, 64 / esize) : [];
-      void u; setLanes(cpu, rd, esize, [...base, ...narrow]); return true;
-    }
     case '02': case '12': { const wide = esize * 2, pairs = Array.from({ length: count / 2 }, (_, i) => u ? a[2 * i] + a[2 * i + 1] : ux(sx(a[2 * i], esize) + sx(a[2 * i + 1], esize), wide)); setLanes(cpu, rd, wide, pairs); return true; }   // SADDLP / UADDLP
     case '06': case '16': { const wide = esize * 2, acc = lanes(cpu, rd, wide, count / 2), pairs = Array.from({ length: count / 2 }, (_, i) => ux(acc[i] + (u ? a[2 * i] + a[2 * i + 1] : sx(a[2 * i], esize) + sx(a[2 * i + 1], esize)), wide)); setLanes(cpu, rd, wide, pairs); return true; }   // SADALP / UADALP: the pairwise sums added to the destination's wide lanes
     default: return false;
   }
   setLanes(cpu, rd, esize, out, total); return true;
+}
+
+/** XTN / XTN2 (truncate), SQXTN / SQXTN2 (signed to signed), UQXTN / UQXTN2 (unsigned to unsigned), SQXTUN / SQXTUN2 (signed to unsigned): each 2x-wide element
+ *  of Vn narrowed into the lower half of Vd (the upper half cleared) or, for the "2" forms (Q = 1), into the upper half (the lower half kept); the scalar forms
+ *  (but XTN, which has none) narrow element 0 into a scalar register. A saturated lane sets FPSR.QC. */
+function narrow(cpu, word, scalar) {
+  const q = bit(word, 30), u = bit(word, 29), size = field(word, 22, 2), opcode = field(word, 12, 5), rd = word & 31, rn = field(word, 5, 5);
+  if (size === 3 || (scalar && opcode === 0b10010 && !u)) return false;
+  const esize = 8 << size, wide = esize * 2, count = scalar ? 1 : 64 / esize, src = lanes(cpu, rn, wide, count), S = v => sx(v, wide);
+  const conv = opcode === 0b10010 ? (u ? v => satUQ(cpu, S(v), esize) : v => v & ones(esize))   // SQXTUN : XTN
+    : u ? v => satUQ(cpu, v, esize) : v => ux(satSQ(cpu, S(v), esize), esize);                   // UQXTN : SQXTN
+  const out = src.map(conv);
+  setLanes(cpu, rd, esize, !scalar && q ? [...lanes(cpu, rd, esize, count), ...out] : out); return true;
+}
+/** SUQADD (signed saturating add of an unsigned value), USQADD (unsigned saturating add of a signed value), SQABS, SQNEG: vector (a 64-bit lane needs Q = 1)
+ *  and scalar; a saturated lane sets FPSR.QC. */
+function saturatingMisc(cpu, word, scalar) {
+  const q = bit(word, 30), u = bit(word, 29), size = field(word, 22, 2), opcode = field(word, 12, 5), rd = word & 31, rn = field(word, 5, 5);
+  if (size === 3 && !q && !scalar) return false;
+  const esize = 8 << size, count = scalar ? 1 : (q ? 128 : 64) / esize, a = lanes(cpu, rn, esize, count), S = v => sx(v, esize);
+  let out;
+  if (opcode === 0b00011) { const d = lanes(cpu, rd, esize, count); out = u ? a.map((x, i) => satUQ(cpu, d[i] + S(x), esize)) : a.map((x, i) => ux(satSQ(cpu, S(d[i]) + x, esize), esize)); }   // USQADD : SUQADD
+  else out = a.map(x => ux(satSQ(cpu, u ? -S(x) : (S(x) < 0n ? -S(x) : S(x)), esize), esize));   // SQNEG : SQABS
+  setLanes(cpu, rd, esize, out); return true;
+}
+/** Advanced SIMD three same (extra): 0 Q U 01110 size 0 Rm 1 opcode 1 Rn Rd. SDOT / UDOT (FEAT_DotProd), USDOT and SMMLA / UMMLA / USMMLA (FEAT_I8MM); the rest of
+ *  the group (SQRDMLAH / SQRDMLSH, FCMLA, FCADD, BFDOT, BFMMLA, BFMLAL) returns false. */
+function threeSameExtra(cpu, word) {
+  const q = bit(word, 30), u = bit(word, 29), size = field(word, 22, 2), opcode = field(word, 11, 4), rd = word & 31, rn = field(word, 5, 5), rm = field(word, 16, 5);
+  if (size !== 2) return false;
+  const n = lanes(cpu, rn, 8, 16), m = lanes(cpu, rm, 8, 16), s8 = v => sx(v, 8);
+  if (opcode === 0b0010 || (opcode === 0b0011 && !u)) {   // SDOT / UDOT / USDOT (vector): each 32-bit lane plus the four products of its bytes
+    const fa = opcode === 0b0011 || u ? v => v : s8, fb = u ? v => v : s8, count = q ? 4 : 2, d = lanes(cpu, rd, 32, count);
+    setLanes(cpu, rd, 32, d.map((acc, i) => { let sum = acc; for (let k = 4 * i; k < 4 * i + 4; k++) sum += fa(n[k]) * fb(m[k]); return ux(sum, 32); })); return true;
+  }
+  if ((opcode === 0b0100 || (opcode === 0b0101 && !u)) && q) {   // SMMLA / UMMLA / USMMLA: Vd's 2x2 int32 matrix plus Vn (2x8) times the transpose of Vm (2x8)
+    const fa = opcode === 0b0101 || u ? v => v : s8, fb = u ? v => v : s8, d = lanes(cpu, rd, 32, 4);
+    setLanes(cpu, rd, 32, d.map((acc, e) => { const i = e >> 1, j = e & 1; let sum = acc; for (let k = 0; k < 8; k++) sum += fa(n[8 * i + k]) * fb(m[8 * j + k]); return ux(sum, 32); })); return true;
+  }
+  return false;
 }
 
 function reciprocalEstimate(cpu, word, scalar, u, size, opcode, rd, rn) {
@@ -371,6 +423,13 @@ function shiftImmediate(cpu, word, scalar) {
 }
 function byElement(cpu, word, scalar) {   // MUL / MLA / FMUL / FMLA by element
   const q = bit(word, 30) || scalar, u = bit(word, 29), size = field(word, 22, 2), l = bit(word, 21), m = bit(word, 20), rmLow = field(word, 16, 4), opcode = field(word, 12, 4), h = bit(word, 11), rd = word & 31, rn = field(word, 5, 5);
+  // SDOT / UDOT (by element, FEAT_DotProd: size 10, opcode 1110), USDOT (size 10) / SUDOT (size 00) by element (FEAT_I8MM: U 0, opcode 1111): each 32-bit lane
+  // plus the four products of its bytes with the four bytes of Vm's 32-bit element H:L
+  if (!scalar && ((opcode === 0b1110 && size === 2) || (opcode === 0b1111 && !u && (size === 2 || size === 0)))) {
+    const index = (h << 1) | l, rm = (m << 4) | rmLow, n = lanes(cpu, rn, 8, 16), e = lanes(cpu, rm, 8, 16).slice(4 * index, 4 * index + 4), s8 = v => sx(v, 8), count = bit(word, 30) ? 4 : 2;
+    const fa = opcode === 0b1110 ? (u ? v => v : s8) : size === 2 ? v => v : s8, fb = opcode === 0b1110 ? (u ? v => v : s8) : size === 2 ? s8 : v => v, d = lanes(cpu, rd, 32, count);
+    setLanes(cpu, rd, 32, d.map((acc, i) => { let sum = acc; for (let k = 0; k < 4; k++) sum += fa(n[4 * i + k]) * fb(e[k]); return ux(sum, 32); })); return true;
+  }
   if ((opcode === 0b0001 || opcode === 0b1001 || opcode === 0b0101) && size >= 2 && (!u || opcode === 0b1001)) {   // FMLA / FMUL / FMLS (element), FMULX (element, U = 1)
     if (u) {   // FMULX by element: on the lanes' bits (engine/fp-precise.js)
       const esize = size === 3 ? 64 : 32, index = esize === 64 ? h : (h << 1) | l, rm = (m << 4) | rmLow, count = scalar ? 1 : (q ? 128 : 64) / esize, F = esize === 64 ? FMT.d : FMT.s, st = new FpState(cpu.fpcr);
@@ -382,7 +441,8 @@ function byElement(cpu, word, scalar) {   // MUL / MLA / FMUL / FMLA by element
     const f = esize === 32 ? fmaf : fma;
     setFlanes(cpu, rd, esize, a.map((x, i) => opcode === 0b1001 ? fr(x * e) : f(opcode === 0b0001 ? x : -x, e, acc[i]))); return true;   // FMLA / FMLS by element: fused
   }
-  if ((opcode === 0b1000 || opcode === 0b0000 || opcode === 0b0100) && !u && size >= 1) {   // MUL / MLA / MLS (element)
+  // MUL (element) has U = 0, MLA / MLS (element) U = 1 (with U = 0, opcodes 0000 / 0100 are FMLAL / FMLSL); 16- and 32-bit lanes, no scalar form
+  if (!scalar && (size === 1 || size === 2) && ((opcode === 0b1000 && !u) || ((opcode === 0b0000 || opcode === 0b0100) && u))) {   // MUL / MLA / MLS (element)
     const esize = 8 << size, index = esize === 16 ? (h << 2) | (l << 1) | m : (h << 1) | l, rm = esize === 16 ? rmLow : (m << 4) | rmLow, count = (q ? 128 : 64) / esize, mask = ones(esize);
     const a = lanes(cpu, rn, esize, count), e = lanes(cpu, rm, esize, 128 / esize)[index], acc = lanes(cpu, rd, esize, count);
     setLanes(cpu, rd, esize, a.map((x, i) => opcode === 0b1000 ? (x * e) & mask : opcode === 0b0000 ? (acc[i] + x * e) & mask : (acc[i] - x * e) & mask)); return true;

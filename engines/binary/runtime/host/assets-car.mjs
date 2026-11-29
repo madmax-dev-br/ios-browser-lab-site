@@ -6,11 +6,12 @@
 //   image(name, scale, dark) -> [id, pixel width, pixel height, scale, template (0 none, 1 template, 2 original),
 //                                cap insets top, leading, bottom, trailing (points), resizing (-1 none, 0 stretch, 1 tile)] | null
 //   color(name, dark) -> [r, g, b, a] (sRGB, 0...1) | null
+//   data(name) -> { bytes (Uint8Array, byte-identical to the data set's file), uti } | null   (NSDataAsset)
 //   bitmap(id, dpr) -> { width, height, rgba (straight alpha) } | null   (for a painter)
 // Group ids are assigned in the order of first request per (appearance, name), as image-assets.mjs does.
 // A colour stored in another colour space than sRGB, or a rendition the reader cannot decode, is reported through
 // `report` (never converted silently).
-import { openCar } from '../assetscar/reader/car.mjs?b=0f0e4fcfe3f7d6bc382d182569a111ffebb23ee2';
+import { openCar } from '../assetscar/reader/car.mjs?b=56d24b0bba686d6576a798f3bc159670bd18f944';
 
 const TEMPLATE = { template: 1, original: 2 };
 
@@ -38,6 +39,11 @@ export function createCarAssets(bytes, { report = () => {}, gamut = 'P3' } = {})
       if (c.colorSpace !== 'srgb' && c.colorSpace !== 'extended srgb') report(`color "${name}": colour space ${c.colorSpace} is not converted (components used as sRGB)`);
       if (c.components.length === 2) return [c.components[0], c.components[0], c.components[0], c.components[1]];
       return c.components.slice(0, 4);
+    },
+    data(name) {
+      const r = select(name, 3, false);
+      if (!r || r.type !== 'data') return null;
+      return { bytes: car.rawData(r), uti: r.uti ?? '' };
     },
     bitmap(id) {
       const g = groups[id]; if (!g) return null;

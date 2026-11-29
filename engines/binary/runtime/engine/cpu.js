@@ -6,16 +6,16 @@
 // entry (a libc or JNI function the lab provides, src/arm64/libc.js, src/arm64/jni.js; code reaches it through the 16-byte stub src/arm64/process.js gives each one): branching there calls the JavaScript body with the AAPCS64 argument
 // registers and returns to X30. An encoding this interpreter does not implement stops the run with an Arm64Unsupported error naming the encoding: nothing is
 // emulated by approximation.
-import { APKError } from './apk-error.js?b=0f0e4fcfe3f7d6bc382d182569a111ffebb23ee2';
-import { executeNeon } from './neon.js?b=0f0e4fcfe3f7d6bc382d182569a111ffebb23ee2';
-import { fma, fmaf } from './fma.js?b=0f0e4fcfe3f7d6bc382d182569a111ffebb23ee2';
-import { halfToNumber, numberToHalf, convertNaN } from './half.js?b=0f0e4fcfe3f7d6bc382d182569a111ffebb23ee2';
+import { APKError } from './apk-error.js?b=56d24b0bba686d6576a798f3bc159670bd18f944';
+import { executeNeon } from './neon.js?b=56d24b0bba686d6576a798f3bc159670bd18f944';
+import { fma, fmaf } from './fma.js?b=56d24b0bba686d6576a798f3bc159670bd18f944';
+import { halfToNumber, numberToHalf, convertNaN } from './half.js?b=56d24b0bba686d6576a798f3bc159670bd18f944';
 const nudgeView = new DataView(new ArrayBuffer(8));
 /** the double next to v towards the sign of `toward` (one ulp: it cannot cross a single-precision boundary, only break a tie the way the exact value would) */
 const nudge = (v, toward) => { nudgeView.setFloat64(0, v); const b = nudgeView.getBigUint64(0); nudgeView.setBigUint64(0, (toward > 0) === (v > 0) ? b + 1n : b - 1n); return nudgeView.getFloat64(0); };
-import { executePrecise } from './fp-precise-exec.js?b=0f0e4fcfe3f7d6bc382d182569a111ffebb23ee2';
-import { ALL_FLAGS } from './fp-precise.js?b=0f0e4fcfe3f7d6bc382d182569a111ffebb23ee2';
-import { DecodeCache, decodeTuning } from './decode-cache.js?b=0f0e4fcfe3f7d6bc382d182569a111ffebb23ee2';
+import { executePrecise } from './fp-precise-exec.js?b=56d24b0bba686d6576a798f3bc159670bd18f944';
+import { ALL_FLAGS } from './fp-precise.js?b=56d24b0bba686d6576a798f3bc159670bd18f944';
+import { DecodeCache, decodeTuning } from './decode-cache.js?b=56d24b0bba686d6576a798f3bc159670bd18f944';
 
 export const M64 = (1n << 64n) - 1n, M32 = 0xffffffffn;
 // Top Byte Ignore (macho adaptation): Darwin arm64 user space runs with TCR_EL1.TBI0 set and, on the PAC hardware every iOS 17/18 device has, TBID0 (TBI for data
@@ -498,7 +498,7 @@ export class Arm64Cpu {
       return;
     }
     if (o2 === 0 && o1 === 1) {   // LDXP / LDAXP / STXP / STLXP
-      if (size < 2) return this.unsupported(word, at, 'a CASP encoding');
+      if (size < 2) return this.casp(word, at, size, rs, rt2, rt, address);
       if (l) { this.w(rt, this.mem.read(address, bytes)); this.w(rt2, this.mem.read(address + bytes, bytes)); this.exclusive = address; }
       else { const ok = this.exclusive === address; if (ok) { this.mem.write(address, this.r(rt), bytes); this.mem.write(address + bytes, this.r(rt2), bytes); } this.w(rs, ok ? 0n : 1n); this.exclusive = null; }
       return;
@@ -513,6 +513,18 @@ export class Arm64Cpu {
       this.w(rs, current); void o0; return;
     }
     return this.unsupported(word, at, 'a load/store exclusive encoding');
+  }
+  /** CASP / CASPA / CASPL / CASPAL (FEAT_LSE, compare and swap pair; size 0: two W registers, 1: two X registers): the pair at the address (Rs's value at the lower
+   *  address) is compared with <Rs, Rs+1>; when both equal, <Rt, Rt+1> is stored; <Rs, Rs+1> receives the old pair either way. As CAS here, the exclusive monitor
+   *  is left as it is and the acquire / release order adds nothing (one guest thread runs at a time on one memory). An odd Rs or Rt is CONSTRAINED UNPREDICTABLE
+   *  and Rt2 other than 11111 is unallocated: both stop by name. */
+  casp(word, at, size, rs, rt2, rt, address) {
+    if (rt2 !== 31) return this.unsupported(word, at, 'an unallocated CASP form (Rt2 is not 11111)');
+    if ((rs & 1) || (rt & 1)) return this.unsupported(word, at, 'a CASP with an odd register of a pair (CONSTRAINED UNPREDICTABLE)');
+    const bytes = size ? 8 : 4, mask = ones(bytes * 8);
+    const old0 = this.mem.read(address, bytes), old1 = this.mem.read(address + bytes, bytes);
+    if (old0 === (this.r(rs) & mask) && old1 === (this.r(rs + 1) & mask)) { const n0 = this.r(rt) & mask, n1 = this.r(rt + 1) & mask; this.mem.write(address, n0, bytes); this.mem.write(address + bytes, n1, bytes); }
+    this.w(rs, old0); this.w(rs + 1, old1);
   }
   atomic(word, at) {   // LSE atomic memory operations (LDADD, LDCLR, LDEOR, LDSET, LDSMAX, LDSMIN, LDUMAX, LDUMIN, SWP, LDAPR)
     const size = field(word, 30, 2), rs = field(word, 16, 5), o3 = bit(word, 15), opc = field(word, 12, 3), rn = field(word, 5, 5), rt = word & 31;

@@ -8,10 +8,10 @@
 //   car.decodeImage(rendition)   -> {width, height, rgba (premultiplied RGBA8), straightRGBA()}
 //   car.select(name, traits)     -> the rendition iOS would pick (see select.mjs)
 //   car.undecodable()            -> what cannot be decoded, by name
-import { BomStore } from './bom.mjs?b=0f0e4fcfe3f7d6bc382d182569a111ffebb23ee2';
-import { lzfseDecode, lzvnDecode } from './lzfse.mjs?b=0f0e4fcfe3f7d6bc382d182569a111ffebb23ee2';
-import { decodeDmp2 } from './deepmap.mjs?b=0f0e4fcfe3f7d6bc382d182569a111ffebb23ee2';
-import { selectRendition } from './select.mjs?b=0f0e4fcfe3f7d6bc382d182569a111ffebb23ee2';
+import { BomStore } from './bom.mjs?b=56d24b0bba686d6576a798f3bc159670bd18f944';
+import { lzfseDecode, lzvnDecode } from './lzfse.mjs?b=56d24b0bba686d6576a798f3bc159670bd18f944';
+import { decodeDmp2 } from './deepmap.mjs?b=56d24b0bba686d6576a798f3bc159670bd18f944';
+import { selectRendition } from './select.mjs?b=56d24b0bba686d6576a798f3bc159670bd18f944';
 
 export class CarError extends Error {}
 /** thrown for a rendition whose payload kind the reader does not decode; .kind names it */

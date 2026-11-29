@@ -57,6 +57,30 @@ function trapReport(process, dyld, d, ctx) {
   out.lines = reportLines(out);
   return out;
 }
+/**
+ * Every guest thread when a run is stopped (Stop, or an end the app did not choose): its state, what it waits for (the engine's own description of the wait),
+ * where it is (pc, lr) and its frame chain, so a run that shows nothing says which thread is busy and which waits, and on what. No guest code runs.
+ */
+export function threadsReport(process, dyld) {
+  const threads = process?.threads?.threads; if (!threads) return [];
+  return [...threads.values()].map((t) => {
+    const cpu = t.cpu, what = typeof t.what === 'function' ? (() => { try { return t.what(); } catch { return null; } })() : t.what ?? null;
+    const pc = cpu ? Number(cpu.pc) : 0, lr = cpu ? Number(cpu.x[30]) : 0;
+    let frames = []; try { frames = cpu ? frameChain(process, dyld, Number(cpu.x[29]), 12) : []; } catch { frames = []; }
+    return { tid: t.tid, main: !!t.main, name: t.name ?? null, state: t.state ?? 'running', what: t.state === 'waiting' ? what : null, external: !!t.external,
+      steps: cpu?.steps ?? 0, pc: pc ? process.describe(pc) : null, lr: lr ? process.describe(lr) : null, frames };
+  });
+}
+export function threadsLines(list) {
+  if (!list?.length) return [];
+  const L = [`threads at the stop (${list.length}): ${list.filter((t) => t.state === 'waiting').length} waiting, ${list.filter((t) => t.state !== 'waiting' && t.state !== 'done').length} running or runnable`];
+  for (const t of list) {
+    L.push(`  ${t.main ? 'main thread' : `thread ${t.tid}`}${t.name ? ` "${t.name}"` : ''}: ${t.state}${t.what ? ` on ${t.what}${t.external ? ' (something outside the app can end it)' : ''}` : ''}; ${t.steps} instructions; pc ${t.pc ?? '?'}${t.lr ? `, lr ${t.lr}` : ''}`);
+    if (t.frames.length) L.push(`    frames: ${t.frames.join(' <- ')}`);
+  }
+  return L;
+}
+
 /** The report as text lines (the command line and the page's diagnostics summary print these). */
 export function reportLines(pv) {
   if (!pv || pv.error) return pv?.error ? [`fault report: ${pv.error}`] : [];
