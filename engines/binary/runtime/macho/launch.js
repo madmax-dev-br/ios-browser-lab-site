@@ -5,16 +5,16 @@
 //   launchSliced(options)    async: main runs in slices of instructions with the embedder's turn between them (a browser Worker handles messages there); the
 //                            main thread is suspendable, so its waits (dispatch_main, a mutex, a join) return to the embedder, which runs the other threads
 //                            and sleeps (a timer, not a spin) until the wait can end. Same start-up code, same result record.
-import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
-import { APKError } from '../engine/apk-error.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
-import { RETURN_SENTINEL } from '../engine/cpu.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
-import { MachProcess } from './process.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
-import { VirtualClock } from '../engine/clock.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
-import { Dyld, asBytes } from './dyld.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
-import { parseMachO } from './macho.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
-import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
-import { ProcessExit } from '../libsystem/libc.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
-import { provenance } from './provenance.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
+import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
+import { APKError } from '../engine/apk-error.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
+import { RETURN_SENTINEL } from '../engine/cpu.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
+import { MachProcess } from './process.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
+import { VirtualClock } from '../engine/clock.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
+import { Dyld, asBytes } from './dyld.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
+import { parseMachO } from './macho.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
+import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
+import { ProcessExit } from '../libsystem/libc.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
+import { provenance } from './provenance.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
 
 /** The persistent translation cache provider for runs that do not pass one: { load(executable) -> Uint8Array | null, save(executable, Uint8Array) }. */
 let defaultTranslationCache = null, defaultClock = null;
@@ -181,6 +181,45 @@ export const stepsOf = process => [...process.threads.threads.values()].reduce((
 
 /** Which launcher produced a report (the page prints it): a trace without it came from an older launch.js. */
 export const ENGINE_REPORT = 'macho-report-3';
+/**
+ * What an app imports that the lab does not provide, found WITHOUT running it: the loader maps the app and its dependencies and binds every import (as a
+ * launch does), then stops before any guest code. For the main executable and each image of the app's bundle (embedded frameworks, app extensions'
+ * libraries), every unresolved import grouped by the library it names, split into functions, data and Objective-C classes, with counts; the system
+ * images' own unresolved imports are listed apart. Strict mode stops at the first one used; this shows all of them at once (the page's "before Run" list).
+ * Options as launch(): { executable, vfs, isDir, exists, identity, release, ... }. Returns { images: [{ image, inBundle, total, libraries: [{ library,
+ * functions, data, classes }] }], total, unavailable } (unavailable: the libSystem families the lab does not provide by design, libsystem/unavailable.js).
+ */
+export function analyzeImports(options) {
+  const result = { mode: 'analysis', steps: 0 };
+  const s = prepare({ ...options, translate: false }, result), dyld = s.dyld; dyld.loadMain(options.executable);
+  const p = s.process, kinds = dyld.unresolvedKinds(), main = dyld.main, bundle = main.path.slice(0, main.path.lastIndexOf('/'));
+  const inBundle = short => { const img = dyld.images.find(i => i.shortName === short); return img ? img === main || img.path.startsWith(bundle + '/') : false; };
+  const per = new Map();   // requester -> library -> { functions, data, classes }
+  p.unresolved.forEach((u, i) => {
+    if (u.derived) return;
+    const kind = kinds.get(i) ?? 'data', name = kind === 'class' ? u.name.replace(/^_OBJC_(META)?CLASS_\$_/, '') : u.name;
+    for (const r of u.requesters) {
+      const libs = per.get(r) ?? per.set(r, new Map()).get(r), e = libs.get(u.library) ?? libs.set(u.library, { library: u.library, functions: [], data: [], classes: [] }).get(u.library);
+      const list = kind === 'function' ? e.functions : kind === 'class' ? e.classes : e.data; if (!list.includes(name)) list.push(name);
+    }
+  });
+  const images = [...per].map(([image, libs]) => { const libraries = [...libs.values()].map(l => ({ ...l, functions: l.functions.sort(), data: l.data.sort(), classes: l.classes.sort() })).sort((a, b) => (b.functions.length + b.data.length + b.classes.length) - (a.functions.length + a.data.length + a.classes.length));
+    return { image, inBundle: inBundle(image), total: libraries.reduce((a, l) => a + l.functions.length + l.data.length + l.classes.length, 0), libraries }; })
+    .sort((a, b) => (b.inBundle - a.inBundle) || (a.image === main.shortName ? -1 : b.image === main.shortName ? 1 : b.total - a.total));
+  return { executable: options.executable, images, total: images.filter(i => i.inBundle).reduce((a, i) => a + i.total, 0), libraries: dyld.libraryStates?.() ?? [] };
+}
+/** The analysis as text lines for the diagnostics summary. */
+export function formatImportAnalysis(a, { limit = 12 } = {}) {
+  const L = [`what the app imports that the lab does not provide (before running; strict mode stops at the first one used): ${a.total} in the app's own images`];
+  for (const img of a.images) {
+    L.push(`  ${img.image}${img.inBundle ? '' : ' (a system image)'}: ${img.total}`);
+    for (const l of img.libraries) {
+      const parts = [['functions', l.functions], ['data', l.data], ['classes', l.classes]].filter(([, v]) => v.length).map(([k, v]) => `${v.length} ${k} (${v.slice(0, limit).join(' ')}${v.length > limit ? ' ...' : ''})`);
+      L.push(`    ${l.library}: ${parts.join('; ')}`);
+    }
+  }
+  return L;
+}
 export function launch(options) {
   try { return launchInner(options); } catch (error) { return lastResort(error, options); }
 }

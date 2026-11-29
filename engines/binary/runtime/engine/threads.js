@@ -4,8 +4,8 @@
 // A thread at the top of its own run is suspended (its pc stays on the waiting call, retried later); code called synchronously from Java (a native method, a
 // JNI_OnLoad) cannot suspend the Java thread, so its wait runs the other native threads itself until the condition holds. When every thread waits and nothing
 // can wake one, the run fails naming the wait (a deadlock or a missing waker), never silently.
-import { APKError } from './apk-error.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
-import { Arm64Cpu, BLOCKED, RETURN_SENTINEL } from './cpu.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
+import { APKError } from './apk-error.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
+import { Arm64Cpu, BLOCKED, RETURN_SENTINEL } from './cpu.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
 const ART_BLOCKED = 0n;   // macho adaptation: Darwin threads start with no signal blocked (the Android lab's ART mask does not apply)
 
 // macho adaptation: a synchronous wait with nothing else to run sleeps until its time (Atomics.wait where the engine allows it, a Node main thread or a Worker; a clock
@@ -137,6 +137,9 @@ export class NativeThreads {
     // work, as an outermost native call does (src/arm64/cpu.js beginCall); the budget still ends a thread that computes without ever waiting
     if (this.canSuspend(cpu)) { Object.assign(this.current, { state: 'waiting', ready, deadline, what, wakeAt, external }); return BLOCKED; }   // a suspended thread is preemptible: no instruction budget counts it (src/arm64/cpu.js runaway)
     const caller = this.current;
+    // a bound on waits that drive the other threads from inside a call the lab made into guest code: each one holds part of the JavaScript stack, so
+    // a chain of them would end in a JavaScript stack overflow; it stops by name instead (macho adaptation)
+    if ((this.syncWaits ?? 0) >= 64) throw new APKError(`ARM64 native code waits on ${typeof what === 'function' ? what() : what} inside ${this.syncWaits} other waits that run inside calls the lab made into guest code (nested waits the lab cannot suspend)`, { kind: 'arm64-threads', wait: typeof what === 'function' ? what() : what });
     this.syncWaits = (this.syncWaits ?? 0) + 1;   // how many waits are driving the other threads now
     try { for (;;) {
       if (ready()) return true;
@@ -163,6 +166,7 @@ export class NativeThreads {
     let progressed = this.process.kernelPump?.() === true;   // the other processes (src/process-kernel.js): a child this thread waits for, or that writes the pipe it reads
     for (const thread of [...this.threads.values()]) {
       if (thread === caller || thread.main || thread.state === 'done' || thread.suspendCount) continue;   // thread_suspend (libsystem/mach-host.js): no slice until thread_resume
+      if (thread.state === 'running') continue;   // already running further up the JS stack (its wait drives this one): slicing it again would re-enter its interpreter in the middle of a call
       if (thread.state === 'waiting') { if (thread.ready() || this.now() >= thread.deadline || this.now() >= (thread.wakeAt?.() ?? Infinity) || this.signalFor(thread)) { thread.state = 'runnable'; thread.embedderWait = false; } else continue; }
       progressed = this.slice(thread) || progressed;
     }

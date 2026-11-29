@@ -1,9 +1,9 @@
 // libSystem's C library at the symbol boundary (libsystem_c, libsystem_malloc, libsystem_platform, libsystem_kernel's file calls): lab functions the guest
 // calls through real-code stubs. Layouts are Darwin arm64's (FILE, jmp_buf, _RuneLocale, struct stat, struct timespec). Anything not here is an unresolved
 // import that stops by name when called.
-import { APKError } from '../engine/apk-error.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
-import { formatC, slots, varargs, latinToBytes } from './format.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
-import { parseCFloat, roundBinary, bitsToNumber, BINARY32, BINARY64 } from '../engine/strtod.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
+import { APKError } from '../engine/apk-error.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
+import { formatC, slots, varargs, latinToBytes } from './format.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
+import { parseCFloat, roundBinary, bitsToNumber, BINARY32, BINARY64 } from '../engine/strtod.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
 
 export class ProcessExit extends Error { constructor(status) { super(`exit(${status})`); this.status = status; } }
 
@@ -189,11 +189,37 @@ export function addLibc(lib, data, ctx) {
     const out = new Uint8Array(count * width); order.forEach((k, i) => out.set(copy.subarray(k * width, k * width + width), i * width)); mem.copyIn(base, out); p.free(tmp);
   };
   const intResult = v => Number(BigInt.asIntN(32, v));
-  lib.qsort = (p, c) => { const fn = n(c, 3); sortWith(p, n(c, 0), n(c, 1), n(c, 2), (a, b) => intResult(p.call(fn, [a, b]))); };
-  lib.qsort_r = (p, c) => { const thunk = n(c, 3), fn = n(c, 4); sortWith(p, n(c, 0), n(c, 1), n(c, 2), (a, b) => intResult(p.call(fn, [thunk, a, b]))); };
-  lib.qsort_b = (p, c) => { const block = n(c, 3), invoke = p.memory.readPtr(block + 16); sortWith(p, n(c, 0), n(c, 1), n(c, 2), (a, b) => intResult(p.call(invoke, [block, a, b]))); };
-  lib.mergesort = lib.heapsort = (p, c) => { lib.qsort(p, c); return 0; };
-  lib.bsearch = (p, c) => { const key = n(c, 0), base = n(c, 1), fn = n(c, 4), width = n(c, 3); let lo = 0, hi = n(c, 2) - 1; while (lo <= hi) { const mid = (lo + hi) >> 1, r = intResult(p.call(fn, [key, base + mid * width])); if (r === 0) return base + mid * width; if (r < 0) hi = mid - 1; else lo = mid + 1; } return 0; };
+  // The guest's comparator is called as a TOP-LEVEL call, never nested in JavaScript: the sort is a generator that yields each comparison; the lab jumps to
+  // the comparator with X30 set to a continuation (libc:flat-step) that feeds its result back and makes the next call, or returns to qsort's caller when
+  // the sort is done. A comparator that waits (a lock, a condition) is then at the top of its thread's run and can be suspended like any other wait.
+  const flat = (p, c, gen) => { const t = p.threads.current, frame = { gen, lr: Number(c.x[30]) }; (t.flatCalls ??= []).push(frame); return flatStep(p, c, frame, gen.next()); };
+  const flatStep = (p, c, frame, r) => {
+    if (r.done) { p.threads.current.flatCalls.pop(); c.jumpTo = frame.lr; return r.value; }
+    const { fn, args } = r.value; args.forEach((v, i) => { c.x[i] = BigInt.asUintN(64, BigInt(v)); });
+    c.x[30] = BigInt(p.hostEntry('libc:flat-step', (pp, cc) => { const fr = pp.threads.current.flatCalls.at(-1); return flatStep(pp, cc, fr, fr.gen.next(cc.x[0])); })); c.jumpTo = fn;
+    return undefined;
+  };
+  // a stable bottom-up merge sort of the element indices, then the bytes moved once (the lab only moves the bytes; the comparator decides)
+  function* sortGen(p, base, count, width, call) {
+    if (count < 2 || !width) return;
+    const mem = p.memory, copy = mem.bytes(base, count * width).slice(), tmp = p.malloc(count * width); mem.copyIn(tmp, copy);
+    let order = [...Array(count).keys()], next = new Array(count);
+    for (let size = 1; size < count; size *= 2) {
+      for (let lo = 0; lo < count; lo += 2 * size) {
+        const mid = Math.min(lo + size, count), hi = Math.min(lo + 2 * size, count); let i = lo, j = mid, k = lo;
+        while (i < mid && j < hi) { const r = intResult(yield call(tmp + order[i] * width, tmp + order[j] * width)); next[k++] = r <= 0 ? order[i++] : order[j++]; }
+        while (i < mid) next[k++] = order[i++]; while (j < hi) next[k++] = order[j++];
+      }
+      [order, next] = [next, order];
+    }
+    const out = new Uint8Array(count * width); order.forEach((k, i) => out.set(copy.subarray(k * width, k * width + width), i * width)); mem.copyIn(base, out); p.free(tmp);
+  }
+  lib.qsort = (p, c) => { const fn = n(c, 3); return flat(p, c, sortGen(p, n(c, 0), n(c, 1), n(c, 2), (a, b) => ({ fn, args: [a, b] }))); };
+  lib.qsort_r = (p, c) => { const thunk = n(c, 3), fn = n(c, 4); return flat(p, c, sortGen(p, n(c, 0), n(c, 1), n(c, 2), (a, b) => ({ fn, args: [thunk, a, b] }))); };
+  lib.qsort_b = (p, c) => { const block = n(c, 3), invoke = p.memory.readPtr(block + 16); return flat(p, c, sortGen(p, n(c, 0), n(c, 1), n(c, 2), (a, b) => ({ fn: invoke, args: [block, a, b] }))); };
+  lib.mergesort = lib.heapsort = (p, c) => flat(p, c, (function* () { yield* sortGen(p, n(c, 0), n(c, 1), n(c, 2), (a, b) => ({ fn: n(c, 3), args: [a, b] })); return 0; })());
+  function* searchGen(key, base, count, width, fn) { let lo = 0, hi = count - 1; while (lo <= hi) { const mid = (lo + hi) >> 1, r = intResult(yield { fn, args: [key, base + mid * width] }); if (r === 0) return base + mid * width; if (r < 0) hi = mid - 1; else lo = mid + 1; } return 0; }
+  lib.bsearch = (p, c) => flat(p, c, searchGen(n(c, 0), n(c, 1), n(c, 2), n(c, 3), n(c, 4)));
 
   // ---- setjmp / longjmp (Darwin arm64 jmp_buf: the lab's layout inside the 192 bytes: x19-x30 at 0, sp at 96, d8-d15 at 112)
   const save = (p, c, buf) => { const mem = p.memory; for (let r = 19; r <= 30; r++) mem.write64(buf + 8 * (r - 19), c.x[r]); mem.write64(buf + 96, c.x[31]); for (let d = 8; d <= 15; d++) mem.write64(buf + 112 + 8 * (d - 8), c.vReadBig(d, 8)); return 0; };

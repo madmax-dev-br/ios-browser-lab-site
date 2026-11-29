@@ -3,10 +3,10 @@
 // Timers (dispatch_after, timer sources) use the process clocks. What the lab does not run fails by name; vouchers do not exist (voucher_copy is NULL).
 // Swift jobs (dispatch_async_swift_job) run as libdispatch runs them: the job's metadata is a DispatchClassMetadata whose VTableInvoke (metadata + 48 with
 // ObjC interop: Kind, Opaque, OpaqueObjC[3], VTableType, VTableInvoke) is called with (job, NULL, 0).
-import { tolerate } from './tolerant.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
-import { APKError } from '../engine/apk-error.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
-import { BLOCKED } from '../engine/cpu.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
-import { n, s32, u32 } from './libc.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
+import { tolerate } from './tolerant.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
+import { APKError } from '../engine/apk-error.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
+import { BLOCKED } from '../engine/cpu.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
+import { n, s32, u32 } from './libc.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
 
 const NOW = 0n, FOREVER = 0xffffffffffffffffn, MONO = 1n << 63n, WALL = 1n << 62n;
 
@@ -97,7 +97,7 @@ export function addDispatch(lib, data, ctx) {
   // the item's effect before they return (dispatch_apply, once).
   const runNested = (p, Q, item, t) => {
     const prev = t.dispatchQueue; t.dispatchQueue = Q; began(Q, item);
-    try { if (!item.before || item.before() !== false) p.call(item.fn, item.args); } finally { ended(Q, item); t.dispatchQueue = prev; item.after?.(); p.threads.wake(); }
+    try { if (!item.before || item.before() !== false) p.call(item.fn, item.args); } finally { ended(Q, item); t.dispatchQueue = prev; item.after?.(); if (item.release) p.call(item.release.fn, item.release.args); p.threads.wake(); }
   };
   const startItem = (p, c, Q, item, t, continuation) => {
     (t.dq ??= []).push({ Q, item, prev: t.dispatchQueue }); t.dispatchQueue = Q; began(Q, item);
@@ -105,7 +105,11 @@ export function addDispatch(lib, data, ctx) {
     item.args.forEach((v, i) => { c.x[i] = BigInt.asUintN(64, BigInt(v)); });
     c.x[30] = BigInt(continuation); c.jumpTo = item.fn;
   };
-  const finishItem = (p, t) => { const cur = t.dq.pop(); ended(cur.Q, cur.item); t.dispatchQueue = cur.prev; cur.item.after?.(); p.threads.wake(); };
+  // finishing an item: its lab-side effects now; its guest-side release (the block's _Block_release) is returned, for the continuation to run as a top-level
+  // call too (chain): a release nested in JavaScript could wait (a dealloc taking objc's runtime lock) with the thread unable to suspend, holding the stack
+  const finishItem = (p, t) => { const cur = t.dq.pop(); ended(cur.Q, cur.item); t.dispatchQueue = cur.prev; cur.item.after?.(); p.threads.wake(); return cur.item.release ?? null; };
+  const chain = (c, release, next) => { if (!release) { c.jumpTo = next; return; } release.args.forEach((v, i) => { c.x[i] = BigInt.asUintN(64, BigInt(v)); }); c.x[30] = BigInt(next); c.jumpTo = release.fn; };
+  const finishNested = (p, t) => { const release = finishItem(p, t); if (release) p.call(release.fn, release.args); };   // where the continuation must compute after the release
   const runItem = (p, Q, item, t) => runNested(p, Q, item, t);
   const dueTimers = p => { const now = p.now(); for (let i = 0; i < timers.length;) { if (timers[i].at <= now) { const t = timers.splice(i, 1)[0], Q = queueOf(p, t.queue); Q.items.push(t.item); if (Q.port) ctx.machPorts.poke(Q.port); else if (!Q.main) ensureWorkers(p); } else i++; } };
   const nextTimer = () => timers.reduce((m, t) => Math.min(m, t.at), Infinity);
@@ -122,7 +126,7 @@ export function addDispatch(lib, data, ctx) {
     if (!Q) { if (p.threads.wait(c, () => pick(p, false) !== null, { what: 'a dispatch worker waiting for work', wakeAt: nextTimer, external: true }) === BLOCKED) return BLOCKED; c.jumpTo = p.hostEntry('dispatch:worker', workerBody); return; }
     startItem(p, c, Q, Q.items.shift(), t, p.hostEntry('dispatch:worker-continue', workerContinue));
   };
-  const workerContinue = (p, c) => { finishItem(p, p.threads.current); c.jumpTo = p.hostEntry('dispatch:worker', workerBody); };
+  const workerContinue = (p, c) => { chain(c, finishItem(p, p.threads.current), p.hostEntry('dispatch:worker', workerBody)); };
   const mainLoop = (p, c) => {   // the main thread serves the main queue forever (dispatch_main never returns; exit() from a work item ends the process)
     const t = p.threads.current; if (!t.main) throw new APKError('dispatch_main called off the main thread', { kind: 'process-abort' });
     t.inMainQueue = true;
@@ -131,7 +135,7 @@ export function addDispatch(lib, data, ctx) {
     if (p.threads.wait(c, () => pick(p, true) !== null, { what: 'dispatch_main (the main queue has no work and nothing else can add any)', wakeAt: nextTimer, external: true }) === BLOCKED) return BLOCKED;   // launchSliced: back to the embedder; retried
     c.jumpTo = p.hostEntry('dispatch:main-loop', mainLoop);
   };
-  const mainContinue = (p, c) => { finishItem(p, p.threads.current); c.jumpTo = p.hostEntry('dispatch:main-loop', mainLoop); };
+  const mainContinue = (p, c) => { chain(c, finishItem(p, p.threads.current), p.hostEntry('dispatch:main-loop', mainLoop)); };
   lib.dispatch_main = mainLoop;
   ctx.dispatchNextTimer = nextTimer;
   // ---- CoreFoundation's run loop integration (libdispatch's _4CF SPI): the main queue and run-loop queues announce work with a message on a port the run loop
@@ -145,7 +149,7 @@ export function addDispatch(lib, data, ctx) {
     startItem(p, c, Q, Q.items.shift(), t, p.hostEntry('dispatch:4cf-continue', cfContinue));
   };
   const cfContinue = (p, c) => {
-    const t = p.threads.current, Q = queues.get(mainQueue(p)); finishItem(p, t);
+    const t = p.threads.current, Q = queues.get(mainQueue(p)); finishNested(p, t);
     const st = t.cf[t.cf.length - 1];
     if (--st.remaining > 0 && Q.items.length) { startItem(p, c, Q, Q.items.shift(), t, p.hostEntry('dispatch:4cf-continue', cfContinue)); return; }
     t.cf.pop(); t.inMainQueue = st.prevInMain; if (Q.items.length && Q.port) ctx.machPorts.poke(Q.port);
@@ -158,10 +162,10 @@ export function addDispatch(lib, data, ctx) {
     const Q = queueOf(p, c.x[0]), t = p.threads.current; dueTimers(p); if (!Q.items.length) return 0;
     (t.performs ??= []).push({ Q, savedLR: Number(c.x[30]) }); startItem(p, c, Q, Q.items.shift(), t, p.hostEntry('dispatch:perform-continue', performContinue));
   };
-  const performContinue = (p, c) => { const t = p.threads.current; finishItem(p, t); const st = t.performs.pop(); c.x[0] = st.Q.items.length ? 1n : 0n; c.jumpTo = st.savedLR; };
+  const performContinue = (p, c) => { const t = p.threads.current; finishNested(p, t); const st = t.performs.pop(); c.x[0] = st.Q.items.length ? 1n : 0n; c.jumpTo = st.savedLR; };
   const callFn = (p, fn, arg) => ({ fn, args: [arg] });
   const blockCopy = (p, b) => Number(p.call(p.dyld.lookupIn({ hle: p.dyld.hle.get('/usr/lib/libSystem.B.dylib') }, '__Block_copy'), [b]));
-  const blockRun = (p, b) => { const copy = blockCopy(p, b), release = p.dyld.lookupIn({ hle: p.dyld.hle.get('/usr/lib/libSystem.B.dylib') }, '__Block_release'); return { fn: p.memory.readPtr(copy + 16), args: [copy], after: () => p.call(release, [copy]) }; };
+  const blockRun = (p, b) => { const copy = blockCopy(p, b), release = p.dyld.lookupIn({ hle: p.dyld.hle.get('/usr/lib/libSystem.B.dylib') }, '__Block_release'); return { fn: p.memory.readPtr(copy + 16), args: [copy], release: { fn: release, args: [copy] } }; };
   lib.dispatch_async_f = (p, c) => enqueue(p, c.x[0], callFn(p, n(c, 2), n(c, 1)));
   lib.dispatch_async = (p, c) => enqueue(p, c.x[0], blockRun(p, n(c, 1)));
   lib.dispatch_async_swift_job = (p, c) => { const job = n(c, 1), meta = p.memory.readPtr(job); enqueue(p, c.x[0], { fn: p.memory.readPtr(meta + 48), args: [job, 0, 0] }); };
@@ -177,7 +181,7 @@ export function addDispatch(lib, data, ctx) {
     const it = item(); if (barrier && !Q.serial && !Q.global) it.barrier = true;
     (t.syncs ??= []).push(Number(c.x[30])); startItem(p, c, Q, it, t, p.hostEntry('dispatch:sync-continue', syncContinue));
   };
-  const syncContinue = (p, c) => { const t = p.threads.current; finishItem(p, t); c.jumpTo = t.syncs.pop(); };
+  const syncContinue = (p, c) => { const t = p.threads.current; chain(c, finishItem(p, t), t.syncs.pop()); };
   lib.dispatch_sync_f = (p, c) => { const fn = n(c, 2), arg = n(c, 1); return sync(p, c, c.x[0], () => callFn(p, fn, arg)); };
   // ---- dispatch blocks (dispatch_block_create ...: DispatchWorkItem): a block object of the lab whose invoke runs the caller's block (unless it was
   // cancelled first), then marks it done the first time, wakes dispatch_block_wait and submits the dispatch_block_notify blocks. It is a heap block whose refcount is latched (Block_copy and
@@ -288,7 +292,7 @@ export function addDispatch(lib, data, ctx) {
   lib.dispatch_group_enter = (p, c) => { groups.get(n(c, 0)).count++; };
   lib.dispatch_group_leave = (p, c) => leave(p, groups.get(n(c, 0)));
   lib.dispatch_group_async_f = (p, c) => { const g = groups.get(n(c, 0)), item = callFn(p, n(c, 3), n(c, 2)); g.count++; enqueue(p, c.x[1], { ...item, after: () => leave(p, g) }); };
-  lib.dispatch_group_async = (p, c) => { const g = groups.get(n(c, 0)), q = c.x[1], item = blockRun(p, n(c, 2)); g.count++; enqueue(p, q, { ...item, after: () => { item.after(); leave(p, g); } }); };
+  lib.dispatch_group_async = (p, c) => { const g = groups.get(n(c, 0)), q = c.x[1], item = blockRun(p, n(c, 2)); g.count++; enqueue(p, q, { ...item, after: () => leave(p, g) }); };
   lib.dispatch_group_notify_f = (p, c) => { const g = groups.get(n(c, 0)), nfy = { queue: n(c, 1), item: callFn(p, n(c, 3), n(c, 2)) }; if (!g.count) enqueue(p, nfy.queue, nfy.item); else g.notify.push(nfy); };
   lib.dispatch_group_notify = (p, c) => { const g = groups.get(n(c, 0)), nfy = { queue: n(c, 1), item: blockRun(p, n(c, 2)) }; if (!g.count) enqueue(p, nfy.queue, nfy.item); else g.notify.push(nfy); };
   // the deadline is fixed at the first entry: a retried wait keeps it

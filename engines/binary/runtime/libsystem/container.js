@@ -5,11 +5,11 @@
 // Symbolic links (symlink, readlink, lstat) and hard links (link: two names of one node) live in the writable part; every path-taking call resolves the links
 // of its path as namei does (the last component too, except for the calls that act on a link itself: lstat, readlink, unlink, rename, remove, lchown).
 // The read-only part (the bundle, the system image) has no links of its own: the embedder mounts it with links already followed.
-import { APKError } from '../engine/apk-error.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
-import { n, s32, u32, setErrno, E } from './libc.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
-import { tolerate } from './tolerant.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
-import { systemVersionPlist, SYSTEM_VERSION_PLIST, frameworkInfoPlist } from './device.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
-import { FRAMEWORK_BUNDLES } from './framework-bundles.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
+import { APKError } from '../engine/apk-error.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
+import { n, s32, u32, setErrno, E } from './libc.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
+import { tolerate } from './tolerant.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
+import { systemVersionPlist, SYSTEM_VERSION_PLIST, frameworkInfoPlist } from './device.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
+import { FRAMEWORK_BUNDLES } from './framework-bundles.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
 
 const O = { ACCMODE: 3, APPEND: 8, CREAT: 0x200, TRUNC: 0x400, EXCL: 0x800, DIRECTORY: 0x100000 };
 const ENOTEMPTY = 66, EPERM = 1, ELOOP = 62, EXDEV = 18;
@@ -80,7 +80,7 @@ export function addContainer(lib, data, ctx) {
   const fwPlists = new Map(), fwName = path => /^\/System\/Library\/Frameworks\/([^/]+)\.framework$/.exec(path)?.[1] ?? null;
   const hasOwn = path => !!(inner?.exists ? inner.exists(path) : inner?.(path));
   const fwPlist = path => {
-    const m = /^\/System\/Library\/Frameworks\/([^/]+)\.framework\/Info\.plist$/.exec(path); if (!m || !FRAMEWORK_BUNDLES.has(m[1])) return null;
+    const m = /^\/System\/Library\/Frameworks\/([^/]+)\.framework\/Info\.plist$/.exec(path); if (!m || !FRAMEWORK_BUNDLES.get(m[1])?.identifier) return null;   // a framework whose identifier is NOT MEASURED shows no Info.plist
     if (!fwPlists.has(m[1])) fwPlists.set(m[1], !hasOwn(path) && hasOwn(`/System/Library/Frameworks/${m[1]}.framework/${m[1]}`) ? frameworkInfoPlist(ctx.device ?? {}, m[1], FRAMEWORK_BUNDLES.get(m[1])) : null);
     return fwPlists.get(m[1]);
   };

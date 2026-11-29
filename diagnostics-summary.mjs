@@ -1,7 +1,7 @@
 // The text of Controls › Execution › Diagnostics summary: what the last run did and where it stopped, in one text the visitor copies and sends.
 // It names nothing of the visitor's machine beyond the browser's name and version, and any host path that reaches it is cut (scrubPaths).
 
-import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
+import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
 
 /** Any path of the machine that built or serves the lab (home directories, temporary folders) is cut from text shown to or copied by the visitor. */
 export function scrubPaths(text) {
@@ -37,11 +37,17 @@ export function browserName(nav = globalThis.navigator) {
 }
 
 /** { info (the App summary's analysis), report (the engine's last report), exit, reports (the 'diagnostics' events), settings, build (build-info.json or null), network (entries) } */
-export function diagnosticsSummary({ rules = null, installed = null, info, report, exit, reports = [], settings, build, network = [], webViews = [], steadyMemory = null, failure = null, traceTail = [], imageFiles = null, swiftcore = null, swiftLoaded = null, storedNotes = [] }) {
+export function diagnosticsSummary({ rules = null, installed = null, info, report, exit, reports = [], settings, build, network = [], webViews = [], steadyMemory = null, failure = null, traceTail = [], imageFiles = null, swiftcore = null, swiftLoaded = null, sysfwEvents = [], storedNotes = [] }) {
   const L = [], mib = (n) => `${((n ?? 0) / 1048576).toFixed(1)} MiB`, dg = report?.diagnostics ?? null;
   L.push(`iOS Browser Lab diagnostics summary · ${new Date().toISOString()}`);
   L.push(`lab build: ${build?.revision ? `${build.revision}${build.built ? ` (${build.built})` : ''}` : 'local (no build-info.json)'}; browser: ${browserName()}; engine: ${settings?.engine ?? '—'}; mode: ${dg?.mode ?? report?.mode ?? (settings?.tolerate === 'report' ? 'tolerant' : 'strict')}`);
   L.push(`engine settings: mode ${dg?.mode ?? report?.mode ?? (settings?.tolerate === 'report' ? 'tolerant' : 'strict')}; guest clock ${report?.clock ?? settings?.clock ?? 'hybrid'}; SwiftUI image ${report?.swiftuiConfig ?? settings?.swiftuiConfig ?? 'release'}; translation cache ${settings?.translationCache === false ? 'off' : 'on'}; keep app data ${settings?.keepContainer === false ? 'off' : 'on'}`);
+  if (sysfwEvents.length) {   // the system frameworks front's host: documented-unavailable answers and what the system would end the app for
+    const un = sysfwEvents.filter((e) => e.kind === 'unavailable'), by = new Map(); for (const e of un) by.set(e.text, (by.get(e.text) ?? 0) + 1);
+    if (un.length) L.push(`system frameworks: ${un.length} calls of APIs the lab gives no working form (${un.filter((e) => e.mode === 'tolerant').length} answered neutral zero/nil in tolerant mode, ${un.filter((e) => e.mode !== 'tolerant').length} strict): ${[...by.entries()].slice(0, 12).map(([t, n]) => `${t} x${n}`).join('; ')}${by.size > 12 ? '; …' : ''}`);
+    for (const e of sysfwEvents.filter((x) => x.kind === 'report').slice(0, 12)) L.push(`  system frameworks report ${e.report ?? ''}: ${JSON.stringify(Object.fromEntries(Object.entries(e).filter(([k]) => !['kind', 'report'].includes(k)))).slice(0, 200)}`);
+    for (const e of sysfwEvents.filter((x) => x.kind === 'terminated')) L.push(`  the system would end the app: ${e.text}`);
+  }
   { const rt = swiftLoaded ?? swiftRuntimeOfImage(swiftcore); if (rt) L.push(swiftRuntimeLine(rt, { fromRun: !!swiftLoaded, choice: swiftcore?.choice })); }
   if (storedNotes.length) L.push(`stored data and build: ${storedNotes.slice(0, 8).map((l) => l.replace(/^\S+\s+/, '')).join(' | ')}`);
   if (failure) {

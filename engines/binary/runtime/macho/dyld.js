@@ -2,10 +2,10 @@
 // @rpath, @executable_path and @loader_path resolved inside the app bundle and the system image), applies chained fixups or the legacy rebase/bind opcodes, binds
 // two-level (flat fallback recorded), runs initializers and terminators, sets up thread-local variables, and answers the dyld API (macho/dyld-api.js).
 // Libraries the lab implements itself (libSystem) are "HLE images": their exports are lab functions and data objects.
-import { APKError } from '../engine/apk-error.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
-import { parseMachO, LazyExports, readSymbols, cstr, decodeName, MH, S, EXPORT, VM_PROT } from './macho.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
-import { chainedImports, walkChains, walkRebaseOpcodes, walkBindOpcodes, ORDINAL } from './fixups.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
-import { PAGE, UNRESOLVED_BASE } from './process.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
+import { APKError } from '../engine/apk-error.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
+import { parseMachO, LazyExports, readSymbols, cstr, decodeName, MH, S, EXPORT, VM_PROT } from './macho.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
+import { chainedImports, walkChains, walkRebaseOpcodes, walkBindOpcodes, ORDINAL } from './fixups.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
+import { PAGE, UNRESOLVED_BASE } from './process.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
 const UNRESOLVED_HI = Math.floor(UNRESOLVED_BASE / 4294967296);
 
 const dirname = p => p.slice(0, p.lastIndexOf('/')) || '/';
@@ -517,6 +517,13 @@ export class Dyld {
    * function whose address is taken). A data import cannot be lazy as a call is: its first access faults by name in both modes.
    */
   unresolvedByKind() {
+    const p = this.process, kinds = this.unresolvedKinds();
+    const by = new Map();
+    p.unresolved.forEach((u, i) => { if (u.derived) return; const e = by.get(u.library) ?? by.set(u.library, { library: u.library, data: 0, function: 0, class: 0, dataSymbols: [] }).get(u.library); const k = kinds.get(i) ?? 'data'; e[k]++; if (k === 'data' && e.dataSymbols.length < 50) e.dataSymbols.push(u.name); });
+    return [...by.values()].sort((a, b) => b.data - a.data || (b.function + b.class) - (a.function + a.class));
+  }
+  /** unresolved index -> 'function' | 'class' | 'data' (see unresolvedByKind) */
+  unresolvedKinds() {
     const p = this.process, mem = p.memory, kinds = new Map();   // unresolved index -> kind
     for (const image of this.images) {
       const stubSlots = new Set();
@@ -540,9 +547,7 @@ export class Dyld {
         const was = kinds.get(i); if (!was || (was === 'data' && k === 'function')) kinds.set(i, k);
       }
     }
-    const by = new Map();
-    p.unresolved.forEach((u, i) => { if (u.derived) return; const e = by.get(u.library) ?? by.set(u.library, { library: u.library, data: 0, function: 0, class: 0, dataSymbols: [] }).get(u.library); const k = kinds.get(i) ?? 'data'; e[k]++; if (k === 'data' && e.dataSymbols.length < 50) e.dataSymbols.push(u.name); });
-    return [...by.values()].sort((a, b) => b.data - a.data || (b.function + b.class) - (a.function + a.class));
+    return kinds;
   }
   unresolvedSummary() {
     const by = new Map();

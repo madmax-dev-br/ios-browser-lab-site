@@ -16,11 +16,12 @@ const BUNDLE_ROOT = '/private/var/containers/Bundle/Application/00000000-0000-40
 const HOME = '/private/var/mobile/Containers/Data/Application/00000000-0000-4000-8000-000000000001';
 const safeOf = (c) => [c.safeArea.top, c.safeArea.leading, c.safeArea.bottom, c.safeArea.trailing];
 const clockOf = (timeStamp, origin) => (origin + timeStamp) - performance.timeOrigin;   // the page's event time on this Worker's clock
-import { loadContainer, saveContainer, persistable, treeOf, loadKV, saveKV, kvNode } from './container-store.mjs?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
-import { createFetchTransport } from './net-transport.mjs?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
-import { createWebSocketTransport } from './ws-transport.mjs?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
-import { loadSystemChecked, saveSystem, emptySystem, loadContainerChecked, FORMAT, storageStatus } from './container-store.mjs?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
-import { ArchiveFiles, BlobFiles } from './archive-files.mjs?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
+import { loadContainer, saveContainer, persistable, treeOf, loadKV, saveKV, kvNode } from './container-store.mjs?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
+import { createFetchTransport } from './net-transport.mjs?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
+import { createWebSocketTransport } from './ws-transport.mjs?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
+import { webAuthenticationHle } from './web-auth-host.mjs?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
+import { loadSystemChecked, saveSystem, emptySystem, loadContainerChecked, FORMAT, storageStatus } from './container-store.mjs?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
+import { ArchiveFiles, BlobFiles } from './archive-files.mjs?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
 let lastStderr = '', ignoredKeys = 0, phase = 'loading images';
 let step = 'idle';   // the last step the Worker reached: every failure report names it
 const at = (name) => { step = name; };
@@ -35,7 +36,7 @@ const uikitRun = () => !!run?.bridge?.stats.lifecycle?.startsWith('UIKit');
 const swiftuiRun = () => { const l = run?.bridge?.stats.lifecycle; return !!l && !l.startsWith('UIKit'); };
 // what the device keeps for the app outside its container (services/security HOST-CONTRACT.md): loaded before the launch, written back at each change
 let sys = emptySystem(), sysBundle = null, sysKeep = false, runOnly = {}, promptSeq = 0;
-const prompts = new Map(), notifications = new Map();
+const prompts = new Map(), notifications = new Map(), webAuths = new Map();
 const persistSystem = () => { if (sysKeep && sysBundle) saveSystem(sysBundle, sys).catch(() => {}); };
 const sendPermissions = () => send('permissions', { stored: sys.permissions, runOnly });
 let app = null, run = null, device = null, environment = null, ignoredInput = 0, runtime = null, starting = false, abortStart = false, runNumber = 0;
@@ -67,11 +68,11 @@ async function hostFn(path, name) { const f = (await import(path))[name]; if (ty
 async function loadRuntime() {
   if (runtime) return runtime;
   try {
-    const [launch, sysimage, translate, bridge, metrics, tcache] = await Promise.all([import('./runtime/macho/launch.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf'), import('./sysimage.mjs?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf'), import('./runtime/engine/translate.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf'), import('./bridge.mjs?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf'), import('../source-dev/host/text-metrics.mjs?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf'), import('./runtime/macho/tcache-browser.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf')]);
-    const { LIBSYSTEM } = await import('./runtime/libsystem/index.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf');
+    const [launch, sysimage, translate, bridge, metrics, tcache] = await Promise.all([import('./runtime/macho/launch.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09'), import('./sysimage.mjs?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09'), import('./runtime/engine/translate.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09'), import('./bridge.mjs?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09'), import('../source-dev/host/text-metrics.mjs?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09'), import('./runtime/macho/tcache-browser.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09')]);
+    const { LIBSYSTEM } = await import('./runtime/libsystem/index.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09');
     const rt0 = { launchSliced: launch.launchSliced, createBridge: bridge.createBridge, openBrowserTranslationCache: tcache.openBrowserTranslationCache, tierSupported: translate.tierSupported, fetchDependencies: sysimage.fetchDependencies, SystemImage: sysimage.SystemImage };
     for (const [name, v] of Object.entries(rt0)) if (typeof v !== 'function') throw Object.assign(new Error(`the engine modules disagree: ${name} is not exported by the copy of its module this Worker loaded (a module from another build of the lab, probably an older cached copy): reload the page`), { kind: 'skew', phase: 'start' });
-    return (runtime = { launchSliced: launch.launchSliced, ...sysimage, createBridge: bridge.createBridge, metrics, openBrowserTranslationCache: tcache.openBrowserTranslationCache, memoryStorage: (await import('./runtime/host/host-services.mjs?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf')).memoryStorage, servicesHle: await hostFn('./runtime/host/services-host.mjs?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf', 'servicesHle'), securityHle: await hostFn('./runtime/host/security-host.mjs?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf', 'securityHle'), tierSupported: translate.tierSupported, LIBSYSTEM });
+    return (runtime = { launchSliced: launch.launchSliced, ...sysimage, createBridge: bridge.createBridge, metrics, openBrowserTranslationCache: tcache.openBrowserTranslationCache, memoryStorage: (await import('./runtime/host/host-services.mjs?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09')).memoryStorage, servicesHle: await hostFn('./runtime/host/services-host.mjs?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09', 'servicesHle'), securityHle: await hostFn('./runtime/host/security-host.mjs?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09', 'securityHle'), sysframeworksHle: await hostFn('./runtime/host/sysframeworks-host.mjs?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09', 'sysframeworksHle').catch(() => null), tierSupported: translate.tierSupported, LIBSYSTEM });
   } catch (error) {
     throw Object.assign(new Error(`the engine modules are not in the page (${error.message}): run lab-ui/tools/sync-binary-engine.sh`), { missing: ['page/engines/binary/runtime (tools/sync-binary-engine.sh)'] });
   }
@@ -185,6 +186,9 @@ const ops = {
     };
     const servicesHles = [...rt.servicesHle({ permissions, onEvent: servicesEvent, notifications: { present: (n, respond) => { notifications.set(n.id, respond); send('notification', n); } },
         state: { load: (key) => sys.state[key] ?? null, save: (key, text) => { sys.state[key] = text; persistSystem(); } } }),
+      // the system frameworks front's host (reports of documented-unavailable APIs, what the system would terminate the app for) and the web sign-in sheet (ASWebAuthenticationSession): without the first, an unavailable API answers as in strict mode even when the person chose tolerant mode
+      ...(rt.sysframeworksHle ? rt.sysframeworksHle({ onEvent: (kind, detail) => servicesEvent(`sysframeworks:${kind}`, detail) }) : []),
+      ...webAuthenticationHle({ request: (url, scheme, ephemeral) => new Promise((resolve) => { const id = ++promptSeq; webAuths.set(id, resolve); send('webauth', { id, url, scheme, ephemeral, app: app.info?.displayName ?? app.info?.bundleId ?? 'The app' }); }), onEvent: (kind, detail) => servicesEvent(`sysframeworks:${kind}`, detail) }),
       ...rt.securityHle({ onEvent: (kind, detail) => servicesEvent(`keychain:${kind}`, detail), keychain: { load: () => (sys.keychain ? new Uint8Array(sys.keychain) : null), save: (bytes) => { sys.keychain = new Uint8Array(bytes); persistSystem(); } } })];
     sendPermissions();    const thisRun = ++runNumber;
     // the SwiftUI host loop renders on `frame` events and does not yet say that work done off input (a request's completion handled on the main queue) needs a
@@ -284,6 +288,7 @@ const ops = {
   /** The person's response to a presented notification: { id, action ('default' | 'dismiss' | an action identifier), text }. */
   notificationResponse({ id, action, text }) { const r = notifications.get(id); if (r) { notifications.delete(id); r(action, text); } },
   /** The user's answer to a share request: { id, completed }. */
+  webAuthAnswer({ id, url }) { const r = webAuths.get(id); if (!r) return; webAuths.delete(id); r(typeof url === 'string' ? url : null); wake(); },
   shareAnswer(msg) { run?.bridge?.push({ kind: 'share', ...msg }); },
   webReport(msg) { run?.bridge?.push({ kind: 'web', ...msg }); },
 
@@ -398,7 +403,7 @@ at('execute: virtual file system over the app files'); if (options.get('inject')
   await image.recordOnDemand();
   const tcn = result.translationCacheRegions;
   extra.push(`translation cache: ${state.translationCache ? (tcn ? `warm (${tcn} regions imported${result.translationCacheLoadMs ? ` in ${result.translationCacheLoadMs.toFixed(0)} ms` : ''})` : 'cold (nothing to import; written back after this run)') : 'off'}`);
-  let deviceIdentity = null; try { const d = (await import('./runtime/libsystem/device.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf')).DEFAULT_DEVICE; deviceIdentity = { osVersion: d.osVersion, osBuild: d.osBuild, machine: d.machine, cpuCount: d.cpuCount, memoryBytes: Number(d.memoryBytes), appMemoryLimitBytes: Number(d.appMemoryLimitBytes), pageSize: d.pageSize, diskBytes: Number(d.diskBytes), diskFreeBytes: Number(d.diskFreeBytes) }; } catch { /* a runtime without device.js */ }   // the ONE device identity (macho/libsystem/device.js), as the app sees it
+  let deviceIdentity = null; try { const d = (await import('./runtime/libsystem/device.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09')).DEFAULT_DEVICE; deviceIdentity = { osVersion: d.osVersion, osBuild: d.osBuild, machine: d.machine, cpuCount: d.cpuCount, memoryBytes: Number(d.memoryBytes), appMemoryLimitBytes: Number(d.appMemoryLimitBytes), pageSize: d.pageSize, diskBytes: Number(d.diskBytes), diskFreeBytes: Number(d.diskFreeBytes) }; } catch { /* a runtime without device.js */ }   // the ONE device identity (macho/libsystem/device.js), as the app sees it
   if (deviceIdentity) extra.push(`device identity: iOS ${deviceIdentity.osVersion} (${deviceIdentity.osBuild}), ${deviceIdentity.machine}, ${deviceIdentity.cpuCount} CPUs, memory ${(deviceIdentity.memoryBytes / 1073741824).toFixed(2)} GiB, app memory limit ${(deviceIdentity.appMemoryLimitBytes / 1073741824).toFixed(2)} GiB (appMemoryLimitBytes ${deviceIdentity.appMemoryLimitBytes})`);
   if (releasedBytes) extra.push(`app files released after mapping: ${mib(releasedBytes)} (${released.size} images)${files.stats?.rereads ? `; read again afterwards: ${files.stats.rereads} (${mib(files.stats.bytesReread)})` : ''}`);
   if (files.stats) extra.push(`app files read from the archive on demand: ${files.stats.stored} stored (views, no copy), ${files.stats.inflated} expanded (${mib(files.stats.bytesExpanded)}) of ${files.size}`);

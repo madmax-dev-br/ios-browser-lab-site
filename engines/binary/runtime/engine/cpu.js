@@ -6,10 +6,10 @@
 // entry (a libc or JNI function the lab provides, src/arm64/libc.js, src/arm64/jni.js; code reaches it through the 16-byte stub src/arm64/process.js gives each one): branching there calls the JavaScript body with the AAPCS64 argument
 // registers and returns to X30. An encoding this interpreter does not implement stops the run with an Arm64Unsupported error naming the encoding: nothing is
 // emulated by approximation.
-import { APKError } from './apk-error.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
-import { executeNeon } from './neon.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
-import { fma, fmaf } from './fma.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
-import { DecodeCache, decodeTuning } from './decode-cache.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
+import { APKError } from './apk-error.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
+import { executeNeon } from './neon.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
+import { fma, fmaf } from './fma.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
+import { DecodeCache, decodeTuning } from './decode-cache.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
 
 export const M64 = (1n << 64n) - 1n, M32 = 0xffffffffn;
 // Top Byte Ignore (macho adaptation): Darwin arm64 user space runs with TCR_EL1.TBI0 set and, on the PAC hardware every iOS 17/18 device has, TBID0 (TBI for data

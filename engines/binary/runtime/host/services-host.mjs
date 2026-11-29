@@ -17,14 +17,16 @@
 //                request waits for an answer, as an alert nobody answers).
 //   onEvent      (kind, detail) => void: every permission status read, request, answer and report; also kept in
 //                ctx.servicesEvents (the trace)
-import { APKError } from '../engine/apk-error.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
-import { BLOCKED } from '../engine/cpu.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
+import { APKError } from '../engine/apk-error.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
+import { BLOCKED } from '../engine/cpu.js?b=17a66e8cdc2f2e21a6c1210e983bf366cb132b09';
 
 const dec = new TextDecoder();
 export const PERMISSION = { notDetermined: 0, restricted: 1, denied: 2, authorized: 3, authorizedWhenInUse: 4, provisional: 5, ephemeral: 6 };
 const NAMES = Object.fromEntries(Object.entries(PERMISSION).map(([k, v]) => [v, k]));
 // the services a framework of this front may ask about (HOST-CONTRACT.md)
-export const SERVICES = ['location', 'notifications', 'tracking', 'contacts', 'photos', 'photosAddOnly'];
+export const SERVICES = ['location', 'notifications', 'tracking', 'contacts', 'photos', 'photosAddOnly',
+  // asked by the system frameworks of ../sysframeworks (AVFoundation/AVFAudio, CoreBluetooth, CoreMotion, EventKit)
+  'camera', 'microphone', 'bluetooth', 'motion', 'calendar', 'reminders'];
 // options.notifications { present(notification, respond(action, text?)) }: the page shows a presented notification (a banner,
 // the Notification Center list) and calls respond when the person taps it, an action, or dismisses it
 
