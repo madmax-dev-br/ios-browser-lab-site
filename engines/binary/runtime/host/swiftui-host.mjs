@@ -4,9 +4,9 @@
 // lifecycle of OpenUserlandAppHost.swift: surface, next_event, present.
 // Interface of a lab function: (process, cpu) => result, integer arguments in cpu.x[i], double arguments in
 // cpu.getD(i) (separately numbered), { double } for a double result.
-import { APKError } from '../engine/apk-error.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
-import { BLOCKED } from '../engine/cpu.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
-import { createHostServices, hostServiceImports } from './host-services.mjs?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { APKError } from '../engine/apk-error.js?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11';
+import { BLOCKED } from '../engine/cpu.js?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11';
+import { createHostServices, hostServiceImports } from './host-services.mjs?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11';
 
 const dec = new TextDecoder();
 // SwiftUI's DynamicTypeSize.allCases, in order (as ios-swiftui/web/swiftui-runtime.mjs)
@@ -18,7 +18,8 @@ export const DYNAMIC_TYPE_SIZES = ['xSmall', 'small', 'medium', 'large', 'xLarge
  *   images        { image(name, scale, dark) -> [w, h, scale, ...] | null, color(name, dark) -> [r, g, b, a] | null }
  *   surface       { width, height, scale, scheme: 'light'|'dark', safe: [top, leading, bottom, trailing] }
  *   eventBuffer   an array shared with another host (the lab UIKit's): whichever main loop asks takes the events from it
- *   events        () => event | null: the next event ({ kind: 'frame', timeMs } | { kind: 'pointer', ... } | { kind: 'quit' }),
+ *   events        () => event | null: the next event ({ kind: 'frame', timeMs } | { kind: 'pointer', ... } | { kind: 'openURL', url } |
+ *                 { kind: 'scenePhase', phase } | { kind: 'quit' }, the others in swiftui_host_next_event below),
  *                 called each time the guest asks; default: one frame at t=0, then quit
  *   onFrame       (ops: string, timeMs, process) => boolean: true to stop the process after this frame
  *   trace         (name, detail) => void
@@ -88,6 +89,16 @@ export function swiftuiHost(process, ctx, libSystem, options = {}) {
       const kind = typeof e.input === 'number' ? e.input : ({ text: 0, submit: 1, blur: 2 })[e.input ?? 'text'];
       const len = (e.text ?? '').length;
       out8(c.x[0], [e.id, kind, e.selectionStart ?? len, e.selectionEnd ?? len, bytes.length]); return 5;
+    }
+    case 'openURL': {   // { url }: a URL the scene is opened with (a deep link), to its onOpenURL actions
+      const bytes = new TextEncoder().encode(String(e.url));
+      pendingText = bytes;
+      out8(c.x[0], [bytes.length]); return 7;
+    }
+    case 'scenePhase': {   // { phase: 'background' | 'inactive' | 'active' }: the page hidden or shown
+      const code = { background: 0, inactive: 1, active: 2 }[e.phase];
+      if (code === undefined) throw new APKError(`swiftui_host_next_event: unknown scene phase ${e.phase}`, { kind: 'host' });
+      out8(c.x[0], [code]); return 8;
     }
     default: throw new APKError(`swiftui_host_next_event: unknown event kind ${e.kind}`, { kind: 'host' });
     }

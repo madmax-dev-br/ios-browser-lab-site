@@ -35,11 +35,12 @@ export function browserName(nav = globalThis.navigator) {
 }
 
 /** { info (the App summary's analysis), report (the engine's last report), exit, reports (the 'diagnostics' events), settings, build (build-info.json or null), network (entries) } */
-export function diagnosticsSummary({ rules = null, installed = null, info, report, exit, reports = [], settings, build, network = [], webViews = [], steadyMemory = null, failure = null, traceTail = [], imageFiles = null, storedNotes = [] }) {
+export function diagnosticsSummary({ rules = null, installed = null, info, report, exit, reports = [], settings, build, network = [], webViews = [], steadyMemory = null, failure = null, traceTail = [], imageFiles = null, swiftcore = null, storedNotes = [] }) {
   const L = [], mib = (n) => `${((n ?? 0) / 1048576).toFixed(1)} MiB`, dg = report?.diagnostics ?? null;
   L.push(`iOS Browser Lab diagnostics summary · ${new Date().toISOString()}`);
   L.push(`lab build: ${build?.revision ? `${build.revision}${build.built ? ` (${build.built})` : ''}` : 'local (no build-info.json)'}; browser: ${browserName()}; engine: ${settings?.engine ?? '—'}; mode: ${dg?.mode ?? report?.mode ?? (settings?.tolerate === 'report' ? 'tolerant' : 'strict')}`);
   L.push(`engine settings: mode ${dg?.mode ?? report?.mode ?? (settings?.tolerate === 'report' ? 'tolerant' : 'strict')}; guest clock ${report?.clock ?? settings?.clock ?? 'hybrid'}; SwiftUI image ${report?.swiftuiConfig ?? settings?.swiftuiConfig ?? 'release'}; translation cache ${settings?.translationCache === false ? 'off' : 'on'}; keep app data ${settings?.keepContainer === false ? 'off' : 'on'}`);
+  if (swiftcore?.label) L.push(`Swift runtime: ${swiftcore.label}; libswiftCore sha256 ${String(swiftcore.sha256).slice(0, 12)}`);
   if (storedNotes.length) L.push(`stored data and build: ${storedNotes.slice(0, 8).map((l) => l.replace(/^\S+\s+/, '')).join(' | ')}`);
   if (failure) {
     L.push(`FAILED: ${failure.sentence}`);

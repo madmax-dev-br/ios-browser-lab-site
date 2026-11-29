@@ -4,21 +4,21 @@
  "files": {
   "/System/Library/Frameworks/AdSupport.framework/AdSupport": {
    "size": 69976,
-   "sha256": "4cd4a4c2c3b9cf5c986205e28f98d2e6f16e169a810aadf08d114949634f442c",
+   "sha256": "d700b8e27ec7101116caa971a477c81a759c470b40a0320185eef1a69445a43f",
    "installName": "/System/Library/Frameworks/AdSupport.framework/AdSupport",
-   "gzSize": 4446
+   "gzSize": 4447
   },
   "/System/Library/Frameworks/AppTrackingTransparency.framework/AppTrackingTransparency": {
    "size": 70144,
-   "sha256": "1aef0892297c756e90cadacd8d322b902cae4011c3ba07b21d883a1c97e9ece8",
+   "sha256": "feab62c79c5c85646a5069c04fb1b15535cb5456f287aadf4d451b61fd073047",
    "installName": "/System/Library/Frameworks/AppTrackingTransparency.framework/AppTrackingTransparency",
-   "gzSize": 4631
+   "gzSize": 4633
   },
   "/System/Library/Frameworks/CFNetwork.framework/CFNetwork": {
-   "size": 223944,
-   "sha256": "3e7dd0d1dee3b5222362872ba4afa1b5f689fe4f893ae15f857e7a13544cc082",
+   "size": 224200,
+   "sha256": "ca6ffd41633ecdfd9a0510c32f4aa73d0029f51c4d24f3c879ba45b0f5e57967",
    "installName": "/System/Library/Frameworks/CFNetwork.framework/CFNetwork",
-   "gzSize": 57487
+   "gzSize": 58927
   },
   "/System/Library/Frameworks/Combine.framework/Combine": {
    "installName": "/System/Library/Frameworks/Combine.framework/Combine",
@@ -26,15 +26,15 @@
   },
   "/System/Library/Frameworks/Contacts.framework/Contacts": {
    "size": 73984,
-   "sha256": "eb8539f3a75c11556b301a3053e8b5fe51d4410302e582b9bfc1ccb1a50c57b1",
+   "sha256": "8fa1ab10700c2cacb39ffd7b654b548463c6ba7a2f9cbb4c05a7bf3e1c552d3d",
    "installName": "/System/Library/Frameworks/Contacts.framework/Contacts",
    "gzSize": 8501
   },
   "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation": {
    "size": 2208832,
-   "sha256": "0f9e342b99b1fd9acb1b927180dd9e1c0746c667975b74b46a215b84e28d2da7",
+   "sha256": "ce3c17bb87aefa9ab07df9333331932ac8e85c117084be8bf125f2b371812251",
    "installName": "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation",
-   "gzSize": 688413
+   "gzSize": 688891
   },
   "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics": {
    "installName": "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics",
@@ -42,19 +42,19 @@
   },
   "/System/Library/Frameworks/CoreLocation.framework/CoreLocation": {
    "size": 90232,
-   "sha256": "d43ea9f0ed499228e9d8b187c9d24772fd31a53db0e82ddf98044a5d9fa36101",
+   "sha256": "a3d9a39041e46aeeb75f254c48547a7482a90d784e6223bddd02ff8d7a64b652",
    "installName": "/System/Library/Frameworks/CoreLocation.framework/CoreLocation",
    "gzSize": 15031
   },
   "/System/Library/Frameworks/CoreTelephony.framework/CoreTelephony": {
    "size": 72880,
-   "sha256": "65960cabd6486bf894f2b67dd8c0ed3afd77bbe13f511dda1de9c6b3865b55e7",
+   "sha256": "e04f72b8a36a563f2fc18bd2a3b4d7da1b103ff803bb5a7b05481c90b4a7fa83",
    "installName": "/System/Library/Frameworks/CoreTelephony.framework/CoreTelephony",
    "gzSize": 7037
   },
   "/System/Library/Frameworks/CryptoKit.framework/CryptoKit": {
    "size": 2214576,
-   "sha256": "bbb0dde0d65cdb37d5bb75b1ba788ac707caabb47af54e9ad53773bdcbd7c1e4",
+   "sha256": "1677f2646d0676fdda526744e17142c35895e6654853b0b0c1e7141317428a18",
    "installName": "/System/Library/Frameworks/CryptoKit.framework/CryptoKit",
    "gzSize": 953920
   },
@@ -64,45 +64,45 @@
   },
   "/System/Library/Frameworks/DeviceCheck.framework/DeviceCheck": {
    "size": 70560,
-   "sha256": "8679004a2854c2252c504f6ca8daa15817bee536ea0f4b42a78178178b316da0",
+   "sha256": "c117557d1d97e1dc5c1fc03c608436b2d0a86e6b2c2356b2445818e88e393253",
    "installName": "/System/Library/Frameworks/DeviceCheck.framework/DeviceCheck",
-   "gzSize": 5287
+   "gzSize": 5289
   },
   "/System/Library/Frameworks/Foundation.framework/Foundation": {
-   "size": 8276080,
-   "sha256": "9893524cfd51223c0fd0cf1b9e6c55ae59682ce492fa1663242dd3ff0f51802c",
+   "size": 8468712,
+   "sha256": "92467de5250fcef0689089efa94bd7a57d1be457a25271d775bd258b773ece65",
    "installName": "/System/Library/Frameworks/Foundation.framework/Foundation",
-   "gzSize": 3130580
+   "gzSize": 3193382
   },
   "/System/Library/Frameworks/ImageIO.framework/ImageIO": {
    "size": 872712,
-   "sha256": "1c2af5a934b890d567f257496edc035de955f12df40700af1930c75ad30a7500",
+   "sha256": "62f16a87cf3e1309f66837dcaff908fa634591fc9f5e7dad3c9028af50235232",
    "installName": "/System/Library/Frameworks/ImageIO.framework/ImageIO",
    "gzSize": 345508
   },
   "/System/Library/Frameworks/LocalAuthentication.framework/LocalAuthentication": {
    "size": 71064,
-   "sha256": "7f6693b4b19bb6e2b0e74dd0aa8fe02e58f3436aafa633f373e30938e7a31a35",
+   "sha256": "bf75cce1a6795d003bcc6a37e2e41f061f412d660aa69f6b5b18c3541cbe8d0e",
    "installName": "/System/Library/Frameworks/LocalAuthentication.framework/LocalAuthentication",
-   "gzSize": 7262
+   "gzSize": 7261
   },
   "/System/Library/Frameworks/MessageUI.framework/MessageUI": {
    "size": 70944,
-   "sha256": "58bb0bae0e4bb4acf8f4cd3da7322179844da3b73428e287ef61768521cfb3c2",
+   "sha256": "c41305cd53ea870fb8fcc8b967fecde92f85150b251aad83b6598b15efae243d",
    "installName": "/System/Library/Frameworks/MessageUI.framework/MessageUI",
-   "gzSize": 5554
+   "gzSize": 5552
   },
   "/System/Library/Frameworks/Network.framework/Network": {
    "size": 357024,
-   "sha256": "e556844cc5a1e2f46e26d53a5b4f91378e7638615987ee19d0d766368ca2b51e",
+   "sha256": "b391e8918c7dc704dfa703cb0b52c037c48eb2032a2e4124976aae8621fb5be1",
    "installName": "/System/Library/Frameworks/Network.framework/Network",
    "gzSize": 108493
   },
   "/System/Library/Frameworks/Photos.framework/Photos": {
    "size": 71736,
-   "sha256": "4bfbd0e0d1dc15563d55ff8c146d46855c6e9eb5979d7b2245828577447c704d",
+   "sha256": "b0d317f6208de02aa0fba8d5a237fe139d274030dbb68aaa8a678e3484a8940a",
    "installName": "/System/Library/Frameworks/Photos.framework/Photos",
-   "gzSize": 9489
+   "gzSize": 9490
   },
   "/System/Library/Frameworks/QuartzCore.framework/QuartzCore": {
    "installName": "/System/Library/Frameworks/QuartzCore.framework/QuartzCore",
@@ -110,15 +110,15 @@
   },
   "/System/Library/Frameworks/SafariServices.framework/SafariServices": {
    "size": 70000,
-   "sha256": "450368e3d4ae1d37835866210421816a151720ed0d1d4dc1e6c11dedea93a20e",
+   "sha256": "767d805cf20a944610452dcaf796f257f32637638b4ef2759a5f76eb3a38fba0",
    "installName": "/System/Library/Frameworks/SafariServices.framework/SafariServices",
-   "gzSize": 5832
+   "gzSize": 5830
   },
   "/System/Library/Frameworks/Security.framework/Security": {
    "size": 311752,
-   "sha256": "1b057030b74becdeedd918da1e7eb627324349b9ed42e5a577eb308f1f077c05",
+   "sha256": "21531a9a37b347e33be8cb3c30b313bfae7eb4d0db0bb08d35464f462a4f40a3",
    "installName": "/System/Library/Frameworks/Security.framework/Security",
-   "gzSize": 115435
+   "gzSize": 115434
   },
   "/System/Library/Frameworks/Security.framework/lab-mozilla-anchors.der": {
    "size": 127103,
@@ -128,9 +128,9 @@
   },
   "/System/Library/Frameworks/StoreKit.framework/StoreKit": {
    "size": 73408,
-   "sha256": "22713c4d115885606577590dabb7d8369c0f1eb5b696da93309697dc69b1f330",
+   "sha256": "4961f10e4914031d02314c59024632a30793ad60275a950cb8ead9837864ef60",
    "installName": "/System/Library/Frameworks/StoreKit.framework/StoreKit",
-   "gzSize": 10601
+   "gzSize": 10602
   },
   "/System/Library/Frameworks/SwiftUI.framework/SwiftUI": {
    "installName": "/System/Library/Frameworks/SwiftUI.framework/SwiftUI",
@@ -142,43 +142,43 @@
   },
   "/System/Library/Frameworks/SystemConfiguration.framework/SystemConfiguration": {
    "size": 70592,
-   "sha256": "138534e9cfb540595d77856714821f7468b325aee4902ea6a079469c2fc65572",
+   "sha256": "d65aee1a70d2589c7d694ad3142093b0ac72cd1a311692e740f796bac1abb4da",
    "installName": "/System/Library/Frameworks/SystemConfiguration.framework/SystemConfiguration",
-   "gzSize": 4717
+   "gzSize": 4719
   },
   "/System/Library/Frameworks/UIKit.framework/UIKit": {
-   "size": 1766816,
-   "sha256": "b7370a106bbdefba68301bd27dc94983bfca9a5b508473b4e68aa195416e4858",
+   "size": 1783760,
+   "sha256": "315e3d5ce1ca5f8e06dcf2cf13f328426057abcd021db993fd331bced3b05328",
    "installName": "/System/Library/Frameworks/UIKit.framework/UIKit",
-   "gzSize": 572134
+   "gzSize": 582041
   },
   "/System/Library/Frameworks/UniformTypeIdentifiers.framework/UniformTypeIdentifiers": {
    "size": 113856,
-   "sha256": "fe0d4a0fb7b3b5f65fb3e735a76e26e14656175a221d4ba46e8ad57e52dffdf0",
+   "sha256": "6081f48d978413c9fa26e3f374e424cf76648713acf78893493bbd2fc3971e7b",
    "installName": "/System/Library/Frameworks/UniformTypeIdentifiers.framework/UniformTypeIdentifiers",
-   "gzSize": 21553
+   "gzSize": 21552
   },
   "/System/Library/Frameworks/UserNotifications.framework/UserNotifications": {
    "size": 112344,
-   "sha256": "fea2a4ab3590d27d430c562172acdad690eda6dd1c6d489d16734aee66ebe224",
+   "sha256": "379fde65398701a937136f57d37becbbe204b8e437002afd2f3f7b028a48b88f",
    "installName": "/System/Library/Frameworks/UserNotifications.framework/UserNotifications",
-   "gzSize": 28433
+   "gzSize": 28434
   },
   "/System/Library/Frameworks/WebKit.framework/WebKit": {
    "size": 95344,
-   "sha256": "1e0571dcf3898a12151943d6715f7a010bf8e17f14c3ef823ae7dd58a8facbcf",
+   "sha256": "59ccd6815be5a4ae4cd5b651f716e713ce53480c76cdb34646424abcd0f71471",
    "installName": "/System/Library/Frameworks/WebKit.framework/WebKit",
-   "gzSize": 20389
+   "gzSize": 20390
   },
   "/System/Library/Frameworks/_LocationEssentials.framework/_LocationEssentials": {
    "size": 71472,
-   "sha256": "8b7a2c79e43afbed812848263a3d356c7787ea75a9a053ffb6ebd79625c0760e",
+   "sha256": "40376ab0e51292bf3d03b06d082287ad9cb6ee2d65cee99434713399404ab7bc",
    "installName": "/System/Library/Frameworks/_LocationEssentials.framework/_LocationEssentials",
    "gzSize": 8019
   },
   "/usr/lib/libbz2.1.0.dylib": {
    "size": 101896,
-   "sha256": "08ab78e92e7e8fc3fc0553de1bf6bbfd6278bfdcc280dc7ec1c98fd37e8e58db",
+   "sha256": "5c79e0979524af1683cb8d59e2648fedbb5240f0f2cee635dd0e703b88b03940",
    "installName": "/usr/lib/libbz2.1.0.dylib",
    "gzSize": 27485
   },
@@ -189,14 +189,14 @@
    "gzSize": 359806
   },
   "/usr/lib/libc++abi.dylib": {
-   "size": 272176,
-   "sha256": "ff09083942d430b7c269876f170d5cb544ab36de1aad2e0b65db3efe1868590c",
+   "size": 182064,
+   "sha256": "973ed354fd5f77b02b39277d97ad0b378bf70a1bc08b3566890a2b43212bedfa",
    "installName": "/usr/lib/libc++abi.dylib",
-   "gzSize": 82564
+   "gzSize": 54834
   },
   "/usr/lib/libcompression.dylib": {
    "size": 300448,
-   "sha256": "4278c41ecf3ce725f548354958123792d860b451102e703dc166a05cb2ef4e5d",
+   "sha256": "e8e2818b2af631b26ec2a2c1dfee0e16d404714bbaf57d5ab8bf38020a9dc3f7",
    "installName": "/usr/lib/libcompression.dylib",
    "gzSize": 148389
   },
@@ -208,31 +208,31 @@
   },
   "/usr/lib/libobjc-trampolines.dylib": {
    "size": 33040,
-   "sha256": "223f7eba0edd76baea01a3adc559340bb55cd77ad2bc33950a107a2fc8a03a94",
+   "sha256": "e476a0bb576024fa2759fa40dc596bc1f78e7b2c478b566dbe75f00cf268a715",
    "installName": "/usr/lib/libobjc-trampolines.dylib",
-   "gzSize": 3574
+   "gzSize": 3573
   },
   "/usr/lib/libobjc.A.dylib": {
    "size": 361152,
-   "sha256": "94e401d3272038c62ca2d84b3fa2f754c34f7d0ecf34f9aeabc5cd7380558f1b",
+   "sha256": "aeeaeb8436947914dd5cd7d5aed9a8ae389c93c86fd3b749dabcee1b7fee528e",
    "installName": "/usr/lib/libobjc.A.dylib",
-   "gzSize": 119222
+   "gzSize": 119221
   },
   "/usr/lib/libsqlite3.dylib": {
    "size": 1220128,
-   "sha256": "e9a8cb0c0c0d2b6fa899af674437e35c36de7956f91c9ec59a83f978a04de047",
+   "sha256": "e3c1950407468002a110e525f1d1f88a0c69ef58ebacd958cc58dd0078ba936c",
    "installName": "/usr/lib/libsqlite3.dylib",
-   "gzSize": 644727
+   "gzSize": 644726
   },
   "/usr/lib/libxml2.2.dylib": {
    "size": 1175392,
-   "sha256": "c71ff50ee4d8ff5c13d7c439c06784c4aee9f647260cbae1e58b29307c34c579",
+   "sha256": "bb8d3c5eabb86762523c7f55a24043ec738a294fd762ee64feca6ae0bdc00256",
    "installName": "/usr/lib/libxml2.2.dylib",
    "gzSize": 505578
   },
   "/usr/lib/libz.1.dylib": {
    "size": 104752,
-   "sha256": "344381c19fc55195a1db4650c1818befe04477ec2ce15965abe403928269ba80",
+   "sha256": "6db5f31fb3eb036104fe370c89ad13e392b521081fe6283e2f088bd90e0a78de",
    "installName": "/usr/lib/libz.1.dylib",
    "gzSize": 43003
   },
@@ -256,7 +256,7 @@
   },
   "/usr/lib/swift/libswiftCoreLocation.dylib": {
    "size": 113584,
-   "sha256": "b2d983adffdead7fe3053f9aaf84b2eea44e876ce801c405623b6fdf174bce16",
+   "sha256": "034e27a683f0e7b1c5488305db8d53c44a1a98ebdb503e34e9f51757e0052ea4",
    "installName": "/usr/lib/swift/libswiftCoreLocation.dylib",
    "gzSize": 20929
   },
@@ -376,21 +376,21 @@
   },
   "/usr/lib/system/libcommonCrypto.dylib": {
    "size": 172856,
-   "sha256": "c37ca747ac31dc1e3a3060e060891a135daaf25909a8dde42ba45da85f9a2579",
+   "sha256": "4adae71447b720589b75538c626a4bdf8fc33b7da14b63729c4db84a774ed240",
    "installName": "/usr/lib/system/libcommonCrypto.dylib",
-   "gzSize": 62305
+   "gzSize": 62306
   },
   "/usr/lib/system/libsystem_blocks.dylib": {
    "size": 69240,
-   "sha256": "8f09251a5a0334b10fb4c4af8d218ef9a7c3c0a6d95fb24e1dca4e3bad1fc30f",
+   "sha256": "0b84a6000e5d553e625a289aa7e7a2e23cb8c1fc25a608a72e69f01ce52010cf",
    "installName": "/usr/lib/system/libsystem_blocks.dylib",
-   "gzSize": 7231
+   "gzSize": 7232
   },
   "/usr/lib/system/libunwind.dylib": {
    "size": 88080,
-   "sha256": "2758f5fdd25ab9467093129c212c8b36a4d4b0daad7779a5fec1e5d0c033198f",
+   "sha256": "63c598a55c38123bc5aafa19235a5aedd8366da000a4dc706a12ea2563db08ea",
    "installName": "/usr/lib/system/libunwind.dylib",
-   "gzSize": 16075
+   "gzSize": 16074
   },
   "/usr/share/icu/icudt76l/af.res": {
    "size": 14432,
@@ -23202,33 +23202,33 @@
  "release": {
   "/System/Library/Frameworks/Combine.framework/Combine": {
    "size": 1282448,
-   "sha256": "093b38c2137d3789a481e3c777b67ca61b115fff05933e50f8a8d133a71dcde7",
-   "gzSize": 453743
+   "sha256": "e3e8af15bdbc9f4bc59035e0b51583e80bc11a06b006f3576ddf7b435777626f",
+   "gzSize": 453742
   },
   "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics": {
    "size": 228672,
-   "sha256": "81f3c121bb5bb7f3f8bf1dbb323b606e2280be31cf236c84941f2b25dd266c3b",
+   "sha256": "5b29f7cbb3c036fa619856919846732ced2e4c8b95a460f5d2c6dcb1d50f0137",
    "gzSize": 91593
   },
   "/System/Library/Frameworks/DeveloperToolsSupport.framework/DeveloperToolsSupport": {
    "size": 86672,
-   "sha256": "817c61728332bcdb0973aa452522b90836c7e2e7d16a5aa024697922f0677ee3",
+   "sha256": "51dcb13fba0a1500c3bdbaabd86a7d47c37df7b8ae7aff834070ed59da62602a",
    "gzSize": 12001
   },
   "/System/Library/Frameworks/QuartzCore.framework/QuartzCore": {
    "size": 74176,
-   "sha256": "386e507954b8b51688b1033d912cb4612e108907d9539a742d03941286b79067",
-   "gzSize": 11251
+   "sha256": "079f475320082ad56537479dcf996dc7a884d2cec1dfe1a7742e4630a47876b7",
+   "gzSize": 11252
   },
   "/System/Library/Frameworks/SwiftUI.framework/SwiftUI": {
-   "size": 20997520,
-   "sha256": "866e02ee9e2c13d71626bd87fa1185142f0edaea008f82346b0f45759e1a2683",
-   "gzSize": 7278736
+   "size": 21044304,
+   "sha256": "ab5a442034c443a51f9ffc9510fc36dacd10cb6d48db8695460cd479213ea8b4",
+   "gzSize": 7288924
   },
   "/System/Library/Frameworks/SwiftUI.framework/libOpenRenderBoxShims.dylib": {
    "size": 228624,
-   "sha256": "da4a4139f25e94c9de94fd92dfbd2ebeb378c7c0a5a22fbb85f289091d751371",
-   "gzSize": 82214
+   "sha256": "9e82dfc7ceeae9e4652ff5b8ffd88c87ac75bdd2e306cb02a383bae1f50d9af7",
+   "gzSize": 82212
   }
  },
  "served": {

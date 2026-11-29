@@ -1,9 +1,9 @@
 // Loads a SwiftUI app's reactor module (build.sh output, e.g. web/gallery.wasm) and wraps
 // its exports. Shared by the browser page and the Node runner.
-import { WasiShim } from './wasi-shim.mjs?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
-import { hostImports } from './text-metrics.mjs?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
-import { createImageAssets, imageHostImports } from './image-assets.mjs?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
-import { createHostServices, hostServiceImports } from './host-services.mjs?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { WasiShim } from './wasi-shim.mjs?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11';
+import { hostImports } from './text-metrics.mjs?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11';
+import { createImageAssets, imageHostImports } from './image-assets.mjs?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11';
+import { createHostServices, hostServiceImports } from './host-services.mjs?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11';
 
 const POINTER_KINDS = { down: 0, move: 1, up: 2, cancel: 3 };
 // SwiftUI's DynamicTypeSize cases in order (DynamicTypeSize.allCases).
@@ -89,6 +89,22 @@ export async function loadSwiftUI(source, { textMetrics, args = [], env = {}, as
         call(() => ex.swiftui_set_dynamic_type_size(index));
       }
       call(() => ex.swiftui_set_environment(code, displayScale));
+    },
+    // The scene's phase: 'background' | 'inactive' | 'active' (the page hidden or shown), after start().
+    setScenePhase(phase) {
+      const code = { background: 0, inactive: 1, active: 2 }[phase];
+      if (code === undefined) throw new Error(`unknown scene phase ${phase}`);
+      if (call(() => ex.swiftui_set_scene_phase(code)) !== 0) throw new Error('swiftui_set_scene_phase: not started');
+    },
+    // Opens the scene with a URL (a deep link): the scene's onOpenURL actions receive it.
+    openURL(url) {
+      const bytes = new TextEncoder().encode(String(url));
+      const status = call(() => {
+        const ptr = ex.swiftui_text_input_buffer(bytes.length);
+        new Uint8Array(ex.memory.buffer, ptr, bytes.length).set(bytes);
+        return ex.swiftui_open_url(bytes.length);
+      });
+      if (status !== 0) throw new Error(`swiftui_open_url returned ${status} for ${url}`);
     },
     // The surface's safe area insets in points.
     setSafeArea({ top = 0, leading = 0, bottom = 0, trailing = 0 } = {}) {

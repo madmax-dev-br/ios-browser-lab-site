@@ -1,10 +1,10 @@
 // The dyld API libobjc, the Swift runtime and apps call (libdyld, re-exported by libSystem), answered from the loader's real image list (macho/dyld.js).
 // There is no shared cache: every image is mapped from its own file. What is not answered here fails by name.
-import { APKError } from '../engine/apk-error.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
-import { n, s32, u32 } from '../libsystem/libc.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { APKError } from '../engine/apk-error.js?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11';
+import { n, s32, u32 } from '../libsystem/libc.js?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11';
 
 const RTLD_NEXT = -1n, RTLD_DEFAULT = -2n, RTLD_SELF = -3n, RTLD_MAIN_ONLY = -5n;
-import { VERSION_SETS } from '../libsystem/version-sets.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';   // dyld's version sets -> iOS versions (AvailabilityVersions DSL, generated)
+import { VERSION_SETS } from '../libsystem/version-sets.js?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11';   // dyld's version sets -> iOS versions (AvailabilityVersions DSL, generated)
 const parseVersion = s => { const [a = 0, b = 0, c = 0] = String(s).split('.').map(Number); return (a << 16) | (b << 8) | c; };
 
 /** The loader's selector table (../objc/README.md): `uniqueSelrefs` false leaves every image's selector references to libobjc's own pass in _read_images
@@ -81,19 +81,27 @@ export function addDyldApi(lib, data, ctx) {
   lib.dyld_get_program_min_os_version = p => parseVersion(build(p).minos);
   lib.dyld_get_sdk_version = (p, c) => parseVersion(d(p).imageByHeader(n(c, 0))?.m.build?.sdk ?? 0);
   lib.dyld_get_min_os_version = (p, c) => parseVersion(d(p).imageByHeader(n(c, 0))?.m.build?.minos ?? 0);
-  const atLeast = (p, packed, image, field) => {
+  // dyld's *_at_least (DyldAPIs.cpp, dyld-1378): a version set (platform 0xffffffff) is compared through the version-set table (libsystem/version-sets.js);
+  // a set the table does not have stops by name (dyld would compare it with the next set it knows, or answer false past its last one). The program forms
+  // take a platform version for the program's platform or its base platform; the image forms compare base platforms.
+  const basePlatform = pl => ({ 7: 2, 8: 3, 9: 4, 6: 2, 12: 11 }[pl] ?? pl);
+  const lastSet = [...VERSION_SETS.keys()].at(-1);
+  const atLeast = (p, packed, image, field, program) => {
     const platform = Number(packed & 0xffffffffn), version = Number((packed >> 32n) & 0xffffffffn), b = image.m.build ?? { platform: 2, sdk: '0', minos: '0' };
     let want;
     if (platform === 0xffffffff) {
       want = VERSION_SETS.get(version);
-      if (want === undefined) throw new APKError(`dyld version set 0x${version.toString(16).padStart(8, '0')} is not in the lab's table (AvailabilityVersions-151-patch: sets up to 2024_SU_G)`, { kind: 'dyld-version' });
-    } else { if (platform !== b.platform && platform !== { 7: 2 }[b.platform]) return 0; want = version; }
+      if (want === undefined) throw new APKError(`dyld version set 0x${version.toString(16).padStart(8, '0')} is not in the lab's table (libsystem/version-sets.js: the sets up to 0x${lastSet.toString(16).padStart(8, '0')}, iOS ${VERSION_SETS.get(lastSet) >> 16}.${(VERSION_SETS.get(lastSet) >> 8) & 0xff})`, { kind: 'dyld-version' });
+    } else {
+      if (program ? (platform !== b.platform && platform !== basePlatform(b.platform)) : basePlatform(platform) !== basePlatform(b.platform)) return 0;
+      want = version;
+    }
     return parseVersion(b[field]) >= want ? 1 : 0;
   };
-  lib.dyld_program_sdk_at_least = (p, c) => atLeast(p, c.x[0], d(p).main, 'sdk');
-  lib.dyld_program_minos_at_least = (p, c) => atLeast(p, c.x[0], d(p).main, 'minos');
-  lib.dyld_sdk_at_least = (p, c) => atLeast(p, c.x[1], d(p).imageByHeader(n(c, 0)) ?? d(p).main, 'sdk');
-  lib.dyld_minos_at_least = (p, c) => atLeast(p, c.x[1], d(p).imageByHeader(n(c, 0)) ?? d(p).main, 'minos');
+  lib.dyld_program_sdk_at_least = (p, c) => atLeast(p, c.x[0], d(p).main, 'sdk', true);
+  lib.dyld_program_minos_at_least = (p, c) => atLeast(p, c.x[0], d(p).main, 'minos', true);
+  lib.dyld_sdk_at_least = (p, c) => atLeast(p, c.x[1], d(p).imageByHeader(n(c, 0)) ?? d(p).main, 'sdk', false);
+  lib.dyld_minos_at_least = (p, c) => atLeast(p, c.x[1], d(p).imageByHeader(n(c, 0)) ?? d(p).main, 'minos', false);
   lib.dyld_get_program_sdk_watch_os_version = lib.dyld_get_program_min_watch_os_version = () => 0;
   lib._dyld_launch_mode = () => 0;
   lib._dyld_has_fix_for_radar = () => 0;

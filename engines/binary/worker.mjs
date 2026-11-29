@@ -16,10 +16,10 @@ const BUNDLE_ROOT = '/private/var/containers/Bundle/Application/00000000-0000-40
 const HOME = '/private/var/mobile/Containers/Data/Application/00000000-0000-4000-8000-000000000001';
 const safeOf = (c) => [c.safeArea.top, c.safeArea.leading, c.safeArea.bottom, c.safeArea.trailing];
 const clockOf = (timeStamp, origin) => (origin + timeStamp) - performance.timeOrigin;   // the page's event time on this Worker's clock
-import { loadContainer, saveContainer, persistable, treeOf, loadKV, saveKV, kvNode } from './container-store.mjs?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
-import { createFetchTransport } from './net-transport.mjs?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
-import { loadSystemChecked, saveSystem, emptySystem, loadContainerChecked, FORMAT, storageStatus } from './container-store.mjs?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
-import { ArchiveFiles, BlobFiles } from './archive-files.mjs?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { loadContainer, saveContainer, persistable, treeOf, loadKV, saveKV, kvNode } from './container-store.mjs?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11';
+import { createFetchTransport } from './net-transport.mjs?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11';
+import { loadSystemChecked, saveSystem, emptySystem, loadContainerChecked, FORMAT, storageStatus } from './container-store.mjs?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11';
+import { ArchiveFiles, BlobFiles } from './archive-files.mjs?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11';
 let lastStderr = '', ignoredKeys = 0, phase = 'loading images';
 let step = 'idle';   // the last step the Worker reached: every failure report names it
 const at = (name) => { step = name; };
@@ -64,11 +64,11 @@ async function hostFn(path, name) { const f = (await import(path))[name]; if (ty
 async function loadRuntime() {
   if (runtime) return runtime;
   try {
-    const [launch, sysimage, translate, bridge, metrics, tcache] = await Promise.all([import('./runtime/macho/launch.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d'), import('./sysimage.mjs?b=5229e09c6f7f7078ae1083c4c08b00558bba490d'), import('./runtime/engine/translate.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d'), import('./bridge.mjs?b=5229e09c6f7f7078ae1083c4c08b00558bba490d'), import('../source-dev/host/text-metrics.mjs?b=5229e09c6f7f7078ae1083c4c08b00558bba490d'), import('./runtime/macho/tcache-browser.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d')]);
-    const { LIBSYSTEM } = await import('./runtime/libsystem/index.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d');
+    const [launch, sysimage, translate, bridge, metrics, tcache] = await Promise.all([import('./runtime/macho/launch.js?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11'), import('./sysimage.mjs?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11'), import('./runtime/engine/translate.js?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11'), import('./bridge.mjs?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11'), import('../source-dev/host/text-metrics.mjs?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11'), import('./runtime/macho/tcache-browser.js?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11')]);
+    const { LIBSYSTEM } = await import('./runtime/libsystem/index.js?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11');
     const rt0 = { launchSliced: launch.launchSliced, createBridge: bridge.createBridge, openBrowserTranslationCache: tcache.openBrowserTranslationCache, tierSupported: translate.tierSupported, fetchDependencies: sysimage.fetchDependencies, SystemImage: sysimage.SystemImage };
     for (const [name, v] of Object.entries(rt0)) if (typeof v !== 'function') throw Object.assign(new Error(`the engine modules disagree: ${name} is not exported by the copy of its module this Worker loaded (a module from another build of the lab, probably an older cached copy): reload the page`), { kind: 'skew', phase: 'start' });
-    return (runtime = { launchSliced: launch.launchSliced, ...sysimage, createBridge: bridge.createBridge, metrics, openBrowserTranslationCache: tcache.openBrowserTranslationCache, memoryStorage: (await import('./runtime/host/host-services.mjs?b=5229e09c6f7f7078ae1083c4c08b00558bba490d')).memoryStorage, servicesHle: await hostFn('./runtime/host/services-host.mjs?b=5229e09c6f7f7078ae1083c4c08b00558bba490d', 'servicesHle'), securityHle: await hostFn('./runtime/host/security-host.mjs?b=5229e09c6f7f7078ae1083c4c08b00558bba490d', 'securityHle'), tierSupported: translate.tierSupported, LIBSYSTEM });
+    return (runtime = { launchSliced: launch.launchSliced, ...sysimage, createBridge: bridge.createBridge, metrics, openBrowserTranslationCache: tcache.openBrowserTranslationCache, memoryStorage: (await import('./runtime/host/host-services.mjs?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11')).memoryStorage, servicesHle: await hostFn('./runtime/host/services-host.mjs?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11', 'servicesHle'), securityHle: await hostFn('./runtime/host/security-host.mjs?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11', 'securityHle'), tierSupported: translate.tierSupported, LIBSYSTEM });
   } catch (error) {
     throw Object.assign(new Error(`the engine modules are not in the page (${error.message}): run lab-ui/tools/sync-binary-engine.sh`), { missing: ['page/engines/binary/runtime (tools/sync-binary-engine.sh)'] });
   }

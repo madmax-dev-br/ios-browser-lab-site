@@ -1,29 +1,29 @@
 // The iOS Browser Lab page: wires the controls, the device view, the dock panels, input of an .ipa / .app / folder, and the engines (engine-api.mjs).
 // Structure and behaviour follow the Android lab's src/app.js; everything runs in this browser and the page makes no request beyond its own origin.
-import { initCollapsibleSections } from './lib/panel-sections.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
-import { initHelpTips } from './lib/help-tips.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
-import { initControlPanelUI } from './lib/control-panel-ui.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
-import { createToolDock } from './lib/tool-dock.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
-import { createDeviceZoom } from './lib/device-zoom.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
-import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
-import { createModalHost } from './lib/lab-modal.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
-import { DEVICES, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
-import { createDeviceView } from './device-view.mjs?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
-import { createEngines, EngineUnavailable, PROTOCOL } from './engine-api.mjs?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
-import { parseRedirects } from './engines/binary/net-transport.mjs?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
-import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
-import { createAnalysisClient } from './analysis-client.mjs?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
-import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
-import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
-import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
-import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
-import { diagnosticsSummary, isDataStop, shortUrls, withoutIdentity } from './diagnostics-summary.mjs?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
-import * as installedApps from './installed-apps.mjs?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
-import { createHomeScreen } from './home-screen.mjs?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
-import { createNetRulesPanel } from './net-rules-panel.mjs?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
-import { createWebViews } from './web-views.mjs?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
-import { createShareRequests } from './share-requests.mjs?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
-import { createServicesUI } from './services-ui.mjs?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { initCollapsibleSections } from './lib/panel-sections.js?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11';
+import { initHelpTips } from './lib/help-tips.js?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11';
+import { initControlPanelUI } from './lib/control-panel-ui.js?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11';
+import { createToolDock } from './lib/tool-dock.js?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11';
+import { createDeviceZoom } from './lib/device-zoom.js?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11';
+import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11';
+import { createModalHost } from './lib/lab-modal.js?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11';
+import { DEVICES, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11';
+import { createDeviceView } from './device-view.mjs?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11';
+import { createEngines, EngineUnavailable, PROTOCOL } from './engine-api.mjs?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11';
+import { parseRedirects } from './engines/binary/net-transport.mjs?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11';
+import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11';
+import { createAnalysisClient } from './analysis-client.mjs?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11';
+import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11';
+import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11';
+import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11';
+import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11';
+import { diagnosticsSummary, isDataStop, shortUrls, withoutIdentity } from './diagnostics-summary.mjs?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11';
+import * as installedApps from './installed-apps.mjs?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11';
+import { createHomeScreen } from './home-screen.mjs?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11';
+import { createNetRulesPanel } from './net-rules-panel.mjs?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11';
+import { createWebViews } from './web-views.mjs?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11';
+import { createShareRequests } from './share-requests.mjs?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11';
+import { createServicesUI } from './services-ui.mjs?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11';
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = 'iosweb-lab', PERMS_KEY = 'iosweb-permissions';
@@ -72,7 +72,7 @@ function showOpenRequest(url) {
 const diagnostics = createDiagnostics({ $ });
 // Controls › Execution › Diagnostics summary: always there (also where the Diagnostics tab is left out), copied or downloaded as text
 function renderDiagSummary() {
-  const text = diagnosticsSummary({ rules: netRules.active(), installed: state.installed, info: state.info, report: state.lastReport, exit: state.lastExit, reports: state.reports, settings: state.settings, build: state.build, network: network.entries, webViews: [...webViews.summaryLines(), ...shares.summaryLines(), ...servicesUI.summaryLines()], steadyMemory: state.steadyMemory, failure: state.failure, traceTail: trace.lines.slice(-25), storedNotes: trace.lines.filter((l) => /stored data:|app data storage is unavailable|build check:/.test(l)), imageFiles: state.imageFiles });
+  const text = diagnosticsSummary({ rules: netRules.active(), installed: state.installed, info: state.info, report: state.lastReport, exit: state.lastExit, reports: state.reports, settings: state.settings, build: state.build, network: network.entries, webViews: [...webViews.summaryLines(), ...shares.summaryLines(), ...servicesUI.summaryLines()], steadyMemory: state.steadyMemory, failure: state.failure, traceTail: trace.lines.slice(-25), storedNotes: trace.lines.filter((l) => /stored data:|app data storage is unavailable|build check:/.test(l)), imageFiles: state.imageFiles, swiftcore: state.swiftcore });
   $('diag-summary').textContent = text; state.diagText = text;
   const dg = state.lastReport?.diagnostics, stubs = dg?.tolerantStubs?.length ?? 0;
   $('diag-summary-badge').textContent = !state.lastReport && !state.lastExit ? 'no run' : state.lastExit ? state.lastExit.reason : 'running';
@@ -705,6 +705,10 @@ state.availability?.then?.((a) => (a.ok ? fetch(new URL('./engines/binary/runtim
   if (!m) return;
   const only = /release only/i.test(m.served?.configuration ?? '') ? m.served.configuration : Object.entries(m.files ?? {}).find(([, e]) => e?.notPublished) ? 'the debug variants are not published' : null;
   if (only) { state.releaseOnly = only; syncControls(); trace.append(`SwiftUI image: this site serves the release build only (${only})`); }
+}).catch(() => {});
+// which libswiftCore the page's image carries (chosen when the image is assembled: LAB_SWIFTCORE in tools/sync-binary-engine.sh; the default is swift.org's prebuilt), named in the trace and the diagnostics summary
+state.availability?.then?.((a) => (a.ok ? fetch(new URL('./engines/binary/runtime/swiftcore.json', location.href), { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null)) : null)).then((j) => {
+  if (!j?.label) return; state.swiftcore = j; trace.append(`Swift runtime: ${j.label} (libswiftCore sha256 ${String(j.sha256).slice(0, 12)})`);
 }).catch(() => {});
 refreshInstalled();
 // the development engine's control exists only where that engine is served (never on the public site): removed otherwise, label and all

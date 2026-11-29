@@ -2,8 +2,8 @@
 // bytes } } and calls _os_log_impl(dso, log, type, format, buffer, size). The lab decodes it as the unified log shows it on a device (privacy, masks, value
 // annotations: below) and hands it to the runner's log channel, the way a device sends it to the unified log (not to stdout). Signposts go to the same
 // channel, typed signpost-event / -begin / -end, with their name and id.
-import { formatC, slots, varargs } from './format.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
-import { n, s32, u32 } from './libc.js?b=5229e09c6f7f7078ae1083c4c08b00558bba490d';
+import { formatC, slots, varargs } from './format.js?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11';
+import { n, s32, u32 } from './libc.js?b=b5cbfbb7bc7fccef3b7388162d35ac7c55bbbe11';
 
 const TYPE_NAME = { 0: 'default', 1: 'info', 2: 'debug', 16: 'error', 17: 'fault' };
 
