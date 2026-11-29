@@ -20,9 +20,9 @@
 //  - Invalidation: a page's translations and decoded instructions go when the page is written by the interpreter or a lab function (src/arm64/decode-cache.js), when it is
 //    mprotect'ed or unmapped, and translated stores to such a page leave the translated code before storing, so the interpreter's write drops them first. Code written or
 //    unpacked at run time is decoded again before it runs.
-import { decodeBitMasks } from './cpu.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
-import { DecodeCache } from './decode-cache.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
-import { Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF } from './wasm-emit.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
+import { decodeBitMasks } from './cpu.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
+import { DecodeCache } from './decode-cache.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
+import { Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF } from './wasm-emit.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
 
 const PAGE = 4096, SLOT = 1024, MAX_SLOTS = 4096;
 // slot layout (bytes from the slot's start)
@@ -708,6 +708,7 @@ function simdData(e, word) {
     if (bit(word, 21) && field(word, 10, 2) === 0b10 && field(word, 17, 4) === 0) return twoRegMiscV(e, word, q, u, rd, rn);
     if (bit(word, 21) && field(word, 10, 2) === 0 && field(word, 12, 4) === 0b1110 && !u && field(word, 22, 2) === 0) return pmull8(e, q, rd, rn, rm);
     if (bit(word, 21)) return null;
+    if (bit(word, 10) && field(word, 22, 2) !== 0) return null;   // bits 23:21 must be 000 for the copy group (bit 22 set: the half-precision three-same group)
     if (bit(word, 10) && field(word, 11, 4) === 0 && !u && !bit(word, 15)) {   // DUP (element)
       const imm5 = field(word, 16, 5), shift = elemShift(imm5), index = imm5 >> (shift + 1);
       if ((imm5 & 15) === 0 || (shift === 3 && !q)) return null;

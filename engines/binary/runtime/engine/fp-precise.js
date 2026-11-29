@@ -10,12 +10,14 @@
 //
 // Covered: the scalar set (FADD FSUB FMUL FNMUL FDIV FMAX FMIN FMAXNM FMINNM, FSQRT, FCVT between single and double, FRINT N/P/M/Z/A/X/I, FCMP / FCMPE /
 // FCCMP / FCCMPE, FMADD FMSUB FNMADD FNMSUB, SCVTF / UCVTF and FCVT{N,P,M,Z,A}{S,U} with general registers, the fixed-point conversions) and the vector forms
-// compilers emit for them (three same, two-register miscellaneous, by element, pairwise, across lanes, fixed-point shifts). Half precision is not covered.
+// compilers emit for them (three same, two-register miscellaneous, by element, pairwise, across lanes, fixed-point shifts), and the reciprocal estimates and
+// steps (FRECPE FRSQRTE FRECPX FRECPS FRSQRTS, scalar and vector), FMULX (scalar, vector, by element) and FCVTXN (round to odd). Half precision is not
+// covered.
 // A vector floating-point instruction outside this set stops by name in the precise mode (engine/neon.js flanes).
-import { APKError } from './apk-error.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
+import { APKError } from './apk-error.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
 
 export const IOC = 1, DZC = 2, OFC = 4, UFC = 8, IXC = 16, IDC = 128, ALL_FLAGS = 0x9f;
-const RN = 0, RP = 1, RM = 2, RZ = 3, TA = 4;   // FPCR.RMode values, and ties-away (FRINTA / FCVTA)
+const RN = 0, RP = 1, RM = 2, RZ = 3, TA = 4, RO = 5;   // FPCR.RMode values, ties-away (FRINTA / FCVTA) and round to odd (FCVTXN)
 export const FMT = {
   s: { N: 32, p: 24, E: 8, bias: 127, emin: -126, bytes: 4 },
   d: { N: 64, p: 53, E: 11, bias: 1023, emin: -1022, bytes: 8 },
@@ -59,6 +61,7 @@ export function round(s, m, e, f, st, mode = st.rmode) {
     const sh = BigInt(shift), rem = m & ((1n << sh) - 1n), half = 1n << (sh - 1n); mant = m >> sh; inexact = rem !== 0n;
     const up = mode === RN ? rem > half || (rem === half && (mant & 1n) === 1n) : mode === RP ? inexact && !s : mode === RM ? inexact && !!s : mode === TA ? rem >= half : false;
     if (up) { mant++; if (mant === 1n << BigInt(f.p)) { mant >>= 1n; q++; } }
+    if (mode === RO && inexact) mant |= 1n;   // round to odd: truncated, the last bit set when anything was dropped
   }
   if (tiny && inexact) st.flags |= UFC;
   const biased = mant >> f.frac ? q + (f.p - 1) + f.bias : 0;
@@ -179,7 +182,7 @@ export function toFixed(a, f, st, fbits, width, unsigned, mode) {
 /** FixedToFP: the integer (a signed BigInt) / 2^fbits rounded into f */
 export function fromFixed(v, fbits, f, st, mode = st.rmode) { if (v === 0n) return 0n; return round(v < 0n ? 1 : 0, v < 0n ? -v : v, -fbits, f, st, mode); }
 /** FPConvert between single and double */
-export function convert(a, from, to, st) {
+export function convert(a, from, to, st, mode = st.rmode) {
   const x = unpack(a, from, st);
   if (isNaN_(x)) {
     if (x.k === 'snan') st.flags |= IOC; if (st.dn) return to.dnan;
@@ -187,7 +190,83 @@ export function convert(a, from, to, st) {
     return (x.s ? to.sign : 0n) | to.inf | to.qbit | payload;
   }
   if (x.k === 'zero') return zero(x.s, to); if (x.k === 'inf') return inf(x.s, to);
-  return round(x.s, x.m, x.e, to, st);
+  return round(x.s, x.m, x.e, to, st, mode);
 }
 export const negate = (bits, f) => bits ^ f.sign;
-export const MODE = { RN, RP, RM, RZ, TA };
+export const MODE = { RN, RP, RM, RZ, TA, RO };
+/** FPMulX (FMULX): FPMul, except that infinity times zero is 2.0 with the sign of the product */
+export function mulx(a, b, f, st) {
+  const x = unpack(a, f, st), y = unpack(b, f, st), n = processNaNs([x, y], f, st); if (n !== null) return n;
+  if ((x.k === 'inf' && y.k === 'zero') || (x.k === 'zero' && y.k === 'inf')) return (x.s ^ y.s ? f.sign : 0n) | (BigInt(f.bias + 1) << f.frac);
+  return mulRest(x, y, f, st);
+}
+function mulRest(x, y, f, st) {
+  const s = x.s ^ y.s;
+  if (x.k === 'inf' || y.k === 'inf') return inf(s, f); if (x.k === 'zero' || y.k === 'zero') return zero(s, f);
+  return round(s, x.m * y.m, x.e + y.e, f, st);
+}
+
+// ---- the reciprocal and reciprocal square root estimates and steps (FRECPE, FRSQRTE, FRECPX, FRECPS, FRSQRTS; URECPE, URSQRTE): Arm's FPRecipEstimate,
+// FPRSqrtEstimate, FPRecpX, FPRecipStepFused, FPRSqrtStepFused, RecipEstimate and RecipSqrtEstimate, bit for bit (FPCR.AH = 0, so no FEAT_RPRES increased
+// precision). The ordinary interpreter path (engine/neon.js) calls them too, with the default FPCR and its flags dropped: an estimate is a table, not an
+// approximation, so both paths answer the same bits as the hardware.
+/** RecipEstimate(a): a in 256..511 (0.5 <= x < 1 in steps of 1/512), the estimate in 256..511 */
+const RECIP = Array.from({ length: 512 }, (_, a) => { if (a < 256) return 0; const b = Math.floor(2 ** 19 / (a * 2 + 1)); return (b + 1) >> 1; });
+/** RecipSqrtEstimate(a): a in 128..511 (0.25 <= x < 1), the estimate in 256..511 */
+const RSQRT = Array.from({ length: 512 }, (_, a0) => {
+  if (a0 < 128) return 0;
+  const a = a0 < 256 ? a0 * 2 + 1 : (((a0 >> 1) << 1) + 1) * 2; let b = 512;
+  while (a * (b + 1) * (b + 1) < 2 ** 28) b++;
+  return (b + 1) >> 1;
+});
+export const recipEstimateInt = a => RECIP[a], rsqrtEstimateInt = a => RSQRT[a];
+const M52 = (1n << 52n) - 1n;
+/** the operand's fraction widened to 52 bits, and its biased exponent */
+const fraction52 = (bits, f) => ({ fraction: (bits & f.fracMask) << (52n - f.frac), exp: Number((bits >> f.frac) & BigInt(f.expMax)) });
+const maxNormal = (s, f) => (s ? f.sign : 0n) | (BigInt(f.expMax - 1) << f.frac) | f.fracMask;
+/** FPRecipEstimate (FRECPE) */
+export function recipEstimate(a, f, st) {
+  const x = unpack(a, f, st);
+  if (isNaN_(x)) return processNaN(x, f, st);
+  if (x.k === 'inf') return zero(x.s, f);
+  if (x.k === 'zero') { st.flags |= DZC; return inf(x.s, f); }
+  const top = x.e + bitlen(x.m) - 1;   // floor(log2 |value|)
+  if (top < (f.N === 32 ? -128 : -1024)) {   // the reciprocal overflows
+    const toInf = st.rmode === RN ? true : st.rmode === RP ? !x.s : st.rmode === RM ? !!x.s : false;
+    st.flags |= OFC | IXC; return toInf ? inf(x.s, f) : maxNormal(x.s, f);
+  }
+  if (st.fz && top >= (f.N === 32 ? 126 : 1022)) { st.flags |= UFC; return zero(x.s, f); }   // the result would be subnormal: flushed to zero
+  let { fraction, exp } = fraction52(a, f);
+  if (exp === 0) { if (!((fraction >> 51n) & 1n)) { exp = -1; fraction = (fraction << 2n) & M52; } else fraction = (fraction << 1n) & M52; }
+  let resultExp = (f.N === 32 ? 253 : 2045) - exp, frac = BigInt(RECIP[0x100 | Number(fraction >> 44n)] & 0xff) << 44n;
+  if (resultExp === 0) frac = (1n << 51n) | (frac >> 1n);
+  else if (resultExp === -1) { frac = (1n << 50n) | (frac >> 2n); resultExp = 0; }
+  return (x.s ? f.sign : 0n) | (BigInt(resultExp) << f.frac) | (frac >> (52n - f.frac));
+}
+/** FPRSqrtEstimate (FRSQRTE) */
+export function rsqrtEstimate(a, f, st) {
+  const x = unpack(a, f, st);
+  if (isNaN_(x)) return processNaN(x, f, st);
+  if (x.k === 'zero') { st.flags |= DZC; return inf(x.s, f); }
+  if (x.s) return invalid(f, st);
+  if (x.k === 'inf') return 0n;
+  let { fraction, exp } = fraction52(a, f);
+  if (exp === 0) { while (!((fraction >> 51n) & 1n)) { fraction = (fraction << 1n) & M52; exp--; } fraction = (fraction << 1n) & M52; }
+  const scaled = exp & 1 ? 0x80 | Number(fraction >> 45n) : 0x100 | Number(fraction >> 44n), resultExp = Math.floor(((f.N === 32 ? 380 : 3068) - exp) / 2);
+  return (BigInt(resultExp) << f.frac) | (BigInt(RSQRT[scaled] & 0xff) << (f.frac - 8n));
+}
+/** FPRecpX (FRECPX): the exponent inverted, the fraction cleared */
+export function recpX(a, f, st) {
+  const x = unpack(a, f, st);
+  if (isNaN_(x)) return processNaN(x, f, st);
+  const exp = Number((a >> f.frac) & BigInt(f.expMax)), sign = x.s ? f.sign : 0n;
+  return sign | (BigInt(exp === 0 ? f.expMax - 1 : ~exp & f.expMax) << f.frac);
+}
+/** FPRecipStepFused (FRECPS, 2 - a*b) and FPRSqrtStepFused (FRSQRTS, (3 - a*b) / 2), each rounded once; the first operand is negated before its NaN is chosen */
+export function stepFused(a, b, f, st, rsqrt) {
+  const X = unpack(negate(a, f), f, st), Y = unpack(b, f, st), n = processNaNs([X, Y], f, st); if (n !== null) return n;
+  if ((X.k === 'inf' && Y.k === 'zero') || (X.k === 'zero' && Y.k === 'inf')) return rsqrt ? (BigInt(f.bias) << f.frac) | f.qbit : BigInt(f.bias + 1) << f.frac;   // 1.5 or 2.0
+  if (X.k === 'inf' || Y.k === 'inf') return inf(X.s ^ Y.s, f);
+  const zeroP = X.k === 'zero' || Y.k === 'zero', r = sum(0, rsqrt ? 3n : 1n, rsqrt ? 0 : 1, X.s ^ Y.s, zeroP ? 0n : X.m * Y.m, zeroP ? 0 : X.e + Y.e);
+  return fromSigned(r.M, rsqrt ? r.e - 1 : r.e, f, st);
+}

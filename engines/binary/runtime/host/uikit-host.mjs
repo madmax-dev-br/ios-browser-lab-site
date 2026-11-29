@@ -10,10 +10,17 @@
 //   openURL      (url) => boolean: the embedder opens (or refuses) a URL the app asked UIApplication to open; default: refused
 //   onEvent      (kind, detail) => void: every reported event (pasteboard writes, haptics, symbol placeholders, unsupported
 //                APIs, layout reports); they are also kept in ctx.uikitEvents
-import { fakeTextMetrics } from '../../../source-dev/host/text-metrics.mjs?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
-import { BLOCKED } from '../engine/cpu.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
+import { fakeTextMetrics } from '../../../source-dev/host/text-metrics.mjs?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
+import { BLOCKED } from '../engine/cpu.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
 
 const dec = new TextDecoder();
+// The compiled asset catalog reader for the catalogs of bundles other than the main one (an embedded framework's
+// Assets.car, read by UIKit from the app's files and handed over once): options.createCarAssets, else the abi front's
+// assets-car.mjs, found next to this file (the page's runtime/host copy) or in the repository's layout.
+let createCarAssetsShared = null;
+for (const rel of ['./assets-car.mjs?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4']) {
+  try { ({ createCarAssets: createCarAssetsShared } = await import(new URL(rel, import.meta.url).href)); break; } catch {}
+}
 
 export function uikitHost(process, ctx, options = {}) {
   const metrics = options.textMetrics ?? fakeTextMetrics;
@@ -156,6 +163,47 @@ export function uikitHost(process, ctx, options = {}) {
   lib._uikit_host_bitmap_release = (p, c) => {
     const id = str(c.x[0], c.x[1]); report('bitmapRelease', { id }); bitmaps?.release?.(id); options.bitmapRelease?.(id); return 0;
   };
+  // Another bundle's asset catalog (UIImage imageNamed:inBundle:, UIColor colorNamed:inBundle:): UIKit hands the bytes of
+  // the bundle's Assets.car once with uikit_host_car_open(path, len, bytes, len) -> 1 (0 when no reader is available
+  // or the catalog cannot be read: reported); then uikit_host_car_image(path, len, name, len, dark, out[10], pixels) with
+  // the scale in d0 answers 1 and out = [pixel width, pixel height, scale, template (0 none, 1 template, 2 original),
+  // cap insets top, leading, bottom, trailing (points), resizing (-1 none, 0 stretch, 1 tile)], writing the decoded
+  // pixels as premultiplied BGRA rows (width x 4 bytes) at `pixels` when it is not 0; uikit_host_car_color(path, len,
+  // name, len, dark, out[4]) answers 1 with sRGB components. 0 when the catalog has no such image or color.
+  const cars = new Map();
+  const carOf = (c) => cars.get(str(c.x[0], c.x[1])) ?? null;
+  lib._uikit_host_car_open = (p, c) => {
+    const path = str(c.x[0], c.x[1]); if (cars.has(path)) return 1;
+    const make = options.createCarAssets ?? createCarAssetsShared;
+    if (!make) { report('unsupported', { api: `asset catalog of the bundle at ${path} (no catalog reader in this host)` }); return 0; }
+    try {
+      const assets = make(mem().bytes(Number(c.x[2]), Number(c.x[3])).slice(), { report: (m) => report('approximation', { api: `assets ${path}: ${m}` }) });
+      cars.set(path, { assets, decoded: new Map() }); return 1;
+    } catch (e) { report('unsupported', { api: `asset catalog of the bundle at ${path} (${e.message})` }); return 0; }
+  };
+  lib._uikit_host_car_image = (p, c) => {
+    const car = carOf(c); if (!car) return 0;
+    const name = str(c.x[2], c.x[3]), dark = Number(c.x[4]) !== 0;
+    const r = car.assets.image(name, c.getD(0), dark); if (!r) return 0;
+    let bm = car.decoded.get(r[0]);
+    if (bm === undefined) { bm = car.assets.bitmap(r[0]); car.decoded.set(r[0], bm); }
+    if (!bm) return 0;
+    out8(c.x[5], [bm.width, bm.height, ...r.slice(3)]);
+    if (Number(c.x[6])) {
+      const out = new Uint8Array(bm.width * bm.height * 4), src = bm.rgba;
+      for (let i = 0; i < out.length; i += 4) {   // straight RGBA -> premultiplied BGRA
+        const a = src[i + 3];
+        out[i] = Math.round(src[i + 2] * a / 255); out[i + 1] = Math.round(src[i + 1] * a / 255); out[i + 2] = Math.round(src[i] * a / 255); out[i + 3] = a;
+      }
+      mem().copyIn(Number(c.x[6]), out);
+    }
+    return 1;
+  };
+  lib._uikit_host_car_color = (p, c) => {
+    const car = carOf(c); if (!car) return 0;
+    const r = car.assets.color(str(c.x[2], c.x[3]), Number(c.x[4]) !== 0); if (!r) return 0;
+    out8(c.x[5], r); return 1;
+  };
   // the launch screen UIKit lays out before the app's code runs (Info.plist's launch storyboard or UILaunchScreen): a
   // frame of its own, for the embedder to show until the app's first frame (options.onLaunchScreen); not an app frame
   lib._uikit_host_launch_screen = (p, c) => { const json = str(c.x[0], c.x[1]); report('launchScreen', {}); options.onLaunchScreen?.(json); return 0; };
@@ -174,4 +222,5 @@ export function uikitHle(options = {}) {
 
 export const UIKIT_HOST_FUNCTIONS = ['_uikit_host_screen', '_uikit_host_measure_text', '_uikit_host_font_metrics', '_uikit_host_event',
   '_uikit_host_open_url', '_uikit_host_image_info', '_uikit_host_color_info', '_uikit_host_next_event', '_uikit_host_present', '_uikit_host_launch_screen',
-  '_uikit_host_text_input_focus', '_uikit_host_text_input_blur', '_uikit_host_text_input_copy', '_uikit_host_webview', '_uikit_host_share', '_uikit_host_bitmap', '_uikit_host_bitmap_release'];
+  '_uikit_host_text_input_focus', '_uikit_host_text_input_blur', '_uikit_host_text_input_copy', '_uikit_host_webview', '_uikit_host_share', '_uikit_host_bitmap', '_uikit_host_bitmap_release',
+  '_uikit_host_car_open', '_uikit_host_car_image', '_uikit_host_car_color'];

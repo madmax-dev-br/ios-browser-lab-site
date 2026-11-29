@@ -137,9 +137,9 @@
      "why": "POSIX defines the buffer and the size only after fflush or fclose, and a callback must accept any count; the bytes are the same"
     },
     {
-     "what": "setvbuf / setbuf / setlinebuf",
-     "answer": "accepted; the streams stay unbuffered (each write reaches the descriptor at once)",
-     "why": "the bytes written are the same; only when they reach the descriptor differs"
+     "what": "setvbuf / setbuf / setbuffer / setlinebuf / fpurge",
+     "answer": "accepted; the streams stay unbuffered (each write reaches the descriptor at once); fpurge drops only the bytes pushed back with ungetc",
+     "why": "the bytes written are the same; only when they reach the descriptor differs. A buffered read stream would also drop what it had read ahead at fpurge, so the next read can differ"
     },
     {
      "what": "flockfile / funlockfile / ftrylockfile",

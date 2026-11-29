@@ -2,12 +2,12 @@
 // (FreeBSD-derived) behavior: the exported ctype internals, the remaining OSAtomic operations and the atomic LIFO queue, pthread odds and ends, time
 // conversions, err.h, the wide string functions, stdlib extras, signal tables and pending set, stdio positions and lines, fmtcheck, scandir. Checked against
 // macOS by tests/src/posix-gaps.c. Also Mach semaphores, the floating-point environment, search.h, getopt and the BSD signal-mask calls.
-import { APKError } from '../engine/apk-error.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
-import { BLOCKED } from '../engine/cpu.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
-import { n, s32, u32, E, setErrno, ERRNO_TEXT, ProcessExit } from './libc.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
-import { slots, varargs } from './format.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
-import { tolerate } from './tolerant.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
-import { C as CTYPE_C, UTF8 as CTYPE_UTF8 } from './ctype-tables.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
+import { APKError } from '../engine/apk-error.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
+import { BLOCKED } from '../engine/cpu.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
+import { n, s32, u32, E, setErrno, ERRNO_TEXT, ProcessExit } from './libc.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
+import { slots, varargs } from './format.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
+import { tolerate } from './tolerant.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
+import { C as CTYPE_C, UTF8 as CTYPE_UTF8 } from './ctype-tables.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
 
 const enc = new TextEncoder();
 const SIGNAME = ['Signal 0', 'hup', 'int', 'quit', 'ill', 'trap', 'abrt', 'emt', 'fpe', 'kill', 'bus', 'segv', 'sys', 'pipe', 'alrm', 'term', 'urg', 'stop', 'tstp', 'cont', 'chld', 'ttin', 'ttou', 'io', 'xcpu', 'xfsz', 'vtalrm', 'prof', 'winch', 'info', 'usr1', 'usr2'];
@@ -493,4 +493,53 @@ export function addPosixGaps(lib, data, ctx) {
   lib.scandir = lib['scandir$INODE64'] = (p, c) => ctx.flatCall(p, c, scan(p, n(c, 0), n(c, 1), fnArg(n(c, 2)), fnArg(n(c, 3))));
   lib.scandir_b = lib['scandir_b$INODE64'] = (p, c) => ctx.flatCall(p, c, scan(p, n(c, 0), n(c, 1), blockArg(p, n(c, 2)), blockArg(p, n(c, 3))));
   lib.alphasort = lib['alphasort$INODE64'] = (p, c) => { const a = p.memory.cString(p.memory.readPtr(n(c, 0)) + DIRENT_NAME), b = p.memory.cString(p.memory.readPtr(n(c, 1)) + DIRENT_NAME); for (let i = 0; ; i++) { const x = a[i] ?? 0, y = b[i] ?? 0; if (x !== y || !x) return BigInt.asUintN(64, BigInt(x - y)); } };
+
+  // ---- stdio's unlocked forms (the lab's streams take no lock: the same calls), fpurge (the lab's streams are unbuffered, so only bytes pushed back with
+  // ungetc are pending: what a buffered stream had read ahead stays readable, named as 'stdio buffering'), setbuffer (setvbuf with a buffer or none: tolerated as 'stdio buffering', as setvbuf), ctermid_r (the controlling terminal's path)
+  for (const name of ['feof', 'ferror', 'clearerr', 'fileno']) lib[`${name}_unlocked`] = (p, c) => lib[name](p, c);
+  lib.getchar_unlocked = (p, c) => lib.getchar(p, c);
+  lib.fpurge = (p, c) => { const f = n(c, 0); if (!f) return setErrno(p, E.BADF); const s = ctx.fileOf?.(p, f); if (s) s.ungot = []; tolerate(p, 'stdio buffering'); return 0; };   // a buffered stream would also drop what it had read ahead
+  lib.setbuffer = p => { tolerate(p, 'stdio buffering'); };
+  lib.ctermid_r = (p, c) => { const buf = n(c, 0); if (!buf) return 0; p.memory.copyIn(buf, enc.encode('/dev/tty\0')); return buf; };
+
+  // ---- byte order (the exported forms of the arpa/inet.h macros) and the IPv6 address constants of netinet6/in6.h
+  const swap32 = v => (((v & 0xff) << 24) | ((v & 0xff00) << 8) | ((v >>> 8) & 0xff00) | (v >>> 24)) >>> 0, swap16 = v => ((v & 0xff) << 8) | ((v >>> 8) & 0xff);
+  lib.htonl = lib.ntohl = (p, c) => swap32(u32(c, 0)); lib.htons = lib.ntohs = (p, c) => swap16(u32(c, 0) & 0xffff);
+  for (const [name, bytes] of [['in6addr_any', []], ['in6addr_loopback', [[15, 1]]], ['in6addr_nodelocal_allnodes', [[0, 0xff], [1, 0x01], [15, 1]]], ['in6addr_linklocal_allnodes', [[0, 0xff], [1, 0x02], [15, 1]]],
+    ['in6addr_linklocal_allrouters', [[0, 0xff], [1, 0x02], [15, 2]]], ['in6addr_linklocal_allv2routers', [[0, 0xff], [1, 0x02], [15, 0x16]]]]) {
+    data[name] = p => { const a = p.malloc(16); p.memory.fill(a, 0, 16); for (const [i, v] of bytes) p.memory.setByte(a + i, v); return a; };
+  }
+  // ---- the classful network helpers of arpa/inet.h (BSD's inet_network.c, inet_makeaddr.c, inet_lnaof.c, inet_netof.c): host byte order in and out,
+  // inet_makeaddr answering a struct in_addr in network order
+  lib.inet_network = (p, c) => {
+    const t = p.memory.cString(n(c, 0)), parts = []; let i = 0;
+    for (;;) {
+      let val = 0, base = 10, digit = false;
+      if (t[i] === 0x30) { digit = true; base = 8; i++; }
+      if (t[i] === 0x78 || t[i] === 0x58) { base = 16; i++; }
+      for (; i < t.length; i++) {
+        const ch = t[i], dec = ch >= 0x30 && ch <= 0x39, hex = (ch | 0x20) >= 0x61 && (ch | 0x20) <= 0x66;
+        if (dec) { if (base === 8 && ch >= 0x38) return 0xffffffff; val = val * base + ch - 0x30; digit = true; continue; }
+        if (base === 16 && hex) { val = val * 16 + (ch | 0x20) - 0x61 + 10; digit = true; continue; }
+        break;
+      }
+      if (!digit || parts.length >= 4 || val > 0xff) return 0xffffffff;
+      parts.push(val);
+      if (t[i] === 0x2e) { i++; continue; }
+      if (i < t.length && ![0x20, 0x09, 0x0a, 0x0b, 0x0c, 0x0d].includes(t[i])) return 0xffffffff;
+      break;
+    }
+    return parts.reduce((v, x) => ((v << 8) | x) >>> 0, 0);
+  };
+  lib.inet_makeaddr = (p, c) => { const net = u32(c, 0), host = u32(c, 1), addr = net < 128 ? (net << 24) | (host & 0xffffff) : net < 65536 ? (net << 16) | (host & 0xffff) : net < 16777216 ? (net << 8) | (host & 0xff) : net | host; return swap32(addr >>> 0); };
+  const classOf = i => (i & 0x80000000) === 0 ? 'A' : (i & 0xc0000000) >>> 0 === 0x80000000 ? 'B' : 'C';
+  lib.inet_lnaof = (p, c) => { const i = swap32(u32(c, 0)), k = classOf(i); return (k === 'A' ? i & 0xffffff : k === 'B' ? i & 0xffff : i & 0xff) >>> 0; };
+  lib.inet_netof = (p, c) => { const i = swap32(u32(c, 0)), k = classOf(i); return k === 'A' ? i >>> 24 : k === 'B' ? i >>> 16 : i >>> 8; };
+
+  // ---- the process's group, session and supplementary groups, as the kernel answers sysctl KERN_PROC_PID (libsystem/mach.js kinfoProc): a launched app leads
+  // its own process group and session (e_pgid = its pid, assumed, NOT YET MEASURED on a device), its one group the device's gid (cr_ngroups = 1, libsystem/device.js)
+  const ownPid = (p, pid) => pid === 0 || pid === p.pid;
+  lib.getpgrp = p => p.pid;
+  lib.getpgid = lib.getsid = (p, c) => (ownPid(p, s32(c, 0)) ? p.pid : setErrno(p, E.SRCH));
+  lib.getgroups = (p, c) => { const size = s32(c, 0); if (size === 0) return 1; if (size < 1) return setErrno(p, E.INVAL); p.memory.writeU32(n(c, 1), ctx.device.gid); return 1; };
 }

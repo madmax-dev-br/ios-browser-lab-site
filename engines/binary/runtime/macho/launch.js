@@ -5,16 +5,16 @@
 //   launchSliced(options)    async: main runs in slices of instructions with the embedder's turn between them (a browser Worker handles messages there); the
 //                            main thread is suspendable, so its waits (dispatch_main, a mutex, a join) return to the embedder, which runs the other threads
 //                            and sleeps (a timer, not a spin) until the wait can end. Same start-up code, same result record.
-import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
-import { APKError } from '../engine/apk-error.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
-import { RETURN_SENTINEL } from '../engine/cpu.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
-import { MachProcess } from './process.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
-import { VirtualClock } from '../engine/clock.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
-import { Dyld, asBytes } from './dyld.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
-import { parseMachO } from './macho.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
-import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
-import { ProcessExit } from '../libsystem/libc.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
-import { provenance } from './provenance.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
+import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
+import { APKError } from '../engine/apk-error.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
+import { RETURN_SENTINEL } from '../engine/cpu.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
+import { MachProcess } from './process.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
+import { VirtualClock } from '../engine/clock.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
+import { Dyld, asBytes } from './dyld.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
+import { parseMachO } from './macho.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
+import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
+import { ProcessExit } from '../libsystem/libc.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
+import { provenance } from './provenance.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
 
 /** The persistent translation cache provider for runs that do not pass one: { load(executable) -> Uint8Array | null, save(executable, Uint8Array) }. */
 let defaultTranslationCache = null, defaultClock = null;

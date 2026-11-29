@@ -1,7 +1,7 @@
 // Advanced SIMD (NEON) for the ARM64 interpreter (src/arm64/cpu.js): the integer and floating-point vector groups compilers emit for copies, string scans,
 // hashing, image and math code. Lanes are read and written as BigInt (integers) or numbers (floats) over the 16-byte registers; each instruction is computed
 // lane by lane as the Arm ARM pseudocode defines it. An encoding outside these groups stops the run naming it (Arm64Unsupported), never an approximation.
-import { fma, fmaf } from './fma.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';   // FMLA / FMLS round once, as the instructions do
+import { fma, fmaf } from './fma.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';   // FMLA / FMLS round once, as the instructions do
 const ONES = Array.from({ length: 129 }, (_, n) => (1n << BigInt(n)) - 1n);   // the lane masks, made once: every vector instruction asks for one
 const ones = n => ONES[n] ?? (1n << BigInt(n)) - 1n;
 const sx = (v, bits) => BigInt.asIntN(bits, v), ux = (v, bits) => BigInt.asUintN(bits, v);
@@ -11,8 +11,8 @@ const bit = (word, n) => (word >>> n) & 1, field = (word, lo, width) => (word >>
 // byte through BigInt shifts; a 128-bit lane (PMULL's) keeps the byte loop. Same values, same bytes: only the cost of moving them changes.
 const logicalWords = new Int32Array(4);   // the result of a vector logical operation before it is written (the destination may be a source)
 const lanesBytewise =(cpu, o, eb, count, out) => { for (let i = 0; i < count; i++) { let v = 0n; for (let b = eb - 1; b >= 0; b--) v = (v << 8n) | BigInt(cpu.vbuf[o + i * eb + b]); out[i] = v; } return out; };
-import { tbiAddr } from './cpu.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
-import { PreciseUnsupported } from './fp-precise.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
+import { tbiAddr } from './cpu.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
+import { PreciseUnsupported, FpState, FMT, MODE, convert, mulx, recipEstimate, rsqrtEstimate, recpX, stepFused, recipEstimateInt, rsqrtEstimateInt } from './fp-precise.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
 export function lanes(cpu, reg, esize, count) {
   const out = new Array(count), o = reg * 16, view = cpu.vview, buf = cpu.vbuf;
   switch (esize) {
@@ -55,7 +55,9 @@ export function executeNeon(cpu, word, at) {
     if (bit(word, 21) && field(word, 10, 2) === 0b10 && field(word, 17, 4) === 0b0000) return twoRegMisc(cpu, word, scalar);
     if (bit(word, 21) && field(word, 10, 2) === 0b10 && field(word, 17, 4) === 0b1000 && !scalar) return acrossLanes(cpu, word);
     if (bit(word, 21) && field(word, 10, 2) === 0b10 && field(word, 17, 4) === 0b1000 && scalar) return scalarPairwise(cpu, word);
-    if (!bit(word, 21) && bit(word, 10) && field(word, 11, 4) === 0b0000 && u === 0 && field(word, 15, 1) === 0) return copy(cpu, word, scalar);
+    // the copy group (DUP, INS, SMOV, UMOV) has bits 23:21 = 000; with bit 22 set the same bits are the half-precision three-same group (FMAXNM, FMULX ...)
+    const copyGroup = field(word, 21, 3) === 0;
+    if (copyGroup && bit(word, 10) && field(word, 11, 4) === 0b0000 && u === 0 && field(word, 15, 1) === 0) return copy(cpu, word, scalar);
     if (!bit(word, 21) && !bit(word, 10) && bit(word, 11) === 0 && field(word, 22, 2) === 0 && !scalar && !u && field(word, 15, 1) === 0 && false) return false;
     if (!bit(word, 21) && field(word, 10, 2) === 0b10 && !scalar && !u) return permute(cpu, word);
     if (top === 0b01110 && !bit(word, 21) && !bit(word, 10) && u && !scalar && field(word, 22, 2) === 0) { // EXT
@@ -63,8 +65,8 @@ export function executeNeon(cpu, word, at) {
       const o = rd * 16; cpu.vbuf.fill(0, o, o + 16); cpu.vbuf.set(cat.subarray(index, index + bytes), o); return true;
     }
     if (!bit(word, 21) && !bit(word, 10) && !u && !scalar && field(word, 22, 2) === 0 && field(word, 10, 2) === 0) return table(cpu, word);
-    if (!bit(word, 21) && bit(word, 10) && !scalar && field(word, 11, 4) === 0b0011 && !u) return insGeneral(cpu, word);
-    if (top === 0b01110 && !bit(word, 21) && bit(word, 10) && u && bit(word, 30)) return insElement(cpu, word);   // INS (element): op=1, Q=1
+    if (copyGroup && bit(word, 10) && !scalar && field(word, 11, 4) === 0b0011 && !u) return insGeneral(cpu, word);
+    if (top === 0b01110 && copyGroup && bit(word, 10) && u && bit(word, 30)) return insElement(cpu, word);   // INS (element): op=1, Q=1
   }
   if ((top === 0b01111 || top === 0b11111) && bit(word, 10) && field(word, 19, 4) !== 0) return shiftImmediate(cpu, word, top === 0b11111);
   if ((top === 0b01111 || top === 0b11111) && !bit(word, 10)) return byElement(cpu, word, top === 0b11111);
@@ -82,6 +84,16 @@ function threeSame(cpu, word, scalar) {
       '0011000': (x, y) => isNaN(x) ? y : isNaN(y) ? x : Math.max(x, y), '0111000': (x, y) => isNaN(x) ? y : isNaN(y) ? x : Math.min(x, y), '1111010': (x, y) => Math.abs(x - y),
     };
     if (key === '0011001' || key === '0111001') { const acc = flanes(cpu, rd, esize, count), f = esize === 32 ? fmaf : fma; setFlanes(cpu, rd, esize, acc.map((x, i) => f(key === '0011001' ? a[i] : -a[i], b[i], x))); return true; }   // FMLA / FMLS (fused)
+    if (key === '0011011') {   // FMULX: FMUL, but infinity times zero is 2.0 with the product's sign (engine/fp-precise.js, on the lanes' bits)
+      if (esize === 64 && !q) return false;
+      const st = new FpState(cpu.fpcr), F = esize === 64 ? FMT.d : FMT.s, x = lanes(cpu, rn, esize, count), y = lanes(cpu, rm, esize, count);
+      setLanes(cpu, rd, esize, x.map((v, i) => mulx(v, y[i], F, st))); return true;
+    }
+    if (key === '0011111' || key === '0111111') {   // FRECPS / FRSQRTS: Arm's fused steps on the lanes' bits (engine/fp-precise.js), the NaN of the negated first operand kept
+      if (esize === 64 && !q) return false;
+      const st = new FpState(cpu.fpcr), F = esize === 64 ? FMT.d : FMT.s, x = lanes(cpu, rn, esize, count), y = lanes(cpu, rm, esize, count);
+      setLanes(cpu, rd, esize, x.map((v, i) => stepFused(v, y[i], F, st, key === '0111111'))); return true;
+    }
     if (key === '1011010') { const pairs = [...a, ...b], out = []; for (let i = 0; i < count; i++) out.push(fr(pairs[2 * i] + pairs[2 * i + 1])); setFlanes(cpu, rd, esize, out); return true; }   // FADDP
     const cmp = { '0011100': (x, y) => x === y, '1011100': (x, y) => x >= y, '1111100': (x, y) => x > y, '1011101': (x, y) => Math.abs(x) >= Math.abs(y), '1111101': (x, y) => Math.abs(x) > Math.abs(y) }[key];
     if (cmp) { setLanes(cpu, rd, esize, a.map((x, i) => cmp(x, b[i]) ? t : f)); return true; }
@@ -176,6 +188,9 @@ function twoRegMisc(cpu, word, scalar) {
     const source = lanes(cpu, rn, narrow, 2 * count).slice(high ? count : 0, high ? 2 * count : count);
     setFlanes(cpu, rd, wide, source.map(bits => sz ? f32FromBits(bits) : f16FromBits(bits))); return true;
   }
+  if (scalar && u && opcode === 0b10110 && size === 1) { setLanes(cpu, rd, 32, [convert(lanes(cpu, rn, 64, 1)[0], FMT.d, FMT.s, new FpState(cpu.fpcr), MODE.RO)]); return true; }   // FCVTXN (scalar): round to odd
+  // the reciprocal estimates: FRECPE / FRSQRTE (vector and scalar), FRECPX (scalar), URECPE / URSQRTE (vector, 32-bit lanes); Arm's tables, bit for bit
+  if ((opcode === 0b11101 && size >= 2) || (opcode === 0b11111 && !u && size >= 2 && scalar) || (opcode === 0b11100 && size === 2 && !scalar)) return reciprocalEstimate(cpu, word, scalar, u, size, opcode, rd, rn);
   // floating point two-register forms
   if (opcode >= 0b01100 && (size & 2 || [0b11000, 0b11001, 0b11101, 0b11011, 0b11010, 0b11100, 0b01111, 0b11111].includes(opcode) || [0b01100, 0b01101, 0b01110].includes(opcode))) {
     const esize = size & 1 ? 64 : 32, count = scalar ? 1 : (bit(word, 30) ? 128 : 64) / esize, key = `${u}${size >> 1}${opcode}`;
@@ -235,6 +250,17 @@ function twoRegMisc(cpu, word, scalar) {
     default: return false;
   }
   setLanes(cpu, rd, esize, out, total); return true;
+}
+
+function reciprocalEstimate(cpu, word, scalar, u, size, opcode, rd, rn) {
+  const sz = size & 1, esize = sz ? 64 : 32, q = bit(word, 30);
+  if (!scalar && sz && !q) return false;   // .1D: reserved
+  const count = scalar ? 1 : (q ? 128 : 64) / esize, a = lanes(cpu, rn, esize, count);
+  if (opcode === 0b11100) {   // URECPE (the top bit clear: all ones) / URSQRTE (the top two bits clear: all ones); else the 9-bit estimate in bits 31:23
+    setLanes(cpu, rd, 32, a.map(x => { const v = Number(x); if (v < (u ? 2 ** 30 : 2 ** 31)) return 0xffffffffn; return BigInt((u ? rsqrtEstimateInt : recipEstimateInt)(v >>> 23)) << 23n; })); return true;
+  }
+  const st = new FpState(cpu.fpcr), F = sz ? FMT.d : FMT.s, op = opcode === 0b11111 ? recpX : u ? rsqrtEstimate : recipEstimate;
+  setLanes(cpu, rd, esize, a.map(x => op(x, F, st))); return true;
 }
 
 function scalarPairwise(cpu, word) {   // ADDP (scalar) and FADDP / FMAXP / FMINP / FMAXNMP / FMINNMP (scalar): the two lanes of Vn combined into a scalar
@@ -338,7 +364,12 @@ function shiftImmediate(cpu, word, scalar) {
 }
 function byElement(cpu, word, scalar) {   // MUL / MLA / FMUL / FMLA by element
   const q = bit(word, 30) || scalar, u = bit(word, 29), size = field(word, 22, 2), l = bit(word, 21), m = bit(word, 20), rmLow = field(word, 16, 4), opcode = field(word, 12, 4), h = bit(word, 11), rd = word & 31, rn = field(word, 5, 5);
-  if ((opcode === 0b0001 || opcode === 0b1001 || opcode === 0b0101) && size >= 2) {   // FMLA / FMUL / FMLS (element)
+  if ((opcode === 0b0001 || opcode === 0b1001 || opcode === 0b0101) && size >= 2 && (!u || opcode === 0b1001)) {   // FMLA / FMUL / FMLS (element), FMULX (element, U = 1)
+    if (u) {   // FMULX by element: on the lanes' bits (engine/fp-precise.js)
+      const esize = size === 3 ? 64 : 32, index = esize === 64 ? h : (h << 1) | l, rm = (m << 4) | rmLow, count = scalar ? 1 : (q ? 128 : 64) / esize, F = esize === 64 ? FMT.d : FMT.s, st = new FpState(cpu.fpcr);
+      if (esize === 64 && (l || !q)) return false;
+      const e = lanes(cpu, rm, esize, 128 / esize)[index]; setLanes(cpu, rd, esize, lanes(cpu, rn, esize, count).map(x => mulx(x, e, F, st))); return true;
+    }
     const esize = size === 3 ? 64 : 32, index = esize === 64 ? h : (h << 1) | l, rm = (m << 4) | rmLow, count = scalar ? 1 : (q ? 128 : 64) / esize;
     const a = flanes(cpu, rn, esize, count), e = flanes(cpu, rm, esize, 128 / esize)[index], acc = flanes(cpu, rd, esize, count), fr = esize === 32 ? Math.fround : x => x;
     const f = esize === 32 ? fmaf : fma;

@@ -16,8 +16,8 @@
 //   - failures before the handshake have no code, reason or TLS detail: -1004 "Could not connect to the server" with the browser's own words about it, the reason of the failure is not known;
 //   - maximumMessageSize is not enforced by the browser: the entry says so when the app set one (a message over it is delivered, where a device would close with 1009);
 //   - a page served over https cannot open ws: to another machine (mixed content), only to this machine's loopback or wss:.
-import { compile, matchBlock, label } from '../../net-rules.mjs?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
-import { parseRedirects } from './net-transport.mjs?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
+import { compile, matchBlock, label } from '../../net-rules.mjs?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
+import { parseRedirects } from './net-transport.mjs?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
 
 const hostMatches = (pattern, host) => (pattern.startsWith('*.') ? host.endsWith(pattern.slice(1)) || host === pattern.slice(2) : host === pattern);
 const isLoopback = (h) => h === 'localhost' || h === '127.0.0.1' || h === '[::1]' || h.endsWith('.localhost');

@@ -2,11 +2,11 @@
 // MB_CUR_MAX 1, byte b <-> wchar_t b for all 256 values (as FreeBSD's none.c). A locale_t is a handle the lab hands out; newlocale of any other name fails
 // with ENOENT, as a device without that locale would. The *_l functions run their C-locale counterparts. Also __ulock_wait/__ulock_wake (the kernel's
 // address wait that libc++'s atomic wait and os_unfair_lock use) and __chkstk_darwin.
-import { APKError } from '../engine/apk-error.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
-import { BLOCKED } from '../engine/cpu.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
-import { n, s32, u32, setErrno, E } from './libc.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
-import { STARTS, WIDTHS, UTF8_LOCALES } from './wcwidth-utf8.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
-import { refuse } from './tolerant.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
+import { APKError } from '../engine/apk-error.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
+import { BLOCKED } from '../engine/cpu.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
+import { n, s32, u32, setErrno, E } from './libc.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
+import { STARTS, WIDTHS, UTF8_LOCALES } from './wcwidth-utf8.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
+import { refuse } from './tolerant.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
 
 export function addLocale(lib, data, ctx) {
   lib.wmemchr = (p, c) => { const s = n(c, 0), w = u32(c, 1), len = n(c, 2); for (let i = 0; i < len; i++) if (p.memory.readU32(s + 4 * i) === w) return s + 4 * i; return 0; };

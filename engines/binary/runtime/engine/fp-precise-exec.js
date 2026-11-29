@@ -2,11 +2,11 @@
 // groups, read and written as register bits, their flags ORed into FPSR. Returns false for an encoding that does no floating-point arithmetic (moves,
 // FABS / FNEG / FCSEL bit operations, the integer vector set), which the ordinary interpreter runs; a floating-point form not covered here reaches
 // engine/neon.js, whose float lane access stops it by name while the mode is armed.
-import * as P from './fp-precise.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
+import * as P from './fp-precise.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
 
 const bit = (word, n) => (word >>> n) & 1, field = (word, lo, width) => (word >>> lo) & ((1 << width) - 1);
 const ones = n => (1n << BigInt(n)) - 1n;
-const { RN, RP, RM, RZ, TA } = P.MODE;
+const { RN, RP, RM, RZ, TA, RO } = P.MODE;
 
 function laneBits(cpu, reg, esize, count) { const out = [], v = cpu.vview, o = reg * 16; for (let i = 0; i < count; i++) out.push(esize === 64 ? v.getBigUint64(o + 8 * i, true) : BigInt(v.getUint32(o + 4 * i, true))); return out; }
 function setLaneBits(cpu, reg, esize, values) { const v = cpu.vview, o = reg * 16; cpu.vbuf.fill(0, o, o + 16); values.forEach((x, i) => (esize === 64 ? v.setBigUint64(o + 8 * i, BigInt.asUintN(64, x), true) : v.setUint32(o + 4 * i, Number(BigInt.asUintN(32, x)), true))); }
@@ -131,6 +131,8 @@ function threeSame(cpu, word, sc, st) {
     case '1111100': return lanewise((x, y) => (P.compareLane(x, y, f, st, 'gt') ? T : 0n));   // FCMGT
     case '1011101': return lanewise((x, y) => (P.compareLane(x, y, f, st, 'age') ? T : 0n));  // FACGE
     case '1111101': return lanewise((x, y) => (P.compareLane(x, y, f, st, 'agt') ? T : 0n));  // FACGT
+    case '0011011': if (esize === 64 && !sc && !bit(word, 30)) return false; return lanewise((x, y) => P.mulx(x, y, f, st));   // FMULX
+    case '0011111': case '0111111': if (esize === 64 && !sc && !bit(word, 30)) return false; return lanewise((x, y) => P.stepFused(x, y, f, st, key === '0111111'));   // FRECPS / FRSQRTS
     default: return false;
   }
 }
@@ -139,9 +141,10 @@ function twoRegMisc(cpu, word, sc, st) {
   if (!sc && (size >> 1) === 0 && (opcode === 0b10110 || (!u && opcode === 0b10111))) {   // FCVTN / FCVTL (single <-> double only)
     const sz = size & 1; if (!sz) return false;
     const high = bit(word, 30);
-    if (opcode === 0b10110) { if (u) return false; const out = laneBits(cpu, rn, 64, 2).map(x => P.convert(x, P.FMT.d, P.FMT.s, st)); setLaneBits(cpu, rd, 32, high ? [...laneBits(cpu, rd, 32, 2), ...out] : out); return true; }
+    if (opcode === 0b10110) { const out = laneBits(cpu, rn, 64, 2).map(x => P.convert(x, P.FMT.d, P.FMT.s, st, u ? RO : st.rmode)); setLaneBits(cpu, rd, 32, high ? [...laneBits(cpu, rd, 32, 2), ...out] : out); return true; }   // FCVTN / FCVTXN (round to odd)
     const src = laneBits(cpu, rn, 32, 4).slice(high ? 2 : 0, high ? 4 : 2); setLaneBits(cpu, rd, 64, src.map(x => P.convert(x, P.FMT.s, P.FMT.d, st))); return true;
   }
+  if (sc && u && opcode === 0b10110 && size === 1) { setLaneBits(cpu, rd, 32, [P.convert(laneBits(cpu, rn, 64, 1)[0], P.FMT.d, P.FMT.s, st, RO)]); return true; }   // FCVTXN (scalar)
   if (!(opcode >= 0b01100)) return false;
   const { esize, f, count } = geom(word, sc, size), key = `${u}${size >> 1}${opcode}`, a = laneBits(cpu, rn, esize, count), T = ones(esize);
   const lanewise = op => { setLaneBits(cpu, rd, esize, a.map(op)); return true; };
@@ -164,6 +167,8 @@ function twoRegMisc(cpu, word, sc, st) {
     case '1115': return lanewise(x => x ^ f.sign);    // FNEG
     case '1131': return lanewise(x => P.sqrt(x, f, st));   // FSQRT
     case '0113': return cmpZero('eq'); case '0112': return cmpZero('gt'); case '1112': return cmpZero('ge'); case '1113': return cmpZero('le'); case '0114': return cmpZero('lt');
+    case '0129': case '1129': if (esize === 64 && !sc && !bit(word, 30)) return false; return lanewise(x => (u ? P.rsqrtEstimate(x, f, st) : P.recipEstimate(x, f, st)));   // FRECPE / FRSQRTE
+    case '0131': if (!sc) return false; return lanewise(x => P.recpX(x, f, st));   // FRECPX (scalar only)
     default: return false;
   }
 }
@@ -191,8 +196,8 @@ function shiftFixed(cpu, word, sc, st) {   // SCVTF / UCVTF and FCVTZS / FCVTZU 
 }
 function byElement(cpu, word, sc, st) {   // FMLA / FMLS / FMUL by element
   const size = field(word, 22, 2), l = bit(word, 21), m = bit(word, 20), rmLow = field(word, 16, 4), opcode = field(word, 12, 4), h = bit(word, 11), rd = word & 31, rn = field(word, 5, 5);
-  if (bit(word, 29)) return false;   // FMULX
+  const x_ = bit(word, 29); if (x_ && opcode !== 0b1001) return false;   // U = 1: only FMULX (by element)
   const esize = size === 3 ? 64 : 32, f = esize === 64 ? P.FMT.d : P.FMT.s, index = esize === 64 ? h : (h << 1) | l, rm = (m << 4) | rmLow, count = sc ? 1 : (bit(word, 30) ? 128 : 64) / esize;
   const a = laneBits(cpu, rn, esize, count), e = laneBits(cpu, rm, esize, 128 / esize)[index], acc = laneBits(cpu, rd, esize, count);
-  setLaneBits(cpu, rd, esize, a.map((x, i) => (opcode === 0b1001 ? P.mul(x, e, f, st) : P.fma(acc[i], opcode === 0b0001 ? x : P.negate(x, f), e, f, st)))); return true;
+  setLaneBits(cpu, rd, esize, a.map((x, i) => (opcode === 0b1001 ? (x_ ? P.mulx : P.mul)(x, e, f, st) : P.fma(acc[i], opcode === 0b0001 ? x : P.negate(x, f), e, f, st)))); return true;
 }

@@ -14,8 +14,8 @@
 //     offline, allowed hosts, blocked calls, endpoint mocks) fails by name before anything is requested.
 // Redirect hosts (Controls › Network) apply as they do to URLSession: the frame loads the target, the app is told the URL it asked for. Each load is one Network panel entry (web view).
 // The requests the framed page itself makes are the browser's and are not listed.
-import { parseRedirects } from './engines/binary/net-transport.mjs?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
-import { compile, matchBlock, matchMock, label } from './net-rules.mjs?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
+import { parseRedirects } from './engines/binary/net-transport.mjs?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
+import { compile, matchBlock, matchMock, label } from './net-rules.mjs?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
 
 export const SANDBOX = 'allow-scripts allow-forms allow-popups';
 const LOAD_TIMEOUT_MS = 30000;
@@ -64,12 +64,19 @@ export function createWebViews({ container, getSettings = () => ({}), report = (
     if (s.allowAll === false && !String(s.hosts ?? '').split(/[\s,]+/).filter(Boolean).some((h) => (h.startsWith('*.') ? host.endsWith(h.slice(1)) || host === h.slice(2) : host === h.toLowerCase()))) return { why: `${host} is not in Allowed network hosts (Controls › Network): not loaded`, error: 'The Internet connection appears to be offline.' };
     return null;
   };
+  // the document of an app file is served by the lab: what it loads besides its own files is the browser's request like any framed page's (Controls › Network applies to the load, not to those
+  // requests), so remote sources follow the device's connectivity and allowed hosts: offline allows none; a form can submit nowhere; its files arrive as data: URLs
+  const appFileCsp = () => {
+    const s = getSettings() ?? {}, hosts = String(s.hosts ?? '').split(/[\s,]+/).filter(Boolean).filter((h) => /^[\w.*-]+$/.test(h)).map((h) => `https://${h} http://${h}`).join(' ');
+    const remote = s.connectivity === 'offline' ? '' : s.allowAll === false ? hosts : 'http: https:';
+    return `<meta http-equiv="Content-Security-Policy" content="default-src data: 'unsafe-inline' 'unsafe-eval' ${remote}; form-action 'none'; base-uri 'none'">`;
+  };
   const navigate = (v, spec, { push = true } = {}) => {   // spec: { url } or { html, baseURL }
     clearTimeout(v.timer); v.token = (v.token ?? 0) + 1; const token = v.token;
-    const asked = spec.url ?? (spec.baseURL || 'about:blank'), entry = { id: `web-${v.id}-${++netCount}`, method: 'GET', url: asked, status: null, size: 0, done: false, webView: true, note: `web view (iframe) #${v.id}: the page's own browser loads it in a sandboxed frame` };
+    const asked = spec.url ?? spec.appFile?.url ?? (spec.baseURL || 'about:blank'), entry = { id: `web-${v.id}-${++netCount}`, method: 'GET', url: asked, status: null, size: 0, done: false, webView: true, note: spec.appFile ? `web view (iframe, app file) #${v.id}: the app's own file, served from its bundle files by the lab (${spec.appFile.served?.length ?? 0} files inside the read access ${spec.appFile.readAccess ?? 'none'}), shown in a sandboxed frame; nothing is requested for it` : `web view (iframe) #${v.id}: the page's own browser loads it in a sandboxed frame` };
     report({ id: v.id, code: 'start', url: asked });
     if (push) { v.history = v.history.slice(0, v.at + 1); v.history.push(spec); v.at = v.history.length - 1; }
-    v.sum.loads.push(spec.html !== undefined ? `HTML string${spec.baseURL ? ` (base ${spec.baseURL})` : ''}` : spec.url);
+    v.sum.loads.push(spec.appFile ? `app file ${spec.appFile.url} (${spec.appFile.kind}; ${spec.appFile.served?.length ?? 0} files served${spec.appFile.refused?.length ? `, ${spec.appFile.refused.length} not served: ${spec.appFile.refused.slice(0, 3).map((x) => x.ref).join(' ')}` : ''}${spec.appFile.links?.length ? `, ${spec.appFile.links.length} links not followed` : ''})` : spec.html !== undefined ? `HTML string${spec.baseURL ? ` (base ${spec.baseURL})` : ''}` : spec.url);
     let src = null;
     if (spec.url !== undefined) {
       const bad = gate(spec.url);
@@ -86,7 +93,8 @@ export function createWebViews({ container, getSettings = () => ({}), report = (
       report({ id: v.id, code: 'commit', url: asked }); report({ id: v.id, code: 'finish', url: asked, ...(title !== undefined ? { title } : {}) }); if (title) report({ id: v.id, code: 'title', url: asked, title });
     };
     v.timer = setTimeout(() => { if (token === v.token && v.loading) { log({ ...entry, done: true, error: '-1001 timeout', note: `no load event within ${LOAD_TIMEOUT_MS / 1000} s` }); fail(v, asked, 'The request timed out.', `no load event within ${LOAD_TIMEOUT_MS / 1000} s`); } }, LOAD_TIMEOUT_MS);
-    if (spec.html !== undefined) { v.el.removeAttribute('src'); v.el.srcdoc = spec.baseURL ? `<base href="${String(spec.baseURL).replace(/"/g, '&quot;')}">${spec.html}` : spec.html; }
+    if (spec.appFile) { v.el.removeAttribute('src'); v.el.srcdoc = `${appFileCsp()}${spec.html}`; }
+    else if (spec.html !== undefined) { v.el.removeAttribute('src'); v.el.srcdoc = spec.baseURL ? `<base href="${String(spec.baseURL).replace(/"/g, '&quot;')}">${spec.html}` : spec.html; }
     else { v.el.removeAttribute('srcdoc'); v.el.src = src; }
   };
   const ops = {
@@ -97,6 +105,7 @@ export function createWebViews({ container, getSettings = () => ({}), report = (
       views.set(m.id, v); summary.push(v.sum); place(v, m.rect); container.append(el);
       note(`web view (iframe) #${m.id} created: the page's own browser in a sandboxed frame (sandbox="${SANDBOX}", no allow-same-origin); no web engine and no JavaScript engine are shipped; script bridges and cookies shared with the app are not available`);
     },
+    file(m) { const v = views.get(m.id); if (v) navigate(v, { html: m.html ?? '', baseURL: '', appFile: m }); },
     load(m) { const v = views.get(m.id); if (v) navigate(v, { url: m.url }); },
     html(m) { const v = views.get(m.id); if (v) navigate(v, { html: m.html ?? '', baseURL: m.baseURL ?? '' }); },
     frame(m) { const v = views.get(m.id); if (v) place(v, m.rect ?? m); },

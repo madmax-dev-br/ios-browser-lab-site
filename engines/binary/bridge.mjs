@@ -5,16 +5,17 @@
 // as `imagebitmap` events before the frame that names them.
 // Waiting for input needs no SharedArrayBuffer: with an empty queue `events` answers `{ kind: 'wait', ms }`, the guest's main thread idles on a timer (a resumable work item), the sliced launcher
 // returns to the Worker's message loop, and the page's messages fill the queue meanwhile. The frame timer the graph asks for (`nextUpdate` seconds) is a `frame` event once it is due.
-import { swiftuiHost } from './runtime/host/swiftui-host.mjs?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
-import { createHostServices } from './runtime/host/host-services.mjs?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
-import { createCarAssets } from './runtime/host/assets-car.mjs?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
-import { installLibSystemAdditions } from './runtime/host/libsystem-additions.mjs?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
-import { installFoundationHost } from './runtime/host/foundation-host.mjs?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
-import { installNetworkHost } from './runtime/host/network-host.mjs?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
-import { installWebSocketHost } from './runtime/libsystem/websocket.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
+import { swiftuiHost } from './runtime/host/swiftui-host.mjs?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
+import { createHostServices } from './runtime/host/host-services.mjs?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
+import { createCarAssets } from './runtime/host/assets-car.mjs?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
+import { installLibSystemAdditions } from './runtime/host/libsystem-additions.mjs?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
+import { installFoundationHost } from './runtime/host/foundation-host.mjs?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
+import { installNetworkHost } from './runtime/host/network-host.mjs?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
+import { installWebSocketHost } from './runtime/libsystem/websocket.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
+import { resolveDocument, toPath } from './web-files.mjs?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
 // the UIKit host (../uikit/host-additions/uikit-host.mjs, copied by tools/sync-binary-engine.sh when that front has it): a UIKit-lifecycle app's main loop
 // (UIApplicationMain) asks it for events and presents through it; a SwiftUI-lifecycle app asks swiftui-host. Both read the one queue below.
-let uikitHle = null; try { ({ uikitHle } = await import('./runtime/host/uikit-host.mjs?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b')); } catch { /* not in this runtime: a UIKit-lifecycle app stops at its first uikit_host_* call, by name */ }
+let uikitHle = null; try { ({ uikitHle } = await import('./runtime/host/uikit-host.mjs?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4')); } catch { /* not in this runtime: a UIKit-lifecycle app stops at its first uikit_host_* call, by name */ }
 export const UIKIT_HOST_AVAILABLE = () => !!uikitHle;
 
 const IDLE_WAIT_MS = 16;
@@ -27,10 +28,19 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
   const queue = [], stats = { frames: 0, events: { pointer: 0, wheel: 0, environment: 0, safeArea: 0, frame: 0, textInput: 0, wait: 0 }, surfaceAsked: false, measureCalls: 0, lastFrameBytes: 0, firstFrameMs: null, kvGets: 0, kvSets: 0, kvRemoves: 0, images: 0, assets: carBytes ? 'Assets.car' : 'none' };
   // the host key-value store (@AppStorage): counted, so the report says whether the app used it
   const storage = storage0 && { getItem: (k) => { stats.kvGets++; return storage0.getItem(k); }, setItem: (k, v) => { stats.kvSets++; return storage0.setItem(k, v); }, removeItem: (k) => { stats.kvRemoves++; return storage0.removeItem(k); }, entries: () => storage0.entries() };
+  let appFiles = null;   // the app's files already mounted (set by the Worker once the run's file system exists): { read(path) -> bytes|null }
+  const showAppDocument = (id, { html, baseDir, readAccess, url, kind }) => {
+    const r = resolveDocument({ html, baseDir, readAccess, read: appFiles.read });
+    stats.webFiles = (stats.webFiles ?? 0) + 1;
+    trace(`web view (iframe, app file) #${id}: ${kind} ${url}: ${r.served.length} file${r.served.length === 1 ? '' : 's'} served from ${r.allowed ?? 'no directory'} (${r.served.reduce((a, f) => a + f.bytes, 0)} bytes, as data: URLs inside the frame; nothing is requested)${r.refused.length ? `; NOT served: ${r.refused.slice(0, 6).map((x) => `${x.ref} (${x.why})`).join('; ')}` : ''}${r.links.length ? `; links not followed (the page does not see navigation inside the frame): ${r.links.slice(0, 6).join(', ')}` : ''}${r.notes.length ? `; ${r.notes.join('; ')}` : ''}`);
+    send('webview', { op: 'file', id, html: r.html, url, kind, readAccess: r.allowed, served: r.served, refused: r.refused, links: r.links, notes: r.notes });
+    return true;
+  };
   let networkCtx = null, closed = false, deadline, t0 = performance.now(), process = null, wake = null;
   // UIKit's main loop draws on `frame` events and does not ask for one after input (uikit-basic.events.json sends one after each event); for a UIKit-lifecycle app the
   // page's input is followed by a frame event, as a display link would tick after the touch was handled. SwiftUI asks for its frames itself (nextUpdate).
-  const push = (event) => { if (!closed) { queue.push(event); stats.events[event.kind] = (stats.events[event.kind] ?? 0) + 1; if (stats.lifecycle?.startsWith('UIKit') && event.kind !== 'frame' && event.kind !== 'wait') queue.push({ kind: 'frame', timeMs: performance.now() - t0 }); onWake(); } };
+  const push = (event) => { if (!closed) { if (event.kind === 'environment' && event.scheme && surface) { if (surface.scheme !== event.scheme) trace(`device: appearance ${event.scheme} sent to the app`); surface.scheme = event.scheme; }   // the UIKit host reads the screen's scheme from this object when it handles the event
+    queue.push(event); stats.events[event.kind] = (stats.events[event.kind] ?? 0) + 1; if (stats.lifecycle?.startsWith('UIKit') && event.kind !== 'frame' && event.kind !== 'wait') queue.push({ kind: 'frame', timeMs: performance.now() - t0 }); onWake(); } };
   let images = null; const sentBitmaps = new Set();
   if (carBytes) {
     const car = createCarAssets(carBytes, { report: (m) => trace(`assets: ${m}`) });
@@ -40,8 +50,25 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
     };
   }
   // the one event queue both hosts read: the page's events, frames when the graph asks for one (nextUpdate), else a short wait (the guest idles on a timer)
+  // Input that piled up while the guest was busy is coalesced when it is pulled, as UIKit coalesces touches: a pointer move at the head of the queue is delivered as the LAST move of the same touch that follows it
+  // with nothing but frame requests (and further moves of that touch) in between, then one frame; wheel events at the head are added up into one (positions of the last). A down, an up, a cancel, a move of
+  // another touch or any other event ends the run and is never dropped; the order of everything else is kept. A slow drag (one move in the queue at a time) delivers every move.
+  const coalesced = () => {
+    const head = queue[0]; if (!head) return undefined;
+    const sameRun = head.kind === 'pointer' && head.phase === 'move' ? (q) => q.kind === 'pointer' && q.phase === 'move' && (q.id ?? 0) === (head.id ?? 0) : head.kind === 'wheel' ? (q) => q.kind === 'wheel' : null;
+    if (!sameRun) return queue.shift();
+    let last = 0;
+    for (let i = 1; i < queue.length; i++) { const q = queue[i]; if (q.kind === 'frame') continue; else if (sameRun(q)) last = i; else break; }
+    if (last === 0) return queue.shift();
+    let dropped = 0, frames = 0, out = queue[last];
+    if (head.kind === 'wheel') { let dx = 0, dy = 0; for (let i = 0; i <= last; i++) if (queue[i].kind === 'wheel') { dx += queue[i].dx; dy += queue[i].dy; } out = { ...queue[last], dx, dy }; }
+    for (let i = 0; i < last; i++) { if (queue[i].kind === 'frame') frames++; else dropped++; }
+    queue.splice(0, last + 1); if (frames) queue.unshift({ kind: 'frame', timeMs: performance.now() - t0 });
+    stats.coalesced = (stats.coalesced ?? 0) + dropped; stats.coalescedFrames = (stats.coalescedFrames ?? 0) + frames;
+    return out;
+  };
   const pullEvent = ({ nextUpdate } = {}) => {
-    const e = queue.shift(); if (e) { deadline = undefined; return e; }
+    const e = coalesced(); if (e) { deadline = undefined; return e; }
     if (closed) return { kind: 'quit' };
     const now = performance.now();
     if (nextUpdate >= 0) { deadline ??= now + nextUpdate * 1000; if (now >= deadline) { deadline = undefined; stats.events.frame++; return { kind: 'frame', timeMs: now - t0 }; } }
@@ -89,16 +116,32 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
   const hles = [hle, ...(uikitHle ? uikitHle({
     textMetrics, images, surface: () => ({ width: surface.width, height: surface.height, scale: surface.scale, scheme: surface.scheme, safe: surface.safe }),
     events: (a) => { lifecycle('UIKit (UIApplicationMain)'); return pullEvent(a); },
+    createCarAssets,   // the catalog reader for the catalogs of embedded frameworks (uikit_host_car_open / _image / _color): given here, never found by a probing import
     onFrame: (json, timeMs, p) => presentFrame(json, timeMs, p, 'uikit_host_present'),
     // the app's own launch screen (Info.plist's launch storyboard or UILaunchScreen), laid out by UIKit before the application delegate exists and handed over on its own channel: shown in place of the page's splash
     // until the app's first frame; it is not one of the app's frames (not counted, no first-frame timing)
     onLaunchScreen: (json) => { let frame; try { frame = JSON.parse(json); } catch (error) { throw new Error(`uikit_host_launch_screen: the op stream is not JSON (${error.message}): ${json.slice(0, 80)}`); } if (Array.isArray(frame)) frame = { commands: frame }; stats.launchScreens = (stats.launchScreens ?? 0) + 1; send('frame', { unsupported: [], nextUpdate: null, ...frame, launchScreen: true, width: surface.width, height: surface.height, frameNumber: 0, renderMs: 0, timeMs: performance.now() - t0 }); },
     // WKWebView: the page's own browser in a sandboxed iframe (page/web-views.mjs); every op is a message to the page, which reports navigation back as `web` events
-    webViews: Object.fromEntries(['create', 'load', 'html', 'frame', 'back', 'forward', 'reload', 'stop', 'close'].map((op) => [op, (id, a, b) => {
-      const m = { op, id, ...(op === 'create' || op === 'frame' ? { rect: a } : op === 'load' ? { url: a, method: b } : op === 'html' ? { html: a, baseURL: b } : {}) };
-      if (op === 'load' && b && b !== 'GET') { trace(`web view #${id}: a ${b} request cannot be sent by an iframe: loaded as GET (the body is not sent)`); }
-      send('webview', m); return true;
-    }])),
+    webViews: {
+      ...Object.fromEntries(['create', 'load', 'frame', 'back', 'forward', 'reload', 'stop', 'close'].map((op) => [op, (id, a, b) => {
+        const m = { op, id, ...(op === 'create' || op === 'frame' ? { rect: a } : op === 'load' ? { url: a, method: b } : {}) };
+        if (op === 'load' && b && b !== 'GET') { trace(`web view #${id}: a ${b} request cannot be sent by an iframe: loaded as GET (the body is not sent)`); }
+        send('webview', m); return true;
+      }])),
+      // an HTML string: with a file URL as the base (the app's bundle), its relative references are served from the read-access directory; any other base is a <base> in the page
+      html: (id, html, baseURL, readAccess) => {
+        const base = typeof baseURL === 'string' && /^file:/i.test(baseURL) ? toPath(baseURL) : null;
+        if (base === null) { send('webview', { op: 'html', id, html, baseURL }); return true; }
+        if (!appFiles) { trace(`web view #${id}: an HTML string with the app's directory ${base} as its base: the app's files are not available to this embedder (nothing is served)`); return false; }
+        return showAppDocument(id, { html, baseDir: /\/$/.test(baseURL) ? base : base.slice(0, base.lastIndexOf('/')) || '/', readAccess: readAccess || (/\/$/.test(baseURL) ? base : base.slice(0, base.lastIndexOf('/')) || '/'), url: baseURL, kind: 'HTML string with an app directory as its base' });
+      },
+      // loadFileURL:allowingReadAccessToURL: -- the document was read by UIKit in the app; its relative references come from the app's bundle files inside the read access
+      file: (id, a) => {
+        const path = toPath(a.path) ?? toPath(a.url); if (path === null) return false;
+        if (!appFiles) { trace(`web view #${id}: loadFileURL ${path}: the app's files are not available to this embedder (nothing is served)`); return false; }
+        return showAppDocument(id, { html: a.html ?? '', baseDir: path.slice(0, path.lastIndexOf('/')) || '/', readAccess: a.readAccess || path, url: a.url ?? path, kind: 'file' });
+      },
+    },
     // run-time pixels for the painter's `bitmap` op (generic path; the contract with the UIKit host is still to be written): bitmaps.present(id, { width, height, bytesPerRow?, data }) copies the
     // bytes ONCE (they may be a view of the guest memory) into a buffer that is TRANSFERRED to the page before the frame that uses it; bitmaps.release(id) frees them there.
     bitmaps: {
@@ -111,5 +154,5 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
     openURL: (url) => { trace(`the app asked to open ${url}: shown to the user on the page as a request, not opened`); send('openurl', { url }); return false; },
     onEvent: (kind, detail) => { uikitEvents.push({ kind, detail }); trace(`uikit ${kind}: ${typeof detail === 'string' ? detail : JSON.stringify(detail).slice(0, 300)}`); },
   }) : [])];
-  return { hle, hles, uikitEvents, push, get networkLog() { return networkCtx?.labNetworkLog ?? []; }, close() { closed = true; wake?.(); onWake(); }, stats, timeMs: () => (process ? process.now() : performance.now()) - t0, setWake(fn) { wake = fn; } };
+  return { hle, hles, uikitEvents, push, get networkLog() { return networkCtx?.labNetworkLog ?? []; }, close() { closed = true; wake?.(); onWake(); }, stats, timeMs: () => (process ? process.now() : performance.now()) - t0, setWake(fn) { wake = fn; }, setAppFiles(f) { appFiles = f; } };
 }

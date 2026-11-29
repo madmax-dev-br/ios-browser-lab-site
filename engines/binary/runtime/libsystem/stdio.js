@@ -1,12 +1,12 @@
 // stdio and file descriptors of the lab's libSystem. Descriptors 0/1/2 are the runner's stdin (empty unless given), stdout and stderr; files of the virtual
 // device (the app bundle, the system image) open read-only; nothing reaches the host's file system. FILE is Darwin's 152-byte struct with _p/_r/_w kept at 0,
 // so the inline __sputc / __sgetc macros always call __swbuf / __srget, which are the lab's.
-import { tolerate } from './tolerant.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
-import { APKError } from '../engine/apk-error.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
-import { formatC, slots, varargs, latinToBytes, EncodingError } from './format.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
-import { scanC, stringInput, streamInput } from './scanf.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
-import { fpHostCall, hasFloatConversion } from './fp-host.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
-import { n, s32, u32, setErrno, E } from './libc.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
+import { tolerate } from './tolerant.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
+import { APKError } from '../engine/apk-error.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
+import { formatC, slots, varargs, latinToBytes, EncodingError } from './format.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
+import { scanC, stringInput, streamInput } from './scanf.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
+import { fpHostCall, hasFloatConversion } from './fp-host.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
+import { n, s32, u32, setErrno, E } from './libc.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
 
 const O_ACCMODE = 3, O_CREAT = 0x200, O_TRUNC = 0x400, O_APPEND = 8;
 
@@ -18,7 +18,13 @@ export function addStdio(lib, data, ctx) {
   // the formatted bytes, or null with errno EILSEQ when a wide character has no C-locale encoding (the printf functions then return -1)
   const format = (p, fmtPtr, args) => { if (p.memory.fpPrecise === true && hasFloatConversion(p.readString(fmtPtr))) fpHostCall(p.activeCpu, 'printf'); try { return latinToBytes(formatC(p.memory.cString(fmtPtr), args, fmtOpts(p))); } catch (error) { if (!(error instanceof EncodingError)) throw error; setErrno(p, error.errno); return null; } };
   ctx.formatBytes = format;
-  const makeFile = (p, fd) => { const f = p.malloc(152); p.memory.fill(f, 0, 152); p.memory.setInt16(f + 18, fd); files.set(f, { fd, eof: false, error: false, ungot: [] }); return f; };
+  // A stream's end-of-file and error state live in its FILE's _flags (offset 16: __SEOF 0x20, __SERR 0x40), where the header's macros read and write them
+  // (feof_unlocked, ferror_unlocked and clearerr_unlocked are __sfeof, __sferror and __sclearerr); the lab's functions read and write the same bits.
+  const flagBit = (p, f, bit) => ({ get() { return (p.memory.int16(f + 16) & bit) !== 0; }, set(v) { const old = p.memory.int16(f + 16); p.memory.setInt16(f + 16, v ? old | bit : old & ~bit); }, enumerable: true });
+  const makeFile = (p, fd) => {
+    const f = p.malloc(152); p.memory.fill(f, 0, 152); p.memory.setInt16(f + 18, fd);
+    files.set(f, Object.defineProperties({ fd, ungot: [] }, { eof: flagBit(p, f, 0x20), error: flagBit(p, f, 0x40) })); return f;
+  };
   ctx.makeFile = makeFile;   // libsystem/memstreams.js
   ctx.stdFiles = p => ctx.std ??= [makeFile(p, 0), makeFile(p, 1), makeFile(p, 2)];
   for (const [name, i] of [['__stdinp', 0], ['__stdoutp', 1], ['__stderrp', 2]]) data[name] = p => { const v = p.malloc(8); p.memory.writePtr(v, ctx.stdFiles(p)[i]); return v; };

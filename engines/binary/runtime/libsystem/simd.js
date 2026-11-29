@@ -8,8 +8,8 @@
 //   correctly rounded determinant.
 // Arguments as the AAPCS64 passes them: a vector or a homogeneous aggregate of up to four short vectors in v0..v7, larger ones by reference (x0; a
 // returned one through x8); a _Float16 in h0.
-import { fpHostCall } from './fp-host.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
-import { tolerate } from './tolerant.js?b=ab20e2e81e273132e0b067d3d07492a9d61fa20b';
+import { fpHostCall } from './fp-host.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
+import { tolerate } from './tolerant.js?b=71aad7d1630a5e2b8baccf6dbf2f2d1a26c872b4';
 
 const dv = new DataView(new ArrayBuffer(8));
 const halfToNumber = h => { const s = h >> 15 ? -1 : 1, e = (h >> 10) & 31, m = h & 1023; return e === 0 ? s * m * 2 ** -24 : e === 31 ? (m ? NaN : s * Infinity) : s * (1024 + m) * 2 ** (e - 25); };
@@ -57,7 +57,18 @@ function predicate(kind, points, fmt) {
   return roundExact(value, -Number(SCALE) * degree, mant, emin, emax);
 }
 
-export function addSimd(lib) {
+export function addSimd(lib, data = {}) {
+  // ---- the identity matrices (simd/matrix.h: extern const simd_<t>NxN matrix_identity_<t>NxN): N columns of the N-lane vector type, whose 3-lane form
+  // takes the 4-lane size (16 bytes for float, 32 for double, 8 for half), the diagonal 1.0
+  for (const [t, bytes, one] of [['half', 2, 0x3c00n], ['float', 4, 0x3f800000n], ['double', 8, 0x3ff0000000000000n]]) {
+    for (const n of [2, 3, 4]) {
+      data[`matrix_identity_${t}${n}x${n}`] = p => {
+        const column = bytes * (n === 3 ? 4 : n), size = column * n, a = p.malloc(size), mem = p.memory; mem.fill(a, 0, size);
+        for (let i = 0; i < n; i++) mem.write(a + i * column + i * bytes, one, bytes);
+        return a;
+      };
+    }
+  }
   // ---- lanes of the v registers
   const lanes = (c, reg, n, size) => { const o = reg * 16, out = []; for (let i = 0; i < n; i++) out.push(size === 4 ? c.vview.getFloat32(o + 4 * i, true) : size === 8 ? c.vview.getFloat64(o + 8 * i, true) : halfToNumber(c.vview.getUint16(o + 2 * i, true))); return out; };
   const setLanes = (c, reg, values, size) => { const o = reg * 16; c.vbuf.fill(0, o, o + 16); values.forEach((v, i) => Number.isNaN(v) ? (size === 4 ? c.vview.setUint32(o + 4 * i, 0x7fc00000, true) : c.vview.setBigUint64(o + 8 * i, 0x7ff8000000000000n, true)) : size === 4 ? c.vview.setFloat32(o + 4 * i, v, true) : c.vview.setFloat64(o + 8 * i, v, true)); };   // a NaN is the default NaN, as Apple's answers on the corpus
