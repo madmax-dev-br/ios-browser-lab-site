@@ -21,6 +21,9 @@ export class VirtualClock {
   read() { this.skew += this.readMs; return this.peek(); }
   wall() { return this.epoch + this.peek(); }
   wallRead() { return this.epoch + this.read(); }
+  /** the wall clock in ns as a BigInt, the epoch and the virtual time added as integers: as a float the sum of a 1.7e12 ms epoch and the virtual time
+   *  keeps about a quarter of a microsecond, so a reading's microseconds depended on the epoch (two runs of the same work differed by 1 us) */
+  wallReadNs() { return BigInt(Math.round(this.epoch * 1000)) * 1000n + BigInt(Math.round(this.read() * 1e6)); }   // the epoch on a whole microsecond: its fraction (an embedder may give one) would move which microsecond a reading falls in from run to run
   /** moves the clock forward to `ms` (never back) */
   advanceTo(ms) { const t = this.peek(); if (ms > t) this.skew += ms - t; }
   /** the hybrid mode: every thread waited `ms` of host time */

@@ -5,15 +5,16 @@
 // as `imagebitmap` events before the frame that names them.
 // Waiting for input needs no SharedArrayBuffer: with an empty queue `events` answers `{ kind: 'wait', ms }`, the guest's main thread idles on a timer (a resumable work item), the sliced launcher
 // returns to the Worker's message loop, and the page's messages fill the queue meanwhile. The frame timer the graph asks for (`nextUpdate` seconds) is a `frame` event once it is due.
-import { swiftuiHost } from './runtime/host/swiftui-host.mjs?b=8455f95e57e0953b7365787843e9690e3236519a';
-import { createHostServices } from './runtime/host/host-services.mjs?b=8455f95e57e0953b7365787843e9690e3236519a';
-import { createCarAssets } from './runtime/host/assets-car.mjs?b=8455f95e57e0953b7365787843e9690e3236519a';
-import { installLibSystemAdditions } from './runtime/host/libsystem-additions.mjs?b=8455f95e57e0953b7365787843e9690e3236519a';
-import { installFoundationHost } from './runtime/host/foundation-host.mjs?b=8455f95e57e0953b7365787843e9690e3236519a';
-import { installNetworkHost } from './runtime/host/network-host.mjs?b=8455f95e57e0953b7365787843e9690e3236519a';
+import { swiftuiHost } from './runtime/host/swiftui-host.mjs?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
+import { createHostServices } from './runtime/host/host-services.mjs?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
+import { createCarAssets } from './runtime/host/assets-car.mjs?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
+import { installLibSystemAdditions } from './runtime/host/libsystem-additions.mjs?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
+import { installFoundationHost } from './runtime/host/foundation-host.mjs?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
+import { installNetworkHost } from './runtime/host/network-host.mjs?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
+import { installWebSocketHost } from './runtime/libsystem/websocket.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
 // the UIKit host (../uikit/host-additions/uikit-host.mjs, copied by tools/sync-binary-engine.sh when that front has it): a UIKit-lifecycle app's main loop
 // (UIApplicationMain) asks it for events and presents through it; a SwiftUI-lifecycle app asks swiftui-host. Both read the one queue below.
-let uikitHle = null; try { ({ uikitHle } = await import('./runtime/host/uikit-host.mjs?b=8455f95e57e0953b7365787843e9690e3236519a')); } catch { /* not in this runtime: a UIKit-lifecycle app stops at its first uikit_host_* call, by name */ }
+let uikitHle = null; try { ({ uikitHle } = await import('./runtime/host/uikit-host.mjs?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf')); } catch { /* not in this runtime: a UIKit-lifecycle app stops at its first uikit_host_* call, by name */ }
 export const UIKIT_HOST_AVAILABLE = () => !!uikitHle;
 
 const IDLE_WAIT_MS = 16;
@@ -22,7 +23,7 @@ const IDLE_WAIT_MS = 16;
  * options: surface { width, height, scale, scheme, safe:[top,leading,bottom,trailing] }, textMetrics, send(event, data, transfer?), trace(line), languages, carBytes (the app's Assets.car or null),
  * onPhase(name, process), steps(process). Returns { hle (an extraHle entry), push(event), close(), stats }.
  */
-export function createBridge({ surface, textMetrics, send, trace, languages = ['en'], carBytes = null, storage: storage0 = undefined, onPhase = () => {}, steps = () => 0, transport = null, onWake = () => {} }) {
+export function createBridge({ surface, textMetrics, send, trace, languages = ['en'], carBytes = null, storage: storage0 = undefined, onPhase = () => {}, steps = () => 0, transport = null, wsTransport = null, onWake = () => {} }) {
   const queue = [], stats = { frames: 0, events: { pointer: 0, wheel: 0, environment: 0, safeArea: 0, frame: 0, textInput: 0, wait: 0 }, surfaceAsked: false, measureCalls: 0, lastFrameBytes: 0, firstFrameMs: null, kvGets: 0, kvSets: 0, kvRemoves: 0, images: 0, assets: carBytes ? 'Assets.car' : 'none' };
   // the host key-value store (@AppStorage): counted, so the report says whether the app used it
   const storage = storage0 && { getItem: (k) => { stats.kvGets++; return storage0.getItem(k); }, setItem: (k, v) => { stats.kvSets++; return storage0.setItem(k, v); }, removeItem: (k) => { stats.kvRemoves++; return storage0.removeItem(k); }, entries: () => storage0.entries() };
@@ -65,6 +66,8 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
       // then keeps it. Each event of a request wakes the sliced launcher (a dispatch worker of the app waits for it in lab_net_next).
       ctx.labNetworkNotify = onWake; networkCtx = ctx;
       if (!('lab_net_start' in libSystem.lib)) Object.assign(libSystem.lib, installNetworkHost(libSystem, ctx, p, transport));
+      // WebSocket tasks: lab_ws_* over the Worker's WebSocket transport, unless the engine's own host already provides them
+      if (!('lab_ws_open' in libSystem.lib)) Object.assign(libSystem.lib, installWebSocketHost(libSystem, ctx, p, wsTransport));
       installLibSystemAdditions(libSystem, ctx, p); installFoundationHost(libSystem, ctx, p);
       // host services: key-value store for @AppStorage (the Worker keeps it per bundle id, see container-store.mjs), open URL (listed, never followed), text input (the page owns the DOM input), the app's language
       const services = createHostServices({
@@ -87,6 +90,9 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
     textMetrics, images, surface: () => ({ width: surface.width, height: surface.height, scale: surface.scale, scheme: surface.scheme, safe: surface.safe }),
     events: (a) => { lifecycle('UIKit (UIApplicationMain)'); return pullEvent(a); },
     onFrame: (json, timeMs, p) => presentFrame(json, timeMs, p, 'uikit_host_present'),
+    // the app's own launch screen (Info.plist's launch storyboard or UILaunchScreen), laid out by UIKit before the application delegate exists and handed over on its own channel: shown in place of the page's splash
+    // until the app's first frame; it is not one of the app's frames (not counted, no first-frame timing)
+    onLaunchScreen: (json) => { let frame; try { frame = JSON.parse(json); } catch (error) { throw new Error(`uikit_host_launch_screen: the op stream is not JSON (${error.message}): ${json.slice(0, 80)}`); } if (Array.isArray(frame)) frame = { commands: frame }; stats.launchScreens = (stats.launchScreens ?? 0) + 1; send('frame', { unsupported: [], nextUpdate: null, ...frame, launchScreen: true, width: surface.width, height: surface.height, frameNumber: 0, renderMs: 0, timeMs: performance.now() - t0 }); },
     // WKWebView: the page's own browser in a sandboxed iframe (page/web-views.mjs); every op is a message to the page, which reports navigation back as `web` events
     webViews: Object.fromEntries(['create', 'load', 'html', 'frame', 'back', 'forward', 'reload', 'stop', 'close'].map((op) => [op, (id, a, b) => {
       const m = { op, id, ...(op === 'create' || op === 'frame' ? { rect: a } : op === 'load' ? { url: a, method: b } : op === 'html' ? { html: a, baseURL: b } : {}) };

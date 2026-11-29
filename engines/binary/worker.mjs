@@ -16,10 +16,11 @@ const BUNDLE_ROOT = '/private/var/containers/Bundle/Application/00000000-0000-40
 const HOME = '/private/var/mobile/Containers/Data/Application/00000000-0000-4000-8000-000000000001';
 const safeOf = (c) => [c.safeArea.top, c.safeArea.leading, c.safeArea.bottom, c.safeArea.trailing];
 const clockOf = (timeStamp, origin) => (origin + timeStamp) - performance.timeOrigin;   // the page's event time on this Worker's clock
-import { loadContainer, saveContainer, persistable, treeOf, loadKV, saveKV, kvNode } from './container-store.mjs?b=8455f95e57e0953b7365787843e9690e3236519a';
-import { createFetchTransport } from './net-transport.mjs?b=8455f95e57e0953b7365787843e9690e3236519a';
-import { loadSystemChecked, saveSystem, emptySystem, loadContainerChecked, FORMAT, storageStatus } from './container-store.mjs?b=8455f95e57e0953b7365787843e9690e3236519a';
-import { ArchiveFiles, BlobFiles } from './archive-files.mjs?b=8455f95e57e0953b7365787843e9690e3236519a';
+import { loadContainer, saveContainer, persistable, treeOf, loadKV, saveKV, kvNode } from './container-store.mjs?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
+import { createFetchTransport } from './net-transport.mjs?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
+import { createWebSocketTransport } from './ws-transport.mjs?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
+import { loadSystemChecked, saveSystem, emptySystem, loadContainerChecked, FORMAT, storageStatus } from './container-store.mjs?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
+import { ArchiveFiles, BlobFiles } from './archive-files.mjs?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
 let lastStderr = '', ignoredKeys = 0, phase = 'loading images';
 let step = 'idle';   // the last step the Worker reached: every failure report names it
 const at = (name) => { step = name; };
@@ -27,9 +28,11 @@ if (options.get('inject') === 'reject') setTimeout(() => { Promise.reject(new Er
 const PROTOCOL = 3;   // bump with a change of the page <-> Worker messages
 let ignoredTouches = 0;
 // what the page told the app about the device (lifecycle, memory warnings, Dynamic Type): counted for the report; an app that is not UIKit-lifecycle has no such events in the engine yet: named, not delivered
-const pageEvents = { background: 0, foreground: 0, memoryWarning: 0, contentSizeCategory: 0, notDelivered: [] };
+const pageEvents = { background: 0, foreground: 0, memoryWarning: 0, contentSizeCategory: 0, scenePhase: 0, openURL: 0, notDelivered: [] };
 const SIZE_CATEGORY = { xSmall: 'XS', small: 'S', medium: 'M', large: 'L', xLarge: 'XL', xxLarge: 'XXL', xxxLarge: 'XXXL', accessibility1: 'AX1', accessibility2: 'AX2', accessibility3: 'AX3', accessibility4: 'AX4', accessibility5: 'AX5' };
 const uikitRun = () => !!run?.bridge?.stats.lifecycle?.startsWith('UIKit');
+/** A SwiftUI-lifecycle app: the SwiftUI host loop is the one that asked for events (its scenePhase and openURL host events, abi/host-additions/swiftui-host.mjs). */
+const swiftuiRun = () => { const l = run?.bridge?.stats.lifecycle; return !!l && !l.startsWith('UIKit'); };
 // what the device keeps for the app outside its container (services/security HOST-CONTRACT.md): loaded before the launch, written back at each change
 let sys = emptySystem(), sysBundle = null, sysKeep = false, runOnly = {}, promptSeq = 0;
 const prompts = new Map(), notifications = new Map();
@@ -64,11 +67,11 @@ async function hostFn(path, name) { const f = (await import(path))[name]; if (ty
 async function loadRuntime() {
   if (runtime) return runtime;
   try {
-    const [launch, sysimage, translate, bridge, metrics, tcache] = await Promise.all([import('./runtime/macho/launch.js?b=8455f95e57e0953b7365787843e9690e3236519a'), import('./sysimage.mjs?b=8455f95e57e0953b7365787843e9690e3236519a'), import('./runtime/engine/translate.js?b=8455f95e57e0953b7365787843e9690e3236519a'), import('./bridge.mjs?b=8455f95e57e0953b7365787843e9690e3236519a'), import('../source-dev/host/text-metrics.mjs?b=8455f95e57e0953b7365787843e9690e3236519a'), import('./runtime/macho/tcache-browser.js?b=8455f95e57e0953b7365787843e9690e3236519a')]);
-    const { LIBSYSTEM } = await import('./runtime/libsystem/index.js?b=8455f95e57e0953b7365787843e9690e3236519a');
+    const [launch, sysimage, translate, bridge, metrics, tcache] = await Promise.all([import('./runtime/macho/launch.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf'), import('./sysimage.mjs?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf'), import('./runtime/engine/translate.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf'), import('./bridge.mjs?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf'), import('../source-dev/host/text-metrics.mjs?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf'), import('./runtime/macho/tcache-browser.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf')]);
+    const { LIBSYSTEM } = await import('./runtime/libsystem/index.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf');
     const rt0 = { launchSliced: launch.launchSliced, createBridge: bridge.createBridge, openBrowserTranslationCache: tcache.openBrowserTranslationCache, tierSupported: translate.tierSupported, fetchDependencies: sysimage.fetchDependencies, SystemImage: sysimage.SystemImage };
     for (const [name, v] of Object.entries(rt0)) if (typeof v !== 'function') throw Object.assign(new Error(`the engine modules disagree: ${name} is not exported by the copy of its module this Worker loaded (a module from another build of the lab, probably an older cached copy): reload the page`), { kind: 'skew', phase: 'start' });
-    return (runtime = { launchSliced: launch.launchSliced, ...sysimage, createBridge: bridge.createBridge, metrics, openBrowserTranslationCache: tcache.openBrowserTranslationCache, memoryStorage: (await import('./runtime/host/host-services.mjs?b=8455f95e57e0953b7365787843e9690e3236519a')).memoryStorage, servicesHle: await hostFn('./runtime/host/services-host.mjs?b=8455f95e57e0953b7365787843e9690e3236519a', 'servicesHle'), securityHle: await hostFn('./runtime/host/security-host.mjs?b=8455f95e57e0953b7365787843e9690e3236519a', 'securityHle'), tierSupported: translate.tierSupported, LIBSYSTEM });
+    return (runtime = { launchSliced: launch.launchSliced, ...sysimage, createBridge: bridge.createBridge, metrics, openBrowserTranslationCache: tcache.openBrowserTranslationCache, memoryStorage: (await import('./runtime/host/host-services.mjs?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf')).memoryStorage, servicesHle: await hostFn('./runtime/host/services-host.mjs?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf', 'servicesHle'), securityHle: await hostFn('./runtime/host/security-host.mjs?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf', 'securityHle'), tierSupported: translate.tierSupported, LIBSYSTEM });
   } catch (error) {
     throw Object.assign(new Error(`the engine modules are not in the page (${error.message}): run lab-ui/tools/sync-binary-engine.sh`), { missing: ['page/engines/binary/runtime (tools/sync-binary-engine.sh)'] });
   }
@@ -128,7 +131,7 @@ const ops = {
     const bundleDir = info?.bundleDir ?? 'App.app', appDir = `${BUNDLE_ROOT}/${bundleDir}`;
     let map;
     if (blobs) { map = new BlobFiles(blobs, appDir); files = { length: map.size }; }   // a folder: each File is read here, when asked for, off the page's thread
-    else if (archive) { map = new ArchiveFiles(archive.file ?? (archive.bytes instanceof Uint8Array ? archive.bytes : new Uint8Array(archive.bytes)), archive.prefix, appDir); files = { length: map.size }; }
+    else if (archive) { map = new ArchiveFiles(archive.file ?? (archive.bytes instanceof Uint8Array ? archive.bytes : new Uint8Array(archive.bytes)), archive.prefix, appDir, { preloaded: archive.preloaded, onInflate: archive.keep === false ? null : (path, e, bytes) => { const copy = bytes.slice(); send('inflated', { path, crc: e.crc, size: e.size, bytes: copy }, [copy.buffer]); } }); files = { length: map.size }; }   // the page keeps what a Run inflates, for the next Run of the same app (the Worker is stopped between Runs)
     else { map = new Map(); for (const f of files) map.set(`${appDir}/${f.path}`, f.bytes instanceof Uint8Array ? f.bytes : new Uint8Array(f.bytes)); }
     const exe = info?.executableName; if (!exe || !map.has(`${appDir}/${exe}`)) throw Object.assign(new Error(`the app has no executable ${exe ?? '(CFBundleExecutable)'}`), { missing: [] });
     app = { info, appDir, files: map, executable: `${appDir}/${exe}`, name: info.displayName ?? exe };
@@ -196,8 +199,11 @@ const ops = {
     const socketTransport = { start: (request, emit) => transport.start(request, (event) => { emit(event); wake(); }), cancel: (id) => { transport.cancel(id); wake(); } };
     const socketReport = (entry) => { const scheme = /^([a-z]+):/.exec(entry.url ?? '')?.[1] ?? 'tcp'; send('network', { ...entry, id: `socket-report-${++socketReports}`, socket: true, method: scheme.toUpperCase(), status: null, done: true, run: thisRun }); };
     let socketReports = 0;
+    // WebSocket tasks (NSURLSessionWebSocketTask): the browser's WebSocket from this Worker under the same device rules, its sockets in the same Network panel (ws-transport.mjs, lab_ws_* in ws-host.mjs); every event wakes a waiting guest thread
+    const wsTransport = createWebSocketTransport({ getSettings: networkSettings, log: (entry) => { send('network', { ...entry, run: thisRun }); wake(); } });
+    const wsWake = { open: (request, emit) => wsTransport.open(request, (event) => { emit(event); wake(); }), send: (id, kind, data) => wsTransport.send(id, kind, data), close: (id, code, reason) => { wsTransport.close(id, code, reason); wake(); } };
     const network = { transport: socketTransport, settings: networkSettings, report: socketReport, onChange: (fn) => { notifyNetworkChange = fn; } };
-    at('start: UI bridge and host modules'); const bridge = rt.createBridge({ transport, onWake: wake, carBytes, storage, surface: { width: g.widthPt, height: g.heightPt, scale: g.scale, scheme: g.appearance, safe: safeOf(g) }, textMetrics, send, trace: (l) => trace(l), languages: [g.language ?? 'en'],
+    at('start: UI bridge and host modules'); const bridge = rt.createBridge({ transport, wsTransport: wsWake, onWake: wake, carBytes, storage, surface: { width: g.widthPt, height: g.heightPt, scale: g.scale, scheme: g.appearance, safe: safeOf(g) }, textMetrics, send, trace: (l) => trace(l), languages: [g.language ?? 'en'],
       steps: (p) => [...p.threads.threads.values()].reduce((a, t) => a + t.cpu.steps, 0), onPhase: (name, p) => { phase = name; const steps = [...p.threads.threads.values()].reduce((a, t) => a + t.cpu.steps, 0); trace(`boot: ${name} at ${steps} instructions, ${(performance.now() - t0).toFixed(0)} ms after Run`); send('state', { state: 'running', text: `${name} · ${(steps / 1e6).toFixed(1)} M instructions` }); } });
     // the app's data container (IndexedDB, per bundle id) and the persistent translation cache (Cache API, per executable): both are read before the launch, which is synchronous
     const bundleId = app.info?.bundleId ?? null, keep = deviceConfig?.keepContainer !== false && bundleId;
@@ -234,15 +240,26 @@ const ops = {
   /** The page's Home gesture and the tab's visibility: { phase: 'background' | 'foreground', settleMs }. A UIKit-lifecycle app gets the scene and application notifications; `settleMs` lets it handle them before a stop. */
   async lifecycle({ phase, settleMs = 0 }) {
     const b = run?.bridge; if (!b || run.finished) return { delivered: false };
-    if (!uikitRun()) { pageEvents.notDelivered.push(phase); trace(`device: ${phase} not delivered: this app is not a UIKit-lifecycle app (the SwiftUI host has no lifecycle event in the engine yet)`); return { delivered: false }; }
     if (phase !== 'background' && phase !== 'foreground') throw new Error(`unknown lifecycle phase ${phase}`);
+    if (swiftuiRun()) {   // SwiftUI: the scene phase walks active <-> inactive <-> background (the host runs the graph between steps), the views' scenePhase and the Scene's onChange see each step
+      const scenePhase = phase === 'background' ? 'background' : 'active'; b.push({ kind: 'scenePhase', phase: scenePhase }); pageEvents[phase]++; pageEvents.scenePhase++; trace(`device: ${phase} sent to the app as scenePhase ${scenePhase}`);
+      if (settleMs) await new Promise((r) => setTimeout(r, settleMs)); return { delivered: true };
+    }
+    if (!uikitRun()) { pageEvents.notDelivered.push(phase); trace(`device: ${phase} not delivered: the app has not started a main loop that takes device events`); return { delivered: false }; }
     b.push({ kind: 'lifecycle', phase }); pageEvents[phase]++; trace(`device: ${phase} sent to the app (scene and application notifications)`);
     if (settleMs) await new Promise((r) => setTimeout(r, settleMs)); return { delivered: true };
+  },
+  /** A deep link for the running app (the page's Open link): a SwiftUI-lifecycle app gets it as the scene's onOpenURL (host event 'openURL'); a UIKit-lifecycle app has no such event in the UIKit host yet: named, not delivered. */
+  openURL({ url }) {
+    const b = run?.bridge; if (!b || run.finished) return { delivered: false, reason: 'no app is running' };
+    let u; try { u = new URL(String(url)); } catch { return { delivered: false, reason: 'not a URL' }; }
+    if (swiftuiRun()) { b.push({ kind: 'openURL', url: u.href }); pageEvents.openURL++; trace(`device: ${u.href} opened in the app (onOpenURL)`); return { delivered: true }; }
+    pageEvents.notDelivered.push('openURL'); trace(`device: ${u.href} not delivered: ${uikitRun() ? 'the UIKit host has no open-URL event for the app yet (application:openURL:, scene:openURLContexts:)' : 'the app has not started a main loop that takes it'}`); return { delivered: false, reason: uikitRun() ? 'UIKit host has no open-URL event' : 'no main loop' };
   },
   /** The device's memory warning (Controls: Memory warning). */
   memoryWarning() {
     const b = run?.bridge; if (!b || run.finished) return { delivered: false };
-    if (!uikitRun()) { pageEvents.notDelivered.push('memoryWarning'); trace('device: memory warning not delivered: this app is not a UIKit-lifecycle app (the SwiftUI host has no such event in the engine yet)'); return { delivered: false }; }
+    if (!uikitRun()) { pageEvents.notDelivered.push('memoryWarning'); trace('device: memory warning not delivered: a SwiftUI-lifecycle app has no memory warning event in the SwiftUI host (UIKit apps get applicationDidReceiveMemoryWarning)'); return { delivered: false }; }
     b.push({ kind: 'memoryWarning' }); pageEvents.memoryWarning++; trace('device: memory warning sent to the app (applicationDidReceiveMemoryWarning, didReceiveMemoryWarning of every view controller)'); return { delivered: true };
   },
   /** `id` is the touch's index (0 the primary; 1 and up the further fingers of a multi-touch gesture). Only a UIKit-lifecycle app has a use for more than one touch: a further touch sent to a SwiftUI app (one pointer) is dropped and counted, never delivered as a second primary. */
@@ -381,6 +398,8 @@ at('execute: virtual file system over the app files'); if (options.get('inject')
   await image.recordOnDemand();
   const tcn = result.translationCacheRegions;
   extra.push(`translation cache: ${state.translationCache ? (tcn ? `warm (${tcn} regions imported${result.translationCacheLoadMs ? ` in ${result.translationCacheLoadMs.toFixed(0)} ms` : ''})` : 'cold (nothing to import; written back after this run)') : 'off'}`);
+  let deviceIdentity = null; try { const d = (await import('./runtime/libsystem/device.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf')).DEFAULT_DEVICE; deviceIdentity = { osVersion: d.osVersion, osBuild: d.osBuild, machine: d.machine, cpuCount: d.cpuCount, memoryBytes: Number(d.memoryBytes), appMemoryLimitBytes: Number(d.appMemoryLimitBytes), pageSize: d.pageSize, diskBytes: Number(d.diskBytes), diskFreeBytes: Number(d.diskFreeBytes) }; } catch { /* a runtime without device.js */ }   // the ONE device identity (macho/libsystem/device.js), as the app sees it
+  if (deviceIdentity) extra.push(`device identity: iOS ${deviceIdentity.osVersion} (${deviceIdentity.osBuild}), ${deviceIdentity.machine}, ${deviceIdentity.cpuCount} CPUs, memory ${(deviceIdentity.memoryBytes / 1073741824).toFixed(2)} GiB, app memory limit ${(deviceIdentity.appMemoryLimitBytes / 1073741824).toFixed(2)} GiB (appMemoryLimitBytes ${deviceIdentity.appMemoryLimitBytes})`);
   if (releasedBytes) extra.push(`app files released after mapping: ${mib(releasedBytes)} (${released.size} images)${files.stats?.rereads ? `; read again afterwards: ${files.stats.rereads} (${mib(files.stats.bytesReread)})` : ''}`);
   if (files.stats) extra.push(`app files read from the archive on demand: ${files.stats.stored} stored (views, no copy), ${files.stats.inflated} expanded (${mib(files.stats.bytesExpanded)}) of ${files.size}`);
   const s = image.stats;
@@ -395,9 +414,9 @@ at('execute: virtual file system over the app files'); if (options.get('inject')
     if (dg.tolerantStubs?.length) extra.push(`tolerant stubs that ran (${dg.tolerantStubCalls} answers, zero/nil): ${dg.tolerantStubs.slice(0, 40).map((t) => `${t.symbol} (${t.library}) x${t.count}`).join('; ')}`);
   } }
   const text = summary(result, extra);
-  send('report', { pageEvents: { ...pageEvents, notDelivered: [...pageEvents.notDelivered] }, appFiles: { releasedBytes, releasedImages: released.size, rereads: files.stats?.rereads ?? 0, bytesReread: files.stats?.bytesReread ?? 0, expanded: files.stats?.inflated ?? 0, bytesExpanded: files.stats?.bytesExpanded ?? 0 }, refused: [...(result.refused ?? [])], sysctlMisses: [...(result.sysctlMisses ?? [])], clock: state.clock, toleratedNotes: [...(result.tolerated ?? [])], diagnostics: result.diagnostics ?? null, mode: state.tolerant ? 'tolerant' : 'strict', network: state.bridge.networkLog?.length ?? 0, inputPath: 'messages', swiftuiConfig: image.config, launchArgs: state.args, tcache: { enabled: !!state.translationCache, regionsImported: tcn ?? 0, warm: !!tcn, loadMs: result.translationCacheLoadMs ?? null, rejected: result.translationCacheRejected ?? null }, container: { kept: !!state.keep, restored: !!state.snapshot }, ui: { ...state.bridge.stats, metrics: state.metricsKind, keysIgnored: ignoredKeys }, tier: report?.tier ?? null, tierReason: report?.reason ?? null, counters: report?.counters ?? null, memory: memoryReport, features, stopPath, timings, stats: { ...s, fetched: s.fetched }, instructions: result.steps, slices: result.slices, maxSliceMs: result.maxSliceMs, waits: result.waits, text });
+  send('report', { deviceIdentity, pageEvents: { ...pageEvents, notDelivered: [...pageEvents.notDelivered] }, appFiles: { preloaded: files.stats?.preloaded ?? 0, bytesPreloaded: files.stats?.bytesPreloaded ?? 0, releasedBytes, releasedImages: released.size, rereads: files.stats?.rereads ?? 0, bytesReread: files.stats?.bytesReread ?? 0, expanded: files.stats?.inflated ?? 0, bytesExpanded: files.stats?.bytesExpanded ?? 0 }, refused: [...(result.refused ?? [])], sysctlMisses: [...(result.sysctlMisses ?? [])], clock: state.clock, toleratedNotes: [...(result.tolerated ?? [])], diagnostics: result.diagnostics ?? null, mode: state.tolerant ? 'tolerant' : 'strict', network: state.bridge.networkLog?.length ?? 0, inputPath: 'messages', swiftuiConfig: image.config, launchArgs: state.args, tcache: { enabled: !!state.translationCache, regionsImported: tcn ?? 0, warm: !!tcn, loadMs: result.translationCacheLoadMs ?? null, rejected: result.translationCacheRejected ?? null }, container: { kept: !!state.keep, restored: !!state.snapshot }, ui: { ...state.bridge.stats, metrics: state.metricsKind, keysIgnored: ignoredKeys }, tier: report?.tier ?? null, tierReason: report?.reason ?? null, counters: report?.counters ?? null, memory: memoryReport, features, stopPath, timings, stats: { ...s, fetched: s.fetched }, instructions: result.steps, slices: result.slices, maxSliceMs: result.maxSliceMs, waits: result.waits, text });
   // diagnostics: the unresolved imports by library, and the stop itself
-  const unsupported = result.unresolved.map((u) => ({ kind: 'symbol', name: `${u.symbols.slice(0, 8).join(' ')}${u.count > 8 ? ' …' : ''}`, library: u.library, count: u.count, where: `imported by ${u.requesters.join(', ')}` }));
+  const unsupported = result.unresolved.map((u) => ({ kind: 'symbol', name: `${u.symbols.slice(0, 8).join(' ')}${u.count > 8 ? ' …' : ''}`, symbols: u.symbols.slice(0, 400), library: u.library, count: u.count, where: `imported by ${u.requesters.join(', ')}` }));
   const err = result.error;
   if (err && !result.stopped) {
     const named = /unresolved symbol (\S+) from (\S+)/.exec(err.message);   // a call to an import nobody provides, or a read of one (a data import): the symbol and its library, by name

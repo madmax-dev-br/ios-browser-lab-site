@@ -2,13 +2,13 @@
 // rights and port sets; mach_msg send and receive of simple messages (header + inline bytes, a trailer appended on receive), queue limits, timeouts; mk_timer
 // (a port that receives one message when its deadline passes). Complex messages (port or out-of-line descriptors) fail by name. Another process's ports do
 // not exist: there is one task (mach_task_self_ 0x103).
-import { refuse, tolerate } from './tolerant.js?b=8455f95e57e0953b7365787843e9690e3236519a';
-import { APKError } from '../engine/apk-error.js?b=8455f95e57e0953b7365787843e9690e3236519a';
-import { BLOCKED } from '../engine/cpu.js?b=8455f95e57e0953b7365787843e9690e3236519a';
-import { n, s32, u32 } from './libc.js?b=8455f95e57e0953b7365787843e9690e3236519a';
+import { refuse, tolerate } from './tolerant.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
+import { APKError } from '../engine/apk-error.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
+import { BLOCKED } from '../engine/cpu.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
+import { n, s32, u32 } from './libc.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
 
 const KERN = { SUCCESS: 0, INVALID_ADDRESS: 1, INVALID_ARGUMENT: 4, INVALID_NAME: 15, INVALID_RIGHT: 17, INVALID_VALUE: 18 };
-const MSG = { SUCCESS: 0, SEND_INVALID_DEST: 0x10000003, SEND_TIMED_OUT: 0x10000004, SEND_INVALID_HEADER: 0x10000010, RCV_INVALID_NAME: 0x10004002, RCV_TIMED_OUT: 0x10004003, RCV_TOO_LARGE: 0x10004004 };
+const MSG = { SUCCESS: 0, SEND_INVALID_DEST: 0x10000003, SEND_TIMED_OUT: 0x10000004, SEND_INVALID_HEADER: 0x10000010, RCV_INVALID_NAME: 0x10004002, RCV_TIMED_OUT: 0x10004003, RCV_TOO_LARGE: 0x10004004, RCV_PORT_DIED: 0x10004009 };
 const OPT = { SEND: 1, RCV: 2, RCV_LARGE: 4, SEND_TIMEOUT: 0x10, RCV_TIMEOUT: 0x100 };
 const RIGHT = { SEND: 0, RECEIVE: 1, SEND_ONCE: 2, PORT_SET: 3, DEAD_NAME: 4 };
 const TYPE = { SEND: 0x10000, RECEIVE: 0x20000, SEND_ONCE: 0x40000, PORT_SET: 0x80000, DEAD_NAME: 0x100000 };
@@ -126,5 +126,16 @@ export function addMachPorts(lib, data, ctx) {
     mem.writePtr(addrPtr, r.start); mem.writePtr(sizePtr, r.end - r.start); mem.fill(info, 0, 36);
     mem.writeU32(info, r.prot ?? 3); mem.writeU32(info + 4, 7); mem.writeU32(info + 8, 1);   // protection, max_protection, inheritance VM_INHERIT_COPY
     mem.writeU32(countPtr, 9); if (n(c, 6)) mem.writeU32(n(c, 6), 0); return KERN.SUCCESS;
+  };
+  // mach_msg_server(demux, max_size, rcv_name, options): a server thread waiting for requests on a port, as exception handlers of crash reporters run one.
+  // The thread waits (an external wait: a message can come from another thread). When a message does arrive, running the server's demultiplexer on it
+  // and sending its reply is not provided by the lab: the run stops by name (the lab never sends exception messages itself: tolerant.js 'exception ports').
+  lib.mach_msg_server = lib.mach_msg_server_once = (p, c) => {
+    const rcv = u32(c, 2);
+    if (!names.has(rcv)) return MSG.RCV_INVALID_NAME;
+    const got = p.threads.wait(c, () => receivable(rcv) !== null || !names.has(rcv), { what: () => `mach_msg_server on port 0x${rcv.toString(16)}`, external: true, deadline: Infinity, wakeAt: () => Infinity });
+    if (got === BLOCKED) return BLOCKED;
+    if (!names.has(rcv)) return MSG.RCV_PORT_DIED;
+    throw new APKError(`mach_msg_server: a message arrived on port 0x${rcv.toString(16)}; running the server's demultiplexer (MIG) on it is not provided by the lab`, { kind: 'libsystem-mach-port' });
   };
 }

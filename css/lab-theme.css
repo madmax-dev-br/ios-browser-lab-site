@@ -1281,6 +1281,9 @@ body.cb-resizing{cursor:col-resize;user-select:none}
 
 /* Photo and Record in the device bar (src/device-media.js) */
 .dm-button{display:inline-flex;align-items:center;gap:6px}
+.dm-link{display:inline-flex;align-items:center;gap:6px;margin:0}
+.dm-input{width:11rem;max-width:30vw;font:inherit;font-size:.85rem;padding:3px 8px;border:1px solid var(--line, currentColor);border-radius:6px;background:transparent;color:inherit}
+.dm-input:disabled{opacity:.5}
 .dm-glyph{font-size:12px;line-height:1}
 .dm-dot{width:8px;height:8px;border-radius:50%;background:var(--warn);flex:none}
 .dm-record.is-recording{border-color:var(--warn);color:var(--warn);font-variant-numeric:tabular-nums}

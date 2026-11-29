@@ -10,8 +10,8 @@
 //   openURL      (url) => boolean: the embedder opens (or refuses) a URL the app asked UIApplication to open; default: refused
 //   onEvent      (kind, detail) => void: every reported event (pasteboard writes, haptics, symbol placeholders, unsupported
 //                APIs, layout reports); they are also kept in ctx.uikitEvents
-import { fakeTextMetrics } from '../../../source-dev/host/text-metrics.mjs?b=8455f95e57e0953b7365787843e9690e3236519a';
-import { BLOCKED } from '../engine/cpu.js?b=8455f95e57e0953b7365787843e9690e3236519a';
+import { fakeTextMetrics } from '../../../source-dev/host/text-metrics.mjs?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
+import { BLOCKED } from '../engine/cpu.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
 
 const dec = new TextDecoder();
 
@@ -150,6 +150,9 @@ export function uikitHost(process, ctx, options = {}) {
   lib._uikit_host_bitmap_release = (p, c) => {
     const id = str(c.x[0], c.x[1]); report('bitmapRelease', { id }); bitmaps?.release?.(id); options.bitmapRelease?.(id); return 0;
   };
+  // the launch screen UIKit lays out before the app's code runs (Info.plist's launch storyboard or UILaunchScreen): a
+  // frame of its own, for the embedder to show until the app's first frame (options.onLaunchScreen); not an app frame
+  lib._uikit_host_launch_screen = (p, c) => { const json = str(c.x[0], c.x[1]); report('launchScreen', {}); options.onLaunchScreen?.(json); return 0; };
   lib._uikit_host_present = (p, c) => {
     const json = str(c.x[0], c.x[1]), t = c.getD(0);
     (ctx.uikitFrames ??= []).push({ timeMs: t });
@@ -164,5 +167,5 @@ export function uikitHle(options = {}) {
 }
 
 export const UIKIT_HOST_FUNCTIONS = ['_uikit_host_screen', '_uikit_host_measure_text', '_uikit_host_font_metrics', '_uikit_host_event',
-  '_uikit_host_open_url', '_uikit_host_image_info', '_uikit_host_color_info', '_uikit_host_next_event', '_uikit_host_present',
+  '_uikit_host_open_url', '_uikit_host_image_info', '_uikit_host_color_info', '_uikit_host_next_event', '_uikit_host_present', '_uikit_host_launch_screen',
   '_uikit_host_text_input_focus', '_uikit_host_text_input_blur', '_uikit_host_text_input_copy', '_uikit_host_webview', '_uikit_host_share', '_uikit_host_bitmap', '_uikit_host_bitmap_release'];

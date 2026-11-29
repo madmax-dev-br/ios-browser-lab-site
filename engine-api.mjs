@@ -129,6 +129,7 @@ export class WorkerEngine extends Emitter {
   shareAnswer(message) { this.post('shareAnswer', message); }   // the user's answer to a share request (page/share-requests.mjs): { id, completed }
   lifecycle(phase, settleMs = 0) { return this.call('lifecycle', { phase, settleMs }); }   // Home / foreground (page/app.mjs)
   memoryWarning() { return this.call('memoryWarning'); }
+  openURL(url) { return this.call('openURL', { url }); }   // a deep link for the running app (page/app.mjs, Open link)
   webReport(message) { this.post('webReport', message); }   // a web view's navigation (page/web-views.mjs): { id, code: 'start'|'commit'|'finish'|'fail'|'title', url, title, error }
   key(kind, key, code, modifiers, text) { this.post('key', { kind, key, code, modifiers, text }); }
   /**

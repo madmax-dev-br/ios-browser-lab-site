@@ -3,10 +3,11 @@
 // Layout: the window starts 1 MiB below 0x100000000 (so everything below 4 GiB, __PAGEZERO, faults as on a device), images and regions are placed upward from
 // 0x100000000 (the main executable lands at its preferred address), the per-thread TSD block (what TPIDRRO_EL0 points at) sits above each thread's stack.
 // No process.* (Node) here: the module runs in a browser Worker too.
-import { APKError } from '../engine/apk-error.js?b=8455f95e57e0953b7365787843e9690e3236519a';
-import { Arm64Cpu, HOST_BASE, BLOCKED } from '../engine/cpu.js?b=8455f95e57e0953b7365787843e9690e3236519a';
-import { Arm64Memory } from '../engine/memory.js?b=8455f95e57e0953b7365787843e9690e3236519a';
-import { NativeThreads } from '../engine/threads.js?b=8455f95e57e0953b7365787843e9690e3236519a';
+import { unavailableFamily } from '../libsystem/unavailable.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
+import { APKError } from '../engine/apk-error.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
+import { Arm64Cpu, HOST_BASE, BLOCKED } from '../engine/cpu.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
+import { Arm64Memory } from '../engine/memory.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
+import { NativeThreads } from '../engine/threads.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
 
 export const WINDOW_BASE = 0x100000000 - 0x100000;
 export const IMAGE_BASE = 0x100000000;
@@ -23,7 +24,7 @@ export class MachProcess {
     if (clock) { now = () => clock.peek(); wallMs = () => clock.wall(); }   // a virtual clock (engine/clock.js): guest time independent of the host's speed
     this.memory = new Arm64Memory(64 * 1024 * 1024, { base: WINDOW_BASE, translate });
     // lab functions the translated code may call directly (engine/translate.js emitHostCall): they never call back into guest code, jump, end a thread or exit
-    this.fastHost = new Set(['malloc', 'calloc', 'realloc', 'reallocf', 'free', 'malloc_size', 'malloc_usable_size', 'malloc_good_size', 'posix_memalign', 'aligned_alloc', 'malloc_zone_malloc', 'malloc_zone_calloc', 'malloc_zone_free', 'malloc_zone_realloc', 'malloc_type_malloc', 'malloc_type_calloc', 'malloc_type_free', 'malloc_type_realloc',
+    this.fastHost = new Set(['malloc', 'calloc', 'realloc', 'reallocf', 'free', 'malloc_size', 'malloc_usable_size', 'malloc_good_size', 'posix_memalign', 'aligned_alloc', 'malloc_zone_malloc', 'malloc_zone_calloc', 'malloc_zone_free', 'malloc_zone_realloc', 'malloc_zone_malloc_with_options', 'malloc_type_malloc', 'malloc_type_calloc', 'malloc_type_free', 'malloc_type_realloc',
       'memcpy', 'memmove', '__memcpy_chk', '__memmove_chk', 'memset', '__memset_chk', 'bzero', '__bzero', 'memcmp', 'bcmp', 'memchr', 'strlen', 'strnlen', 'strcmp', 'strncmp', 'strchr', 'strrchr', 'strcpy', 'strncpy', 'strlcpy', 'strdup',
       'pthread_getspecific', 'pthread_setspecific', 'pthread_self', 'os_unfair_lock_lock', 'os_unfair_lock_unlock', 'os_unfair_lock_lock_with_options', 'os_unfair_lock_trylock', 'pthread_mutex_lock', 'pthread_mutex_unlock', 'pthread_mutex_trylock',
       'os_unfair_recursive_lock_lock_with_options', 'os_unfair_recursive_lock_unlock', 'os_unfair_recursive_lock_tryunlock4objc', 'mach_absolute_time', '__error', 'arc4random', 'arc4random_buf', 'clock_gettime', 'clock_gettime_nsec_np', 'mach_continuous_time', 'tlv_get_addr', 'pthread_main_np',
@@ -33,7 +34,7 @@ export class MachProcess {
     this.cpu = new Arm64Cpu(this.memory, { host: (cpu, index) => this.dispatchHost(cpu, index), maxSteps });
     this.translate = translate; this.log = log; this.stdout = stdout; this.stderr = stderr; this.now = now; this.wallMs = wallMs; this.clock = clock;
     // the guest's explicit clock reads (mach_absolute_time, clock_gettime, ...): with a virtual clock each read costs its readNs; otherwise the same clocks
-    this.readClock = clock ? () => clock.read() : now; this.readWall = clock ? () => clock.wallRead() : wallMs; this.cpu.clockMs = this.readClock;
+    this.readClock = clock ? () => clock.read() : now; this.readWall = clock ? () => clock.wallRead() : wallMs; this.readWallNs = clock?.wallReadNs ? () => clock.wallReadNs() : () => BigInt(Math.floor(this.readWall() * 1e6)); this.cpu.clockMs = this.readClock;
     this.cpu.describe = address => this.describe(address);
     this.memory.cpu = this.cpu; this.memory.activeCpu = () => this.activeCpu;
     this.memory.recentCalls = () => { const out = []; for (let i = 1; i <= 8; i++) { const index = this.recentHost[(this.recentAt - i) & 7]; if (index !== null && index !== undefined) out.push(index === 'svc' ? 'svc' : this.hostNames[index]); } return out.reverse(); };
@@ -45,7 +46,7 @@ export class MachProcess {
     // missingHits: the first MISSING_HITS calls to missing functions in order (both modes); tolerantStubs: per symbol { symbol, library, count, firstCaller }
     this.hostSeq = 0; this.zeroReturns = new Array(32).fill(null); this.zeroAt = 0;   // the last 32 lab calls that returned 0 (provenance of a NULL)
     this.tolerant = false; this.missingHits = []; this.tolerantStubs = new Map(); this.tolerantDropped = 0; this.tolerantClasses = new Map();   // tolerantClasses: missing classes bound nil at load (tolerant mode)
-    this.regions = []; this.nextMap = IMAGE_BASE + 0x10000000;   // regions from 256 MiB above the executable's preferred address
+    this.regions = []; this.nextMap = IMAGE_BASE + 0x10000000; this.reservedHigh = 0; this.lastReservationFresh = false;   // reservedHigh: the end of the highest range ever reserved (ranges are never handed out again)   // regions from 256 MiB above the executable's preferred address
     this.hostLibrary = { __wallMs: wallMs };
     this.pid = 501; this.activeCpu = this.cpu; this.heapHistoryOn = typeof process !== 'undefined' && globalThis.process?.env?.LAB_HEAP_HISTORY === '1';
     this.tolerated = [];   // tolerant stubs that ran: listed in the report (libsystem/tolerant.js)
@@ -63,13 +64,17 @@ export class MachProcess {
   initThreadTls(tp) { this.memory.fill(tp - 0x100, 0, 0x100 + TSD_BYTES); }
   /** A thread's own name as the kernel gives it (mach_thread_self), also in its TSD slot __TSD_MACH_THREAD_SELF (3, tp + 0x18): libplatform's inline
    *  os_unfair_lock (libobjc's runtimeLock, ...) compare-and-swaps the lock word from 0 to this value, so it must be non-zero and the thread's own. */
-  threadSelfPort(tid) { return 0x1000 + tid; }
+  // a thread's port name: 0x100000 + 4 * tid, a multiple of 4, so it never meets a name libsystem/mach-ports.js hands out (0x207 upward in steps of 4: 3 mod 4)
+  // nor the fixed names of the task, host, processor set and clocks (0x103 .. 0x113, also 3 mod 4)
+  threadSelfPort(tid) { return 0x100000 + 4 * tid; }
+  tidOfThreadPort(name) { return name >= 0x100000 && (name & 3) === 0 ? (name - 0x100000) / 4 : -1; }
   setThreadSelf(tp, tid) { this.memory.write64(tp + 0x18, BigInt(this.threadSelfPort(tid))); }
   // ---- address space
   mapRegion(size, align = PAGE, name = '', prot = 3) {
     const at = Math.ceil(this.nextMap / align) * align, end = at + Math.ceil(size / PAGE) * PAGE;
     if (end > ADDRESS_LIMIT) throw new APKError(`the process address space is full: a ${size}-byte mapping would end at 0x${end.toString(16)}, above 0x${ADDRESS_LIMIT.toString(16)} (the 36-bit range objc4's isa masks allow)`, { kind: 'macho-out-of-memory' });
     this.memory.ensure(end + 0x10000); this.nextMap = end;
+    this.lastReservationFresh = at >= this.reservedHigh; this.reservedHigh = Math.max(this.reservedHigh, end);   // above every earlier reservation: never written, reads as zero
     this.regions.push({ start: at, end, name, prot });
     return at;
   }
@@ -77,7 +82,7 @@ export class MachProcess {
   mapFixed(address, size, name, prot = 3) {
     const end = address + Math.ceil(size / PAGE) * PAGE;
     if (address < IMAGE_BASE || end > ADDRESS_LIMIT || this.regions.some(r => r.start < end && r.end > address)) return false;
-    this.memory.ensure(end + 0x10000); if (end > this.nextMap) this.nextMap = end; this.regions.push({ start: address, end, name, prot }); return true;
+    this.memory.ensure(end + 0x10000); if (end > this.nextMap) this.nextMap = end; this.lastReservationFresh = address >= this.reservedHigh; this.reservedHigh = Math.max(this.reservedHigh, end); this.regions.push({ start: address, end, name, prot }); return true;
   }
   regionAt(address) { return this.regions.find(r => address >= r.start && address < r.end) ?? null; }
   // ---- heap: 16-byte size classes carved from 1 MiB arenas, large blocks in their own regions; 16-byte alignment as Darwin's malloc. Each block has a 16-byte
@@ -153,18 +158,30 @@ export class MachProcess {
   }
   /** The unresolved record an address stands for (an unresolved import's guarded address), or null. */
   unresolvedOf(address) { if (!(address >= UNRESOLVED_BASE)) return null; const i = Math.floor((address - UNRESOLVED_BASE) / 16); return i < this.unresolved.length ? this.unresolved[i] : null; }   // bounded: a huge index (a word of all ones) would be a slow dictionary lookup
+  /**
+   * Records a tolerant answer that ran (the run report's "tolerant stubs that ran"): an embedder's host (e.g. a system framework's) calls it for each API it
+   * answered with the neutral zero / nil in tolerant mode. The record is { symbol, library, count, firstCaller, ...extra } under the key library\0symbol;
+   * `caller` is a guest address (named here) or a string. Kept stable for the fronts that record their own answers.
+   */
+  recordTolerantAnswer({ symbol, library, caller = null, ...extra }) {
+    const key = `${library}\0${symbol}`, t = this.tolerantStubs.get(key);
+    if (t) { t.count++; return; }
+    if (this.tolerantStubs.size >= TOLERANT_STUBS) { this.tolerantDropped++; return; }
+    this.tolerantStubs.set(key, { symbol, library, count: 1, firstCaller: typeof caller === 'number' ? this.describe(caller) : caller ?? 'unknown', ...extra });
+  }
   dispatchHost(cpu, index) {
+    const familyOf = u => u.library === '/usr/lib/libSystem.B.dylib' ? unavailableFamily(u.name) : null;   // a family libSystem does not provide by design (libsystem/unavailable.js)
     if (index >= (UNRESOLVED_BASE - HOST_BASE) / 16) {
       const u = this.unresolved[index - (UNRESOLVED_BASE - HOST_BASE) / 16], caller = Number(cpu.x[30]) - 4;
       if (this.missingHits.length < MISSING_HITS) this.missingHits.push({ symbol: u.name, library: u.library, caller: this.describe(caller), mode: this.tolerant ? 'tolerant' : 'strict' });
       if (this.tolerant) {   // the neutral answer: X0/X1 and the first vector registers zero (an integer, pointer, nil, false or 0.0 result); never a chosen value
-        const key = `${u.library}\0${u.name}`, t = this.tolerantStubs.get(key);
-        if (t) t.count++; else if (this.tolerantStubs.size < TOLERANT_STUBS) this.tolerantStubs.set(key, { symbol: u.name, library: u.library, count: 1, firstCaller: this.describe(caller) }); else this.tolerantDropped++;
+        this.recordTolerantAnswer({ symbol: u.name, library: u.library, caller, ...(familyOf(u) ? { unavailable: familyOf(u).id, reason: familyOf(u).reason } : {}) });
         cpu.x[0] = 0n; cpu.x[1] = 0n; for (let v = 0; v < 4; v++) cpu.setD(v, 0);
         this.hostSeq++; this.zeroReturns[this.zeroAt++ & 31] = { tolerant: u, caller, seq: this.hostSeq, thread: this.threads?.current?.tid ?? 0 };
         return;
       }
-      throw new APKError(`unresolved symbol ${u.name} from ${u.library} called at ${this.describe(caller)}${cpu.lastIndirect !== undefined ? ` (through the branch at ${this.describe(cpu.lastIndirect)})` : ''}${this.dyld?.running ? `, during ${this.dyld.running} (before main)` : ''}`, { kind: 'macho-unresolved', symbol: u.name, library: u.library, caller });
+      const fam = familyOf(u);
+      throw new APKError(`unresolved symbol ${u.name} from ${u.library}${fam ? ` (${fam.library}, not provided by the lab: ${fam.reason})` : ''} called at ${this.describe(caller)}${cpu.lastIndirect !== undefined ? ` (through the branch at ${this.describe(cpu.lastIndirect)})` : ''}${this.dyld?.running ? `, during ${this.dyld.running} (before main)` : ''}`, { kind: 'macho-unresolved', symbol: u.name, library: u.library, caller, ...(fam ? { unavailable: fam.id } : {}) });
     }
     this.recentHost[this.recentAt++ & 7] = index;
     const fn = this.hostFns[index]; if (!fn) throw new APKError(`native code branched to an unknown host entry ${index}`, { kind: 'macho-host' });
@@ -209,7 +226,7 @@ export class MachProcess {
    */
   missingClassFault(address) {
     // where the thread was when it faulted, before an unwinding finally (a once block's, an initializer's) changes it: macho/provenance.js reads it
-    const t = this.threads?.current; this.faultContext = { onceBlock: t?.onceStack?.length ? t.onceStack.at(-1)() : null, initializer: this.dyld?.running ?? null, queue: this.ctx?.currentQueueLabel?.(this) ?? null, thread: t ? (t.main ? 'main thread' : `thread ${t.tid}`) : 'main thread' };
+    const t = this.threads?.current; this.faultContext = { onceBlock: t?.onceStack?.length ? t.onceStack.at(-1)() : null, initializer: this.dyld?.running != null ? String(this.dyld.running) : null, queue: this.ctx?.currentQueueLabel?.(this) ?? null, thread: t ? (t.main ? 'main thread' : `thread ${t.tid}`) : 'main thread' };
     const u = this.unresolvedOf(address); if (!u || u.derived || !/^_OBJC_(META)?CLASS_\$_/.test(u.name)) return null;
     const cpu = this.activeCpu, image = this.dyld?.imageAt(cpu.pc); if (!image || image.installName !== '/usr/lib/libobjc.A.dylib') return null;
     const deferred = this.dyld.deferredClasses ?? new Map(), superName = u.name.replace('_OBJC_METACLASS_$_', '_OBJC_CLASS_$_');

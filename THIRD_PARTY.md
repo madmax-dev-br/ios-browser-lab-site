@@ -1,6 +1,6 @@
 # Third-party components served by the iOS Browser Lab site
 
-Build 8455f95e57e0. Every file the site serves that contains third-party code or data is listed here with its component. Everything else
+Build ecc1fbb30d5c. Every file the site serves that contains third-party code or data is listed here with its component. Everything else
 (the page, its engine and Workers, the CoreGraphics, QuartzCore, CFNetwork and os libraries) is the lab's own work.
 No GPL or LGPL code is served. No Apple binary, font or artwork is served.
 
@@ -22,7 +22,7 @@ them and their build are in [`third-party/apsl/`](third-party/apsl/).
 | Private headers of dyld, libpthread, libplatform, Libc, xnu and libmalloc | https://github.com/apple-oss-distributions | dyld-1378, commit fd8d0c4d52320ebf64db34f3cb280310d905c5ae; libpthread-539.100.4, commit 1f4f5265b319111142f1bf3a27d4484ef5a98314; libplatform-375.120.2, commit b7ed7cf5cf7dd12b98672435db2225a860f199d8; Libc-1752.120.2, commit 4e34d0559e3a1b081afeb8604d9e204a1f31321d; xnu-12377.121.6, commit ac9718fb1af618d5ce8678d0dc6e8a58f252216f; libmalloc-812.100.31, commit c49dafa25f1efe8607701ae6014a663ad2ee437f | APSL-2.0 | `system-image/usr/lib/libobjc.A.dylib`<br>`system-image/usr/lib/system/libsystem_blocks.dylib` |
 | AvailabilityVersions (the version-set table of Apple's availability DSL), OpenSwiftUIProject's patched copy | https://github.com/OpenSwiftUIProject/AvailabilityVersions | AvailabilityVersions-151-patch, commit c9b173eee041bf919f7dc8ebbef1ba537cc22900 | APSL-2.0 (per the headers of its templates/ directory; the repository has no separate license file, so the text served is the APSL 2.0 of objc4) | `engines/binary/runtime/libsystem/version-sets.js` |
 | LLVM libunwind | https://github.com/llvm/llvm-project | llvmorg-19.1.7, commit cd708029e0b2869e80abe31ddb175f7c35361f90 | Apache-2.0 WITH LLVM-exception | `system-image/usr/lib/system/libunwind.dylib` |
-| LLVM libc++ and libc++abi (with LLVM libc's shared headers) | https://github.com/llvm/llvm-project | llvmorg-21.1.8 (2078da43e25a4623cab2d0d60decddf709aaea28) | Apache-2.0 WITH LLVM-exception | `system-image/usr/lib/libc++.1.dylib`<br>`system-image/usr/lib/libc++abi.dylib` |
+| LLVM libc++ and libc++abi (with LLVM libc's shared headers) | https://github.com/llvm/llvm-project | llvmorg-22.1.8 (ca7933e47d3a3451d81e72ac174dcb5aa28b59d1) | Apache-2.0 WITH LLVM-exception | `system-image/usr/lib/libc++.1.dylib`<br>`system-image/usr/lib/libc++abi.dylib` |
 | OpenSwiftUI | https://github.com/OpenSwiftUIProject/OpenSwiftUI | commit 7d0df61393f31dc8a4ffac9d635ce33af1b5e890 | MIT | `system-image-release/System/Library/Frameworks/SwiftUI.framework/SwiftUI` |
 | Compute (an open attribute graph) with swift-runtime-headers | https://github.com/OpenSwiftUIProject/Compute | 0.6.4-bugfix.2, commit dc04ac3df3dfdabc397c0c9c1439b2e197b63ae9 | MIT | `system-image-release/System/Library/Frameworks/SwiftUI.framework/SwiftUI` |
 | OpenAttributeGraph (shims) | https://github.com/OpenSwiftUIProject/OpenAttributeGraph | commit 46f2e1b832fa9626bd88f62ba34ba0b799b5206c | MIT | `system-image-release/System/Library/Frameworks/SwiftUI.framework/SwiftUI` |

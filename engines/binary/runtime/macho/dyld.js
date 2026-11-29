@@ -2,10 +2,10 @@
 // @rpath, @executable_path and @loader_path resolved inside the app bundle and the system image), applies chained fixups or the legacy rebase/bind opcodes, binds
 // two-level (flat fallback recorded), runs initializers and terminators, sets up thread-local variables, and answers the dyld API (macho/dyld-api.js).
 // Libraries the lab implements itself (libSystem) are "HLE images": their exports are lab functions and data objects.
-import { APKError } from '../engine/apk-error.js?b=8455f95e57e0953b7365787843e9690e3236519a';
-import { parseMachO, LazyExports, readSymbols, cstr, decodeName, MH, S, EXPORT, VM_PROT } from './macho.js?b=8455f95e57e0953b7365787843e9690e3236519a';
-import { chainedImports, walkChains, walkRebaseOpcodes, walkBindOpcodes, ORDINAL } from './fixups.js?b=8455f95e57e0953b7365787843e9690e3236519a';
-import { PAGE, UNRESOLVED_BASE } from './process.js?b=8455f95e57e0953b7365787843e9690e3236519a';
+import { APKError } from '../engine/apk-error.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
+import { parseMachO, LazyExports, readSymbols, cstr, decodeName, MH, S, EXPORT, VM_PROT } from './macho.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
+import { chainedImports, walkChains, walkRebaseOpcodes, walkBindOpcodes, ORDINAL } from './fixups.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
+import { PAGE, UNRESOLVED_BASE } from './process.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
 const UNRESOLVED_HI = Math.floor(UNRESOLVED_BASE / 4294967296);
 
 const dirname = p => p.slice(0, p.lastIndexOf('/')) || '/';
@@ -127,12 +127,16 @@ export class Dyld {
     if (this.byPath.has(path)) return this.byPath.get(path);
     this.at('map', path);
     // one image per file, as dyld: a path that is the same file as a loaded image (a symbolic link: same realpath, or the embedder's alias record when its
-    // bundle dereferenced the links) is that image. A distinct file with the same bytes is a distinct image, as on a device.
+    // bundle dereferenced the links) is that image. Two files of the system image with the same LC_UUID are one image too: the system image is the lab's own
+    // and holds one build of each library, so a second copy can only be a link its packaging dereferenced (two copies of the Swift runtime would split its
+    // state: bridging classes parented in one copy only). In the app's bundle a distinct file with the same bytes stays a distinct image, as on a device.
     const real = this.identity?.(path);
     if (real) { const same = this.images.find(i => i.identity === real); if (same) return this.alias(path, same, 'the same file'); }
     const bytes = asBytes(this.vfs(path), path);
     if (!bytes || bytes.length === 0) throw new APKError(`dyld: cannot read ${path}${bytes ? ' (the file is empty)' : ''}`, { kind: 'dyld-missing' });
     const m = parseMachO(bytes, path);
+    const bundleDir = this.main ? this.main.path.slice(0, this.main.path.lastIndexOf('/')) : null, inBundle = x => !!bundleDir && x.startsWith(bundleDir + '/');
+    if (m.uuid && !main && !inBundle(path)) { const same = this.images.find(i => i.m.uuid === m.uuid && !i.main && !inBundle(i.path)); if (same) { (this.sameUuidAliases ??= []).push({ path, image: same.path, uuid: m.uuid }); return this.alias(path, same, `a second copy (LC_UUID ${m.uuid}) of`); } }
     if (m.encryption && m.encryption.cryptid !== 0) throw new APKError(`dyld: ${path} is encrypted (LC_ENCRYPTION_INFO_64 cryptid ${m.encryption.cryptid}: an App Store FairPlay binary); the lab runs only unencrypted developer builds and never decrypts`, { kind: 'macho-encrypted' });
     if (main && m.filetype !== MH.EXECUTE) throw new APKError(`dyld: ${path} is not an executable (filetype ${m.filetype})`, { kind: 'macho-format' });
     if (!main && m.filetype !== MH.DYLIB && m.filetype !== MH.BUNDLE) throw new APKError(`dyld: ${path} is not a dylib (filetype ${m.filetype})`, { kind: 'macho-format' });
@@ -144,10 +148,10 @@ export class Dyld {
     // the main executable at its preferred address when it is free (the window starts there); every other image wherever the address space has room (a slide)
     let start = low;
     if (!p.mapFixed(low, size, basename(path))) start = p.mapRegion(size, PAGE, basename(path));
-    const slide = start - low, base = text.vmaddr + slide;
+    const slide = start - low, base = text.vmaddr + slide, fresh = p.lastReservationFresh === true;
     for (const seg of segs) {
       const at = seg.vmaddr + slide;
-      if (seg.filesize) p.memory.copyIn(at, m.bytes.subarray(seg.fileoff, seg.fileoff + Math.min(seg.filesize, seg.vmsize)));
+      if (seg.filesize) { const bytes = m.bytes.subarray(seg.fileoff, seg.fileoff + Math.min(seg.filesize, seg.vmsize)); if (fresh) p.memory.copyInFresh(at, bytes); else p.memory.copyIn(at, bytes); }   // into a fresh reservation the file's zero chunks are not written (engine/memory.js copyInFresh)
       seg.address = at; seg.protection = prot(seg.initprot);
     }
     const image = { path, identity: real ?? null, shortName: basename(path), m, base, slide, start, end: start + size, installName: m.installName ?? path, main, deps: [], segments: segs, initialized: false, fixed: false, refs: 1 };
@@ -419,7 +423,7 @@ export class Dyld {
       // what runs now, for a fault report (process.explainAddress): objc's +load methods of the image, then each of its initializers
       const outer = this.running;
       this.running = `objc's +load methods of ${image.shortName}`; this.objcInit(image); this.at('initializers', image);
-      for (const fn of this.initializerAddresses(image)) { if (this.verbose) this.log(`dyld: ${image.shortName}: initializer ${this.process.describe(fn)}`); this.running = `the initializer ${this.process.describe(fn)} of ${image.shortName}`; this.process.call(fn, args); }
+      for (const fn of this.initializerAddresses(image)) { if (this.verbose) this.log(`dyld: ${image.shortName}: initializer ${this.process.describe(fn)}`); this.running = { toString: () => `the initializer ${this.process.describe(fn)} of ${image.shortName}` }; this.process.call(fn, args); }   // named only when a report reads it: naming builds the image's symbol table (73 ms for the 81 images of a large app)
       this.running = outer;
       image.initialized = true; image.initializing = false;
     };
@@ -432,6 +436,7 @@ export class Dyld {
   }
   notifyAdded(image) {
     for (const cb of this.addImageCallbacks) this.process.call(cb, [image.base, image.slide]);
+    for (const fn of this.process.ctx?.onImagesChanged ?? []) fn();   // dyld_all_image_infos stays current (macho/dyld-api.js)
     this.objcMapped([image]);
   }
   objcMapped(images) { const cb = this.objcCallbacks; if (!cb?.mapped || !images.length) return; this.at('objc setup', images.length === 1 ? images[0] : `${images.length} images`); cb.mapped(images); }

@@ -1,10 +1,10 @@
 // libpthread, os_unfair_lock and the once primitives of the lab's libSystem, over the engine's green threads (engine/threads.js).
 // Darwin layouts: pthread_mutex_t / pthread_cond_t / pthread_rwlock_t / pthread_once_t start with a 64-bit signature (the static initializers' values);
 // the lab keeps its state in the opaque bytes after it. pthread keys are TSD slots (TPIDRRO_EL0 + 8 * key), so inline TSD reads see the same values.
-import { tolerate } from './tolerant.js?b=8455f95e57e0953b7365787843e9690e3236519a';
-import { APKError } from '../engine/apk-error.js?b=8455f95e57e0953b7365787843e9690e3236519a';
-import { BLOCKED } from '../engine/cpu.js?b=8455f95e57e0953b7365787843e9690e3236519a';
-import { n, s32, u32, E } from './libc.js?b=8455f95e57e0953b7365787843e9690e3236519a';
+import { tolerate } from './tolerant.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
+import { APKError } from '../engine/apk-error.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
+import { BLOCKED } from '../engine/cpu.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
+import { n, s32, u32, E } from './libc.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
 
 const SIG = { MUTEX_INIT: 0x32AAABA7, RMUTEX_INIT: 0x32AAABA1, EMUTEX_INIT: 0x32AAABA2, FFMUTEX_INIT: 0x32AAABA3, MUTEX: 0x4D555458, COND_INIT: 0x3CB0B1BB, COND: 0x434F4E44, ONCE_INIT: 0x30B1BCBA, ONCE: 0x4F4E4345, RWLOCK_INIT: 0x2DA8B3B4, RWLOCK: 0x52574C4B };
 const TYPE = { NORMAL: 0, ERRORCHECK: 1, RECURSIVE: 2 };
@@ -16,12 +16,31 @@ export function addPthread(lib, data, ctx) {
   lib.pthread_create = (p, c) => {
     const out = n(c, 0), attr = attrOf(p, n(c, 1)), start = n(c, 2), arg = n(c, 3), self = T(p).create(start, arg, attr.stack), rec = T(p).byPthread(self); if (attr.detached) rec.detached = true; if (attr.qos) { rec.qos = attr.qos; rec.qosRel = attr.qosRel; }
     p.memory.writePtr(rec.tp, self); rec.cpu.tpidrro = BigInt(rec.tp);   // tsd[0] = pthread_self
-    p.memory.writePtr(out, self); return 0;
+    p.memory.writePtr(out, self);
+    if (ctx.introspectionHook) {   // CREATE on the creating thread; START on the new thread, before its start routine (a host entry runs first)
+      introspect(p, 1, rec);
+      rec.introspectionStart = { start, arg }; rec.cpu.pc = startEntry(p);   // one host entry for every thread: it reads the thread's own start routine and argument
+    }
+    return 0;
   };
+  // pthread_introspection_hook_install(hook) (pthread/introspection.h): the hook is called for each thread created after it is installed: CREATE (1) on
+  // the creating thread with the pthread and its size, START (2) on the new thread before its start routine and TERMINATE (3) on it after its exit
+  // destructors, both with the thread's stack allocation, and DESTROY (4) when the pthread is released (at pthread_join on the joining thread; for a detached
+  // thread, as it ends). Returns the previous hook, which the new one chains to itself. The main thread reports nothing. Measured on macOS (tests/src/pthread-introspection.c).
+  const startEntry = p => p.hostEntry('pthread:introspection-start', (pp, c2) => { const t = T(pp).current, { start, arg } = t.introspectionStart; introspect(pp, 2, t); c2.x[0] = BigInt(arg); c2.x[30] = BigInt(T(pp).exitEntry); c2.jumpTo = start; });
+  const PTHREAD_SIZE = 0x1000;   // the lab's pthread structure (engine/threads.js selfOf)
+  const introspect = (p, event, t) => {
+    const hook = ctx.introspectionHook; if (!hook || t.main) return;
+    const self = T(p).selfOf(t), stack = t.stack ?? { base: 0, size: 0 };
+    const [addr, size] = event === 1 || event === 4 ? [self, PTHREAD_SIZE] : [stack.base, stack.size + 0x10000];   // the stack's region: the stack and its TLS area above it
+    p.call(hook, [event, self, addr, size]);
+  };
+  lib.pthread_introspection_hook_install = (p, c) => { const previous = ctx.introspectionHook ?? 0; ctx.introspectionHook = n(c, 0) || null; return previous; };
+  ctx.introspectDestroy = (p, t) => { if (!t.destroyed) { t.destroyed = true; introspect(p, 4, t); } };
   lib.pthread_self = p => T(p).selfOf(T(p).current);
   lib.pthread_equal = (p, c) => c.x[0] === c.x[1] ? 1 : 0;
-  lib.pthread_join = (p, c) => { const r = T(p).join(c, c.x[0], n(c, 1)); return r; };
-  lib.pthread_detach = () => 0;
+  lib.pthread_join = (p, c) => { const r = T(p).join(c, c.x[0], n(c, 1)); if (r === 0) { const t = T(p).byPthread(c.x[0]); if (t) ctx.introspectDestroy(p, t); } return r; };
+  lib.pthread_detach = (p, c) => { const t = T(p).byPthread(c.x[0]); if (!t || t.main) return t ? 0 : 3; t.detached = true; if (t.state === 'done') ctx.introspectDestroy(p, t); return 0; };
   lib.pthread_exit = (p, c) => { const t = T(p).current; if (t.main) throw new APKError('pthread_exit on the main thread is not supported', { kind: 'libsystem-pthread' }); const v = c.x[0]; ctx.threadExit(p, t); T(p).finish(t, v); c.exited = true; };
   // ---- what a thread runs as it ends (Darwin's _pthread_exit): the C++ thread_local destructors registered with _tlv_atexit, newest first, again while
   // they register more; then the pthread key destructors of the keys whose value is not NULL, the value cleared before the call, up to
@@ -35,8 +54,9 @@ export function addPthread(lib, data, ctx) {
       for (const [k, dtor] of [...keys]) { if (!dtor) continue; const at = t.tp + 8 * k, v = p.memory.read64(at); if (!v) continue; p.memory.write64(at, 0n); p.call(dtor, [v]); ran = true; }
       if (!ran) break;
     }
+    introspect(p, 3, t); if (t.detached) ctx.introspectDestroy(p, t);   // TERMINATE after the destructors; a detached thread's pthread is released as it ends
   };
-  lib.pthread_mach_thread_np = (p, c) => { const t = T(p).byPthread(c.x[0]); return t ? 0x1000 + t.tid : 0; };
+  lib.pthread_mach_thread_np = (p, c) => { const t = T(p).byPthread(c.x[0]); return t ? p.threadSelfPort(t.tid) : 0; };
   lib.mach_thread_self = p => p.threadSelfPort(T(p).current.tid);
   lib.pthread_threadid_np = (p, c) => { const t = c.x[0] ? T(p).byPthread(c.x[0]) : T(p).current; if (!t) return E.SRCH; if (n(c, 1)) p.memory.write64(n(c, 1), BigInt(t.tid)); return 0; };
   lib.pthread_main_np = p => T(p).current.main ? 1 : 0;

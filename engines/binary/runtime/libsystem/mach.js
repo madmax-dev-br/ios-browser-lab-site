@@ -1,11 +1,11 @@
 // The kernel-facing part of the lab's libSystem: clocks, virtual memory (mmap / vm_allocate / mach_vm_*), sysctl for the keys runtimes read, sysconf, sleeps.
 // The device it answers for: an arm64 iPhone-class machine with 16 KiB pages and the CPU features the interpreter executes (FP, AdvSIMD, LSE atomics);
 // optional extensions it does not execute (crypto, CRC32, FP16, dot product, PAC) are reported absent so code takes its portable paths.
-import * as MACH_ERRORS from './mach-errors.js?b=8455f95e57e0953b7365787843e9690e3236519a';
-import { APKError } from '../engine/apk-error.js?b=8455f95e57e0953b7365787843e9690e3236519a';
-import { BLOCKED } from '../engine/cpu.js?b=8455f95e57e0953b7365787843e9690e3236519a';
-import { n, s32, u32, setErrno, E } from './libc.js?b=8455f95e57e0953b7365787843e9690e3236519a';
-import { tolerate, refuse } from './tolerant.js?b=8455f95e57e0953b7365787843e9690e3236519a';
+import * as MACH_ERRORS from './mach-errors.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
+import { APKError } from '../engine/apk-error.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
+import { BLOCKED } from '../engine/cpu.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
+import { n, s32, u32, setErrno, E } from './libc.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
+import { tolerate, refuse } from './tolerant.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
 
 const KERN_SUCCESS = 0, KERN_INVALID_ARGUMENT = 4, KERN_NO_SPACE = 3;
 const MAP_ANON = 0x1000, MAP_FIXED = 0x10, MAP_SHARED = 1, PROT_NONE = 0, PROT_WRITE = 2;
@@ -15,7 +15,7 @@ export function addMach(lib, data, ctx) {
   const monoNs = p => BigInt(Math.floor(p.readClock() * 1e6));   // the guest's reads: p.readClock (engine/clock.js: a virtual read costs its time)
   lib.mach_absolute_time = lib.mach_approximate_time = lib.mach_continuous_time = lib.mach_continuous_approximate_time = p => (monoNs(p) * 3n) / 125n;
   lib.mach_timebase_info = (p, c) => { p.memory.writeU32(n(c, 0), 125); p.memory.writeU32(n(c, 0) + 4, 3); return KERN_SUCCESS; };
-  const wallNs = p => BigInt(Math.floor(p.readWall() * 1e6));
+  const wallNs = p => p.readWallNs ? p.readWallNs() : BigInt(Math.floor(p.readWall() * 1e6));   // engine/clock.js wallReadNs: exact on the virtual clock
   const clockNs = (p, id) => id === 0 ? wallNs(p) : monoNs(p);   // CLOCK_REALTIME 0; MONOTONIC 6, MONOTONIC_RAW 4, UPTIME_RAW 8, PROCESS_CPUTIME 12, THREAD_CPUTIME 16 (the monotonic clock: the lab does not measure CPU time per thread; recorded)
   const noteCpuClock = (p, id) => { if (id === 12 || id === 16) tolerate(p, 'cpu clock'); };
   lib.clock_gettime = (p, c) => { const id = s32(c, 0); noteCpuClock(p, id); const ns = clockNs(p, id), ts = n(c, 1); p.memory.write64(ts, ns / 1000000000n); p.memory.write64(ts + 8, ns % 1000000000n); return 0; };
@@ -193,8 +193,30 @@ export function addMach(lib, data, ctx) {
   // Another flavor (TASK_VM_INFO, TASK_DYLD_INFO, ...) stops the run by name.
   const taskBytes = p => { let total = 0; for (const i of p.dyld?.images ?? []) total += i.end - i.start; for (const r of p.regions) total += r.end - r.start; return total; };
   const timeValue = (mem, at, ns) => { mem.writeU32(at, Number(ns / 1000000000n)); mem.writeU32(at + 4, Number((ns % 1000000000n) / 1000n)); };
+  // TASK_VM_INFO (22): task_vm_info (372 bytes, count 93; revisions 36, 38, 42, 84, 86, 87, 89, 93, measured): a count below 36 is KERN_INVALID_ARGUMENT, a
+  // larger one is answered with the largest revision it holds. virtual, resident, internal and phys_footprint are the process's mapped bytes (as above), the
+  // peaks the largest answered, min and max the lowest and highest mapped addresses, limit_bytes_remaining what iOS's per-app limit leaves (device.js)
+  const VM_REVS = [36, 38, 42, 84, 86, 87, 89, 93];
+  const taskVmInfo = (p, info, countPtr) => {
+    const mem = p.memory, asked = countPtr ? mem.readU32(countPtr) : 0; if (asked < 36) return KERN_INVALID_ARGUMENT;
+    const count = VM_REVS.filter(r => r <= asked).at(-1), size = taskBytes(p); ctx.residentMax = Math.max(ctx.residentMax ?? 0, size);
+    const spans = [...(p.dyld?.images ?? []).map(i => [i.start, i.end]), ...p.regions.map(r => [r.start, r.end])];
+    mem.fill(info, 0, count * 4);
+    mem.write64(info, BigInt(size)); mem.writeU32(info + 8, p.regions.length); mem.writeU32(info + 12, ctx.device.pageSize);
+    mem.write64(info + 16, BigInt(size)); mem.write64(info + 24, BigInt(ctx.residentMax)); mem.write64(info + 48, BigInt(size)); mem.write64(info + 56, BigInt(ctx.residentMax));
+    if (count >= 38) mem.write64(info + 144, BigInt(size));   // phys_footprint
+    if (count >= 42) { mem.write64(info + 152, BigInt(Math.min(...spans.map(x => x[0])))); mem.write64(info + 160, BigInt(Math.max(...spans.map(x => x[1])))); }
+    if (count >= 84) mem.write64(info + 168, BigInt(ctx.residentMax));   // ledger_phys_footprint_peak
+    if (count >= 86) mem.write64(info + 336, BigInt(Math.max(0, Number(ctx.device.appMemoryLimitBytes ?? 0) - size)));   // limit_bytes_remaining
+    mem.writeU32(countPtr, count); return KERN_SUCCESS;
+  };
   lib.task_info = (p, c) => {
     const flavor = s32(c, 1), info = n(c, 2), countPtr = n(c, 3), mem = p.memory;
+    if (flavor === 22) return taskVmInfo(p, info, countPtr);
+    if (flavor === 17) {   // TASK_DYLD_INFO: struct task_dyld_info { all_image_info_addr, all_image_info_size, all_image_info_format } (20 bytes, count 5)
+      if (!countPtr || mem.readU32(countPtr) < 5) return KERN_INVALID_ARGUMENT;
+      ctx.allImageInfosProcess = p; const at = ctx.dyldAllImageInfos(p); mem.write64(info, BigInt(at)); mem.write64(info + 8, 368n); mem.writeU32(info + 16, 1); mem.writeU32(countPtr, 5); return KERN_SUCCESS;
+    }
     const want = { 18: 10, 20: 12, 3: 4 }[flavor];
     if (want === undefined) throw new APKError(`task_info flavor ${flavor} is not answered by the lab`, { kind: 'libsystem-mach' });
     if (!countPtr || mem.readU32(countPtr) < want) return KERN_INVALID_ARGUMENT;

@@ -1,15 +1,16 @@
 // The dyld API libobjc, the Swift runtime and apps call (libdyld, re-exported by libSystem), answered from the loader's real image list (macho/dyld.js).
 // There is no shared cache: every image is mapped from its own file. What is not answered here fails by name.
-import { APKError } from '../engine/apk-error.js?b=8455f95e57e0953b7365787843e9690e3236519a';
-import { n, s32, u32 } from '../libsystem/libc.js?b=8455f95e57e0953b7365787843e9690e3236519a';
+import { APKError } from '../engine/apk-error.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
+import { n, s32, u32 } from '../libsystem/libc.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
 
 const RTLD_NEXT = -1n, RTLD_DEFAULT = -2n, RTLD_SELF = -3n, RTLD_MAIN_ONLY = -5n;
-import { VERSION_SETS } from '../libsystem/version-sets.js?b=8455f95e57e0953b7365787843e9690e3236519a';   // dyld's version sets -> iOS versions (AvailabilityVersions DSL, generated)
+import { VERSION_SETS } from '../libsystem/version-sets.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';   // dyld's version sets -> iOS versions (AvailabilityVersions DSL, generated)
 const parseVersion = s => { const [a = 0, b = 0, c = 0] = String(s).split('.').map(Number); return (a << 16) | (b << 8) | c; };
 
 /** The loader's selector table (../objc/README.md): `uniqueSelrefs` false leaves every image's selector references to libobjc's own pass in _read_images
  *  (which registers each through the same table); for A/B checks of the runtime's behaviour with and without the loader's uniquing. */
 export const objcTuning = { uniqueSelrefs: true };
+const d0Hook = (ctx, fn) => { (ctx.onImagesChanged ??= []).push(fn); };
 export function addDyldApi(lib, data, ctx) {
   const d = p => p.dyld;
   const nameOf = (p, image) => { image.namePtr ??= p.allocString(image.path); return image.namePtr; };
@@ -42,6 +43,30 @@ export function addDyldApi(lib, data, ctx) {
   lib.getsegmentdata = (p, c) => { const img = d(p).imageByHeader(n(c, 0)), name = p.readString(n(c, 1)), seg = img?.m.segments.find(s => s.name === name); if (!seg) { p.memory.writePtr(n(c, 2), 0); return 0; } p.memory.writePtr(n(c, 2), seg.vmsize); return seg.vmaddr + img.slide; };
   lib.getsegbynamefromheader_64 = (p, c) => { const img = d(p).imageByHeader(n(c, 0)), name = p.readString(n(c, 1)), seg = img?.m.segments.find(s => s.name === name); return seg ? img.base + seg.headerOffset : 0; };
   lib.getsectdatafromheader_64 = (p, c) => { const r = sectRecord(p, n(c, 0), p.readString(n(c, 1)), p.readString(n(c, 2))); if (!r) { p.memory.writePtr(n(c, 3), 0); return 0; } p.memory.writePtr(n(c, 3), r.s.size); return r.s.addr; };   // unslid, as the original
+  // ---- dyld_all_image_infos (mach-o/dyld_images.h, version 17, 368 bytes; layout measured on macOS 27.2), as task_info(TASK_DYLD_INFO) hands it to crash
+  // reporters: infoArray (load address, path, modification date 0) of every image in load order, the main executable first; uuidArray of the images
+  // outside the system image (on a device: outside the shared cache); the structure's own address; libSystemInitialized; dyldVersion and dyldPath; no
+  // shared cache (base, slide and UUID 0) and no dyld image (dyldImageLoadAddress 0: the lab's loader is not a Mach-O image). Kept at one address and
+  // rewritten whenever an image is added, as dyld keeps it current.
+  lib._dyld_debugger_notification = () => {};   // what infoArray's notification points to (a debugger's breakpoint in dyld; called by nobody else)
+  const allInfos = ctx.dyldAllImageInfos = p => {
+    const dy = d(p), mem = p.memory, imgs = dy.images, st = ctx.allImageInfosState ??= { at: 0, cap: 0, strings: new Map() };
+    const bundle = dy.main ? dy.main.path.slice(0, dy.main.path.lastIndexOf('/')) : null, own = imgs.filter(i => bundle && i.path.startsWith(bundle + '/'));
+    const need = 368 + 24 * imgs.length + 24 * own.length;
+    if (need > st.cap) { st.cap = need * 2; st.at = p.malloc(st.cap); }
+    const at = st.at, infos = at + 368, uuids = infos + 24 * imgs.length, str = text => { if (!st.strings.has(text)) st.strings.set(text, p.allocString(text)); return st.strings.get(text); };
+    mem.fill(at, 0, need);
+    mem.writeU32(at, 17); mem.writeU32(at + 4, imgs.length); mem.writePtr(at + 8, infos);
+    mem.writePtr(at + 16, dy.lookupIn({ hle: dy.hle.get('/usr/lib/libSystem.B.dylib') }, '__dyld_debugger_notification') ?? 0);
+    mem.setByte(at + 25, 1);   // libSystemInitialized
+    mem.writePtr(at + 48, str('dyld (iOS Browser Lab loader)')); mem.write64(at + 88, BigInt(own.length)); mem.writePtr(at + 96, uuids); mem.writePtr(at + 104, at);
+    mem.write64(at + 112, BigInt(Math.min(imgs.length, ctx.initialImageCount ??= imgs.length))); mem.write64(at + 184, (BigInt(Math.floor(p.now() * 1e6)) * 3n) / 125n);
+    mem.writePtr(at + 192, str('/usr/lib/dyld')); mem.writeU32(at + 320, dy.main?.m?.build?.platform ?? 2);
+    imgs.forEach((img, i) => { mem.writePtr(infos + 24 * i, img.base); mem.writePtr(infos + 24 * i + 8, nameOf(p, img)); });
+    own.forEach((img, i) => { mem.writePtr(uuids + 24 * i, img.base); if (img.m.uuid) mem.copyIn(uuids + 24 * i + 8, Uint8Array.from(img.m.uuid.match(/../g).map(h => parseInt(h, 16)))); });
+    return at;
+  };
+  d0Hook(ctx, () => { if (ctx.allImageInfosState?.at && ctx.allImageInfosProcess) allInfos(ctx.allImageInfosProcess); });
   // ---- dladdr / dlopen / dlsym
   const handles = ctx.dlHandles = new Map(); let dlError = null;
   const handleOf = (p, image) => { for (const [h, img] of handles) if (img === image) return h; const h = p.malloc(16); handles.set(h, image); return h; };

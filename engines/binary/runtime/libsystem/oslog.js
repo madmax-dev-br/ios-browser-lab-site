@@ -2,8 +2,10 @@
 // bytes } } and calls _os_log_impl(dso, log, type, format, buffer, size). The lab decodes it as the unified log shows it on a device (privacy, masks, value
 // annotations: below) and hands it to the runner's log channel, the way a device sends it to the unified log (not to stdout). Signposts go to the same
 // channel, typed signpost-event / -begin / -end, with their name and id.
-import { formatC, slots, varargs } from './format.js?b=8455f95e57e0953b7365787843e9690e3236519a';
-import { n, s32, u32 } from './libc.js?b=8455f95e57e0953b7365787843e9690e3236519a';
+import { formatC, slots, varargs } from './format.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
+import { APKError } from '../engine/apk-error.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
+import { tolerate } from './tolerant.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
+import { n, s32, u32 } from './libc.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
 
 const TYPE_NAME = { 0: 'default', 1: 'info', 2: 'debug', 16: 'error', 17: 'fault' };
 
@@ -13,6 +15,7 @@ export function addOsLog(lib, data, ctx) {
   data._os_log_default = p => newLog(p, '', '');
   data._os_log_disabled = p => { const h = newLog(p, '', ''); logs.get(h).disabled = true; return h; };
   lib.os_log_create = (p, c) => newLog(p, p.readString(n(c, 0)), p.readString(n(c, 1)));
+  lib._os_log_create = (p, c) => newLog(p, p.readString(n(c, 1)), p.readString(n(c, 2)));   // _os_log_create(dso, subsystem, category): what os_log_create calls
   // the device's logging configuration (device.js `logging`): a subsystem whose levels are off records nothing and answers 0 for every type; elsewhere
   // debug is off and default, info, error and fault are on (as macOS answers)
   const config = l => { const c = ctx.device?.logging?.[l?.subsystem ?? ''] ?? null; return c ? { ...c, ...(c.categories?.[l.category] ?? {}) } : null; };
@@ -141,4 +144,44 @@ export function addOsLog(lib, data, ctx) {
   let nextSignpost = 1n;
   lib.os_signpost_id_generate = () => nextSignpost++ * 0x10001n;   // distinct, never OS_SIGNPOST_ID_NULL (0), _INVALID (~0) or _EXCLUSIVE (0xEEEEB0B5B2B2EEEE)
   lib.os_signpost_id_make_with_pointer = (p, c) => c.x[1];
+  // ---- os_activity (os/activity.h): activities with an identifier and a parent; each thread's current activity, set by a scope (os_activity_scope_enter /
+  // leave, nested), by os_activity_apply / _f and _os_activity_initiate / _f for the work they run; the parent of an activity created under
+  // OS_ACTIVITY_CURRENT is the thread's current one, under OS_ACTIVITY_NONE or with OS_ACTIVITY_FLAG_DETACHED none. Measured on macOS
+  // (tests/src/os-activity.c). Labels and breadcrumbs are kept on the activity; the lab's log channel does not show activities.
+  const activities = new Map(); let nextActivity = 1;   // handle -> { id, parent, name }
+  const activityObject = (p, name, parent) => { const h = p.malloc(32); p.memory.fill(h, 0, 32); activities.set(h, { id: BigInt(nextActivity++) << 8n | 0x1n, parent, name }); return ctx.osObject(p, h, 'OS_os_activity'); };
+  let NONE = 0, CURRENT = 0;
+  data._os_activity_none = p => (NONE ||= ctx.osObject(p, p.malloc(32), 'OS_os_activity'));
+  data._os_activity_current = p => (CURRENT ||= ctx.osObject(p, p.malloc(32), 'OS_os_activity'));
+  const current = p => p.threads.current.osActivity ?? 0n;
+  const setCurrent = (p, id) => { p.threads.current.osActivity = id; };
+  const idOf = (p, h) => h === CURRENT ? current(p) : activities.get(h)?.id ?? 0n;   // NONE and an unknown handle: none
+  const create = (p, name, parentHandle, flags) => activityObject(p, name, (flags & 1) || parentHandle === NONE ? 0n : idOf(p, parentHandle));   // OS_ACTIVITY_FLAG_DETACHED 1
+  lib._os_activity_create = (p, c) => create(p, n(c, 1) ? p.readString(n(c, 1)) : '', n(c, 2), u32(c, 3));
+  lib.os_activity_get_identifier = (p, c) => { const a = activities.get(n(c, 0)); if (n(c, 1)) p.memory.write64(n(c, 1), a?.parent ?? 0n); return a?.id ?? 0n; };
+  // os_activity_scope_state_s { uint64_t opaque[2] }: the previous current activity and a mark
+  lib.os_activity_scope_enter = (p, c) => { const st = n(c, 1); p.memory.write64(st, current(p)); p.memory.write64(st + 8, 0x4c414241n); const h = n(c, 0); if (h !== CURRENT) setCurrent(p, idOf(p, h)); };
+  lib.os_activity_scope_leave = (p, c) => { const st = n(c, 0); if (p.memory.read64(st + 8) === 0x4c414241n) setCurrent(p, p.memory.read64(st)); };
+  const within = (p, id, run) => { const was = current(p); setCurrent(p, id); try { run(); } finally { setCurrent(p, was); } };
+  lib.os_activity_apply_f = (p, c) => { const h = n(c, 0), ctxArg = n(c, 1), fn = n(c, 2); within(p, h === CURRENT ? current(p) : idOf(p, h), () => p.call(fn, [ctxArg])); };
+  lib.os_activity_apply = (p, c) => { const h = n(c, 0), block = n(c, 1); within(p, h === CURRENT ? current(p) : idOf(p, h), () => p.call(p.memory.readPtr(block + 16), [block])); };
+  lib._os_activity_initiate = (p, c) => { const a = create(p, p.readString(n(c, 1)), CURRENT, u32(c, 2)), block = n(c, 3); within(p, activities.get(a).id, () => p.call(p.memory.readPtr(block + 16), [block])); };
+  lib._os_activity_initiate_f = (p, c) => { const a = create(p, p.readString(n(c, 1)), CURRENT, u32(c, 2)), ctxArg = n(c, 3), fn = n(c, 4); within(p, activities.get(a).id, () => p.call(fn, [ctxArg])); };
+  lib._os_activity_label_useraction = (p, c) => { const a = [...activities.values()].find(x => x.id === current(p)); if (a) a.label = p.readString(n(c, 1)); };
+  lib._os_activity_set_breadcrumb = (p, c) => { const a = [...activities.values()].find(x => x.id === current(p)); if (a) a.breadcrumb = p.readString(n(c, 0)); };
+  // the deprecated start / end pair: the new activity becomes the thread's current one until os_activity_end gives back its parent
+  lib._os_activity_start = (p, c) => { const h = create(p, p.readString(n(c, 1)), CURRENT, u32(c, 2)), a = activities.get(h); setCurrent(p, a.id); return a.id; };
+  lib.os_activity_end = (p, c) => { const id = BigInt.asUintN(64, c.x[0]), a = [...activities.values()].find(x => x.id === id); if (a && current(p) === id) setCurrent(p, a.parent); };
+  lib.os_activity_get_active = () => { throw new APKError('os_activity_get_active (deprecated): its answers on iOS 27 are not measured (macOS 27 answers 0 inside a scope); the lab refuses it by name', { kind: 'libsystem-refused' }); };
+  // enablement: os_log_is_enabled is os_log_type_enabled(log, OS_LOG_TYPE_DEFAULT), os_log_is_debug_enabled the debug type; os_trace's info level is on and
+  // its debug level off, as the device's logging defaults (macOS answers the same)
+  lib.os_log_is_enabled = (p, c) => levelOn(logs.get(n(c, 0)), 0) ? 1 : 0;
+  lib.os_log_is_debug_enabled = (p, c) => levelOn(logs.get(n(c, 0)), 2) ? 1 : 0;
+  // os_state_add_handler (os/state.h): the handler is kept and never called; a device calls it when a sysdiagnose or a crash report asks the process
+  // for its state, which never happens in the lab (tolerant.js 'state handlers')
+  const stateHandlers = new Map(); let nextState = 1;
+  lib.os_state_add_handler = (p, c) => { tolerate(p, 'state handlers'); const h = nextState++; stateHandlers.set(h, { queue: n(c, 0), block: n(c, 1) }); return BigInt(h); };
+  lib.os_state_remove_handler = (p, c) => { stateHandlers.delete(Number(c.x[0])); };
+  lib.os_trace_info_enabled = () => 1;
+  lib.os_trace_debug_enabled = () => 0;
 }

@@ -1,9 +1,9 @@
 // The device view: the iPhone frame on the preview stage, its system bars, the canvas the engine's frames are painted on, and input.
 // It is the iOS counterpart of the Android page's src/device-view.js: the whole device is scaled to the stage with a CSS transform (fitDevice), the screen is in points,
 // pointer and wheel events are converted to points and given to the engine, and the page (not the app) draws the status bar and the home indicator.
-import { paint } from './engines/source-dev/host/canvas-painter.mjs?b=8455f95e57e0953b7365787843e9690e3236519a';
-import { geometryFor } from './devices.mjs?b=8455f95e57e0953b7365787843e9690e3236519a';
-import { layoutStatusBar, drawStatusBar, clockText } from './ios/status-bar.mjs?b=8455f95e57e0953b7365787843e9690e3236519a';
+import { paint } from './engines/source-dev/host/canvas-painter.mjs?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
+import { geometryFor } from './devices.mjs?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
+import { layoutStatusBar, drawStatusBar, clockText } from './ios/status-bar.mjs?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
 
 export function createDeviceView({ $, deviceState, input }) {
   const device = $('ios-device'), screen = $('ios-screen'), canvas = $('ios-canvas'), home = $('ios-home'), stage = $('preview-stage');
@@ -138,7 +138,8 @@ export function createDeviceView({ $, deviceState, input }) {
   return {
     setStatusMetrics(m) { sb.metrics = m; drawStatus(); },
     /** What the engine reports about the bar: { statusBarStyle: 'light'|'dark' (the content colour), statusBarHidden: boolean }; absent keys are "not reported". */
-    setStatusFromFrame(frame) { const was = [sb.style, sb.hidden].join(); if ('statusBarStyle' in frame) sb.style = frame.statusBarStyle; if ('statusBarHidden' in frame) sb.hidden = !!frame.statusBarHidden; sb.reported = 'statusBarHidden' in frame; if ([sb.style, sb.hidden].join() !== was) drawStatus(); return sb.reported; },
+    setStatusFromFrame(frame) { if (frame.statusBar && typeof frame.statusBar === 'object') frame = { ...frame, statusBarStyle: frame.statusBar.style === 'lightContent' ? 'light' : frame.statusBar.style === 'darkContent' ? 'dark' : frame.statusBar.style, statusBarHidden: !!frame.statusBar.hidden };   // UIKit's frames: "statusBar":{style: darkContent|lightContent, hidden}
+      const was = [sb.style, sb.hidden].join(); if ('statusBarStyle' in frame) sb.style = frame.statusBarStyle; if ('statusBarHidden' in frame) sb.hidden = !!frame.statusBarHidden; sb.reported = 'statusBarHidden' in frame; if ([sb.style, sb.hidden].join() !== was) drawStatus(); return sb.reported; },
     resetStatus() { sb.style = null; sb.hidden = false; sb.reported = false; drawStatus(); },
     redrawStatus: drawStatus, compositeCanvas, get statusBar() { return view.statusBar; },
     apply, fitDevice, paintFrame, showApp, clearCanvas, canvas, screen, device, get hasFrame() { return view.hasFrame; }, get geometry() { return view.geometry; }, get frames() { return view.frames; }, state: view };

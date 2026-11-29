@@ -1,7 +1,7 @@
 // The dock panels and the App summary: the iOS counterparts of the Android page's Execution log, Logcat, Network, Code and Examples tools.
-import { readContainer, parseMachO, readSymbols, libraryShortName } from './ios/macho.mjs?b=8455f95e57e0953b7365787843e9690e3236519a';
-import { formatBytes } from './ios/analyze.mjs?b=8455f95e57e0953b7365787843e9690e3236519a';
-import { scrubPaths } from './diagnostics-summary.mjs?b=8455f95e57e0953b7365787843e9690e3236519a';
+import { readContainer, parseMachO, readSymbols, libraryShortName } from './ios/macho.mjs?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
+import { formatBytes } from './ios/analyze.mjs?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
+import { scrubPaths } from './diagnostics-summary.mjs?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
 
 const el = (tag, className, text) => { const n = document.createElement(tag); if (className) n.className = className; if (text !== undefined) n.textContent = text; return n; };
 const pad = (n, w = 2) => String(n).padStart(w, '0');
@@ -45,7 +45,7 @@ export function createConsole({ root, getName = () => 'app' }) {
 export function createNetwork({ root }) {
   const q = (s) => root.querySelector(s), rows = q('.netlog-rows'), count = q('.netlog-count'), filter = q('.netlog-filter'), category = q('.netlog-category');
   let entries = [];
-  const cat = (e) => (e.socket && !e.error && !e.status && e.done ? 'ok' : e.error ? 'error' : e.status >= 500 || e.status >= 400 ? 'fail' : e.status >= 300 ? 'redirect' : e.status >= 200 ? 'ok' : 'error');
+  const cat = (e) => (e.ws && !e.error ? 'ok' : e.socket && !e.error && !e.status && e.done ? 'ok' : e.error ? 'error' : e.status >= 500 || e.status >= 400 ? 'fail' : e.status >= 300 ? 'redirect' : e.status >= 200 ? 'ok' : 'error');
   const render = () => {
     const shown = entries.filter((e) => (category.value === 'all' || cat(e) === category.value) && (!filter.value.trim() || `${e.method} ${e.url}`.toLowerCase().includes(filter.value.trim().toLowerCase())));
     const nodes = shown.map((e) => {
@@ -53,7 +53,8 @@ export function createNetwork({ root }) {
       let host = e.url, path = ''; try { const u = new URL(e.url); host = u.host; path = u.pathname + u.search; } catch { /* shown whole */ }
       line.append(el('span', '', e.method), el('span', 'netlog-status', e.status ? String(e.status) : e.done ? '—' : '…'), el('span', 'netlog-url', `${host}${path}`), el('span', 'netlog-error', e.error ?? ''), el('span', '', e.size !== undefined ? formatBytes(e.size) : ''), el('span', '', e.ms !== undefined ? `${Math.round(e.ms)} ms` : ''));
       d.append(line);
-      if (e.via || e.note || e.socket) d.append(el('div', 'netlog-note', [e.socket ? 'socket traffic (BSD sockets, carried by the same transport as URLSession)' : '', e.via ? `sent to ${e.via} (Redirect hosts)` : '', e.note ?? ''].filter(Boolean).join(' · ')));
+      if (e.ws) d.classList.add('ws');
+      if (e.via || e.note || e.socket || e.ws) d.append(el('div', 'netlog-note', [e.ws ? 'WebSocket (NSURLSessionWebSocketTask, carried by the browser\'s WebSocket)' : '', e.socket ? 'socket traffic (BSD sockets, carried by the same transport as URLSession)' : '', e.via ? `sent to ${e.via} (Redirect hosts)` : '', e.note ?? ''].filter(Boolean).join(' · ')));
       return d;
     });
     if (!nodes.length) nodes.push(el('div', 'netlog-empty', entries.length ? 'No request matches the filter.' : 'The app\'s requests appear here (URLSession through the browser\'s fetch). Nothing is sent unless the app asks.'));

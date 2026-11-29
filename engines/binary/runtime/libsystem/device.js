@@ -12,6 +12,13 @@ export const DEFAULT_DEVICE = Object.freeze({
   machine: 'iPhone',               // sysctl hw.machine / hw.model: generic, no real model identifier
   hostname: 'localhost',
   cpuCount: 4, memoryBytes: 4n * 1024n * 1024n * 1024n, pageSize: 0x4000,   // sysctl hw.ncpu / hw.*cpu*, sysconf(_SC_NPROCESSORS_*), the dispatch worker pool, os_workgroup_max_parallel_threads; hw.memsize, sysconf(_SC_PHYS_PAGES); hw.pagesize, getpagesize, sysconf(_SC_PAGESIZE)
+  appMemoryLimitBytes: 3n * 1024n ** 3n,   // os_proc_available_memory: what an app may map before iOS ends it (its per-app memory limit). PROPOSAL: a generic 3 GiB for the 4 GiB device; NOT MEASURED
+  // the audio hardware as AVAudioSession reports it (the sysframeworks front): PROPOSAL, NOT YET MEASURED on the iOS reference; the owner decides
+  audio: Object.freeze({
+    sampleRate: 48000, preferredSampleRate: 0, ioBufferDuration: 1024 / 48000,   // seconds (0.021333)
+    outputLatency: 0, inputLatency: 0, outputNumberOfChannels: 2, inputNumberOfChannels: 0, outputVolume: 0.5, inputAvailable: false,
+    currentRoute: Object.freeze({ outputs: Object.freeze([Object.freeze({ portType: 'AVAudioSessionPortBuiltInSpeaker', portName: 'Speaker', channels: 2 })]), inputs: Object.freeze([]) }),
+  }),
   cpuFrequencyHz: 2400000000n,     // sysctl hw.cpufrequency: PROPOSAL (a generic value; current iPhones do not publish one)
   timebaseHz: 24000000,            // mach_timebase_info (125/3: 24 MHz ticks), sysctl hw.tbfrequency, CNTFRQ_EL0 and CNTVCT_EL0: the 24 MHz system counter of A14-and-later Apple chips
   hostUUID: '4C414230-0000-4000-8000-000000000001',   // gethostuuid (the foundation front's fixed lab value)

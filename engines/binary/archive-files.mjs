@@ -2,13 +2,14 @@
 // map answers each path when the loader or the app reads it. A stored (uncompressed) entry is a view of the archive (no copy), checked against its CRC-32 the
 // first time; a deflated one is expanded on its first read (and checked) and kept. A large bundle whose embedded frameworks the app never loads costs only
 // the archive's own bytes. Same interface as the Map of path -> bytes it replaces (has, get, set, keys, size).
-import { ZipArchive } from '../../lib/zip-archive.js?b=8455f95e57e0953b7365787843e9690e3236519a';
-import { FileZipArchive } from '../../lib/zip-file.js?b=8455f95e57e0953b7365787843e9690e3236519a';
-import { crc32 } from '../../lib/zip-entry.js?b=8455f95e57e0953b7365787843e9690e3236519a';
+import { ZipArchive } from '../../lib/zip-archive.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
+import { FileZipArchive } from '../../lib/zip-file.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
+import { crc32 } from '../../lib/zip-entry.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
 
 export class ArchiveFiles {
   /** `bytes`: the archive; `prefix`: the app directory's path in it (Payload/<Name>.app/); `base`: the virtual path the app directory is mounted at. */
-  constructor(bytes, prefix, base) {   // `bytes`: the archive in memory (Uint8Array), or a File read by range (an archive over 1 GiB)
+  constructor(bytes, prefix, base, { preloaded = null, onInflate = null } = {}) {   // `preloaded`: files an earlier Run of this app inflated, kept by the page: [{ path, crc, size, bytes }] (used only when the archive's own entry has the same CRC-32 and size); `onInflate(path, bytes)` hands each newly inflated file to the page for the next Run
+    this.preloaded = new Map((preloaded ?? []).map((f) => [f.path, f])); this.onInflate = onInflate;   // `bytes`: the archive in memory (Uint8Array), or a File read by range (an archive over 1 GiB)
     this.zip = typeof bytes?.byteLength === 'number' && !(bytes instanceof Blob) ? new ZipArchive(bytes) : new FileZipArchive(bytes); this.names = new Map(); this.cache = new Map(); this.overrides = new Map(); this.stats = { stored: 0, inflated: 0, bytesExpanded: 0 };
     for (const n of this.zip.entries.keys()) if (n.startsWith(prefix) && !n.endsWith('/') && !n.includes('/__MACOSX/')) this.names.set(`${base}/${n.slice(prefix.length)}`, n);
   }
@@ -26,7 +27,11 @@ export class ArchiveFiles {
       bytes = this.zip.rangeBytes(range.start, range.length);
       if (bytes.length !== e.size || crc32(bytes) !== e.crc) throw new Error(`the archive entry ${name} does not match its CRC-32`);
       this.stats.stored++;
-    } else { bytes = this.zip.readEntrySync(name, e.size + 1); this.stats.inflated++; this.stats.bytesExpanded += bytes.length; }
+    } else {
+      const pre = this.preloaded.get(path);
+      if (pre && pre.crc === e.crc && pre.size === e.size && pre.bytes?.length === e.size) { bytes = pre.bytes; this.preloaded.delete(path); this.stats.preloaded = (this.stats.preloaded ?? 0) + 1; this.stats.bytesPreloaded = (this.stats.bytesPreloaded ?? 0) + bytes.length; }   // inflated by an earlier Run: no inflate, no CRC pass
+      else { bytes = this.zip.readEntrySync(name, e.size + 1); this.stats.inflated++; this.stats.bytesExpanded += bytes.length; this.onInflate?.(path, e, bytes); }
+    }
     this.cache.set(path, bytes); if (this.dropped?.has(path)) { this.stats.rereads = (this.stats.rereads ?? 0) + 1; this.stats.bytesReread = (this.stats.bytesReread ?? 0) + bytes.length; this.onReread?.(path, bytes.length); }
     return bytes;
   }

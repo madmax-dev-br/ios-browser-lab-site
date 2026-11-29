@@ -4,8 +4,8 @@
 // the thread stacks by src/arm64/process.js. An access outside it (the first page of the window included, so NULL plus a small offset) is a segmentation fault: it
 // stops the run with an error naming the address and the instruction, as SIGSEGV would end the process.
 // `u8` and `dv` are views of the buffer itself, indexed by address - base: code outside this file uses the methods, which take addresses.
-import { APKError } from './apk-error.js?b=8455f95e57e0953b7365787843e9690e3236519a';
-import { Arm64Tier, tierSupported } from './translate.js?b=8455f95e57e0953b7365787843e9690e3236519a';
+import { APKError } from './apk-error.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
+import { Arm64Tier, tierSupported } from './translate.js?b=ecc1fbb30d5cf30635c6f5f3fd0e701b09ac51bf';
 
 export class Arm64Memory {
   // The address space is one resizable ArrayBuffer grown in place: the operating system backs its pages only when they are touched, so a large reservation (a runtime that
@@ -101,6 +101,20 @@ export class Arm64Memory {
   mirror(address, bytes) { const at = this.check(address, bytes.length, 'write'); if (this.decodeCache !== undefined) this.decodeCache.writtenAt(at, bytes.length); this.u8.set(bytes, at); }
   bytes(address, length) { const at = this.check(address, length, 'read'); return this.u8.subarray(at, at + length); }
   copyIn(address, data) { const at = this.check(address, data.length, 'write'); if (this.decodeCache !== undefined) this.decodeCache.writtenAt(at, data.length); this.u8.set(data, at); this.after(at, data.length); }
+  /**
+   * Copies `data` to `address` as copyIn does, for a range the caller knows was never written since the memory was made (a fresh reservation of the address
+   * space, which reads as zero): a 64 KiB chunk of `data` that is all zero is not written, so mapping a file there backs only the chunks that hold a nonzero
+   * byte (a large zero-filled data section stays unbacked until the program writes it). The destination is not read: on macOS reading an untouched page
+   * backs it too. The bytes the program reads are the same as after copyIn.
+   */
+  copyInFresh(address, data) {
+    const at = this.check(address, data.length, 'write'); if (this.decodeCache !== undefined) this.decodeCache.writtenAt(at, data.length);
+    const CHUNK = 65536, n = data.length;
+    if (n < 4 * CHUNK) { this.u8.set(data, at); this.after(at, n); return; }
+    const zero = (from, len) => { let i = from; const end = from + len; for (; i < end && (data.byteOffset + i) % 8; i++) if (data[i]) return false; const w = Math.floor((end - i) / 8), v = new BigUint64Array(data.buffer, data.byteOffset + i, w); for (let k = 0; k < w; k++) if (v[k] !== 0n) return false; for (i += w * 8; i < end; i++) if (data[i]) return false; return true; };
+    for (let off = 0; off < n; off += CHUNK) { const len = Math.min(CHUNK, n - off); if (!zero(off, len)) this.u8.set(data.subarray(off, off + len), at + off); }
+    this.after(at, n);
+  }
   /**
    * Zero-fills `length` bytes at `address` (a fresh anonymous mapping over existing pages: MAP_FIXED, MADV_DONTNEED). Pages that were never written already read as zero and are
    * left untouched, so zeroing a large reserved range does not back it: only the 64 KiB chunks that hold a nonzero byte are cleared.
