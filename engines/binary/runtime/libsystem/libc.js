@@ -1,9 +1,9 @@
 // libSystem's C library at the symbol boundary (libsystem_c, libsystem_malloc, libsystem_platform, libsystem_kernel's file calls): lab functions the guest
 // calls through real-code stubs. Layouts are Darwin arm64's (FILE, jmp_buf, _RuneLocale, struct stat, struct timespec). Anything not here is an unresolved
 // import that stops by name when called.
-import { APKError } from '../engine/apk-error.js?b=8fb392244d67f18c9462a944707a992e9d6c5e3d';
-import { formatC, slots, varargs, latinToBytes } from './format.js?b=8fb392244d67f18c9462a944707a992e9d6c5e3d';
-import { parseCFloat, roundBinary, bitsToNumber, BINARY32, BINARY64 } from '../engine/strtod.js?b=8fb392244d67f18c9462a944707a992e9d6c5e3d';
+import { APKError } from '../engine/apk-error.js?b=a2f0c775ea2bfeb910e941e42044f9744c91f9a6';
+import { formatC, slots, varargs, latinToBytes } from './format.js?b=a2f0c775ea2bfeb910e941e42044f9744c91f9a6';
+import { parseCFloat, roundBinary, bitsToNumber, BINARY32, BINARY64 } from '../engine/strtod.js?b=a2f0c775ea2bfeb910e941e42044f9744c91f9a6';
 
 export class ProcessExit extends Error { constructor(status) { super(`exit(${status})`); this.status = status; } }
 
@@ -13,8 +13,8 @@ export const ERRNO_TEXT = ["Undefined error: 0", "Operation not permitted", "No 
 
 // an argument as a Number. Pointers lose their top byte (Top Byte Ignore, engine/cpu.js TBI): the userspace libc the lab stands in for reads through tagged
 // pointers like any load. (xnu's system calls would refuse a tagged buffer with EFAULT; the lab's file and mach calls accept it: a known difference.)
-import { fpHostCall } from './fp-host.js?b=8fb392244d67f18c9462a944707a992e9d6c5e3d';
-import { C as CTYPE_C, UTF8 as CTYPE_UTF8 } from './ctype-tables.js?b=8fb392244d67f18c9462a944707a992e9d6c5e3d';
+import { fpHostCall } from './fp-host.js?b=a2f0c775ea2bfeb910e941e42044f9744c91f9a6';
+import { C as CTYPE_C, UTF8 as CTYPE_UTF8 } from './ctype-tables.js?b=a2f0c775ea2bfeb910e941e42044f9744c91f9a6';
 export const n = (c, i) => Number(c.x[i] & 0x00ffffffffffffffn);
 export const s32 = (c, i) => Number(BigInt.asIntN(32, c.x[i]));
 export const u32 = (c, i) => Number(c.x[i] & 0xffffffffn);
@@ -123,7 +123,7 @@ export function addLibc(lib, data, ctx) {
   ctx.runExitHandlers = p => { ctx.runTlvDestructors?.(p); while (atexit.length) { const e = atexit.pop(); p.call(e.fn, e.args); } p.dyld?.runTerminators(); };
   lib.exit = (p, c) => { const status = s32(c, 0); ctx.runExitHandlers(p); throw new ProcessExit(status); };
   lib._exit = lib._Exit = (p, c) => { throw new ProcessExit(s32(c, 0)); };
-  lib.abort = (p, c) => { const last = (ctx.logRecords ?? []).slice(-3).map(r => r.message.trim()).filter(Boolean); throw new APKError(`abort() called from ${p.describe(Number(c.x[30]) - 4)} (SIGABRT)${ctx.crashMessage ? `; crash message: ${ctx.crashMessage}` : ''}${last.length ? `; last log messages: ${last.join(' | ')}` : ''}`, { kind: 'process-abort', signal: 6 }); };
+  lib.abort = (p, c) => { const last = (ctx.logRecords ?? []).slice(-3).map(r => r.message.trim()).filter(m => m && m !== ctx.crashMessage?.trim());   /* the crash message is named once */ throw new APKError(`abort() called from ${p.describe(Number(c.x[30]) - 4)} (SIGABRT)${ctx.crashMessage ? `; crash message: ${ctx.crashMessage}` : ''}${last.length ? `; last log messages: ${last.join(' | ')}` : ''}`, { kind: 'process-abort', signal: 6 }); };
   lib.__stack_chk_fail = (p, c) => { throw new APKError(`__stack_chk_fail: stack buffer overflow detected in ${p.describe(Number(c.x[30]) - 4)} (SIGABRT)`, { kind: 'process-abort', signal: 6 }); };
   lib.__assert_rtn = (p, c) => { throw new APKError(`Assertion failed: (${strOf(p, n(c, 3))}), function ${strOf(p, n(c, 0))}, file ${strOf(p, n(c, 1))}, line ${s32(c, 2)}. (SIGABRT)`, { kind: 'process-abort', signal: 6 }); };
   lib.abort_report_np = (p, c) => { throw new APKError(`abort_report_np: ${formatC(p.memory.cString(n(c, 0)), varargs(c), fmtOpts(p))} (SIGABRT)`, { kind: 'process-abort', signal: 6 }); };

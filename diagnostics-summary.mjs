@@ -1,7 +1,15 @@
 // The text of Controls › Execution › Diagnostics summary: what the last run did and where it stopped, in one text the visitor copies and sends.
 // It names nothing of the visitor's machine beyond the browser's name and version, and any host path that reaches it is cut (scrubPaths).
 
-import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=8fb392244d67f18c9462a944707a992e9d6c5e3d';
+import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=a2f0c775ea2bfeb910e941e42044f9744c91f9a6';
+
+/** What an end message adds to the stop it repeats (the last line the app wrote to stderr before abort(), as the Worker appends it):
+ *  printed after 'as in "stopped at" above', so the reason of an uncaught exception is never hidden. */
+export function exitExtra(exitMessage, stopMessage) {
+  const m = String(exitMessage ?? ''), s = String(stopMessage ?? ''); if (!s || m === s) return '';
+  const rest = (m.startsWith(s) ? m.slice(s.length) : m.match(/ \(last stderr: [\s\S]*\)$/)?.[0] ?? '').trim();
+  return rest ? `, plus ${rest}` : '';
+}
 
 /** Any path of the machine that built or serves the lab (home directories, temporary folders) is cut from text shown to or copied by the visitor. */
 export function scrubPaths(text) {
@@ -181,7 +189,7 @@ export function diagnosticsSummary({ rules = null, installed = null, info, repor
       if (fr?.text) { L.push(`detailed crash report (${fr.captured ?? 'engine'}${fr.thread !== undefined ? `, thread ${fr.thread}` : ''}; the registers, the app's memory at each pointer register, every thread, the heap history: the app's own data in words of memory):`); for (const line of String(fr.text).split('\n')) L.push(`  ${line}`); }
       else if (settings?.faultReport === true && dg.stop) L.push('detailed crash report: on, but this stop is not a crash the engine reports on (a segmentation fault, bad free, trap or signal)'); }
   }
-  if (exit) L.push(`end: ${exit.reason}${exit.code !== undefined && exit.code !== null ? ` (status ${exit.code})` : ''}${exit.message ? `: ${dg?.stop?.message && exit.message.includes(dg.stop.message.slice(0, 80)) ? 'as in "stopped at" above' : exit.message}` : ''}${exit.where ? ` at ${exit.where}` : ''}`);
+  if (exit) L.push(`end: ${exit.reason}${exit.code !== undefined && exit.code !== null ? ` (status ${exit.code})` : ''}${exit.message ? `: ${dg?.stop?.message && exit.message.includes(dg.stop.message.slice(0, 80)) ? `as in "stopped at" above${exitExtra(exit.message, dg.stop.message)}` : exit.message}` : ''}${exit.where ? ` at ${exit.where}` : ''}`);
   const unsupported = reports.flatMap((r) => r.unsupported ?? []).filter((u) => !(dg?.stop?.message && u.kind !== 'symbol' && String(u.name ?? '').includes(dg.stop.message.slice(0, 80))));   // an instruction stop is printed once, as the stop
   if (unsupported.length) L.push(`unsupported (${unsupported.length}): ${unsupported.slice(0, 20).map((u) => `[${u.kind}] ${u.name}${u.library ? ` (${u.library})` : ''}`).join('; ')}`);
   if (report) {
