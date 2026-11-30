@@ -1,8 +1,8 @@
 // Describes an iOS app bundle without running it: Info.plist, the main executable's Mach-O, embedded frameworks and what the page shows in its "App" summary.
 // analyzeBundle(bundle) -> appInfo (plain data, structured-clone safe except for bigint addresses, which are kept as bigint).
 // Refusals are named: each is { code, title, message } and `canRun` is false while any is present.
-import { parsePlist, PlistError } from './plist.mjs?b=d445ba88747b05749ac418043a442eed13c1e3d9';
-import { readContainer, parseMachO, readImports, importsByLibrary, readCodeSignature, sectionBytes, MachOError, CPU, PLATFORMS, libraryShortName } from './macho.mjs?b=d445ba88747b05749ac418043a442eed13c1e3d9';
+import { parsePlist, PlistError } from './plist.mjs?b=76831f4304c7720277c3e5c9e685ca4dc0d318bd';
+import { readContainer, parseMachO, readImports, importsByLibrary, readCodeSignature, sectionBytes, MachOError, CPU, PLATFORMS, libraryShortName } from './macho.mjs?b=76831f4304c7720277c3e5c9e685ca4dc0d318bd';
 
 export const REFUSALS = {
   'no-info-plist': (d) => ({ title: 'No Info.plist', message: `${d.bundle} has no Info.plist at its top: an iOS app bundle always has one, so this is not an app bundle the lab can open.` }),

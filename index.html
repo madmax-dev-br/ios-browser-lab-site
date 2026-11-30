@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en">
-<head><meta name="lab-build" content="d445ba88747b05749ac418043a442eed13c1e3d9">
+<head><meta name="lab-build" content="76831f4304c7720277c3e5c9e685ca4dc0d318bd">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="dark light">
@@ -296,9 +296,9 @@
     <div class="tool-dock-bar" role="toolbar" aria-label="Diagnostic tools"></div>
   </div>
   <div id="diag-park" hidden><div id="diag-box" class="diag-box">
-    <p class="cp-note">What the last run did and where it stopped, in one text to copy and send: the lab build, the browser, the engine mode, the app's platform, its libraries by state, unresolved imports per library, the missing functions it called, tolerant stubs, memory and downloads. It holds nothing of this computer beyond the browser's name and version.</p>
+    <p class="cp-note">What the last run did and where it stopped, in one text to copy and send, in sections by importance: the result, the stop's details, the next likely stops, what was tolerated, the app, the run, the lab, then the long lists (imports, libraries, threads, the execution log). Copy takes every section, open or closed. It holds nothing of this computer beyond the browser's name and version.</p>
     <div class="diag-summary-actions"><button id="diag-copy" class="cp-button" type="button">Copy</button><button id="diag-copy-anon" class="cp-button" type="button" title="The same text with the app's name, bundle id and executable name replaced by &lt;app&gt;: for pasting somewhere public">Copy without the app's identity</button><button id="diag-download" class="cp-button" type="button">Download as text</button><span id="diag-copy-status" class="cp-note" role="status" aria-live="polite"></span></div>
-    <pre id="diag-summary" class="diag-summary" tabindex="0" aria-label="Diagnostics summary"></pre>
+    <div id="diag-summary" class="diag-summary" tabindex="0" role="document" aria-label="Diagnostics summary"></div>
   </div></div>
   <!-- the endpoint mock dialog: the Android lab's own (its src/index.html #em-dialog), opened by lib/endpoint-mocks-panel.js; tools/sync-from-android.sh copies it between these marks -->
   <!-- em-dialog:begin -->
@@ -344,6 +344,6 @@
   </div>
 </div>
   <!-- em-dialog:end -->
-  <script type="module" src="./app.mjs?b=d445ba88747b05749ac418043a442eed13c1e3d9"></script>
+  <script type="module" src="./app.mjs?b=76831f4304c7720277c3e5c9e685ca4dc0d318bd"></script>
 </body>
 </html>

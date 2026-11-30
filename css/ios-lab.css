@@ -128,6 +128,13 @@
 /* the diagnostics summary in its modal (Execution log › Summary, the error screen's Show summary) */
 .diag-box{display:flex;flex-direction:column;gap:8px;min-height:0;height:100%;font-family:var(--sans)}
 .diag-box .diag-summary{flex:1;max-height:none;margin:0}
+.diag-summary.diag-sections{white-space:normal}
+.diag-summary .diag-head{display:block;color:var(--muted,inherit);white-space:pre-wrap}
+.diag-section{border-top:1px solid var(--line);padding:2px 0}
+.diag-section>summary{cursor:pointer;font-weight:600;font-family:var(--sans);font-size:12px;padding:3px 0;list-style-position:inside}
+.diag-section>summary::after{content:attr(data-lines);font-weight:400;opacity:.65;margin-left:8px}
+.diag-section .diag-eq{display:none}
+.diag-section-body{display:block;white-space:pre-wrap;padding:0 0 4px}
 .relaunch-note{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .relaunch-note[hidden]{display:none}
 .ios-webview{display:block;max-width:none}.ios-webview[hidden]{display:none}

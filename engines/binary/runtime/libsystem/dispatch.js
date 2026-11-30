@@ -3,10 +3,10 @@
 // Timers (dispatch_after, timer sources) use the process clocks. What the lab does not run fails by name; vouchers do not exist (voucher_copy is NULL).
 // Swift jobs (dispatch_async_swift_job) run as libdispatch runs them: the job's metadata is a DispatchClassMetadata whose VTableInvoke (metadata + 48 with
 // ObjC interop: Kind, Opaque, OpaqueObjC[3], VTableType, VTableInvoke) is called with (job, NULL, 0).
-import { tolerate } from './tolerant.js?b=d445ba88747b05749ac418043a442eed13c1e3d9';
-import { APKError } from '../engine/apk-error.js?b=d445ba88747b05749ac418043a442eed13c1e3d9';
-import { BLOCKED } from '../engine/cpu.js?b=d445ba88747b05749ac418043a442eed13c1e3d9';
-import { n, s32, u32 } from './libc.js?b=d445ba88747b05749ac418043a442eed13c1e3d9';
+import { tolerate } from './tolerant.js?b=76831f4304c7720277c3e5c9e685ca4dc0d318bd';
+import { APKError } from '../engine/apk-error.js?b=76831f4304c7720277c3e5c9e685ca4dc0d318bd';
+import { BLOCKED } from '../engine/cpu.js?b=76831f4304c7720277c3e5c9e685ca4dc0d318bd';
+import { n, s32, u32 } from './libc.js?b=76831f4304c7720277c3e5c9e685ca4dc0d318bd';
 
 const NOW = 0n, FOREVER = 0xffffffffffffffffn, MONO = 1n << 63n, WALL = 1n << 62n;
 
@@ -71,7 +71,12 @@ export function addDispatch(lib, data, ctx) {
     if (!Q.inactive) throw new APKError(`${what} on the workloop [${Q.label}] after it was activated (BUG IN CLIENT OF LIBDISPATCH)`, { kind: 'process-abort' }); Q[what] = c.x[1]; };
   lib.dispatch_workloop_set_autorelease_frequency = workloopAttr('dispatch_workloop_set_autorelease_frequency');
   lib.dispatch_workloop_set_os_workgroup = workloopAttr('dispatch_workloop_set_os_workgroup');
-  lib.dispatch_queue_get_label = (p, c) => { const Q = c.x[0] ? queueOf(p, c.x[0]) : current(p); if (!Q) return 0; Q.labelPtr ??= p.allocString(Q.label); return Q.labelPtr; };
+  // never NULL (the header: a queue made without a label answers ""). The NULL argument (DISPATCH_CURRENT_QUEUE_LABEL) is the current queue's label; outside any queue
+  // the main thread answers the main queue's and any other thread the default overcommit root queue's, as libdispatch (measured on macOS: tests/src/queue-labels.c).
+  lib.dispatch_queue_get_label = (p, c) => { if (c.x[0]) { const Q = queueOf(p, c.x[0]); Q.labelPtr ??= p.allocString(Q.label); return Q.labelPtr; }
+    const Q = current(p) ?? (p.threads.current.main ? queues.get(mainQueue(p)) : null);
+    if (Q) { Q.labelPtr ??= p.allocString(Q.label); return Q.labelPtr; }
+    return (ctx.overcommitLabelPtr ??= p.allocString('com.apple.root.default-qos.overcommit')); };
   const current = p => p.threads.current.dispatchQueue ?? (p.threads.current.main && p.threads.current.inMainQueue ? queues.get(mainQueue(p)) : null);
   ctx.currentQueueLabel = p => current(p)?.label ?? null;   // a fault report names the queue a dispatch block ran on (macho/provenance.js)
   lib.dispatch_get_current_queue = p => current(p)?.addr ?? lib.dispatch_get_global_queue(p, { x: [0n] });
@@ -145,7 +150,7 @@ export function addDispatch(lib, data, ctx) {
     const busyWorkers = [...p.threads.threads.values()].filter(t => t.dispatchWorker && t.state !== 'done').length; if (busyWorkers >= ctx.device.cpuCount) return;
     workers++;
     const entry = p.hostEntry('dispatch:worker', workerBody);
-    const self = p.threads.create(entry, 0), rec = p.threads.byPthread(self); rec.dispatchWorker = true; rec.name = 'com.apple.root.default-qos (lab worker)'; p.memory.writePtr(rec.tp, self);
+    const self = p.threads.create(entry, 0), rec = p.threads.byPthread(self); rec.dispatchWorker = true; p.memory.writePtr(rec.tp, self);
   };
   const workerBody = (p, c) => {   // a worker thread's whole life: run work while there is any, wait for more (suspended), never return
     const t = p.threads.current, Q = pick(p, false);

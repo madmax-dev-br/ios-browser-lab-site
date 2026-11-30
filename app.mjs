@@ -1,31 +1,31 @@
 // The iOS Browser Lab page: wires the controls, the device view, the dock panels, input of an .ipa / .app / folder, and the engines (engine-api.mjs).
 // Structure and behaviour follow the Android lab's src/app.js; everything runs in this browser and the page makes no request beyond its own origin.
-import { initCollapsibleSections } from './lib/panel-sections.js?b=d445ba88747b05749ac418043a442eed13c1e3d9';
-import { initHelpTips } from './lib/help-tips.js?b=d445ba88747b05749ac418043a442eed13c1e3d9';
-import { initControlPanelUI } from './lib/control-panel-ui.js?b=d445ba88747b05749ac418043a442eed13c1e3d9';
-import { createToolDock } from './lib/tool-dock.js?b=d445ba88747b05749ac418043a442eed13c1e3d9';
-import { createDeviceZoom } from './lib/device-zoom.js?b=d445ba88747b05749ac418043a442eed13c1e3d9';
-import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=d445ba88747b05749ac418043a442eed13c1e3d9';
-import { createModalHost } from './lib/lab-modal.js?b=d445ba88747b05749ac418043a442eed13c1e3d9';
-import { DEVICES, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=d445ba88747b05749ac418043a442eed13c1e3d9';
-import { createDeviceView } from './device-view.mjs?b=d445ba88747b05749ac418043a442eed13c1e3d9';
-import { createEngines, EngineUnavailable, PROTOCOL } from './engine-api.mjs?b=d445ba88747b05749ac418043a442eed13c1e3d9';
-import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=d445ba88747b05749ac418043a442eed13c1e3d9';
-import { createAnalysisClient } from './analysis-client.mjs?b=d445ba88747b05749ac418043a442eed13c1e3d9';
-import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=d445ba88747b05749ac418043a442eed13c1e3d9';
-import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=d445ba88747b05749ac418043a442eed13c1e3d9';
-import { registerFontAlias, unregisterFontAlias, clearFontAliases, perEmMetrics } from './engines/source-dev/host/text-metrics.mjs?b=d445ba88747b05749ac418043a442eed13c1e3d9';
-import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=d445ba88747b05749ac418043a442eed13c1e3d9';
-import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=d445ba88747b05749ac418043a442eed13c1e3d9';
-import { diagnosticsSummary, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=d445ba88747b05749ac418043a442eed13c1e3d9';
-import * as installedApps from './installed-apps.mjs?b=d445ba88747b05749ac418043a442eed13c1e3d9';
-import { createHomeScreen } from './home-screen.mjs?b=d445ba88747b05749ac418043a442eed13c1e3d9';
-import { createNetRulesPanel } from './net-rules-panel.mjs?b=d445ba88747b05749ac418043a442eed13c1e3d9';
-import { createWebViews } from './web-views.mjs?b=d445ba88747b05749ac418043a442eed13c1e3d9';
-import { createShareRequests } from './share-requests.mjs?b=d445ba88747b05749ac418043a442eed13c1e3d9';
-import { createServicesUI } from './services-ui.mjs?b=d445ba88747b05749ac418043a442eed13c1e3d9';
-import { createWebAuthSheet } from './web-auth-sheet.mjs?b=d445ba88747b05749ac418043a442eed13c1e3d9';
-import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=d445ba88747b05749ac418043a442eed13c1e3d9';
+import { initCollapsibleSections } from './lib/panel-sections.js?b=76831f4304c7720277c3e5c9e685ca4dc0d318bd';
+import { initHelpTips } from './lib/help-tips.js?b=76831f4304c7720277c3e5c9e685ca4dc0d318bd';
+import { initControlPanelUI } from './lib/control-panel-ui.js?b=76831f4304c7720277c3e5c9e685ca4dc0d318bd';
+import { createToolDock } from './lib/tool-dock.js?b=76831f4304c7720277c3e5c9e685ca4dc0d318bd';
+import { createDeviceZoom } from './lib/device-zoom.js?b=76831f4304c7720277c3e5c9e685ca4dc0d318bd';
+import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=76831f4304c7720277c3e5c9e685ca4dc0d318bd';
+import { createModalHost } from './lib/lab-modal.js?b=76831f4304c7720277c3e5c9e685ca4dc0d318bd';
+import { DEVICES, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=76831f4304c7720277c3e5c9e685ca4dc0d318bd';
+import { createDeviceView } from './device-view.mjs?b=76831f4304c7720277c3e5c9e685ca4dc0d318bd';
+import { createEngines, EngineUnavailable, PROTOCOL } from './engine-api.mjs?b=76831f4304c7720277c3e5c9e685ca4dc0d318bd';
+import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=76831f4304c7720277c3e5c9e685ca4dc0d318bd';
+import { createAnalysisClient } from './analysis-client.mjs?b=76831f4304c7720277c3e5c9e685ca4dc0d318bd';
+import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=76831f4304c7720277c3e5c9e685ca4dc0d318bd';
+import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=76831f4304c7720277c3e5c9e685ca4dc0d318bd';
+import { registerFontAlias, unregisterFontAlias, clearFontAliases, perEmMetrics } from './engines/source-dev/host/text-metrics.mjs?b=76831f4304c7720277c3e5c9e685ca4dc0d318bd';
+import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=76831f4304c7720277c3e5c9e685ca4dc0d318bd';
+import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=76831f4304c7720277c3e5c9e685ca4dc0d318bd';
+import { diagnosticsSummary, diagnosticsSections, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=76831f4304c7720277c3e5c9e685ca4dc0d318bd';
+import * as installedApps from './installed-apps.mjs?b=76831f4304c7720277c3e5c9e685ca4dc0d318bd';
+import { createHomeScreen } from './home-screen.mjs?b=76831f4304c7720277c3e5c9e685ca4dc0d318bd';
+import { createNetRulesPanel } from './net-rules-panel.mjs?b=76831f4304c7720277c3e5c9e685ca4dc0d318bd';
+import { createWebViews } from './web-views.mjs?b=76831f4304c7720277c3e5c9e685ca4dc0d318bd';
+import { createShareRequests } from './share-requests.mjs?b=76831f4304c7720277c3e5c9e685ca4dc0d318bd';
+import { createServicesUI } from './services-ui.mjs?b=76831f4304c7720277c3e5c9e685ca4dc0d318bd';
+import { createWebAuthSheet } from './web-auth-sheet.mjs?b=76831f4304c7720277c3e5c9e685ca4dc0d318bd';
+import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=76831f4304c7720277c3e5c9e685ca4dc0d318bd';
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = 'iosweb-lab', PERMS_KEY = 'iosweb-permissions';
@@ -82,11 +82,31 @@ const diagnostics = createDiagnostics({ $ });
 // (Show summary, Copy diagnostics) and from the Execution log tab (Summary); Controls › Execution keeps only a link. Copied or downloaded as text.
 function renderDiagSummary() {
   const text = diagnosticsSummary({ rules: netRules.active(), installed: state.installed, info: state.info, report: state.lastReport, exit: state.lastExit, reports: state.reports, settings: state.settings, build: state.build, network: network.entries, webViews: [...webViews.summaryLines(), ...shares.summaryLines(), ...webAuth.summaryLines(), ...servicesUI.summaryLines()], steadyMemory: state.steadyMemory, failure: state.failure, traceTail: trace.lines.slice(-60), storedNotes: trace.lines.filter((l) => /stored data:|app data storage is unavailable|build check:/.test(l)), imageFiles: state.imageFiles, swiftcore: state.swiftcore, swiftLoaded: state.swiftLoaded, sysfwEvents: state.sysfwEvents ?? [], importAnalysis: state.importAnalysis });
-  $('diag-summary').textContent = text; state.diagText = text;
+  renderDiagSections($('diag-summary'), text); state.diagText = text;
   const dg = state.lastReport?.diagnostics, stubs = dg?.tolerantStubs?.length ?? 0;
   $('diag-summary-badge').textContent = !state.lastReport && !state.lastExit ? 'no run' : state.lastExit ? state.lastExit.reason : 'running';
   const tolerant = state.settings.tolerate === 'report'; $('mode-badge').hidden = !tolerant; $('mode-badge').textContent = tolerant ? `tolerant${state.lastReport ? ` · ${stubs} stub${stubs === 1 ? '' : 's'} ran` : ''}` : 'tolerant';
 }
+/** The summary's sections as collapsible blocks: RESULT, Stop details and the short Next likely stops open, the others closed; a block the visitor opened or closed stays so across updates.
+ *  The box's text is the copied text, character for character (the headings' "==" are hidden, not left out), so a selection or a test reads the same text. */
+const diagOpen = new Map(), DIAG_OPEN = new Set(['RESULT', 'Stop details', 'Next likely stops']);
+function renderDiagSections(box, text) {
+  const { head, sections } = diagnosticsSections(text);
+  const span = (cls, t) => { const e = document.createElement('span'); e.className = cls; e.textContent = t; return e; };
+  const nodes = [span('diag-head', head)];
+  for (const s of sections) {
+    const d = document.createElement('details'), sum = document.createElement('summary'), n = s.body.split('\n').length;
+    d.className = 'diag-section'; d.dataset.section = s.title;
+    sum.append(span('diag-eq', '== '), s.title, span('diag-eq', ' ==\n')); sum.dataset.lines = `${n} line${n === 1 ? '' : 's'}`;
+    d.append(sum, span('diag-section-body', s.body));
+    d.open = diagOpen.get(s.title) ?? DIAG_OPEN.has(s.title);
+    d.addEventListener('toggle', () => diagOpen.set(s.title, d.open));
+    nodes.push(document.createTextNode('\n\n'), d);
+  }
+  box.classList.add('diag-sections'); box.replaceChildren(...nodes);
+}
+/** Selects the whole summary (every section opened first, so a keyboard copy takes all of it), when the browser refuses the clipboard. */
+function selectDiagText() { const box = $('diag-summary'); for (const d of box.querySelectorAll('details')) d.open = true; const r = document.createRange(); r.selectNodeContents(box); getSelection().removeAllRanges(); getSelection().addRange(r); }
 /** The diagnostics summary in the page's modal (the box lives in #diag-park between two openings, so its ids always exist). */
 let diagModal = null;
 function openDiagnostics() {
@@ -98,7 +118,7 @@ function openDiagnostics() {
 $('diag-open').addEventListener('click', () => openDiagnostics());
 $('trace-summary').addEventListener('click', (event) => { event.preventDefault(); event.stopPropagation(); openDiagnostics(); });
 $('diag-copy-anon').addEventListener('click', async () => { try { await navigator.clipboard.writeText(withoutIdentity(state.diagText, state.info, bundleImageNames({ importAnalysis: state.importAnalysis, info: state.info }))); $('diag-copy-status').textContent = 'Copied without the app\'s identity.'; } catch { $('diag-copy-status').textContent = 'The browser refused the clipboard.'; } });
-$('diag-copy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(state.diagText); $('diag-copy-status').textContent = 'Copied.'; } catch { const r = document.createRange(); r.selectNodeContents($('diag-summary')); getSelection().removeAllRanges(); getSelection().addRange(r); $('diag-copy-status').textContent = 'The browser refused the clipboard: the text is selected, copy it with the keyboard.'; } });
+$('diag-copy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(state.diagText); $('diag-copy-status').textContent = 'Copied.'; } catch { selectDiagText(); $('diag-copy-status').textContent = 'The browser refused the clipboard: the text is selected, copy it with the keyboard.'; } });
 $('diag-download').addEventListener('click', () => { renderDiagSummary(); download(`ios-lab-diagnostics-${(state.info?.bundleId ?? 'run').replace(/[^A-Za-z0-9._-]+/g, '_')}.txt`, `${state.diagText}\n`); });
 const HOME = '/private/var/mobile/Containers/Data/Application/00000000-0000-4000-8000-000000000001';
 const containerPanel = createContainerPanel({ root: $('container'), onDownload: async (node) => {
@@ -640,7 +660,7 @@ async function loadImageFiles() {
 $('stop-copy').addEventListener('click', async (event) => {
   const button = event.currentTarget; renderDiagSummary(); const text = state.diagText ?? '';
   try { await navigator.clipboard.writeText(text); button.textContent = 'Diagnostics copied'; }
-  catch { openDiagnostics(); getSelection()?.selectAllChildren($('diag-summary')); button.textContent = 'Selected: copy with Cmd+C'; }
+  catch { openDiagnostics(); selectDiagText(); button.textContent = 'Selected: copy with Cmd+C'; }
   setTimeout(() => { button.textContent = 'Copy diagnostics'; }, 2500);
 });
 $('stop-diagnostics').addEventListener('click', () => openDiagnostics());

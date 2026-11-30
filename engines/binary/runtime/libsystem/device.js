@@ -34,6 +34,11 @@ export const DEFAULT_DEVICE = Object.freeze({
   // NSProcessInfo.operatingSystem and operatingSystemName (PROPOSAL): Apple's Foundation answers NSMACHOperatingSystem (5) and its name on every Darwin
   // platform (NSProcessInfo.h; the API is deprecated, so Foundation has no other value to give)
   operatingSystem: 5, operatingSystemName: 'NSMACHOperatingSystem',
+  // the Apple account state of the device (decided by the owner on 2026-11-30, DEVICE-IDENTITY.md): no Apple account is signed in, so there is no iCloud
+  // (key-value store, ubiquity container, CloudKit account status) and Password AutoFill / iCloud Keychain is off. The libraries read it with
+  // lab_device_value("account.appleAccount" / "account.passwordAutoFill"): Security's SecAddSharedWebCredential / SecRequestSharedWebCredential,
+  // Foundation's NSUbiquitousKeyValueStore and ubiquity identity, ...
+  account: Object.freeze({ appleAccount: 'none', passwordAutoFill: false }),
   diskBytes: 64n * 1024n ** 3n, diskFreeBytes: 32n * 1024n ** 3n, diskBlockSize: 4096,   // statfs / fstatfs of the data volume (a generic 64 GiB device, half free)
   timeZone: 'UTC',                 // the C library's zone; there is no /etc/localtime
   // the OS's logging configuration for the subsystems of the libraries the lab runs (os_log_type_enabled, os_signpost_enabled, and whether a message is
