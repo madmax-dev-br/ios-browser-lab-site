@@ -1,8 +1,8 @@
 // The text of Controls › Execution › Diagnostics summary: what the last run did and where it stopped, in one text the visitor copies and sends.
 // It names nothing of the visitor's machine beyond the browser's name and version, and any host path that reaches it is cut (scrubPaths).
 
-import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
-import { stallSentence, stallLines, stallThreadLines } from './engine-api.mjs?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
+import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=5d033dca81d43b9dbe1326d33625c75b7b299838';
+import { stallSentence, stallLines, stallThreadLines } from './engine-api.mjs?b=5d033dca81d43b9dbe1326d33625c75b7b299838';
 
 /** What an end message adds to the stop it repeats (the last line the app wrote to stderr before abort(), as the Worker appends it):
  *  printed after 'as in "stopped at" above', so the reason of an uncaught exception is never hidden. */
@@ -190,7 +190,9 @@ function stoppedLines({ dg, report, exit, stubs }) {
   const how = home ? `stopped by Home (the app was sent to the background by the Home action itself${last.msBeforeEnd !== undefined ? `, ${last.msBeforeEnd} ms before the run ended` : ''}${last.delivered ? '' : '; not delivered: the app had no main loop taking it'}, then stopped)` : 'stopped by the user';
   // wall time and rate: the run's own time (report timings, else the exit's), the translated share from the tier's executed counter
   const runMs = report?.timings?.runMs ?? exit?.wallMs ?? null, executed = report?.counters?.executed;
-  const rate = total && runMs > 0 ? ` in ${(runMs / 1000).toFixed(1)} s (${(total / runMs / 1000).toFixed(1)} M/s; ${typeof executed === 'number' && total ? `${Math.min(100, Math.round((100 * executed) / total))}% translated` : 'translated share unknown'})` : total ? ' (run time unknown)' : '';
+  // the recent rate (the engine's last seconds, macho/stall.js recentRate) before the run's average, when the engine sent it
+  const recent = dg?.recent, now = recent ? `now ${(recent.rate / 1e6).toFixed(1)} M/s over the last ${Math.round(recent.ms / 1000)} s; ` : '', stall = dg?.stall?.stalled ? dg.stall : null;
+  const rate = total && runMs > 0 ? ` in ${(runMs / 1000).toFixed(1)} s (${now}${(total / runMs / 1000).toFixed(1)} M/s${now ? ' on average' : ''}; ${typeof executed === 'number' && total ? `${Math.min(100, Math.round((100 * executed) / total))}% translated` : 'translated share unknown'})` : total ? ' (run time unknown)' : '';
   const busy = p?.samples && top ? `busy: ${total} instructions${rate}, mostly in ${top.function} (${top.percent}%)` : p ? `idle: ${total ?? '?'} instructions in all, no thread ran a whole profile interval (${p.interval} instructions)` : null;
   if (exit?.terminated && !dg) {   // the Worker did not answer Stop and was terminated: no report; its last heartbeat says where it was (engine-api.mjs)
     L.push(`RESULT: ${how}; ${exit.stall ? stallSentence(exit.stall) : 'the engine Worker did not answer within the grace period'}; it was terminated, so the engine sent no report`);
@@ -198,14 +200,21 @@ function stoppedLines({ dg, report, exit, stubs }) {
     if (!exit.stall?.beat) L.push('  no heartbeat arrived from this Worker (it sent none before it went silent, or it is an older copy of the engine)');
     return L;
   }
-  L.push(`RESULT: ${how}${busy ? `; ${busy}` : ''}`);
-  const dom = dominantApiCall(dg?.apiCalls);
+  // a stall: no guest thread can make progress while the main thread waits (macho/stall.js): said first, with the chain of waits from the main thread, never "busy"
+  if (stall) L.push(`RESULT: ${how}; DEADLOCK/STALL: no thread can run (${stall.reason}); ${total ?? '?'} instructions${rate}`);
+  else L.push(`RESULT: ${how}${busy ? `; ${busy}` : ''}`);
+  const dom = stall ? null : dominantApiCall(dg?.apiCalls);
   if (dom) L.push(`  most of the work is in one API: ${dom.api}, ${dom.percent}% of the instructions (${dom.calls} call${dom.calls === 1 ? '' : 's'}${dom.running ? `, ${dom.running} still running at the stop` : ''}${dom.detail ? `; ${dom.detail}` : ''})`);
   const ui = report?.ui;
   if (ui && !ui.frames) L.push('  first frame: none (the app never presented a frame)');
   else if (ui?.frames) L.push(`  frames presented: ${ui.frames}${ui.firstFrameMs !== null && ui.firstFrameMs !== undefined ? ` (the first after ${Math.round(ui.firstFrameMs)} ms)` : ''}`);
   if (!home && last?.phase === 'background') L.push(`  the app was in the background at the stop (${last.source === 'visibility' ? 'the tab was hidden' : 'sent by the page'}${last.msBeforeEnd !== undefined ? ` ${(last.msBeforeEnd / 1000).toFixed(1)} s before the end` : ''}); a backgrounded app presents no frames`);
-  const busiest = p?.threads?.[0];
+  if (stall) {
+    const chain = stall.chain.slice(0, 4), more = stall.chain.length - chain.length;
+    chain.forEach((c, i) => L.push(i ? `    -> ${c}` : `  wait-for chain (the main thread has waited ${((stall.mainWaitMs ?? 0) / 1000).toFixed(1)} s): ${c}`));
+    if (more > 0) L[L.length - 1] += ` (${more} more under "${SECTIONS.threads}")`;
+  }
+  const busiest = stall ? null : p?.threads?.[0];
   if (busiest && p.samples && busiest.thread !== 'main thread') L.push(`  busiest thread: ${busiest.thread} (${busiest.instructions} instructions)`);
   const tail = [];
   if (dg?.profileLines?.length || dg?.apiLines?.length) tail.push(`  where the time went: the top functions, call stacks and expensive calls are under "${SECTIONS.time}"`);
@@ -215,7 +224,7 @@ function stoppedLines({ dg, report, exit, stubs }) {
     let frames = [...(main.pc ? [`pc ${main.pc}`] : []), ...(main.lr ? [`lr ${main.lr}`] : []), ...(main.frames ?? [])];
     frames = frames.filter((f, i) => !(i > 0 && /^lr /.test(f) && frames[i + 1] && f.slice(3) === frames[i + 1].replace(/^#\d+ /, '')));
     const room = Math.max(0, RESULT_MAX_LINES - 1 - L.length - 1 - tail.length), shown = frames.slice(0, room);
-    L.push(`  main thread: ${main.state}${main.what ? ` on ${main.what}` : ''}; ${main.steps} instructions${shown.length ? `; top frames${shown.length < frames.length ? ` (${shown.length} of ${frames.length})` : ''}:` : ''}`);
+    L.push(`  main thread: ${main.state}${main.what && !stall ? ` on ${main.what}` : ''}; ${main.steps} instructions${shown.length ? `; top frames${shown.length < frames.length ? ` (${shown.length} of ${frames.length})` : ''}:` : ''}`);
     for (const f of shown) L.push(`    ${f}`);
   } else if (dg) L.push(`  main thread: not reported (the engine sent no threads for this stop)`);
   L.push(...tail);
@@ -313,6 +322,7 @@ export function diagnosticsSummary({ rules = null, installed = null, info, repor
     if (exit) L.push(`end: ${exit.reason}${exit.code !== undefined && exit.code !== null ? ` (status ${exit.code})` : ''}${exit.message ? `: ${dg?.stop?.message && exit.message.includes(dg.stop.message.slice(0, 80)) ? `as in "stopped at" above${exitExtra(exit.message, dg.stop.message)}` : exit.message}` : ''}${exit.where ? ` at ${exit.where}` : ''}`);
     for (const line of dg?.profileLines ?? []) S.time.push(line);
     for (const line of dg?.apiLines ?? []) S.time.push(line);   // the expensive library calls and their work (macho/api-accounts.js)   // where the instructions went, at any end (macho/profile.js): the top functions, the top call stacks, instructions per thread
+    if (dg?.stall?.stalled) for (const line of dg.stall.lines) S.threads.push(line);   // a stall: the main thread's chain of waits (macho/stall.js), before every thread
     for (const line of dg?.threadLines ?? []) S.threads.push(line);
     if (!dg && exit?.stall?.beat) {   // a terminated Worker: the last heartbeat's profile and threads stand in for the report it could not send
       const b = exit.stall.beat;

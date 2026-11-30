@@ -5,20 +5,21 @@
 //   launchSliced(options)    async: main runs in slices of instructions with the embedder's turn between them (a browser Worker handles messages there); the
 //                            main thread is suspendable, so its waits (dispatch_main, a mutex, a join) return to the embedder, which runs the other threads
 //                            and sleeps (a timer, not a spin) until the wait can end. Same start-up code, same result record.
-import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
+import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=5d033dca81d43b9dbe1326d33625c75b7b299838';
 export { formatInstructionScan };
-import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
-import { APKError } from '../engine/apk-error.js?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
-import { RETURN_SENTINEL } from '../engine/cpu.js?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
-import { MachProcess } from './process.js?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
-import { VirtualClock } from '../engine/clock.js?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
-import { Dyld, asBytes } from './dyld.js?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
-import { parseMachO } from './macho.js?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
-import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
-import { ProcessExit } from '../libsystem/libc.js?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
-import { provenance, threadsReport, threadsLines } from './provenance.js?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
-import { Profiler, profileReport, profileLines } from './profile.js?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
-import { ApiAccounts, apiAccountsReport, apiAccountsLines } from './api-accounts.js?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
+import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=5d033dca81d43b9dbe1326d33625c75b7b299838';
+import { APKError } from '../engine/apk-error.js?b=5d033dca81d43b9dbe1326d33625c75b7b299838';
+import { RETURN_SENTINEL } from '../engine/cpu.js?b=5d033dca81d43b9dbe1326d33625c75b7b299838';
+import { MachProcess } from './process.js?b=5d033dca81d43b9dbe1326d33625c75b7b299838';
+import { VirtualClock } from '../engine/clock.js?b=5d033dca81d43b9dbe1326d33625c75b7b299838';
+import { Dyld, asBytes } from './dyld.js?b=5d033dca81d43b9dbe1326d33625c75b7b299838';
+import { parseMachO } from './macho.js?b=5d033dca81d43b9dbe1326d33625c75b7b299838';
+import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=5d033dca81d43b9dbe1326d33625c75b7b299838';
+import { ProcessExit } from '../libsystem/libc.js?b=5d033dca81d43b9dbe1326d33625c75b7b299838';
+import { provenance, threadsReport, threadsLines } from './provenance.js?b=5d033dca81d43b9dbe1326d33625c75b7b299838';
+import { sampleProgress, recentRate, stallReport } from './stall.js?b=5d033dca81d43b9dbe1326d33625c75b7b299838';
+import { Profiler, profileReport, profileLines } from './profile.js?b=5d033dca81d43b9dbe1326d33625c75b7b299838';
+import { ApiAccounts, apiAccountsReport, apiAccountsLines } from './api-accounts.js?b=5d033dca81d43b9dbe1326d33625c75b7b299838';
 export { threadsLines, profileLines };
 
 /** The persistent translation cache provider for runs that do not pass one: { load(executable) -> Uint8Array | null, save(executable, Uint8Array) }. */
@@ -233,7 +234,9 @@ function finish(result, error) {
   result.diagnostics.provenance = prov;
   try { result.diagnostics.profile = profileReport(process); result.diagnostics.profileLines = profileLines(result.diagnostics.profile); } catch (e) { result.diagnostics.profile = null; result.diagnostics.profileLines = [`CPU profile: not read (${e.message})`]; }   // where the instructions went, at any end (macho/profile.js)
   try { result.diagnostics.apiCalls = apiAccountsReport(process); result.diagnostics.apiLines = apiAccountsLines(result.diagnostics.apiCalls); } catch (e) { result.diagnostics.apiCalls = null; result.diagnostics.apiLines = [`expensive calls: not read (${e.message})`]; }   // how much work the expensive APIs did (macho/api-accounts.js)
-  if (process && (result.stopped || result.error)) { try { result.diagnostics.threads = threadsReport(process, dyld); result.diagnostics.threadLines = threadsLines(result.diagnostics.threads); } catch (e) { result.diagnostics.threads = []; result.diagnostics.threadLines = [`threads at the stop: not read (${e.message})`]; } }   // every thread when the run ended without the app choosing to (macho/provenance.js)
+  if (process && (result.stopped || result.error)) { try { result.diagnostics.threads = threadsReport(process, dyld); result.diagnostics.threadLines = threadsLines(result.diagnostics.threads);
+    // the main thread waits and nothing progresses: the chain of waits and whether it is a deadlock or stall (macho/stall.js); the recent rate for the summary's busy line
+    const recent = recentRate(process, stepsOf(process)); result.diagnostics.recent = recent; result.diagnostics.stall = stallReport(result.diagnostics.threads, { idle: result.idle ?? null, recent, minWaitMs: result.stallAfterMs ?? 5000 }); } catch (e) { result.diagnostics.threads = []; result.diagnostics.threadLines = [`threads at the stop: not read (${e.message})`]; } }   // every thread when the run ended without the app choosing to (macho/provenance.js)
   try { ctx?.saveContainer?.(); } catch (error) { result.containerError = error.message; }
   if (result.saveTranslationCache) { try { result.saveTranslationCache(); } catch (error) { result.translationCacheError = error.message; } delete result.saveTranslationCache; }
   delete result.ctx; delete result.t0;
@@ -319,7 +322,7 @@ export async function launchSliced(options) {
 async function launchSlicedInner(options) {
   const result = { process: null, dyld: null, status: null, error: null, stopped: false, steps: 0, wallMs: 0, loadMs: 0, slices: 0, maxSliceMs: 0, waits: 0, idleMs: 0, t0: performance.now(), engineReport: ENGINE_REPORT };
   try {
-  beforeLoading(options, result);
+  beforeLoading(options, result); if (options.stallAfterMs !== undefined) result.stallAfterMs = options.stallAfterMs;   // macho/stall.js (tests shorten it)
   const { yieldNow = typeof setImmediate === 'function' ? () => new Promise(r => setImmediate(r)) : makeYield(),
     shouldStop = () => false, onProgress = () => {}, progressMs = 400, sliceMs = 25 } = options;
     // fetchImage(path) -> Promise: the embedder brings one file's bytes when the loader reaches it (and fetchImage.prefetch?.(paths) hears which files come
@@ -336,6 +339,7 @@ async function launchSlicedInner(options) {
       if (lastYield - lastProgress >= progressMs) { lastProgress = lastYield; onProgress({ steps: stepsOf(process), wallMs: lastYield - result.t0 }); }
     };
     for (;;) {
+      sampleProgress(process, stepsOf(process));   // the recent instruction rate (macho/stall.js)
       process.signals?.deliver(process, mainRecord);   // a signal another thread sent to the main thread: its handler runs before the slice (libsystem/signals.js)
       const s0 = performance.now(), outcome = cpu.run(RETURN_SENTINEL, budget), dt = performance.now() - s0;
       result.slices++; result.maxSliceMs = Math.max(result.maxSliceMs, dt);
@@ -344,6 +348,7 @@ async function launchSlicedInner(options) {
         result.waits++;
         const due = () => threads.now() >= Math.min(mainRecord.deadline ?? Infinity, mainRecord.wakeAt?.() ?? Infinity) || mainRecord.ready?.() === true || threads.signalFor(mainRecord);
         for (let first = true; first || !due(); first = false) {   // the others get a turn at least once: a timer already due (wakeAt in the past) is served by another thread
+          sampleProgress(process, stepsOf(process));
           const ran = threads.runOthers(mainRecord);
           if (due()) break;
           if (!ran) {

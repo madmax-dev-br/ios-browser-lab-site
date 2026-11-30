@@ -3,10 +3,10 @@
 // Timers (dispatch_after, timer sources) use the process clocks. What the lab does not run fails by name; vouchers do not exist (voucher_copy is NULL).
 // Swift jobs (dispatch_async_swift_job) run as libdispatch runs them: the job's metadata is a DispatchClassMetadata whose VTableInvoke (metadata + 48 with
 // ObjC interop: Kind, Opaque, OpaqueObjC[3], VTableType, VTableInvoke) is called with (job, NULL, 0).
-import { tolerate } from './tolerant.js?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
-import { APKError } from '../engine/apk-error.js?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
-import { BLOCKED } from '../engine/cpu.js?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
-import { n, s32, u32 } from './libc.js?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
+import { tolerate } from './tolerant.js?b=5d033dca81d43b9dbe1326d33625c75b7b299838';
+import { APKError } from '../engine/apk-error.js?b=5d033dca81d43b9dbe1326d33625c75b7b299838';
+import { BLOCKED } from '../engine/cpu.js?b=5d033dca81d43b9dbe1326d33625c75b7b299838';
+import { n, s32, u32 } from './libc.js?b=5d033dca81d43b9dbe1326d33625c75b7b299838';
 
 const NOW = 0n, FOREVER = 0xffffffffffffffffn, MONO = 1n << 63n, WALL = 1n << 62n;
 
@@ -145,15 +145,33 @@ export function addDispatch(lib, data, ctx) {
     due.sort((x, y) => x.at - y.at); for (const t of due) { const Q = queueOf(p, t.queue); Q.items.push(t.item); announce(p, Q); } };
   const nextTimer = () => timers.reduce((m, t) => Math.min(m, t.at), Infinity);
   const pick = (p, main) => { dueTimers(p); dueLevel(p); for (const Q of queues.values()) if (!Q.runloop && (Q.target ? mainBound(Q) : Q.main) === main && ready(Q)) return Q; return null; };
+  // The worker pool, as libdispatch's on the kernel's workqueue: up to cpuCount workers are made as work arrives (the lab's first ones, as before). Past that, a
+  // thread is added only when work is ready, no worker is idle and the workers there are cannot take it: a private serial queue targets the OVERCOMMIT root
+  // queue, so its work gets a thread whatever the others do (up to the workqueue's 512 threads); the global queues and private concurrent queues are
+  // constrained: a thread is added while fewer than cpuCount workers are active (a worker blocked in a wait does not count) and the constrained ones are
+  // fewer than 64 (xnu's wq_max_constrained_threads). Without it, cpuCount workers blocked (on a semaphore, a lock, a dispatch_sync onto the main queue)
+  // left a serial queue's work unrun, and a dispatch_sync onto that queue waited forever where a device runs it (tests/src/dispatch-pool.c).
+  const OVERCOMMIT_MAX = 512, CONSTRAINED_MAX = 64;
+  const overcommit = Q => Q.serial && !Q.global;
   const ensureWorkers = p => {
-    if (workers >= ctx.device.cpuCount) return;
-    const busyWorkers = [...p.threads.threads.values()].filter(t => t.dispatchWorker && t.state !== 'done').length; if (busyWorkers >= ctx.device.cpuCount) return;
+    const all = [...p.threads.threads.values()].filter(t => t.dispatchWorker && t.state !== 'done');
+    if (workers < ctx.device.cpuCount && all.length < ctx.device.cpuCount) return addWorker(p, false);
+    if (all.some(t => t.workerIdle)) return;   // an idle worker takes the work when it looks
+    let over = false, any = false; dueTimers(p); for (const Q of queues.values()) if (!Q.runloop && !(Q.target ? mainBound(Q) : Q.main) && ready(Q)) { any = true; if (overcommit(Q)) { over = true; break; } }
+    if (!any) return;
+    if (over) { if (all.length < OVERCOMMIT_MAX) addWorker(p, true); return; }
+    const active = all.filter(t => t.state !== 'waiting' && !t.syncBlocked).length, constrained = all.filter(t => !t.overcommitWorker).length;
+    if (active < ctx.device.cpuCount && constrained < CONSTRAINED_MAX) addWorker(p, false);
+  };
+  const addWorker = (p, over) => {
     workers++;
     const entry = p.hostEntry('dispatch:worker', workerBody);
-    const self = p.threads.create(entry, 0), rec = p.threads.byPthread(self); rec.dispatchWorker = true; p.memory.writePtr(rec.tp, self);
+    const self = p.threads.create(entry, 0), rec = p.threads.byPthread(self); rec.dispatchWorker = true; rec.overcommitWorker = over; rec.workerIdle = true; p.memory.writePtr(rec.tp, self);
+    p.threads.onWorkerBlocked ??= () => ensureWorkers(p);   // a worker began a wait (engine/threads.js wait): the work it leaves may need another thread
   };
   const workerBody = (p, c) => {   // a worker thread's whole life: run work while there is any, wait for more (suspended), never return
     const t = p.threads.current, Q = pick(p, false);
+    t.workerIdle = !Q;
     if (!Q) { if (p.threads.wait(c, () => pick(p, false) !== null, { what: 'a dispatch worker waiting for work', wakeAt: nextTimer, external: true }) === BLOCKED) return BLOCKED; c.jumpTo = p.hostEntry('dispatch:worker', workerBody); return; }
     startItem(p, c, Q, Q.items.shift(), t, p.hostEntry('dispatch:worker-continue', workerContinue));
   };
@@ -203,6 +221,19 @@ export function addDispatch(lib, data, ctx) {
   lib.dispatch_async_swift_job = (p, c) => { const job = n(c, 1), meta = p.memory.readPtr(job); enqueue(p, c.x[0], { fn: p.memory.readPtr(meta + 48), args: [job, 0, 0] }); };
   lib.dispatch_after_f = (p, c) => { timers.push({ at: deadlineMs(p, c.x[0]), queue: n(c, 1), item: callFn(p, n(c, 3), n(c, 2)) }); p.threads.wake(); ensureWorkers(p); };
   lib.dispatch_after = (p, c) => { timers.push({ at: deadlineMs(p, c.x[0]), queue: n(c, 1), item: blockRun(p, n(c, 2)) }); p.threads.wake(); ensureWorkers(p); };
+  // what a dispatch_sync waits for, for a stall report (macho/stall.js): the threads running a block on the queue or on a serial queue up its target chain,
+  // and the queue's own state (kind, items queued, suspension, activation, target, the worker pool when its items wait for a thread)
+  const queueWait = (p, Q, t) => {
+    const serialUp = [Q, ...ancestors(Q)].filter(X => X === Q || (X.serial && !X.global)), holders = [];
+    for (const u of p.threads.threads.values()) { if (u === t || u.state === 'done') continue; const mine = [...(u.dq ?? []).map(d => d.Q)]; if (mine.some(X => serialUp.some(S => X === S || ancestors(X).includes(S)))) holders.push(u.tid); }
+    const pool = [...p.threads.threads.values()].filter(u => u.dispatchWorker && u.state !== 'done');
+    const parts = [Q.serial ? 'serial' : 'concurrent', holders.length ? `running a block on ${holders.map(h => `thread ${h}`).join(', ')}` : Q.running ? `${Q.running} running` : 'nothing running', `${Q.items.length} items queued`];
+    if (Q.suspended) parts.push(`suspended (count ${Q.suspended})`); if (Q.inactive) parts.push('inactive (never activated)'); if (Q.barrierActive) parts.push('a barrier runs');
+    parts.push(Q.target ? `target [${Q.target.label}]${chainHeld(Q) ? ' (holds it back)' : ''}` : 'target: a root queue');
+    if (Q.items.length && !holders.length && !Q.suspended && !Q.inactive) parts.push(`its items wait for a worker thread (pool ${pool.length}: ${pool.filter(u => u.workerIdle).length} idle, ${pool.filter(u => !u.workerIdle && (u.state === 'waiting' || u.syncBlocked)).length} blocked)`);
+    return { holders, note: `[${Q.label}] ${parts.join('; ')}` };
+  };
+  ctx.queueWait = queueWait;
   // runs on the calling thread once the queue lets it, as libdispatch's sync does: on a serial queue (or as a barrier on a concurrent one) when nothing runs
   // or waits ahead of it; as plain work on a concurrent queue when no barrier runs or waits ahead of it
   const sync = (p, c, q, item, barrier = false) => {
@@ -217,11 +248,11 @@ export function addDispatch(lib, data, ctx) {
     // thread-bound queue's sync to its thread, and this thread waits for it (a main thread that waits for this one is a deadlock, as on a device)
     if (!t.main && mainBound(Q)) {
       if (!t.syncToMain) { const box = t.syncToMain = { done: false }, it = item(); if (barrier && !Q.serial && !Q.global) it.barrier = true; enqueue(p, q, { ...it, after: () => { box.done = true; it.after?.(); } }); }
-      const box = t.syncToMain, got = p.threads.wait(c, () => box.done, { what: () => `dispatch_${barrier ? 'barrier_' : ''}sync onto [${Q.label}] (it runs on the main thread)`, external: true });
+      const box = t.syncToMain, got = p.threads.wait(c, () => box.done, { what: () => `dispatch_${barrier ? 'barrier_' : ''}sync onto [${Q.label}] (it runs on the main thread)`, external: true, on: () => ({ holders: [...p.threads.threads.values()].filter(u => u.main).map(u => u.tid), note: `the main thread runs it when it serves the main queue (${queues.get(mainQueue(p))?.items.length ?? 0} items queued there)` }) });
       if (got === BLOCKED) return BLOCKED; t.syncToMain = undefined; return;
     }
     const canRun = () => !Q.inactive && !Q.suspended && !(Q.target && chainHeld(Q)) && (exclusive ? !Q.running && !Q.inner && !Q.items.length : !Q.barrierActive && !Q.items.some(i => i.barrier));
-    const got = p.threads.wait(c, canRun, { what: () => `dispatch_${barrier ? 'barrier_' : ''}sync onto [${Q.label}]` }); if (got === BLOCKED) return BLOCKED;
+    const got = p.threads.wait(c, canRun, { what: () => `dispatch_${barrier ? 'barrier_' : ''}sync onto [${Q.label}]`, on: () => queueWait(p, Q, t) }); if (got === BLOCKED) return BLOCKED;
     const it = item(); if (barrier && !Q.serial && !Q.global) it.barrier = true;
     (t.syncs ??= []).push(Number(c.x[30])); startItem(p, c, Q, it, t, p.hostEntry('dispatch:sync-continue', syncContinue));
   };
@@ -329,7 +360,7 @@ export function addDispatch(lib, data, ctx) {
   const sems = new Map();
   lib.dispatch_semaphore_create = (p, c) => { const a = p.malloc(32); p.memory.fill(a, 0, 32); ctx.osObject(p, a, 'OS_dispatch_semaphore'); sems.set(a, { value: Number(BigInt.asIntN(64, c.x[0])) }); return a; };
   lib.dispatch_semaphore_signal = (p, c) => { const s = sems.get(n(c, 0)); s.value++; p.threads.wake(); return 0; };
-  lib.dispatch_semaphore_wait = (p, c) => { const s = sems.get(n(c, 0)), t = p.threads.current, dl = t.semDeadline ??= deadlineMs(p, c.x[1]); const got = p.threads.wait(c, () => s.value > 0 || p.now() >= dl, { what: () => `dispatch_semaphore_wait at ${p.describe(n(c, 0))}`, deadline: dl, wakeAt: nextTimer, external: true }); if (got === BLOCKED) return BLOCKED; t.semDeadline = undefined; if (s.value > 0) { s.value--; return 0; } return KERN_OPERATION_TIMED_OUT; };
+  lib.dispatch_semaphore_wait = (p, c) => { const s = sems.get(n(c, 0)), t = p.threads.current, dl = t.semDeadline ??= deadlineMs(p, c.x[1]); const got = p.threads.wait(c, () => s.value > 0 || p.now() >= dl, { what: () => `dispatch_semaphore_wait at ${p.describe(n(c, 0))}`, deadline: dl, wakeAt: nextTimer, external: true, on: () => ({ holders: [], note: `a semaphore (value ${s.value}): any thread may signal it, none holds it` }) }); if (got === BLOCKED) return BLOCKED; t.semDeadline = undefined; if (s.value > 0) { s.value--; return 0; } return KERN_OPERATION_TIMED_OUT; };
   const groups = new Map();
   lib.dispatch_group_create = p => { const a = p.malloc(32); p.memory.fill(a, 0, 32); ctx.osObject(p, a, 'OS_dispatch_group'); groups.set(a, { count: 0, notify: [] }); return a; };
   const leave = (p, g) => { g.count--; if (!g.count) { for (const nfy of g.notify.splice(0)) enqueue(p, nfy.queue, nfy.item); p.threads.wake(); } };
@@ -340,7 +371,7 @@ export function addDispatch(lib, data, ctx) {
   lib.dispatch_group_notify_f = (p, c) => { const g = groups.get(n(c, 0)), nfy = { queue: n(c, 1), item: callFn(p, n(c, 3), n(c, 2)) }; if (!g.count) enqueue(p, nfy.queue, nfy.item); else g.notify.push(nfy); };
   lib.dispatch_group_notify = (p, c) => { const g = groups.get(n(c, 0)), nfy = { queue: n(c, 1), item: blockRun(p, n(c, 2)) }; if (!g.count) enqueue(p, nfy.queue, nfy.item); else g.notify.push(nfy); };
   // the deadline is fixed at the first entry: a retried wait keeps it
-  lib.dispatch_group_wait = (p, c) => { const g = groups.get(n(c, 0)), t = p.threads.current, dl = t.groupDeadline ??= deadlineMs(p, c.x[1]); const got = p.threads.wait(c, () => g.count === 0 || p.now() >= dl, { what: 'dispatch_group_wait', deadline: dl, wakeAt: nextTimer, external: true }); if (got === BLOCKED) return BLOCKED; t.groupDeadline = undefined; return g.count === 0 ? 0 : KERN_OPERATION_TIMED_OUT; };
+  lib.dispatch_group_wait = (p, c) => { const g = groups.get(n(c, 0)), t = p.threads.current, dl = t.groupDeadline ??= deadlineMs(p, c.x[1]); const got = p.threads.wait(c, () => g.count === 0 || p.now() >= dl, { what: 'dispatch_group_wait', deadline: dl, wakeAt: nextTimer, external: true, on: () => ({ holders: [], note: `a group with ${g.count} entries not left` }) }); if (got === BLOCKED) return BLOCKED; t.groupDeadline = undefined; return g.count === 0 ? 0 : KERN_OPERATION_TIMED_OUT; };
   lib.dispatch_apply_f = (p, c) => { const count = n(c, 0), fn = n(c, 3), arg = n(c, 2); for (let i = 0; i < count; i++) p.call(fn, [arg, i]); };   // the iterations run in order on the caller (a valid schedule of a concurrent apply)
 
   // ---- dispatch data: an immutable list of leaves, each a contiguous region of guest memory (a leaf is itself a data object, the "region" apply hands out).

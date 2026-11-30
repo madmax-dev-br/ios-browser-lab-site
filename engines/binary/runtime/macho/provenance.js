@@ -64,10 +64,12 @@ function trapReport(process, dyld, d, ctx) {
 export function threadsReport(process, dyld) {
   const threads = process?.threads?.threads; if (!threads) return [];
   return [...threads.values()].map((t) => {
-    const cpu = t.cpu, what = typeof t.what === 'function' ? (() => { try { return t.what(); } catch { return null; } })() : t.what ?? null;
+    const cpu = t.cpu, call = f => { try { return f(); } catch { return null; } }, blocked = t.state === 'waiting' || !!t.syncBlocked, w = t.state === 'waiting' ? t.what : t.syncBlocked ? t.syncWhat : null;
+    const what = typeof w === 'function' ? call(w) : w ?? null, on = blocked ? (t.state === 'waiting' ? t.waitOn : t.syncWaitOn) : null, held = on ? call(on) : null, since = t.state === 'waiting' ? t.waitSince : t.syncWaitSince;
     const pc = cpu ? Number(cpu.pc) : 0, lr = cpu ? Number(cpu.x[30]) : 0;
     let frames = []; try { frames = cpu ? frameChain(process, dyld, Number(cpu.x[29]), 12) : []; } catch { frames = []; }
-    return { tid: t.tid, main: !!t.main, name: t.name ?? null, state: t.state ?? 'running', what: t.state === 'waiting' ? what : null, external: !!t.external,
+    return { tid: t.tid, main: !!t.main, name: t.name ?? null, state: t.state ?? 'running', what: blocked ? what : null, external: t.state === 'waiting' && !!t.external, blocked,
+      holders: held?.holders ?? null, note: held?.note ?? null, waitMs: blocked && since !== undefined ? Math.round(performance.now() - since) : null,
       steps: cpu?.steps ?? 0, pc: pc ? process.describe(pc) : null, lr: lr ? process.describe(lr) : null, frames };
   });
 }
@@ -76,6 +78,7 @@ export function threadsLines(list) {
   const L = [`threads at the stop (${list.length}): ${list.filter((t) => t.state === 'waiting').length} waiting, ${list.filter((t) => t.state !== 'waiting' && t.state !== 'done').length} running or runnable`];
   for (const t of list) {
     L.push(`  ${t.main ? 'main thread' : `thread ${t.tid}`}${t.name ? ` "${t.name}"` : ''}: ${t.state}${t.what ? ` on ${t.what}${t.external ? ' (something outside the app can end it)' : ''}` : ''}; ${t.steps} instructions; pc ${t.pc ?? '?'}${t.lr ? `, lr ${t.lr}` : ''}`);
+    if (t.blocked && (t.note || t.holders?.length || t.waitMs !== null)) L.push(`    waits ${t.waitMs !== null ? `${(t.waitMs / 1000).toFixed(1)} s` : ''}${t.holders?.length ? `; held by ${t.holders.map((h) => `thread ${h}`).join(', ')}` : ''}${t.note ? `; ${t.note}` : ''}`);
     if (t.frames.length) L.push(`    frames: ${t.frames.join(' <- ')}`);
   }
   return L;

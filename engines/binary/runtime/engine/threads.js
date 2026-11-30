@@ -4,8 +4,8 @@
 // A thread at the top of its own run is suspended (its pc stays on the waiting call, retried later); code called synchronously from Java (a native method, a
 // JNI_OnLoad) cannot suspend the Java thread, so its wait runs the other native threads itself until the condition holds. When every thread waits and nothing
 // can wake one, the run fails naming the wait (a deadlock or a missing waker), never silently.
-import { APKError } from './apk-error.js?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
-import { Arm64Cpu, BLOCKED, RETURN_SENTINEL } from './cpu.js?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
+import { APKError } from './apk-error.js?b=5d033dca81d43b9dbe1326d33625c75b7b299838';
+import { Arm64Cpu, BLOCKED, RETURN_SENTINEL } from './cpu.js?b=5d033dca81d43b9dbe1326d33625c75b7b299838';
 const ART_BLOCKED = 0;   // macho adaptation: Darwin threads start with no signal blocked (the Android lab's ART mask does not apply); a 32-bit mask (libsystem/signals.js)
 
 // macho adaptation: a synchronous wait with nothing else to run sleeps until its time (Atomics.wait where the engine allows it, a Node main thread or a Worker; a clock
@@ -139,11 +139,12 @@ export class NativeThreads {
   // `wakeAt()`: the earliest time the condition may turn true by time alone (a timer), when it does not wait for another thread
   // `external` (macho adaptation): a wait something outside the guest can end (a Mach message, a dispatch work item or embedder event, a semaphore an
   // embedder-driven thread signals): when every thread waits and one of them waits this way, the sliced launcher idles instead of stopping (macho/launch.js)
-  wait(cpu, ready, { what, deadline = Infinity, wakeAt = null, external = false } = {}) {
+  // `on()` (macho adaptation): who holds what the thread waits for, for a stall report ({ holders: [tid], note }; macho/stall.js); called only when a report is made
+  wait(cpu, ready, { what, deadline = Infinity, wakeAt = null, external = false, on = null } = {}) {
     if (ready()) return true;
     // a thread that waits is not a runaway: a long-lived thread (an event loop, a garbage collector's worker) gets the whole instruction budget again for its next stretch of
     // work, as an outermost native call does (src/arm64/cpu.js beginCall); the budget still ends a thread that computes without ever waiting
-    if (this.canSuspend(cpu)) { Object.assign(this.current, { state: 'waiting', ready, deadline, what, wakeAt, external }); return BLOCKED; }   // a suspended thread is preemptible: no instruction budget counts it (src/arm64/cpu.js runaway)
+    if (this.canSuspend(cpu)) { Object.assign(this.current, { state: 'waiting', ready, deadline, what, wakeAt, external, waitOn: on, waitSince: performance.now() }); if (this.current.dispatchWorker && !this.current.workerIdle) this.onWorkerBlocked?.(); return BLOCKED; }   // macho adaptation: a blocked dispatch worker may need another (libsystem/dispatch.js ensureWorkers)   // a suspended thread is preemptible: no instruction budget counts it (src/arm64/cpu.js runaway)
     const caller = this.current;
     // a bound on waits that drive the other threads from inside a call the lab made into guest code: each one holds part of the JavaScript stack, so
     // a chain of them would end in a JavaScript stack overflow; it stops by name instead (macho adaptation)
@@ -152,6 +153,8 @@ export class NativeThreads {
     // the embedder's heartbeat (macho adaptation, macho/heartbeat.js): this loop does not return to the embedder until the wait ends, so it beats from here
     const beat = this.process.heartbeat ?? null, tick = beat !== null ? () => beat(null, 'wait') : null;
     const outer = this.syncWait ?? null; this.syncWait = { what, since: performance.now(), thread: caller, outer };   // the innermost synchronous wait (the snapshot names it)
+    const wasBlocked = caller.syncBlocked ?? false; caller.syncBlocked = true; caller.syncWhat = what; caller.syncWaitOn = on; caller.syncWaitSince = this.syncWait.since;   // macho adaptation: a worker blocked here is not active (libsystem/dispatch.js), and the deadlock report names the wait
+    if (caller.dispatchWorker && !caller.workerIdle) this.onWorkerBlocked?.();
     try { for (;;) {
       if (tick !== null) tick();
       if (ready()) return true;
@@ -167,7 +170,7 @@ export class NativeThreads {
             if (this.embedderWaiting()) throw new APKError(`ARM64 native code waits on ${typeof what === 'function' ? what() : what} while ${this.embedderWaiting().main ? 'the main thread' : `thread ${this.embedderWaiting().tid}`} waits for the embedder, which a synchronous launch() cannot hand events to between slices (launchSliced can)`, { kind: 'arm64-threads', wait: typeof what === 'function' ? what() : what });
             throw new APKError(`ARM64 native code waits on ${typeof what === 'function' ? what() : what} and no other native thread can make progress (deadlock, or a waker the lab does not run)`, { kind: 'arm64-threads', wait: typeof what === 'function' ? what() : what });
       }
-    } } finally { this.syncWaits--; this.syncWait = outer; }
+    } } finally { this.syncWaits--; this.syncWait = outer; caller.syncBlocked = wasBlocked; if (!wasBlocked) caller.syncWhat = caller.syncWaitOn = caller.syncWaitSince = undefined; }
   }
   /** macho adaptation: a thread (main or another) parked in process.waitForEmbedder, or undefined. */
   embedderWaiting() { for (const t of this.threads.values()) if (t.state === 'waiting' && t.embedderWait) return t; return undefined; }
@@ -271,7 +274,7 @@ export class NativeThreads {
     // the description is made only when it is shown (a deadlock, an idle report): naming an address builds that image's symbol table, which on every lock
     // cost about 60 ms of a large app's start-up in Chrome (tools/chrome-startup.mjs)
     const what = () => { const held = this.lockSites?.get(m); return `a pthread mutex at 0x${m.toString(16)} held by thread ${owner()}${held ? ` (locked from ${cpu.where(held.lr)}${held.java ? ` on Java thread "${held.java}"` : ''})` : ''}${owner() === me ? `; this thread already holds it (non-recursive), now from ${cpu.where(lr)}${javaThread ? ` on Java thread "${javaThread}"` : ''}` : ''}`; };
-    const got = this.wait(cpu, () => owner() === 0, { what });
+    const got = this.wait(cpu, () => owner() === 0, { what, on: () => ({ holders: [owner()] }) });
     if (got === BLOCKED) return BLOCKED;
     mem.writeU32(m + 4, me); mem.writeU32(m + 8, 1); (this.lockSites ??= new Map()).set(m, { lr, java: javaThread }); return 0;
   }
@@ -282,7 +285,7 @@ export class NativeThreads {
     if (t.condWait?.cond !== cond) { t.condWait = { cond, seq: mem.readU32(cond), mutex: m, deadline }; this.mutexUnlock(m); }   // first entry: remember the sequence and the deadline, release the mutex
     deadline = t.condWait.deadline ?? Infinity;   // a retried call (the thread was suspended in it) keeps the deadline of its first entry: a relative timeout does not start again
     const signalled = () => mem.readU32(cond) !== t.condWait.seq;
-    const got = this.wait(cpu, () => signalled() || this.now() >= deadline, { what: `a condition variable at 0x${cond.toString(16)}`, deadline });
+    const got = this.wait(cpu, () => signalled() || this.now() >= deadline, { what: `a condition variable at 0x${cond.toString(16)}`, deadline, on: () => ({ holders: [], note: 'a condition variable: any thread may signal it, none holds it' }) });
     if (got === BLOCKED) return BLOCKED;
     const timedOut = !signalled(); t.condWait = null;
     const relock = this.mutexLock(cpu, m); if (relock === BLOCKED) { t.condWait = { cond, seq: -1, mutex: m, relocking: true }; return BLOCKED; }
@@ -292,7 +295,7 @@ export class NativeThreads {
   join(cpu, pthread, out) {
     const thread = this.byPthread(pthread); if (!thread || thread.main) return 3;   // ESRCH
     const tid = thread.tid;
-    const got = this.wait(cpu, () => thread.state === 'done', { what: `pthread_join of thread ${tid}` });
+    const got = this.wait(cpu, () => thread.state === 'done', { what: `pthread_join of thread ${tid}`, on: () => ({ holders: [tid] }) });
     if (got === BLOCKED) return BLOCKED;
     if (out) this.process.memory.write64(out, thread.result);
     return 0;
