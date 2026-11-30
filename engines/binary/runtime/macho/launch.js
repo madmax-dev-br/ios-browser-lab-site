@@ -5,19 +5,20 @@
 //   launchSliced(options)    async: main runs in slices of instructions with the embedder's turn between them (a browser Worker handles messages there); the
 //                            main thread is suspendable, so its waits (dispatch_main, a mutex, a join) return to the embedder, which runs the other threads
 //                            and sleeps (a timer, not a spin) until the wait can end. Same start-up code, same result record.
-import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=0b64a6fa20940848c1b255e19f2b23a54eb79e6a';
+import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=062e75340f768c8a5e7a656370de7e097e63cd63';
 export { formatInstructionScan };
-import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=0b64a6fa20940848c1b255e19f2b23a54eb79e6a';
-import { APKError } from '../engine/apk-error.js?b=0b64a6fa20940848c1b255e19f2b23a54eb79e6a';
-import { RETURN_SENTINEL } from '../engine/cpu.js?b=0b64a6fa20940848c1b255e19f2b23a54eb79e6a';
-import { MachProcess } from './process.js?b=0b64a6fa20940848c1b255e19f2b23a54eb79e6a';
-import { VirtualClock } from '../engine/clock.js?b=0b64a6fa20940848c1b255e19f2b23a54eb79e6a';
-import { Dyld, asBytes } from './dyld.js?b=0b64a6fa20940848c1b255e19f2b23a54eb79e6a';
-import { parseMachO } from './macho.js?b=0b64a6fa20940848c1b255e19f2b23a54eb79e6a';
-import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=0b64a6fa20940848c1b255e19f2b23a54eb79e6a';
-import { ProcessExit } from '../libsystem/libc.js?b=0b64a6fa20940848c1b255e19f2b23a54eb79e6a';
-import { provenance, threadsReport, threadsLines } from './provenance.js?b=0b64a6fa20940848c1b255e19f2b23a54eb79e6a';
-export { threadsLines };
+import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=062e75340f768c8a5e7a656370de7e097e63cd63';
+import { APKError } from '../engine/apk-error.js?b=062e75340f768c8a5e7a656370de7e097e63cd63';
+import { RETURN_SENTINEL } from '../engine/cpu.js?b=062e75340f768c8a5e7a656370de7e097e63cd63';
+import { MachProcess } from './process.js?b=062e75340f768c8a5e7a656370de7e097e63cd63';
+import { VirtualClock } from '../engine/clock.js?b=062e75340f768c8a5e7a656370de7e097e63cd63';
+import { Dyld, asBytes } from './dyld.js?b=062e75340f768c8a5e7a656370de7e097e63cd63';
+import { parseMachO } from './macho.js?b=062e75340f768c8a5e7a656370de7e097e63cd63';
+import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=062e75340f768c8a5e7a656370de7e097e63cd63';
+import { ProcessExit } from '../libsystem/libc.js?b=062e75340f768c8a5e7a656370de7e097e63cd63';
+import { provenance, threadsReport, threadsLines } from './provenance.js?b=062e75340f768c8a5e7a656370de7e097e63cd63';
+import { Profiler, profileReport, profileLines } from './profile.js?b=062e75340f768c8a5e7a656370de7e097e63cd63';
+export { threadsLines, profileLines };
 
 /** The persistent translation cache provider for runs that do not pass one: { load(executable) -> Uint8Array | null, save(executable, Uint8Array) }. */
 let defaultTranslationCache = null, defaultClock = null;
@@ -61,7 +62,9 @@ function prepare({ executable, args = [], env = {}, vfs, exists = null, release 
   const process = new MachProcess({ translate, log, clock: vclock }); vclock?.attach(process);
   if (faultReport === true) { process.faultReportOn = true; process.heapHistoryOn = true; }   // the full fault report at a crash, and the heap history it shows (a debug setting, off by default: macho/process.js faultReport)
   process.tolerant = tolerant === true;   // missing functions answer zero and missing classes are nil, each named in the report (off by default: strict)
-  if (stopFlag) process.cpu.progress = () => { if (Atomics.load(stopFlag, 0) !== 0) throw new StopRequested('atomics'); };   // checked every 2^20 instructions; created threads copy it
+  // the heartbeat (every 2^20 instructions of a thread, engine/cpu.js; created threads copy it): one CPU profile sample (macho/profile.js), then the embedder's stop flag
+  const profiler = process.profiler = new Profiler(process);
+  process.cpu.progress = stopFlag ? (cpu) => { profiler.sample(cpu); if (Atomics.load(stopFlag, 0) !== 0) throw new StopRequested('atomics'); } : (cpu) => profiler.sample(cpu);
   const ctx = { env: { ...env }, vfs, isDir, write, osLog, osSignpost, home, container, network, wallMs: () => process.wallMs(), ...(device ? { device } : {}) }; process.ctx = ctx;   // device: fields over libsystem/device.js (an embedder's, the same for every app)   // network: { transport, settings(), report(entry), onChange(fn) } (libsystem/sockets.js, NOTES-FOR-LAB-UI.md)   // container: { load(), save(snapshot) } persists the app's data container (libsystem/container.js)
   const libSystem = createLibSystem(process, ctx);
   const hle = new Map([[LIBSYSTEM, libSystem]]);
@@ -202,6 +205,7 @@ function finish(result, error) {
   }
   result.diagnostics = diagnostics(result, process, dyld, error);
   result.diagnostics.provenance = prov;
+  try { result.diagnostics.profile = profileReport(process); result.diagnostics.profileLines = profileLines(result.diagnostics.profile); } catch (e) { result.diagnostics.profile = null; result.diagnostics.profileLines = [`CPU profile: not read (${e.message})`]; }   // where the instructions went, at any end (macho/profile.js)
   if (process && (result.stopped || result.error)) { try { result.diagnostics.threads = threadsReport(process, dyld); result.diagnostics.threadLines = threadsLines(result.diagnostics.threads); } catch (e) { result.diagnostics.threads = []; result.diagnostics.threadLines = [`threads at the stop: not read (${e.message})`]; } }   // every thread when the run ended without the app choosing to (macho/provenance.js)
   try { ctx?.saveContainer?.(); } catch (error) { result.containerError = error.message; }
   if (result.saveTranslationCache) { try { result.saveTranslationCache(); } catch (error) { result.translationCacheError = error.message; } delete result.saveTranslationCache; }

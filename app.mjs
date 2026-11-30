@@ -1,31 +1,31 @@
 // The iOS Browser Lab page: wires the controls, the device view, the dock panels, input of an .ipa / .app / folder, and the engines (engine-api.mjs).
 // Structure and behaviour follow the Android lab's src/app.js; everything runs in this browser and the page makes no request beyond its own origin.
-import { initCollapsibleSections } from './lib/panel-sections.js?b=0b64a6fa20940848c1b255e19f2b23a54eb79e6a';
-import { initHelpTips } from './lib/help-tips.js?b=0b64a6fa20940848c1b255e19f2b23a54eb79e6a';
-import { initControlPanelUI } from './lib/control-panel-ui.js?b=0b64a6fa20940848c1b255e19f2b23a54eb79e6a';
-import { createToolDock } from './lib/tool-dock.js?b=0b64a6fa20940848c1b255e19f2b23a54eb79e6a';
-import { createDeviceZoom } from './lib/device-zoom.js?b=0b64a6fa20940848c1b255e19f2b23a54eb79e6a';
-import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=0b64a6fa20940848c1b255e19f2b23a54eb79e6a';
-import { createModalHost } from './lib/lab-modal.js?b=0b64a6fa20940848c1b255e19f2b23a54eb79e6a';
-import { DEVICES, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=0b64a6fa20940848c1b255e19f2b23a54eb79e6a';
-import { createDeviceView } from './device-view.mjs?b=0b64a6fa20940848c1b255e19f2b23a54eb79e6a';
-import { createEngines, EngineUnavailable, PROTOCOL } from './engine-api.mjs?b=0b64a6fa20940848c1b255e19f2b23a54eb79e6a';
-import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=0b64a6fa20940848c1b255e19f2b23a54eb79e6a';
-import { createAnalysisClient } from './analysis-client.mjs?b=0b64a6fa20940848c1b255e19f2b23a54eb79e6a';
-import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=0b64a6fa20940848c1b255e19f2b23a54eb79e6a';
-import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=0b64a6fa20940848c1b255e19f2b23a54eb79e6a';
-import { registerFontAlias, unregisterFontAlias, clearFontAliases, perEmMetrics } from './engines/source-dev/host/text-metrics.mjs?b=0b64a6fa20940848c1b255e19f2b23a54eb79e6a';
-import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=0b64a6fa20940848c1b255e19f2b23a54eb79e6a';
-import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=0b64a6fa20940848c1b255e19f2b23a54eb79e6a';
-import { diagnosticsSummary, diagnosticsSections, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=0b64a6fa20940848c1b255e19f2b23a54eb79e6a';
-import * as installedApps from './installed-apps.mjs?b=0b64a6fa20940848c1b255e19f2b23a54eb79e6a';
-import { createHomeScreen } from './home-screen.mjs?b=0b64a6fa20940848c1b255e19f2b23a54eb79e6a';
-import { createNetRulesPanel } from './net-rules-panel.mjs?b=0b64a6fa20940848c1b255e19f2b23a54eb79e6a';
-import { createWebViews } from './web-views.mjs?b=0b64a6fa20940848c1b255e19f2b23a54eb79e6a';
-import { createShareRequests } from './share-requests.mjs?b=0b64a6fa20940848c1b255e19f2b23a54eb79e6a';
-import { createServicesUI } from './services-ui.mjs?b=0b64a6fa20940848c1b255e19f2b23a54eb79e6a';
-import { createWebAuthSheet } from './web-auth-sheet.mjs?b=0b64a6fa20940848c1b255e19f2b23a54eb79e6a';
-import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=0b64a6fa20940848c1b255e19f2b23a54eb79e6a';
+import { initCollapsibleSections } from './lib/panel-sections.js?b=062e75340f768c8a5e7a656370de7e097e63cd63';
+import { initHelpTips } from './lib/help-tips.js?b=062e75340f768c8a5e7a656370de7e097e63cd63';
+import { initControlPanelUI } from './lib/control-panel-ui.js?b=062e75340f768c8a5e7a656370de7e097e63cd63';
+import { createToolDock } from './lib/tool-dock.js?b=062e75340f768c8a5e7a656370de7e097e63cd63';
+import { createDeviceZoom } from './lib/device-zoom.js?b=062e75340f768c8a5e7a656370de7e097e63cd63';
+import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=062e75340f768c8a5e7a656370de7e097e63cd63';
+import { createModalHost } from './lib/lab-modal.js?b=062e75340f768c8a5e7a656370de7e097e63cd63';
+import { DEVICES, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=062e75340f768c8a5e7a656370de7e097e63cd63';
+import { createDeviceView } from './device-view.mjs?b=062e75340f768c8a5e7a656370de7e097e63cd63';
+import { createEngines, EngineUnavailable, PROTOCOL } from './engine-api.mjs?b=062e75340f768c8a5e7a656370de7e097e63cd63';
+import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=062e75340f768c8a5e7a656370de7e097e63cd63';
+import { createAnalysisClient } from './analysis-client.mjs?b=062e75340f768c8a5e7a656370de7e097e63cd63';
+import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=062e75340f768c8a5e7a656370de7e097e63cd63';
+import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=062e75340f768c8a5e7a656370de7e097e63cd63';
+import { registerFontAlias, unregisterFontAlias, clearFontAliases, perEmMetrics } from './engines/source-dev/host/text-metrics.mjs?b=062e75340f768c8a5e7a656370de7e097e63cd63';
+import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=062e75340f768c8a5e7a656370de7e097e63cd63';
+import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=062e75340f768c8a5e7a656370de7e097e63cd63';
+import { diagnosticsSummary, diagnosticsSections, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=062e75340f768c8a5e7a656370de7e097e63cd63';
+import * as installedApps from './installed-apps.mjs?b=062e75340f768c8a5e7a656370de7e097e63cd63';
+import { createHomeScreen } from './home-screen.mjs?b=062e75340f768c8a5e7a656370de7e097e63cd63';
+import { createNetRulesPanel } from './net-rules-panel.mjs?b=062e75340f768c8a5e7a656370de7e097e63cd63';
+import { createWebViews } from './web-views.mjs?b=062e75340f768c8a5e7a656370de7e097e63cd63';
+import { createShareRequests } from './share-requests.mjs?b=062e75340f768c8a5e7a656370de7e097e63cd63';
+import { createServicesUI } from './services-ui.mjs?b=062e75340f768c8a5e7a656370de7e097e63cd63';
+import { createWebAuthSheet } from './web-auth-sheet.mjs?b=062e75340f768c8a5e7a656370de7e097e63cd63';
+import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=062e75340f768c8a5e7a656370de7e097e63cd63';
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = 'iosweb-lab', PERMS_KEY = 'iosweb-permissions';
@@ -81,7 +81,7 @@ const diagnostics = createDiagnostics({ $ });
 // The diagnostics summary: always there (also where the Diagnostics tab is left out), shown as the Android lab shows its diagnostics: from the error screen over the preview
 // (Show summary, Copy diagnostics) and from the Execution log tab (Summary); Controls › Execution keeps only a link. Copied or downloaded as text.
 function renderDiagSummary() {
-  const text = diagnosticsSummary({ rules: netRules.active(), installed: state.installed, info: state.info, report: state.lastReport, exit: state.lastExit, reports: state.reports, settings: state.settings, build: state.build, network: network.entries, webViews: [...webViews.summaryLines(), ...shares.summaryLines(), ...webAuth.summaryLines(), ...servicesUI.summaryLines()], steadyMemory: state.steadyMemory, failure: state.failure, traceTail: trace.lines.slice(-60), storedNotes: trace.lines.filter((l) => /stored data:|app data storage is unavailable|build check:/.test(l)), imageFiles: state.imageFiles, swiftcore: state.swiftcore, swiftLoaded: state.swiftLoaded, sysfwEvents: state.sysfwEvents ?? [], importAnalysis: state.importAnalysis });
+  const text = diagnosticsSummary({ rules: netRules.active(), installed: state.installed, info: state.info, report: state.lastReport, exit: state.lastExit, reports: state.reports, settings: state.settings, build: state.build, network: network.entries, webViews: [...webViews.summaryLines(), ...shares.summaryLines(), ...webAuth.summaryLines(), ...servicesUI.summaryLines()], steadyMemory: state.steadyMemory, failure: state.failure, traceTail: trace.lines.slice(-60), renderer: view.renderer, storedNotes: trace.lines.filter((l) => /stored data:|app data storage is unavailable|build check:/.test(l)), imageFiles: state.imageFiles, swiftcore: state.swiftcore, swiftLoaded: state.swiftLoaded, sysfwEvents: state.sysfwEvents ?? [], importAnalysis: state.importAnalysis });
   renderDiagSections($('diag-summary'), text); state.diagText = text;
   const dg = state.lastReport?.diagnostics, stubs = dg?.tolerantStubs?.length ?? 0;
   $('diag-summary-badge').textContent = !state.lastReport && !state.lastExit ? 'no run' : state.lastExit ? state.lastExit.reason : 'running';
@@ -89,7 +89,7 @@ function renderDiagSummary() {
 }
 /** The summary's sections as collapsible blocks: RESULT, Stop details and the short Next likely stops open, the others closed; a block the visitor opened or closed stays so across updates.
  *  The box's text is the copied text, character for character (the headings' "==" are hidden, not left out), so a selection or a test reads the same text. */
-const diagOpen = new Map(), DIAG_OPEN = new Set(['RESULT', 'Stop details', 'Next likely stops']);
+const diagOpen = new Map(), DIAG_OPEN = new Set(['RESULT', 'Stop details', 'Where the time went', 'Next likely stops']);
 function renderDiagSections(box, text) {
   const { head, sections } = diagnosticsSections(text);
   const span = (cls, t) => { const e = document.createElement('span'); e.className = cls; e.textContent = t; return e; };
@@ -153,12 +153,33 @@ const hideError = () => { $('error-panel').hidden = true; };
 
 // ----------------------------------------------------------------------------------------------------------- device view
 const deviceState = { zoom: null };
-const view = createDeviceView({ $, deviceState, input: {
+/** The status line under the Rendering select. */
+function rendererStatus(r) {
+  if (r.path === 'gpu') return `GPU: drawing on ${r.adapter}. Experimental; the trace says which path ran.`;
+  if (r.requested === 'gpu') return `CPU: GPU was chosen but ${r.reason}.`;
+  return 'CPU: the default path; the trace says which path ran.';
+}
+/** The trace's line for the renderer: which path draws the frames and why (Controls › Execution › Rendering). */
+function rendererLine(r) {
+  if (r.path === 'gpu') return `rendering: GPU (WebGPU, experimental) on ${r.adapter}: layers, opacity, blend modes, clips, masks, blurs and shadows composited on the GPU; shapes, text and images rasterized by the same 2D canvas code as the CPU path`;
+  if (r.requested === 'gpu') return `rendering: CPU (2D canvas): GPU (WebGPU, experimental) was chosen but ${r.reason}`;
+  return 'rendering: CPU (2D canvas)';
+}
+/** The renderer's counts for the trace at the end of a run: frames per path, what the GPU path left to the 2D code, the main thread's paint time. */
+function rendererStatsLine(r) {
+  const med = (a) => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y); return s[s.length >> 1]; }, ms = (a) => (med(a) === null ? '' : ` (median ${med(a).toFixed(1)} ms on the main thread)`);
+  const g = r.gpuStats, parts = [`${r.frames.gpu} frame${r.frames.gpu === 1 ? '' : 's'} on the GPU${ms(r.paintMs.gpu)}`, `${r.frames.cpu} on the CPU${ms(r.paintMs.cpu)}`];
+  const why = Object.entries(r.cpuFrameReasons).map(([k, n]) => `${n} because of ${k}`); if (why.length) parts.push(`of those on the CPU: ${why.join(', ')}`);
+  if (g) { parts.push(`${g.layersGpu} layers composited on the GPU, ${g.layersFlattened} drawn by the 2D path${Object.keys(g.flattenReasons).length ? ` (${Object.entries(g.flattenReasons).map(([k, n]) => `${n} with ${k}`).join(', ')})` : ''}`); parts.push(`${g.rasterized} runs rasterized, ${g.cacheHits} reused from the previous frame`); }
+  return `rendering stats: ${parts.join('; ')}`;
+}
+const view = createDeviceView({ $, deviceState, onRenderer: (r) => { trace.append(rendererLine(r)); state.renderer = r; const st = document.getElementById('vm-renderer-status'); if (st) st.textContent = rendererStatus(r); }, input: {
   pointer: (kind, x, y, t, extra) => state.running && state.engine?.pointer(kind, x, y, t, extra),
   wheel: (x, y, dx, dy, t) => state.running && state.engine?.wheel(x, y, dx, dy, t),
   key: (kind, key, code, mods, text) => state.running && state.engine?.key(kind, key, code, mods, text),
 } });
 $('ios-device').hidden = false;
+document.fonts?.addEventListener?.('loadingdone', () => view.resourcesChanged());   // a web font that finished loading draws text differently: the GPU renderer rasterizes again
 createDeviceZoom({ stage: $('preview-stage'), deviceState, refit: () => view.fitDevice(), shownScale: () => Number($('ios-device').style.getPropertyValue('--scale')) || 0.7 });
 createDeviceFullscreen({ stage: $('preview-stage'), openButton: $('fullscreen-button'), closeButton: $('fullscreen-close'), deviceState, refit: () => view.fitDevice() });
 
@@ -185,6 +206,7 @@ const binds = [
   ['vm-swiftui', 'value', (s, v) => { s.swiftuiConfig = v; }, (s) => s.swiftuiConfig],
   ['vm-args', 'value', (s, v) => { s.launchArgs = v; }, (s) => s.launchArgs],
   ['vm-clock', 'value', (s, v) => { s.clock = v; }, (s) => s.clock],
+  ['vm-renderer', 'value', (s, v) => { s.renderer = v; }, (s) => s.renderer],
   ['vm-tcache', 'checked', (s, v) => { s.translationCache = v; }, (s) => s.translationCache],
   ['dev-hour24', 'checked', (s, v) => { s.hour24 = v; }, (s) => s.hour24],
   ['dev-clock-mode', 'value', (s, v) => { s.statusClock = v; }, (s) => s.statusClock],
@@ -463,7 +485,7 @@ function showLaunchScreen({ early = false, input = null, fromInstalled = null } 
 /** Home: leaves the app (its run is stopped, its container is kept) and shows the home screen. */
 async function goHome() {
   if (state.busy && !state.running) return;
-  const was = state.running; if (was) { await Promise.race([state.engine?.lifecycle?.('background', 250).catch(() => {}), new Promise((r) => setTimeout(r, 600))]); }   // bounded: a Worker that does not answer must not hold Home   // the app leaves the foreground before it is closed, as on a device
+  const was = state.running; if (was) { await Promise.race([state.engine?.lifecycle?.('background', 250, 'home').catch(() => {}), new Promise((r) => setTimeout(r, 600))]); }   // bounded: a Worker that does not answer must not hold Home   // the app leaves the foreground before it is closed, as on a device
   await stopEngine(); clearStop(); $('boot-overlay').hidden = true; view.showApp(false);
   setStatus(was ? `Home · ${$('status-text').textContent} (its data is kept)` : 'Home'); if (was) trace.append('Home: the app was closed');
 }
@@ -535,12 +557,13 @@ function bindEngine(engine) {
   });
   on('images', (images) => { codePanel.setLoaded(images); state.swiftLoaded = swiftRuntimeOf(images, state.swiftcore); if (state.swiftLoaded) trace.append(swiftRuntimeLine(state.swiftLoaded, { choice: state.swiftcore?.choice })); queueMicrotask(renderDiagSummary); });
   // run-time pixels for the painter's `bitmap` op: posted (transferred) before the frame that uses them, so the painter has them when the frame arrives; `release` frees them
-  on('bitmap', (b) => { if (b.release) { bitmapIds.delete(b.id); setBitmapPixels(b.id, null); } else { bitmapIds.add(b.id); setBitmapPixels(b.id, { width: b.width, height: b.height, bytesPerRow: b.bytesPerRow, data: b.data }); } });
+  on('bitmap', (b) => { view.resourcesChanged(); if (b.release) { bitmapIds.delete(b.id); setBitmapPixels(b.id, null); } else { bitmapIds.add(b.id); setBitmapPixels(b.id, { width: b.width, height: b.height, bytesPerRow: b.bytesPerRow, data: b.data }); } });
   on('memory', (m) => { state.steadyMemory = m; const mib = (n) => `${(n / 1048576).toFixed(1)} MiB`; trace.append(`memory: guest mapped ${mib(m.first.mapped)} and guest heap ${mib(m.first.heapLive)} at the first frame; ${mib(m.steady.mapped)} and ${mib(m.steady.heapLive)} ${(m.afterMs / 1000).toFixed(1)} s later (the browser's own footprint is larger and not readable by a page)`); queueMicrotask(renderDiagSummary); });
   on('container', (tree) => { containerPanel.set(tree); $('app-data-usage').textContent = `App container: ${tree.length} top-level entries (kept in this browser).`; });
   // a font the app registered at run time: the same bytes the Worker measures with, as a web font of the document under the same lab family, so the painter draws its glyphs;
   // a font the page cannot load is said in the trace and its text is drawn with the system text style (the Worker's measurement then differs: said too)
   on('font', (f) => {
+    view.resourcesChanged();
     if (f.op === 'unregister') { for (const face of pageFonts.get(f.names[0]) ?? []) document.fonts.delete(face); pageFonts.delete(f.names[0]); unregisterFontAlias(f.names); return; }
     try {
       const face = new FontFace(f.family, f.bytes, { weight: '1 1000', style: 'normal' });
@@ -549,7 +572,7 @@ function bindEngine(engine) {
       face.loaded.catch((e) => { trace.append(`font ${f.names[0]}: the page could not load it for drawing (${e?.message ?? e}): its text is drawn with the system text style, measured with the font`); unregisterFontAlias(f.names); registerFontAlias(f.names, null, perEmMetrics(f.desc)); });
     } catch (e) { trace.append(`font ${f.names[0]}: the page could not load it for drawing (${e?.message ?? e}): its text is drawn with the system text style, measured with the font`); registerFontAlias(f.names, null, perEmMetrics(f.desc)); }
   });
-  on('imagebitmap', (b) => { const c = document.createElement('canvas'); c.width = b.width; c.height = b.height; c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(b.rgba.buffer, b.rgba.byteOffset, b.rgba.byteLength), b.width, b.height), 0, 0); imageBitmaps.set(b.id, c); });
+  on('imagebitmap', (b) => { view.resourcesChanged(); const c = document.createElement('canvas'); c.width = b.width; c.height = b.height; c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(b.rgba.buffer, b.rgba.byteOffset, b.rgba.byteLength), b.width, b.height), 0, 0); imageBitmaps.set(b.id, c); });
   on('trace', (line) => { trace.append(line); if (/stored data:|app data storage is unavailable|build check:/.test(line)) queueMicrotask(renderDiagSummary); });
   on('download', (d) => {   // the system image's download: bytes as transferred (compressed where the site serves compressed files)
     const box = $('boot-download'), mibs = (n) => (n / 1048576).toFixed(1);
@@ -588,6 +611,7 @@ function bindEngine(engine) {
     const stats = e.steps !== undefined ? ` · ${e.steps.toLocaleString('en-US')} instructions · ${Math.round(e.wallMs)} ms` : '';
     setStatus(bad ? `The app stopped: ${e.message ?? e.reason}` : e.reason === 'stopped' ? `Stopped${stats}` : `The app exited${e.code !== undefined ? ` with status ${e.code}` : ''}${stats}`, bad ? 'error' : '');
     trace.append(`exit: ${e.reason}${e.message ? ` — ${e.message}` : ''}`);
+    trace.append(rendererStatsLine(view.renderer));
     // no frame ever came: the device view says what happened, by name (never a made-up screen)
     const named = /unresolved symbol (\S+) from (\S+)/.exec(e.message ?? '');
     if (bad && state.settings.engine === 'binary') fail({ message: e.message ?? e.reason, phase: e.phase, kind: e.kind ?? (e.reason === 'crash' ? 'crash' : undefined), where: e.where, stack: e.jsStack, image: e.image, step: e.step });
@@ -677,8 +701,8 @@ $('device-link-form').addEventListener('submit', (event) => { event.preventDefau
 let hiddenSent = false;
 document.addEventListener('visibilitychange', () => {
   if (!state.running || !state.engine?.lifecycle) return;
-  if (document.visibilityState === 'hidden') { hiddenSent = true; state.engine.lifecycle('background').catch(() => {}); }
-  else if (hiddenSent) { hiddenSent = false; state.engine.lifecycle('foreground').catch(() => {}); }
+  if (document.visibilityState === 'hidden') { hiddenSent = true; state.engine.lifecycle('background', 0, 'visibility').catch(() => {}); }
+  else if (hiddenSent) { hiddenSent = false; state.engine.lifecycle('foreground', 0, 'visibility').catch(() => {}); }
 });
 $('stop-copy-anon').addEventListener('click', async (event) => { const button = event.currentTarget; renderDiagSummary(); try { await navigator.clipboard.writeText(withoutIdentity(state.diagText ?? '', state.info, bundleImageNames({ importAnalysis: state.importAnalysis, info: state.info }))); button.textContent = 'Copied without the identity'; } catch { openDiagnostics(); button.textContent = 'Use Copy without the app\'s identity in the summary'; } setTimeout(() => { button.textContent = 'Copy without the app\'s identity'; }, 2500); });
 /** The error screen over the preview (the Android lab's error window): a headline, one sentence, the technical details (collapsed for a failure), and the ways on.
@@ -701,7 +725,7 @@ async function stopEngine() {
 /** Run: starts the selected engine. The binary engine says what is missing instead of pretending; the development engine is marked everywhere as not being the app. */
 async function run() {
   if (state.running || state.busy) return;
-  hideError(); state.failure = null; state.watchdogFired = false; imageBitmaps.clear(); state.reports = []; state.sysfwEvents = []; state.importAnalysis = null; renderImports(); webAuth.reset(); state.launchFrames = 0; state.onLaunchScreen = false; state.realFrames = 0; state.swiftLoaded = null; state.steadyMemory = null; servicesUI.clear(); webViews.clear(); shares.reset(); freeBitmaps(); freeFonts(); state.sbNoted = false; view.resetStatus(); state.exited = false; state.lastReport = null; state.lastExit = null; trace.append(`Run: engine mode ${state.settings.tolerate === 'report' ? 'tolerant' : 'strict'}`); diagnostics.setApp(state.info); consolePanel.clear(); clearStop(); codePanel.setLoaded(null);
+  hideError(); state.failure = null; state.watchdogFired = false; imageBitmaps.clear(); state.reports = []; state.sysfwEvents = []; state.importAnalysis = null; renderImports(); webAuth.reset(); state.launchFrames = 0; state.onLaunchScreen = false; state.realFrames = 0; state.swiftLoaded = null; state.steadyMemory = null; servicesUI.clear(); webViews.clear(); shares.reset(); freeBitmaps(); freeFonts(); state.sbNoted = false; view.resetStatus(); state.exited = false; state.lastReport = null; state.lastExit = null; trace.append(`Run: engine mode ${state.settings.tolerate === 'report' ? 'tolerant' : 'strict'}`); trace.append(rendererLine(view.renderer)); diagnostics.setApp(state.info); consolePanel.clear(); clearStop(); codePanel.setLoaded(null);
   $('engine-report').textContent = 'Which tier ran, how the stop works and what the browser committed are reported here after Run.';
   const choice = state.settings.engine, engine = engines[choice];
   diagnostics.setEngine(engine.label);

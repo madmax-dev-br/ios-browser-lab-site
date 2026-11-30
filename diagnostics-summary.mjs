@@ -1,7 +1,7 @@
 // The text of Controls › Execution › Diagnostics summary: what the last run did and where it stopped, in one text the visitor copies and sends.
 // It names nothing of the visitor's machine beyond the browser's name and version, and any host path that reaches it is cut (scrubPaths).
 
-import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=0b64a6fa20940848c1b255e19f2b23a54eb79e6a';
+import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=062e75340f768c8a5e7a656370de7e097e63cd63';
 
 /** What an end message adds to the stop it repeats (the last line the app wrote to stderr before abort(), as the Worker appends it):
  *  printed after 'as in "stopped at" above', so the reason of an uncaught exception is never hidden. */
@@ -79,6 +79,7 @@ function cutKeepingCrash(text, cap, boundary) {
 export const SECTIONS = Object.freeze({
   result: 'RESULT',
   stop: 'Stop details',
+  time: 'Where the time went',
   next: 'Next likely stops',
   tolerated: 'Tolerated, approximated and refused',
   app: 'App',
@@ -127,7 +128,7 @@ export function headlineLines({ dg, failure, exit, reports = [], settings, repor
   const stubs = dg?.tolerantStubs ?? [], L = [];
   if (!stopped) {
     if (!exit) return L;
-    if (exit.reason === 'stopped') return [`RESULT: stopped by the user${stubs.length ? `; ${stubs.length} missing functions had been answered zero/nil in tolerant mode (named under "${SECTIONS.tolerated}")` : ''}`];
+    if (exit.reason === 'stopped') return stoppedLines({ dg, report, exit, stubs });
     L.push(`RESULT: the app ran to its end (${exit.code !== undefined && exit.code !== null ? `exit status ${exit.code}` : 'no status'}) in ${mode} mode`);
     if (stubs.length || dg?.tolerantClasses?.length) L.push(`  tolerant mode answered for what the lab lacks: ${stubs.length} functions (${dg.tolerantStubCalls ?? '?'} calls), ${dg.tolerantClasses?.length ?? 0} classes bound nil; each is named under "${SECTIONS.tolerated}" ("tolerant stubs that ran"), none of those answers is Apple's behavior`);
     return L;
@@ -169,6 +170,34 @@ export function headlineLines({ dg, failure, exit, reports = [], settings, repor
     for (const f of shown) L.push(`    ${f}`);
   } else if (whereText) L.push(`  where: ${whereText}`);
   L.push(...rest);
+  return L;
+}
+/** The RESULT of a run the user stopped (Stop, or Home, which sends the app to the background and then stops it): busy or idle and where the instructions went (the engine's CPU
+ *  profile, macho/profile.js), whether a frame was ever presented, and the main thread's state and top frames (macho/provenance.js threadsReport). Only what the engine and the page reported. */
+function stoppedLines({ dg, report, exit, stubs }) {
+  const last = report?.pageEvents?.last, home = last?.source === 'home' && last.phase === 'background', p = dg?.profile, top = p?.functions?.[0], L = [];
+  const total = p?.instructions ?? report?.instructions ?? exit?.steps ?? null;
+  const how = home ? `stopped by Home (the app was sent to the background by the Home action itself${last.msBeforeEnd !== undefined ? `, ${last.msBeforeEnd} ms before the run ended` : ''}${last.delivered ? '' : '; not delivered: the app had no main loop taking it'}, then stopped)` : 'stopped by the user';
+  const busy = p?.samples && top ? `busy: ${total} instructions, mostly in ${top.function} (${top.percent}%)` : p ? `idle: ${total ?? '?'} instructions in all, no thread ran a whole profile interval (${p.interval} instructions)` : null;
+  L.push(`RESULT: ${how}${busy ? `; ${busy}` : ''}`);
+  const ui = report?.ui;
+  if (ui && !ui.frames) L.push('  first frame: none (the app never presented a frame)');
+  else if (ui?.frames) L.push(`  frames presented: ${ui.frames}${ui.firstFrameMs !== null && ui.firstFrameMs !== undefined ? ` (the first after ${Math.round(ui.firstFrameMs)} ms)` : ''}`);
+  if (!home && last?.phase === 'background') L.push(`  the app was in the background at the stop (${last.source === 'visibility' ? 'the tab was hidden' : 'sent by the page'}${last.msBeforeEnd !== undefined ? ` ${(last.msBeforeEnd / 1000).toFixed(1)} s before the end` : ''}); a backgrounded app presents no frames`);
+  const busiest = p?.threads?.[0];
+  if (busiest && p.samples && busiest.thread !== 'main thread') L.push(`  busiest thread: ${busiest.thread} (${busiest.instructions} instructions)`);
+  const tail = [];
+  if (dg?.profileLines?.length) tail.push(`  where the time went: the top functions and call stacks are under "${SECTIONS.time}"`);
+  if (stubs.length) tail.push(`  ${stubs.length} missing functions had been answered zero/nil in tolerant mode (named under "${SECTIONS.tolerated}")`);
+  const main = (dg?.threads ?? []).find((t) => t.main);
+  if (main) {
+    let frames = [...(main.pc ? [`pc ${main.pc}`] : []), ...(main.lr ? [`lr ${main.lr}`] : []), ...(main.frames ?? [])];
+    frames = frames.filter((f, i) => !(i > 0 && /^lr /.test(f) && frames[i + 1] && f.slice(3) === frames[i + 1].replace(/^#\d+ /, '')));
+    const room = Math.max(0, RESULT_MAX_LINES - 1 - L.length - 1 - tail.length), shown = frames.slice(0, room);
+    L.push(`  main thread: ${main.state}${main.what ? ` on ${main.what}` : ''}; ${main.steps} instructions${shown.length ? `; top frames${shown.length < frames.length ? ` (${shown.length} of ${frames.length})` : ''}:` : ''}`);
+    for (const f of shown) L.push(`    ${f}`);
+  } else if (dg) L.push(`  main thread: not reported (the engine sent no threads for this stop)`);
+  L.push(...tail);
   return L;
 }
 /** The frames of the thread that stopped, from the fault or trap report or from the threads report, without the leading frames of the lab's own abort/throw/terminate path,
@@ -261,6 +290,7 @@ export function diagnosticsSummary({ rules = null, installed = null, info, repor
     if (dg?.stop && isDataStop(dg.stop)) L.push('note: the run stopped on a missing DATA symbol (a variable or constant, not a function). Tolerant mode cannot help with data imports: there is no neutral value for an arbitrary object, so the first read faults in both modes. The library that defines it is what is missing.');
     if (dg?.stop?.cause && likelyCause(dg) !== dg.stop.cause) L.push(`cause: ${dg.stop.cause}`);   // when it is RESULT's likely cause, it is printed there once
     if (exit) L.push(`end: ${exit.reason}${exit.code !== undefined && exit.code !== null ? ` (status ${exit.code})` : ''}${exit.message ? `: ${dg?.stop?.message && exit.message.includes(dg.stop.message.slice(0, 80)) ? `as in "stopped at" above${exitExtra(exit.message, dg.stop.message)}` : exit.message}` : ''}${exit.where ? ` at ${exit.where}` : ''}`);
+    for (const line of dg?.profileLines ?? []) S.time.push(line);   // where the instructions went, at any end (macho/profile.js): the top functions, the top call stacks, instructions per thread
     for (const line of dg?.threadLines ?? []) S.threads.push(line);   // every thread when the run ended without the app choosing to: state, what it waits for, where (macho/provenance.js threadsReport)
     for (const line of dg?.provenance?.lines ?? []) L.push(line);   // a fault or a trap: the function, the code before it, the frames, the initializer that ran (macho/provenance.js)
     if (dg) { const L = S.crash, fr = dg.stop?.faultReport;   // the engine's detailed crash report (a debug setting, off by default): plain text, kept whole

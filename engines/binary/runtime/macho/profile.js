@@ -1,0 +1,71 @@
+// A cheap CPU profile of a run, so a busy app says where its instructions went (the diagnostics summary's "Where the time went").
+// Sampling: the interpreter's heartbeat (engine/cpu.js, every 2^20 instructions of a thread) calls cpu.progress with the thread's cpu; the translation tier never
+// runs past the instruction where the heartbeat falls (engine/translate.js enter), so the heartbeat lands in the interpreter with the exact pc and the registers
+// written back, whichever tier ran the code before it. A sample is that pc, x30 and up to three return addresses of the frame chain (x29): integers in two Maps,
+// nothing symbolized while the app runs. Names (image+symbol, process.describe) are made once, at the report. No guest code runs and nothing the guest sees changes.
+export const PROFILE_INTERVAL = 0x100000;   // 2^20: the heartbeat's interval (engine/cpu.js)
+const CALLERS = 3;
+
+export class Profiler {
+  constructor(process) { this.process = process; this.samples = 0; this.pcs = new Map(); this.stacks = new Map(); this.byCpu = new Map(); }
+  /** One sample of the thread whose cpu reached the heartbeat. */
+  sample(cpu) {
+    const pc = cpu.pc; this.samples++;
+    this.pcs.set(pc, (this.pcs.get(pc) ?? 0) + 1);
+    this.byCpu.set(cpu, (this.byCpu.get(cpu) ?? 0) + 1);
+    let key = `${pc}:${Number(cpu.x[30])}`, fp = Number(cpu.x[29]);
+    const mem = this.process.memory;
+    for (let i = 0; i < CALLERS && fp > 0x1000 && fp < 0x1000000000; i++) {   // the frame chain: [fp] the caller's fp, [fp+8] the return address
+      let next, ret; try { next = mem.readPtr(fp); ret = mem.readPtr(fp + 8); } catch { break; }
+      if (!ret) break; key += `:${ret}`; if (next <= fp) break; fp = next;
+    }
+    this.stacks.set(key, (this.stacks.get(key) ?? 0) + 1);
+  }
+}
+
+/** The function an address is in, as a profile key: "symbol (image)", "lab function (libSystem)", or the address's own text when it has no symbol. */
+export function functionOf(text) {
+  const m = /^(\S+)\+0x[0-9a-f]+ \((.+?)\+0x[0-9a-f]+\)$/.exec(text); if (m) return `${m[2]} (${m[1]})`;
+  const lab = /^libSystem \(lab\) (\S+)$/.exec(text); if (lab) return `${lab[1]} (lab libSystem)`;
+  const stub = /^(\S+)\+0x[0-9a-f]+ \(a stub in /.exec(text); if (stub) return `a stub (${stub[1]})`;
+  return text;
+}
+
+/**
+ * The profile for the report: { interval, samples, instructions, functions: [{ function, samples, percent }] (top 15), stacks: [{ frames, samples, percent }]
+ * (top 5; pc + 3 callers, by function), threads: [{ thread, instructions, samples }] }. Built from the counts only.
+ */
+export function profileReport(process, { top = 15, topStacks = 5 } = {}) {
+  const prof = process?.profiler; if (!prof) return null;
+  const names = new Map(), name = (address) => { let n = names.get(address); if (n === undefined) { let t; try { t = process.describe(address); } catch { t = `0x${address.toString(16)}`; } names.set(address, n = functionOf(t)); } return n; };
+  const pct = (n) => (prof.samples ? Math.round((n / prof.samples) * 1000) / 10 : 0);
+  const fn = new Map(); for (const [pc, n] of prof.pcs) { const f = name(pc); fn.set(f, (fn.get(f) ?? 0) + n); }
+  const functions = [...fn].sort((a, b) => b[1] - a[1]).slice(0, top).map(([f, n]) => ({ function: f, samples: n, percent: pct(n) }));
+  // stacks: the sampled function, then its callers (x30 and the frame chain, return addresses named at the call: address - 4), each function once in a row
+  const st = new Map();
+  for (const [key, n] of prof.stacks) {
+    const [pc, lr, ...rets] = key.split(':').map(Number), frames = [name(pc)];
+    for (const a of [lr, ...rets]) { if (!a || a < 0x1000) continue; const f = name(a - 4); if (/^0x[0-9a-f]+$/.test(f)) break; if (f !== frames.at(-1)) frames.push(f); if (frames.length > CALLERS) break; }
+    const k = frames.join(' <- '); st.set(k, (st.get(k) ?? 0) + n);
+  }
+  const stacks = [...st].sort((a, b) => b[1] - a[1]).slice(0, topStacks).map(([k, n]) => ({ frames: k.split(' <- '), samples: n, percent: pct(n) }));
+  const threads = [...(process.threads?.threads?.values() ?? [])].map((t) => ({ thread: t.main ? 'main thread' : `thread ${t.tid}${t.name ? ` "${t.name}"` : ''}`, instructions: t.cpu?.steps ?? 0, samples: prof.byCpu.get(t.cpu) ?? 0 }))
+    .sort((a, b) => b.instructions - a.instructions);
+  const instructions = threads.reduce((a, t) => a + t.instructions, 0);
+  return { interval: PROFILE_INTERVAL, samples: prof.samples, instructions, functions, stacks, threads };
+}
+
+/** The profile as text lines (the diagnostics summary's "Where the time went"; the command line). */
+export function profileLines(p) {
+  if (!p) return [];
+  const L = [`CPU profile: ${p.samples} samples, one every ${p.interval} instructions of a thread (pc, and its callers by x30 and the frame chain), ${p.instructions} instructions in the threads alive at the end`];
+  if (!p.samples) L.push('  no sample: no thread ran a whole sampling interval');
+  else {
+    L.push(`  top functions (${p.functions.length}):`);
+    for (const f of p.functions) L.push(`    ${String(f.percent.toFixed(1)).padStart(5)}%  ${String(f.samples).padStart(6)}  ${f.function}`);
+    L.push(`  top call stacks (the sampled function <- its callers):`);
+    for (const s of p.stacks) L.push(`    ${String(s.percent.toFixed(1)).padStart(5)}%  ${String(s.samples).padStart(6)}  ${s.frames.join(' <- ')}`);
+  }
+  L.push(`  instructions per thread: ${p.threads.map((t) => `${t.thread} ${t.instructions}${t.samples ? ` (${t.samples} samples)` : ''}`).join('; ')}`);
+  return L;
+}

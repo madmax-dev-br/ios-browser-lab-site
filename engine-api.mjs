@@ -130,7 +130,7 @@ export class WorkerEngine extends Emitter {
   notificationResponse(message) { this.post('notificationResponse', message); }   // the person's response to a presented notification: { id, action, text }
   webAuthAnswer(message) { this.post('webAuthAnswer', message); }   // the person's answer to a web sign-in sheet (page/web-auth-sheet.mjs): { id, url | null (cancel) }
   shareAnswer(message) { this.post('shareAnswer', message); }   // the user's answer to a share request (page/share-requests.mjs): { id, completed }
-  lifecycle(phase, settleMs = 0) { return this.call('lifecycle', { phase, settleMs }); }   // Home / foreground (page/app.mjs)
+  lifecycle(phase, settleMs = 0, source = null) { return this.call('lifecycle', { phase, settleMs, source }); }   // Home ('home': background, then the run stops) / the tab's visibility ('visibility') (page/app.mjs)
   memoryWarning() { return this.call('memoryWarning'); }
   openURL(url) { return this.call('openURL', { url }); }   // a deep link for the running app (page/app.mjs, Open link)
   webReport(message) { this.post('webReport', message); }   // a web view's navigation (page/web-views.mjs): { id, code: 'start'|'commit'|'finish'|'fail'|'title', url, title, error }

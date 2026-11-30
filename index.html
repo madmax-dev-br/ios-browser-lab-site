@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en">
-<head><meta name="lab-build" content="0b64a6fa20940848c1b255e19f2b23a54eb79e6a">
+<head><meta name="lab-build" content="062e75340f768c8a5e7a656370de7e097e63cd63">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="dark light">
@@ -199,8 +199,8 @@
                 </details>
               </section>
               <section class="cp-sub" id="cp-sub-rendering" aria-labelledby="cp-sub-rendering-title"><h4 class="cp-subtitle" id="cp-sub-rendering-title">Rendering</h4>
-                <label class="cp-field" for="vm-renderer"><span>Rendering<small>Where the app's frames are drawn. The engine returns a list of paint operations per frame and the page paints them on a 2D canvas on the CPU; there is no GPU path, so there is nothing to choose</small></span><select id="vm-renderer" disabled aria-describedby="vm-renderer-status"><option value="cpu">CPU (2D canvas)</option></select></label>
-                <p id="vm-renderer-status" class="cp-note" role="status">CPU: the only path; the trace says which path ran.</p>
+                <label class="cp-field" for="vm-renderer"><span>Rendering<small>Where the app's frames are drawn. The engine returns a list of paint operations per frame. CPU (default): the page paints them on a 2D canvas. GPU (experimental): layers, opacity, blend modes, clips, masks, blurs and shadows are composited with WebGPU, and the shapes, text and images inside each layer are rasterized by the same 2D canvas code; without WebGPU, or if the GPU fails or is lost, the CPU path draws and the trace says why. Applies immediately</small></span><select id="vm-renderer" aria-describedby="vm-renderer-status"><option value="cpu">CPU (2D canvas)</option><option value="gpu">GPU (WebGPU, experimental)</option></select></label>
+                <p id="vm-renderer-status" class="cp-note" role="status">CPU: the default path; the trace says which path ran.</p>
               </section>
               <section class="cp-sub" id="cp-sub-errors" aria-labelledby="cp-sub-errors-title"><h4 class="cp-subtitle" id="cp-sub-errors-title">Errors and limits</h4>
                 <label class="cp-field" for="tolerate-missing"><span>Tolerant mode<small>Off (strict, the default): a missing function, class or selector stops the app by name where it is first used. On: a call to a missing function answers zero/nil and a missing class is nil, each one named and counted in the diagnostics summary ("tolerant stubs that ran"); never a value chosen to make a check pass. Applies at the next Run</small></span><select id="tolerate-missing"><option value="off">Off (strict)</option><option value="report">On (tolerant: zero/nil, reported)</option></select></label>
@@ -344,6 +344,6 @@
   </div>
 </div>
   <!-- em-dialog:end -->
-  <script type="module" src="./app.mjs?b=0b64a6fa20940848c1b255e19f2b23a54eb79e6a"></script>
+  <script type="module" src="./app.mjs?b=062e75340f768c8a5e7a656370de7e097e63cd63"></script>
 </body>
 </html>

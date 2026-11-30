@@ -5,7 +5,7 @@
 // Every other entry is marked `measured: false`: the size and scale are Apple's published logical resolutions, the insets and corner radius are estimates
 // until they are measured the same way. The page shows that mark next to the name.
 
-import { sanitizeHostMap, redirectsTextToHostMap } from './net-rules.mjs?b=0b64a6fa20940848c1b255e19f2b23a54eb79e6a';
+import { sanitizeHostMap, redirectsTextToHostMap } from './net-rules.mjs?b=062e75340f768c8a5e7a656370de7e097e63cd63';
 /** The enabled Redirect hosts rules as "from = to" lines (the engine's trace names them). */
 export const hostMapText = (rules) => (rules ?? []).filter((r) => r.enabled !== false && r.from && r.to).map((r) => `${r.from} = ${r.to}`).join('\n');
 
@@ -58,7 +58,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   keepContainer: true, frameGraph: false, safeArea: false, camera: 'pattern',
   location: { enabled: false, latitude: '', longitude: '', accuracy: '' },
   devModule: '', devSample: 0,
-  swiftuiConfig: 'release', launchArgs: '', translationCache: true, clock: 'hybrid',   // the optimized SwiftUI image by default; launch arguments (the guest's argv after the executable); the persistent translation cache
+  swiftuiConfig: 'release', launchArgs: '', translationCache: true, clock: 'hybrid', renderer: 'cpu',   // the optimized SwiftUI image by default; launch arguments (the guest's argv after the executable); the persistent translation cache
 });
 
 export const deviceById = (id) => DEVICES.find((d) => d.id === id) ?? DEVICES[0];
@@ -105,6 +105,7 @@ export function sanitizeSettings(raw) {
   out.network.hostMap = Array.isArray(raw?.network?.hostMap) ? sanitizeHostMap(raw.network.hostMap) : redirectsTextToHostMap(typeof raw?.network?.redirects === 'string' ? raw.network.redirects : '');
   if (out.device !== 'custom' && !DEVICES.some((d) => d.id === out.device)) out.device = DEFAULT_DEVICE;
   if (out.clock !== 'hybrid' && out.clock !== 'host') out.clock = 'hybrid';
+  if (out.renderer !== 'cpu' && out.renderer !== 'gpu') out.renderer = 'cpu';   // the page's renderer (Controls › Execution › Rendering): CPU by default, GPU experimental
   out.dynamicType = Math.min(DYNAMIC_TYPE.length - 1, Math.max(0, Math.round(out.dynamicType)));
   out.battery = Math.min(100, Math.max(0, Math.round(out.battery)));
   if (!['portrait', 'landscape'].includes(out.orientation)) out.orientation = 'portrait';

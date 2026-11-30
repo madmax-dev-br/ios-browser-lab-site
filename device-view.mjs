@@ -1,11 +1,12 @@
 // The device view: the iPhone frame on the preview stage, its system bars, the canvas the engine's frames are painted on, and input.
 // It is the iOS counterpart of the Android page's src/device-view.js: the whole device is scaled to the stage with a CSS transform (fitDevice), the screen is in points,
 // pointer and wheel events are converted to points and given to the engine, and the page (not the app) draws the status bar and the home indicator.
-import { paint } from './engines/source-dev/host/canvas-painter.mjs?b=0b64a6fa20940848c1b255e19f2b23a54eb79e6a';
-import { geometryFor } from './devices.mjs?b=0b64a6fa20940848c1b255e19f2b23a54eb79e6a';
-import { layoutStatusBar, drawStatusBar, clockText } from './ios/status-bar.mjs?b=0b64a6fa20940848c1b255e19f2b23a54eb79e6a';
+import { paint } from './engines/source-dev/host/canvas-painter.mjs?b=062e75340f768c8a5e7a656370de7e097e63cd63';
+import { geometryFor } from './devices.mjs?b=062e75340f768c8a5e7a656370de7e097e63cd63';
+import { layoutStatusBar, drawStatusBar, clockText } from './ios/status-bar.mjs?b=062e75340f768c8a5e7a656370de7e097e63cd63';
+import { createGpuRenderer } from './gpu-renderer.mjs?b=062e75340f768c8a5e7a656370de7e097e63cd63';
 
-export function createDeviceView({ $, deviceState, input }) {
+export function createDeviceView({ $, deviceState, input, onRenderer = () => {} }) {
   const device = $('ios-device'), screen = $('ios-screen'), canvas = $('ios-canvas'), home = $('ios-home'), stage = $('preview-stage');
   const ctx = canvas.getContext('2d');
   const view = { geometry: null, settings: null, hasFrame: false, lastFrame: null, frames: 0 };
@@ -64,13 +65,51 @@ export function createDeviceView({ $, deviceState, input }) {
     $('device-summary').textContent = `${g.width} × ${g.height} · ${settings.orientation}`;
     drawStatus(); clearInterval(clockTimer); clockTimer = setInterval(updateClock, 15000);
     fitDevice();
+    setRenderer(settings.renderer);
     return g;
   }
+
+  // ---- the renderer (Controls › Execution › Rendering): CPU (the 2D canvas, default) or GPU (gpu-renderer.mjs, experimental); the GPU's result is drawn into this
+  // same canvas, so everything that reads it sees one surface. A GPU that is absent, fails or is lost leaves the CPU path drawing, said by name (onRenderer -> the trace).
+  const rinfo = { requested: 'cpu', path: 'cpu', reason: null, adapter: null, frames: { gpu: 0, cpu: 0 }, cpuFrameReasons: {}, paintMs: { gpu: [], cpu: [] }, gpuStats: null };
+  let gpu = null, gpuPending = null;
+  const repaint = () => { if (view.lastFrame && view.geometry) paintFrame(view.lastFrame); };
+  function gpuFailed(why) {
+    if (!gpu) return; const r = gpu; gpu = null; rinfo.gpuStats = { ...r.stats }; try { r.destroy(); } catch { /* already lost */ }
+    Object.assign(rinfo, { path: 'cpu', reason: why }); onRenderer(rinfo, 'fallback'); repaint();
+  }
+  async function setRenderer(mode) {
+    mode = mode === 'gpu' ? 'gpu' : 'cpu';
+    if (mode === rinfo.requested) return rinfo;
+    rinfo.requested = mode;
+    if (mode === 'cpu') { const r = gpu; gpu = null; gpuPending = null; if (r) { rinfo.gpuStats = { ...r.stats }; r.destroy(); } Object.assign(rinfo, { path: 'cpu', reason: null, adapter: null }); onRenderer(rinfo, 'chosen'); repaint(); return rinfo; }
+    Object.assign(rinfo, { path: 'cpu', reason: 'the GPU renderer is starting: frames until it is ready are drawn on the CPU' });
+    const p = gpuPending = createGpuRenderer({ onLost: (why) => gpuFailed(why) }).catch((e) => ({ ok: false, reason: `the GPU renderer could not start (${e?.message ?? e})` }));
+    const res = await p;
+    if (gpuPending !== p || rinfo.requested !== 'gpu') { res.renderer?.destroy(); return rinfo; }
+    gpuPending = null;
+    if (!res.ok) { Object.assign(rinfo, { path: 'cpu', reason: res.reason, adapter: null }); onRenderer(rinfo, 'fallback'); return rinfo; }
+    gpu = res.renderer; Object.assign(rinfo, { path: 'gpu', reason: null, adapter: gpu.adapterName + (gpu.fallbackAdapter ? ' (a software fallback adapter)' : '') });
+    onRenderer(rinfo, 'gpu'); repaint(); return rinfo;
+  }
+  const keepMs = (list, ms) => { list.push(ms); if (list.length > 240) list.shift(); };
 
   /** Paints one frame (the op stream of the engine, in points). */
   function paintFrame(frame) {
     const g = view.geometry; if (!g) return;
-    paint(ctx, frame, g.scale);
+    const t0 = performance.now(); let path = 'cpu';
+    if (gpu) {
+      try {
+        const r = gpu.render(frame, canvas.width, canvas.height, g.scale);
+        if (r.cpu) rinfo.cpuFrameReasons[r.cpu] = (rinfo.cpuFrameReasons[r.cpu] ?? 0) + 1;
+        else {
+          ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.filter = 'none';
+          ctx.clearRect(0, 0, canvas.width, canvas.height); ctx.drawImage(r.bitmap, 0, 0); ctx.restore(); r.bitmap.close(); path = 'gpu';
+        }
+      } catch (e) { gpuFailed(`the GPU renderer failed on frame ${frame.frameNumber ?? view.frames + 1} (${e?.message ?? e})`); }
+    }
+    if (path === 'cpu') paint(ctx, frame, g.scale);
+    rinfo.frames[path]++; keepMs(rinfo.paintMs[path], performance.now() - t0);
     view.hasFrame = true; view.lastFrame = frame; view.frames++;
     if (settingsFps()) { const el = $('ios-fps'); el.textContent = `frame ${frame.frameNumber ?? view.frames} · ${frame.renderMs !== undefined ? `${frame.renderMs.toFixed(1)} ms render` : ''}`; }
   }
@@ -142,5 +181,10 @@ export function createDeviceView({ $, deviceState, input }) {
       const was = [sb.style, sb.hidden].join(); if ('statusBarStyle' in frame) sb.style = frame.statusBarStyle; if ('statusBarHidden' in frame) sb.hidden = !!frame.statusBarHidden; sb.reported = 'statusBarHidden' in frame; if ([sb.style, sb.hidden].join() !== was) drawStatus(); return sb.reported; },
     resetStatus() { sb.style = null; sb.hidden = false; sb.reported = false; drawStatus(); },
     redrawStatus: drawStatus, compositeCanvas, get statusBar() { return view.statusBar; },
+    /** The renderer chosen and the one drawing, why, its counts and the main thread's paint times (the trace and the diagnostics summary's Run info read it). */
+    get renderer() { if (gpu) rinfo.gpuStats = { ...gpu.stats }; return rinfo; },
+    setRenderer, get gpuRenderer() { return gpu; }, rendererReady: () => gpuPending ?? Promise.resolve(rinfo),
+    /** Bitmaps, images or fonts changed: the GPU renderer does not reuse what it rasterized with the old ones. */
+    resourcesChanged() { gpu?.invalidate(); },
     apply, fitDevice, paintFrame, showApp, clearCanvas, canvas, screen, device, get hasFrame() { return view.hasFrame; }, get geometry() { return view.geometry; }, get frames() { return view.frames; }, state: view };
 }
