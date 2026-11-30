@@ -1,7 +1,7 @@
 // The text of Controls › Execution › Diagnostics summary: what the last run did and where it stopped, in one text the visitor copies and sends.
 // It names nothing of the visitor's machine beyond the browser's name and version, and any host path that reaches it is cut (scrubPaths).
 
-import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=76831f4304c7720277c3e5c9e685ca4dc0d318bd';
+import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=0b64a6fa20940848c1b255e19f2b23a54eb79e6a';
 
 /** What an end message adds to the stop it repeats (the last line the app wrote to stderr before abort(), as the Worker appends it):
  *  printed after 'as in "stopped at" above', so the reason of an uncaught exception is never hidden. */
@@ -173,7 +173,9 @@ export function headlineLines({ dg, failure, exit, reports = [], settings, repor
 }
 /** The frames of the thread that stopped, from the fault or trap report or from the threads report, without the leading frames of the lab's own abort/throw/terminate path,
  *  so the first frame is the app or library code that raised or faulted. Null when the engine sent no frames. */
-const UNWIND = /(?:\(lab\)|abort|throw|terminate|raise|pthread_kill|_Unwind_|__cxa_|[Ee]xception_?[Pp]reprocess|uncaught|__assert_rtn)/;
+const UNWIND = /(?:\(lab\)|abort|throw|terminate|raise|pthread_kill|_Unwind_|__cxa_|end_catch|InstallExceptionHandling|[Ee]xception_?[Pp]reprocess|uncaught|__assert_rtn)/;
+/** A frame of a function that throws an exception (matched on the symbol text only): the frames after the innermost one are the raiser and its callers; the frames before it are unwinding and terminate handling. */
+const THROW = /(?:\b_*objc_exception_(?:re)?throw\b|\b_*cxa_(?:re)?throw\b)/;
 export function stoppedStack(dg, msg = '') {
   let thread = null, frames = null; const pv = dg?.provenance;
   if (pv?.frames?.length) { thread = pv.thread ?? 'thread that stopped'; frames = pv.frames; }
@@ -186,7 +188,10 @@ export function stoppedStack(dg, msg = '') {
   }
   if (!frames?.length) return null;
   frames = frames.filter((f, i) => !(i > 0 && /^lr /.test(f) && frames[i + 1] && f.slice(3) === frames[i + 1].replace(/^#\d+ /, '')));   // an lr that is the next frame
-  let skipped = 0; while (skipped < frames.length - 1 && UNWIND.test(frames[skipped])) skipped++;
+  let skipped = 0;
+  const at = frames.findIndex((f) => THROW.test(f));
+  if (at >= 0 && at < frames.length - 1) { skipped = at + 1; while (skipped < frames.length - 1 && THROW.test(frames[skipped])) skipped++; }   // the innermost throw frame (and the throw frames just outside it): what follows is the raiser, then its callers
+  else while (skipped < frames.length - 1 && UNWIND.test(frames[skipped])) skipped++;
   return { thread, frames: frames.slice(skipped), skipped };
 }
 /** The one cause the engine named, when it named one: the origin of a NULL (a slot bound for a missing symbol), a certain cause of the fault, or the stop's own cause. */

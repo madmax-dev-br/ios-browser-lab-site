@@ -343,11 +343,6 @@
      "why": "the common rule"
     },
     {
-     "what": "CoreSpotlight",
-     "answer": "2 implemented, 5 documented unavailable, 463 fail by name",
-     "why": "the common rule"
-    },
-    {
      "what": "CoreData",
      "answer": "239 implemented, 3 documented unavailable, 434 fail by name",
      "why": "the common rule"
@@ -830,6 +825,11 @@
     {
      "what": "BrowserEngineCore",
      "answer": "0 implemented, 0 documented unavailable, 9 fail by name",
+     "why": "the common rule"
+    },
+    {
+     "what": "CoreSpotlight",
+     "answer": "38 implemented, 10 documented unavailable, 8 fail by name",
      "why": "the common rule"
     },
     {
