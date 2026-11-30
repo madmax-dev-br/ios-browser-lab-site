@@ -49,7 +49,7 @@ export function profileReport(process, { top = 15, topStacks = 5 } = {}) {
     const k = frames.join(' <- '); st.set(k, (st.get(k) ?? 0) + n);
   }
   const stacks = [...st].sort((a, b) => b[1] - a[1]).slice(0, topStacks).map(([k, n]) => ({ frames: k.split(' <- '), samples: n, percent: pct(n) }));
-  const threads = [...(process.threads?.threads?.values() ?? [])].map((t) => ({ thread: t.main ? 'main thread' : `thread ${t.tid}${t.name ? ` "${t.name}"` : ''}`, instructions: t.cpu?.steps ?? 0, samples: prof.byCpu.get(t.cpu) ?? 0 }))
+  const threads = [...(process.threads?.threads?.values() ?? [])].map((t) => ({ thread: t.main ? 'main thread' : `thread ${t.tid}${t.name ? ` "${t.name}"` : ''}`, instructions: t.cpu?.steps ?? 0, samples: prof.byCpu.get(t.cpu) ?? 0, ...(t.state !== 'done' && t.cpu?.tierWanted === true && t.cpu.tier === undefined ? { noTranslationSlot: true } : {}) }))
     .sort((a, b) => b.instructions - a.instructions);
   const instructions = threads.reduce((a, t) => a + t.instructions, 0);
   return { interval: PROFILE_INTERVAL, samples: prof.samples, instructions, functions, stacks, threads };
@@ -66,6 +66,7 @@ export function profileLines(p) {
     L.push(`  top call stacks (the sampled function <- its callers):`);
     for (const s of p.stacks) L.push(`    ${String(s.percent.toFixed(1)).padStart(5)}%  ${String(s.samples).padStart(6)}  ${s.frames.join(' <- ')}`);
   }
-  L.push(`  instructions per thread: ${p.threads.map((t) => `${t.thread} ${t.instructions}${t.samples ? ` (${t.samples} samples)` : ''}`).join('; ')}`);
+  L.push(`  instructions per thread: ${p.threads.map((t) => `${t.thread} ${t.instructions}${t.samples ? ` (${t.samples} samples)` : ''}${t.noTranslationSlot ? ' (interpreter only: no translation slot was free)' : ''}`).join('; ')}`);
+  const noSlot = p.threads.filter((t) => t.noTranslationSlot).length; if (noSlot) L.push(`  ${noSlot} thread${noSlot > 1 ? 's' : ''} ran on the interpreter only: every register-file slot of the translation tier was taken (engine/translate.js attach)`);
   return L;
 }

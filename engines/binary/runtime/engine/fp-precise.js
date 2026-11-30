@@ -14,7 +14,7 @@
 // steps (FRECPE FRSQRTE FRECPX FRECPS FRSQRTS, scalar and vector), FMULX (scalar, vector, by element) and FCVTXN (round to odd). Half precision is not
 // covered.
 // A vector floating-point instruction outside this set stops by name in the precise mode (engine/neon.js flanes).
-import { APKError } from './apk-error.js?b=062e75340f768c8a5e7a656370de7e097e63cd63';
+import { APKError } from './apk-error.js?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
 
 export const IOC = 1, DZC = 2, OFC = 4, UFC = 8, IXC = 16, IDC = 128, ALL_FLAGS = 0x9f;
 const RN = 0, RP = 1, RM = 2, RZ = 3, TA = 4, RO = 5;   // FPCR.RMode values, ties-away (FRINTA / FCVTA) and round to odd (FCVTXN)

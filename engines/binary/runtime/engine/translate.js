@@ -20,9 +20,9 @@
 //  - Invalidation: a page's translations and decoded instructions go when the page is written by the interpreter or a lab function (src/arm64/decode-cache.js), when it is
 //    mprotect'ed or unmapped, and translated stores to such a page leave the translated code before storing, so the interpreter's write drops them first. Code written or
 //    unpacked at run time is decoded again before it runs.
-import { decodeBitMasks } from './cpu.js?b=062e75340f768c8a5e7a656370de7e097e63cd63';
-import { DecodeCache } from './decode-cache.js?b=062e75340f768c8a5e7a656370de7e097e63cd63';
-import { Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF } from './wasm-emit.js?b=062e75340f768c8a5e7a656370de7e097e63cd63';
+import { decodeBitMasks } from './cpu.js?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
+import { DecodeCache } from './decode-cache.js?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
+import { Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF } from './wasm-emit.js?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
 
 const PAGE = 4096, SLOT = 1024, MAX_SLOTS = 4096;
 // slot layout (bytes from the slot's start)
@@ -35,7 +35,7 @@ const F0 = 54, F1 = 55, G0 = 56, G1 = 57;
 const EXIT = 0, TOP = 1;   // label positions
 const M32 = 0xffffffffn, M64 = (1n << 64n) - 1n, MIN64 = -(1n << 63n);
 // region shape and hotness (macho adaptation: tunable, see TUNING.md / tools/stats.mjs; the defaults are the Android lab's)
-export const TIER_VERSION = 'macho-tier-5';   // bump when the emitted code changes: a persistent cache from another version is never used
+export const TIER_VERSION = 'macho-tier-6';   // bump when the emitted code changes: a persistent cache from another version is never used
 export const tierTuning = { chain: true, host: true, resume: true, threshold: 64, window: 32 * 1024, maxInsns: 1500, maxBlocks: 40, executedOnly: true, batch: 16 };   // batch (macho adaptation): regions per wasm module (1: one module each)   // measured (tools/perf.mjs): the Android defaults were threshold 32, maxBlocks 160, executedOnly false   // executedOnly: a region takes only the blocks the interpreter already ran (their start is in the decode cache)
 
 const bit = (word, n) => (word >>> n) & 1, field = (word, lo, width) => (word >>> lo) & ((1 << width) - 1);
@@ -680,6 +680,7 @@ function fpIntConvertT(e, word) {
 // return null: the interpreter.
 const LOW = [255, 255, 255, 255, 255, 255, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0], ZERO = new Array(16).fill(0);
 const vreg = n => SV + 16 * n;
+const EXTEND = { low_s: [135, 167, 199], high_s: [136, 168, 200], low_u: [137, 169, 201], high_u: [138, 170, 202] };   // i16x8 / i32x4 / i64x2.extend_{low,high}_{s,u} of 8- / 16- / 32-bit lanes
 /** Vd <- the v128 that `value()` pushes (its upper half cleared for a 64-bit form). */
 function vwrite(e, rd, q, value) { e.get(P_S); value(); if (!q) e.v128(LOW).simdOp(V.and); e.simd(SIMD.v128_store, 1, vreg(rd)); return OK; }
 const vread = (e, n) => e.get(P_S).simd(SIMD.v128_load, 1, vreg(n));
@@ -808,6 +809,7 @@ function twoRegMiscV(e, word, q, u, rd, rn) {
     const lanes = []; for (let k = 0; k < 16; k++) { const base = k - (k % reverse), o = k % reverse, i = Math.floor(o / eb), j = o % eb; lanes.push(base + (reverse / eb - 1 - i) * eb + j); }
     return vwrite(e, rd, q, () => { vread(e, rn); vread(e, rn); e.shuffle(lanes); });
   }
+  if (key === '119') { if (size === 3) return null; return vwrite(e, rd, 1, () => { vread(e, rn).simdOp(EXTEND[q ? 'high_u' : 'low_u'][size]).i32(8 << size).simdOp(V.shl[size + 1]); }); }   // SHLL / SHLL2: the low (high) half widened, shifted left by the element size (neon.js twoRegMisc)
   if (key === '05') { if (size) return null; return vwrite(e, rd, q, () => { vread(e, rn).simdOp(V.popcnt[0]); }); }   // CNT
   if (key === '15') { if (size) return null; return vwrite(e, rd, q, () => { vread(e, rn).simdOp(V.not); }); }         // NOT (MVN)
   if (key === '111' || key === '011') return vwrite(e, rd, q, () => { vread(e, rn).simdOp(key === '111' ? V.neg[size] : V.abs[size]); });   // NEG / ABS
@@ -838,6 +840,10 @@ function shiftImmediateV(e, word, q, u, rd, rn) {   // SHL, SSHR, USHR, SSRA, US
   const left = immhb - esize, right = 2 * esize - immhb, key = `${u}${opcode}`;
   const shifted = signed => { if (signed) vread(e, rn).i32(Math.min(right, esize - 1)).simdOp(V.shr_s[size]); else if (right >= esize) e.v128(ZERO); else vread(e, rn).i32(right).simdOp(V.shr_u[size]); };
   if (key === '010') return vwrite(e, rd, q, () => { vread(e, rn).i32(left).simdOp(V.shl[size]); });
+  if (key === '020' || key === '120') {   // SSHLL / USHLL (SXTL / UXTL) and the "2" forms: the low (Q = 0) or high (Q = 1) half widened (signed / unsigned), shifted left; a 128-bit result
+    if (immh & 8) return null;   // reserved
+    return vwrite(e, rd, 1, () => { vread(e, rn).simdOp(EXTEND[(q ? 'high_' : 'low_') + (u ? 'u' : 's')][size]); if (left) e.i32(left).simdOp(V.shl[size + 1]); });
+  }
   if (key === '00' || key === '10') return vwrite(e, rd, q, () => shifted(key === '00'));
   if (key === '02' || key === '12') return vwrite(e, rd, q, () => { vread(e, rd); shifted(key === '02'); e.simdOp(V.add[size]); });
   if (key === '110' || key === '18') {   // SLI / SRI: the shifted Vn, and the bits of Vd the shift leaves (neon.js shiftImmediate)
@@ -1097,11 +1103,22 @@ export class Arm64Tier {
   /** A register-file slot for `cpu` (its vector registers become a view of it), or -1 when every slot is taken. */
   attach(cpu) {
     const index = this.free.length ? this.free.pop() : this.nextSlot < MAX_SLOTS ? this.nextSlot++ : -1;
-    if (index < 0) return -1;
+    if (index < 0) { this.counters.slotsRefused = (this.counters.slotsRefused ?? 0) + 1; return -1; }
     const S = this.slotsAt + index * SLOT; this.bytes.fill(0, S, S + SLOT); this.slotCpu.set(S, new WeakRef(cpu));
-    this.released.register(cpu, index);   // a CPU that is gone (a native thread that ended) gives its slot back
+    this.released.register(cpu, index, cpu);   // a CPU that is gone without detach gives its slot back when it is collected
     const vbuf = new Uint8Array(this.state.buffer, S + SV, 512); vbuf.set(cpu.vbuf); cpu.vbuf = vbuf; cpu.vview = new DataView(this.state.buffer, S + SV, 512); cpu.vwords = undefined;
+    this.counters.slotsAttached = (this.counters.slotsAttached ?? 0) + 1;
     return S;
+  }
+  /** The CPU's thread ended (engine/threads.js): its slot is free at once for the next thread. Waiting for the CPU to be collected was not enough: the process
+   *  keeps every ended thread's record (pthread_join, the report), so after MAX_SLOTS threads had ever been created every new one ran on the interpreter
+   *  only (measured: 5000 created and joined threads, then a PBKDF2 at 19 M instructions/s instead of 1.6 G). The vector registers become the CPU's own again. */
+  detach(cpu) {
+    const S = cpu.tierSlot; if (S === undefined || cpu.tier !== this) return;
+    const own = new Uint8Array(512); own.set(cpu.vbuf); cpu.vbuf = own; cpu.vview = new DataView(own.buffer); cpu.vwords = undefined;
+    this.released.unregister(cpu); this.slotCpu.delete(S); this.free.push((S - this.slotsAt) / SLOT);
+    cpu.tier = undefined; cpu.tierSlot = undefined; cpu.tierWanted = false;
+    this.counters.slotsReleased = (this.counters.slotsReleased ?? 0) + 1;
   }
   resized() { this.sizeGlobal.value = BigInt(this.memory.size); }
   mark(page) { if (page >= 0 && page < this.bitmapBytes - 16) this.bytes[page] = 1; }

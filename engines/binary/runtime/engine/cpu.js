@@ -6,16 +6,16 @@
 // entry (a libc or JNI function the lab provides, src/arm64/libc.js, src/arm64/jni.js; code reaches it through the 16-byte stub src/arm64/process.js gives each one): branching there calls the JavaScript body with the AAPCS64 argument
 // registers and returns to X30. An encoding this interpreter does not implement stops the run with an Arm64Unsupported error naming the encoding: nothing is
 // emulated by approximation.
-import { APKError } from './apk-error.js?b=062e75340f768c8a5e7a656370de7e097e63cd63';
-import { executeNeon } from './neon.js?b=062e75340f768c8a5e7a656370de7e097e63cd63';
-import { fma, fmaf } from './fma.js?b=062e75340f768c8a5e7a656370de7e097e63cd63';
-import { halfToNumber, numberToHalf, convertNaN } from './half.js?b=062e75340f768c8a5e7a656370de7e097e63cd63';
+import { APKError } from './apk-error.js?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
+import { executeNeon } from './neon.js?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
+import { fma, fmaf } from './fma.js?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
+import { halfToNumber, numberToHalf, convertNaN } from './half.js?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
 const nudgeView = new DataView(new ArrayBuffer(8));
 /** the double next to v towards the sign of `toward` (one ulp: it cannot cross a single-precision boundary, only break a tie the way the exact value would) */
 const nudge = (v, toward) => { nudgeView.setFloat64(0, v); const b = nudgeView.getBigUint64(0); nudgeView.setBigUint64(0, (toward > 0) === (v > 0) ? b + 1n : b - 1n); return nudgeView.getFloat64(0); };
-import { executePrecise } from './fp-precise-exec.js?b=062e75340f768c8a5e7a656370de7e097e63cd63';
-import { ALL_FLAGS } from './fp-precise.js?b=062e75340f768c8a5e7a656370de7e097e63cd63';
-import { DecodeCache, decodeTuning } from './decode-cache.js?b=062e75340f768c8a5e7a656370de7e097e63cd63';
+import { executePrecise } from './fp-precise-exec.js?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
+import { ALL_FLAGS } from './fp-precise.js?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
+import { DecodeCache, decodeTuning } from './decode-cache.js?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
 
 export const M64 = (1n << 64n) - 1n, M32 = 0xffffffffn;
 // Top Byte Ignore (macho adaptation): Darwin arm64 user space runs with TCR_EL1.TBI0 set and, on the PAC hardware every iOS 17/18 device has, TBID0 (TBI for data
@@ -69,8 +69,10 @@ export class Arm64Cpu {
     this.budgetFrom = 0;   // cpu.steps when the outermost synchronous call from JavaScript began
     // the translation tier (src/arm64/translate.js): hot code runs as WebAssembly over this memory; the vector registers then live in the tier's register-file slot
     const tier = translate ? memory?.translationTier?.() : null;
-    if (tier) { const slot = tier.attach(this); if (slot >= 0) { this.tier = tier; this.tierSlot = slot; } }
+    if (tier) { this.tierWanted = true; this.attachTier(tier); }
   }
+  /** A register-file slot of the tier for this CPU; when every slot is taken the CPU runs interpreted and asks again at its next run (a slot frees when a thread ends). */
+  attachTier(tier) { const slot = tier.attach(this); if (slot >= 0) { this.tier = tier; this.tierSlot = slot; this.tierWanted = false; } }
   // ---- registers
   r(n) { return n === 31 ? 0n : this.x[n]; }                  // Xn / XZR
   rsp(n) { return this.x[n]; }                                  // Xn / SP
@@ -150,6 +152,7 @@ export class Arm64Cpu {
     try { return this.runInner(stopAt, budget); } catch (error) { this.mem.onCrash?.(error, this); throw error; }
   }
   runInner(stopAt, budget = Infinity) {
+    if (this.tierWanted === true && this.tier === undefined && this.exited !== true) { const t = this.mem.translationTier?.(); if (t && t.free.length) this.attachTier(t); }
     const mem = this.mem, cache = mem.decodeCache ??= new DecodeCache(mem), tier = this.tier, blocks = decodeTuning.blocks; let left = budget;
     while (this.pc !== stopAt) {
       if (this.pc >= HOST_BASE) {
