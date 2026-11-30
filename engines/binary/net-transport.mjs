@@ -19,11 +19,23 @@
 // change port and scheme; the app still sees its own URL (response.url is reported as the URL the app asked for, rewritten back); every redirected request
 // shows where it went. The transport adds no request of its own (no retry, no prefetch) and sends cookies or credentials of this page to nobody (credentials: 'omit').
 
-import { compile, matchBlock, matchMockRecord, label, redirectFor } from '../../net-rules.mjs?b=d5da83cf2cc9e9cd54109e0ab31e8519a3a63f83';
+import { compile, matchBlock, matchMockRecord, label, redirectFor } from '../../net-rules.mjs?b=71b5727c8bcae85b7984bd674448121a227709e5';
 
 // header names fetch refuses to send from a page (Fetch standard, forbidden request-header names) and the prefixes it refuses
 const FORBIDDEN = new Set(['accept-charset', 'accept-encoding', 'access-control-request-headers', 'access-control-request-method', 'connection', 'content-length', 'cookie', 'cookie2', 'date', 'dnt', 'expect', 'host', 'keep-alive', 'origin', 'referer', 'set-cookie', 'te', 'trailer', 'transfer-encoding', 'upgrade', 'via']);
 const forbidden = (name) => { const n = name.toLowerCase(); return FORBIDDEN.has(n) || n.startsWith('proxy-') || n.startsWith('sec-'); };
+
+// What the Network panel's request window shows (the Android lab's window of a request): the request and response headers and bodies. A body is kept as text, its first
+// BODY_CAP_BYTES only (the app always gets the whole body; the cut is said on the entry), and only when it is text (a binary body keeps its size alone). Set-Cookie never reaches
+// here (a browser hides it) and the page sends no cookies, so nothing about cookies is recorded.
+export const BODY_CAP_BYTES = 48 * 1024;
+const TEXT_TYPE = /json|text\/|xml|javascript|x-www-form-urlencoded|graphql/i;
+const textOf = (bytes, contentType) => {
+  if (!bytes?.length) return '';
+  try { const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes, { stream: true }); return !TEXT_TYPE.test(contentType ?? '') && text.includes('\0') ? null : text; } catch { return null; }
+};
+const capture = () => { const parts = []; let kept = 0, truncated = false; return { add(bytes) { if (kept >= BODY_CAP_BYTES) { truncated = truncated || bytes.length > 0; return; } const take = bytes.subarray(0, BODY_CAP_BYTES - kept); parts.push(take.slice()); kept += take.length; if (take.length < bytes.length) truncated = true; }, bytes() { const out = new Uint8Array(kept); let at = 0; for (const p of parts) { out.set(p, at); at += p.length; } return out; }, get truncated() { return truncated; } }; };
+const failureOutcome = (code) => (code === -1001 ? 'timeout' : code === -1009 ? 'offline' : 'error');
 
 const hostMatches = (pattern, host) => (pattern.startsWith('*.') ? host.endsWith(pattern.slice(1)) || host === pattern.slice(2) : host === pattern);
 
@@ -35,9 +47,14 @@ export function createFetchTransport({ getSettings, log, now = () => performance
   const live = new Map();   // id -> { controller, timer }
   return {
     start(request, emit) {
-      const t0 = now(), entry = { id: request.id, method: request.method, url: request.url, status: null, size: 0, done: false, ...(request.via === 'socket' ? { socket: true } : {}) };   // request.via === 'socket': carried for a BSD socket (macho/libsystem/sockets.js); `via` of the entry stays the Redirect hosts' target
+      const t0 = now(), entry = { id: request.id, method: request.method, url: request.url, status: null, size: 0, done: false, wall: Date.now(), api: request.via === 'socket' ? 'BSD socket' : 'URLSession', outcome: 'pending', ...(request.via === 'socket' ? { socket: true } : {}) };   // request.via === 'socket': carried for a BSD socket (macho/libsystem/sockets.js); `via` of the entry stays the Redirect hosts' target
       const update = (patch) => { Object.assign(entry, patch); log({ ...entry }); };
-      const fail = (code, message, note) => { if (entry.done) return; update({ error: `${code} ${message}`, note, done: true, ms: now() - t0 }); live.delete(request.id); emit({ kind: 'failed', code, message }); };
+      const fail = (code, message, note) => { if (entry.done) return; update({ error: `${code} ${message}`, failure: { type: 'NSURLErrorDomain', message: `${code} ${message}` }, outcome: entry.blockId ? 'blocked-by-user' : failureOutcome(code), note, done: true, ms: now() - t0 }); live.delete(request.id); emit({ kind: 'failed', code, message }); };
+      // the request as the app made it (all its headers, before the browser drops those it cannot send) and its body, for the request window
+      const reqHeaders = Object.entries(request.headers ?? {}).map(([k, v]) => [String(k), String(v)]), reqType = reqHeaders.find(([k]) => k.toLowerCase() === 'content-type')?.[1] ?? null;
+      entry.requestHeaders = reqHeaders;
+      if (request.body?.length) { const sent = request.body.subarray(0, BODY_CAP_BYTES), text = textOf(sent, reqType); entry.requestBytes = request.body.length; if (text !== null) { entry.requestBody = text; if (request.body.length > BODY_CAP_BYTES) entry.requestBodyTruncated = true; } }
+      try { const u0 = new URL(request.url); Object.assign(entry, { scheme: u0.protocol.replace(/:$/, ''), host: u0.hostname, port: u0.port ? Number(u0.port) : null, path: u0.pathname + u0.search }); } catch { /* unparsable: failed below */ }
       log({ ...entry });
       const s = getSettings() ?? {};
       let url; try { url = new URL(request.url); } catch { fail(-1000, 'bad URL', 'the URL could not be parsed'); return; }
@@ -45,22 +62,23 @@ export function createFetchTransport({ getSettings, log, now = () => performance
       // Blocked calls (first), then Endpoint mocks (net-rules.mjs): the user's debugging rules, each hit marked on the entry
       const rules = compile({ mocks: s.mocks ?? [], blocks: s.blocks ?? [] }), method0 = (request.method || 'GET').toUpperCase();
       const block = matchBlock(rules, url, method0);
-      if (block) { update({ blockedBy: label(block), blockId: block.id }); if (block.scope === 'host') fail(-1003, 'A server with the specified hostname could not be found.', `blocked by you (Controls › Network › Blocked calls: ${label(block)}): not sent`); else fail(-1004, 'Could not connect to the server.', `blocked by you (Controls › Network › Blocked calls: ${label(block)}): not sent`); return; }
+      if (block) { update({ blockedBy: label(block), blockId: block.id, blockLabel: label(block) }); if (block.scope === 'host') fail(-1003, 'A server with the specified hostname could not be found.', `blocked by you (Controls › Network › Blocked calls: ${label(block)}): not sent`); else fail(-1004, 'Could not connect to the server.', `blocked by you (Controls › Network › Blocked calls: ${label(block)}): not sent`); return; }
       const record = matchMockRecord(rules, url, method0, request.body?.length ? request.body : null);
       if (record) {
         const mock = record.rule, answer = record.compiled.response;
         const timeout = Number(request.timeout) > 0 ? Number(request.timeout) : 60, delay = answer.delayMs;
-        update({ mockedBy: label(mock), mockId: mock.id, note: `answered by the lab (Controls › Network › Endpoint mocks: ${label(mock)}): not sent` });
+        update({ mockedBy: label(mock), mockLabel: label(mock), mockId: mock.id, note: `answered by the lab (Controls › Network › Endpoint mocks: ${label(mock)}): not sent` });
         const timer = setTimeout(() => {
           live.delete(request.id);
           if (delay >= timeout * 1000) { fail(-1001, 'The request timed out.', `the mock's delay (${delay} ms) is longer than the request's timeout (${timeout} s)`); return; }
           // the response lib/endpoint-mocks.js compiled: status, headers (Content-Length stated by the lab; a gzip body decoded, as a transport does), body bytes
           const bytes = answer.body, headers = {};
           for (const [name, value] of answer.headers) headers[name] = name in headers ? `${headers[name]}, ${value}` : value;
-          update({ status: answer.status, size: bytes.length });
+          const ctype = headers['content-type'] ?? headers['Content-Type'] ?? null, shown = bytes.subarray(0, BODY_CAP_BYTES), text = method0 === 'HEAD' ? '' : textOf(shown, ctype);
+          update({ status: answer.status, size: bytes.length, responseHeaders: answer.headers.map(([n, v]) => [String(n), String(v)]), contentType: ctype });
           emit({ kind: 'response', status: answer.status, url: url.href, headers });
           if (bytes.length && method0 !== 'HEAD') emit({ kind: 'data', bytes });
-          update({ done: true, ms: now() - t0 }); emit({ kind: 'finished' });
+          update({ done: true, outcome: 'response', responseBytes: bytes.length, ...(text !== null && text !== '' ? { responseBody: text, ...(bytes.length > BODY_CAP_BYTES ? { responseBodyTruncated: true } : {}) } : {}), ms: now() - t0 }); emit({ kind: 'finished' });
         }, Math.min(delay, timeout * 1000));
         live.set(request.id, { controller: { abort() {} }, timer });
         return;
@@ -74,7 +92,7 @@ export function createFetchTransport({ getSettings, log, now = () => performance
       const headers = new Headers(), dropped = [];
       for (const [k, v] of Object.entries(request.headers ?? {})) { if (forbidden(k)) { dropped.push(k); continue; } try { headers.set(k, String(v)); } catch { dropped.push(k); } }
       const notes = [dropped.length ? `headers a browser does not send: ${dropped.join(', ')}` : null, s.connectivity === 'metered' ? 'constrained (cellular) network' : null].filter(Boolean);
-      update({ via, ...(rule ? { redirectKey: rule.key } : {}), note: notes.join(' · ') || undefined });
+      update({ via, ...(rule ? { redirectKey: rule.key, mappedUrl: target.href } : {}), note: notes.join(' · ') || undefined });
       const controller = new AbortController(), timeout = Number(request.timeout) > 0 ? Number(request.timeout) : 60;
       let timedOut = false; const timer = setTimeout(() => { timedOut = true; controller.abort(); }, timeout * 1000);
       live.set(request.id, { controller, timer });
@@ -94,11 +112,14 @@ export function createFetchTransport({ getSettings, log, now = () => performance
         // the app sees the URL it asked for (a redirect host is the lab's routing, not the server's); a redirect the server made shows its own URL
         let finalUrl = response.url || target.href;
         if (rule && finalUrl.startsWith(rule.origin)) finalUrl = new URL(new URL(finalUrl).pathname + new URL(finalUrl).search, url.origin).href;
-        update({ status: response.status, redirected: response.redirected || undefined, ...(response.redirected ? { note: [entry.note, `redirected by the server: the browser followed it itself, so the intermediate responses (status, Location) are not visible; final URL ${finalUrl}`].filter(Boolean).join(' · ') } : {}) });
+        const respType = response.headers.get('content-type'), captured = capture();
+        update({ status: response.status, outcome: 'response', responseHeaders: [...response.headers].map(([n, v]) => [n, v]), contentType: respType, ...(response.redirected ? { finalUrl } : {}), redirected: response.redirected || undefined, ...(response.redirected ? { note: [entry.note, `redirected by the server: the browser followed it itself, so the intermediate responses (status, Location) are not visible; final URL ${finalUrl}`].filter(Boolean).join(' · ') } : {}) });
         emit({ kind: 'response', status: response.status, url: finalUrl, headers: Object.fromEntries(response.headers) });
         try {
-          if (response.body) { const reader = response.body.getReader(); for (;;) { const { done, value } = await reader.read(); if (done) break; entry.size += value.length; emit({ kind: 'data', bytes: value }); } }
-          clearTimeout(timer); live.delete(request.id); update({ done: true, ms: now() - t0 }); emit({ kind: 'finished' });
+          if (response.body) { const reader = response.body.getReader(); for (;;) { const { done, value } = await reader.read(); if (done) break; entry.size += value.length; if (method !== 'HEAD') captured.add(value); emit({ kind: 'data', bytes: value }); } }
+          clearTimeout(timer); live.delete(request.id);
+          const text = textOf(captured.bytes(), respType);
+          update({ done: true, responseBytes: entry.size, ...(text ? { responseBody: text, ...(captured.truncated ? { responseBodyTruncated: true } : {}) } : {}), ms: now() - t0 }); emit({ kind: 'finished' });
         } catch (error) {
           clearTimeout(timer);
           if (controller.signal.aborted && !timedOut) return;

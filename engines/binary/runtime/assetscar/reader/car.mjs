@@ -8,10 +8,10 @@
 //   car.decodeImage(rendition)   -> {width, height, rgba (premultiplied RGBA8), straightRGBA()}
 //   car.select(name, traits)     -> the rendition iOS would pick (see select.mjs)
 //   car.undecodable()            -> what cannot be decoded, by name
-import { BomStore } from './bom.mjs?b=d5da83cf2cc9e9cd54109e0ab31e8519a3a63f83';
-import { lzfseDecode, lzvnDecode } from './lzfse.mjs?b=d5da83cf2cc9e9cd54109e0ab31e8519a3a63f83';
-import { decodeDmp2 } from './deepmap.mjs?b=d5da83cf2cc9e9cd54109e0ab31e8519a3a63f83';
-import { selectRendition } from './select.mjs?b=d5da83cf2cc9e9cd54109e0ab31e8519a3a63f83';
+import { BomStore } from './bom.mjs?b=71b5727c8bcae85b7984bd674448121a227709e5';
+import { lzfseDecode, lzvnDecode } from './lzfse.mjs?b=71b5727c8bcae85b7984bd674448121a227709e5';
+import { decodeDmp2 } from './deepmap.mjs?b=71b5727c8bcae85b7984bd674448121a227709e5';
+import { selectRendition } from './select.mjs?b=71b5727c8bcae85b7984bd674448121a227709e5';
 
 export class CarError extends Error {}
 /** thrown for a rendition whose payload kind the reader does not decode; .kind names it */
@@ -350,7 +350,11 @@ export class CarFile {
     else if (csi.layout === 1000) { r.type = 'data'; r.uti = csi.uti; }
     else if (csi.layout === 1010) { r.type = 'multisize'; r.sizes = parseMultisize(p); }
     else if (csi.layout === 1017) { r.type = 'vector-glyph'; r.vectorFormat = csi.pixelFormat; }
-    else if (csi.layout === 9 || csi.isVector) { r.type = 'vector'; r.vectorFormat = csi.pixelFormat; }
+    // layout 9 holds the vector source (a PDF or SVG file in 'RAWD'). The flag "vector-based" (bit 2) is also set on the
+    // bitmaps actool rasterises from a vector source when they are stored on their own (layout 12, not packed into an
+    // atlas: large images, appearance or idiom variants): those are images (assetutil: AssetType Image, Encoding ARGB,
+    // "Preserved Vector Representation"), told apart by their 'MLEC' payload.
+    else if (csi.layout === 9 || (csi.isVector && t !== 'MLEC')) { r.type = 'vector'; r.vectorFormat = csi.pixelFormat; }
     else if (t === 'MLEC') { r.type = 'image'; r.compression = COMPRESSION[new Reader(p).u32(8)] ?? `compression-${new Reader(p).u32(8)}`; r.slicing = slicing(csi.layout, csi); }
     else if (t === 'DWAR') { r.type = csi.pixelFormat === 'JPEG' || csi.pixelFormat === 'HEIF' ? 'image' : 'data'; r.compression = csi.pixelFormat === 'JPEG' ? 'jpeg' : csi.pixelFormat === 'HEIF' ? 'heif' : null; r.slicing = slicing(csi.layout, csi); }
     else r.type = `layout-${csi.layout}`;
@@ -361,6 +365,7 @@ export class CarFile {
       r.pixelFormat = csi.pixelFormat; r.colorSpace = COLOR_SPACES[csi.colorSpaceID] ?? `colorspace-${csi.colorSpaceID}`;
       r.templateRenderingIntent = csi.templateRenderingIntent;
       r.preservesVector = csi.preservesVector;
+      r.vectorBased = csi.isVector;
     }
     if (r.type === 'packed') { r.width = csi.width; r.height = csi.height; r.pixelFormat = csi.pixelFormat; }
     return r;

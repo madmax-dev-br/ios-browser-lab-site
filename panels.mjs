@@ -1,7 +1,9 @@
 // The dock panels and the App summary: the iOS counterparts of the Android page's Execution log, Logcat, Network, Code and Examples tools.
-import { readContainer, parseMachO, readSymbols, libraryShortName } from './ios/macho.mjs?b=d5da83cf2cc9e9cd54109e0ab31e8519a3a63f83';
-import { formatBytes } from './ios/analyze.mjs?b=d5da83cf2cc9e9cd54109e0ab31e8519a3a63f83';
-import { scrubPaths } from './diagnostics-summary.mjs?b=d5da83cf2cc9e9cd54109e0ab31e8519a3a63f83';
+import { readContainer, parseMachO, readSymbols, libraryShortName } from './ios/macho.mjs?b=71b5727c8bcae85b7984bd674448121a227709e5';
+import { formatBytes } from './ios/analyze.mjs?b=71b5727c8bcae85b7984bd674448121a227709e5';
+import { scrubPaths } from './diagnostics-summary.mjs?b=71b5727c8bcae85b7984bd674448121a227709e5';
+import { renderRequestDetails } from './lib/netlog-details.js?b=71b5727c8bcae85b7984bd674448121a227709e5';
+import { REASONS } from './lib/http-reasons.js?b=71b5727c8bcae85b7984bd674448121a227709e5';
 
 const el = (tag, className, text) => { const n = document.createElement(tag); if (className) n.className = className; if (text !== undefined) n.textContent = text; return n; };
 const pad = (n, w = 2) => String(n).padStart(w, '0');
@@ -42,10 +44,50 @@ export function createConsole({ root, getName = () => 'app' }) {
 }
 
 // -------------------------------------------------------------------------------------------------------------------- network
-export function createNetwork({ root }) {
+/** The panel's entry -> the entry the request window (lib/netlog-details.js, the Android lab's) reads. */
+export function detailEntryOf(e) {
+  let host = e.host, path = e.path;
+  if (host === undefined) { try { const u = new URL(e.url); host = u.host; path = u.pathname + u.search; } catch { host = ''; path = e.url ?? ''; } }
+  const failed = !!e.error, outcome = e.blockedBy ? 'blocked-by-user' : e.outcome === 'timeout' || e.outcome === 'offline' ? e.outcome : failed ? 'error' : e.status ? 'response' : e.done ? 'error' : 'pending';
+  return { ...e, host, path, outcome, complete: !!e.done, durationMs: e.ms, responseBytes: e.responseBytes ?? e.size, mockLabel: e.mockedBy ?? e.mockLabel,
+    failure: e.failure ?? (failed ? { type: 'NSURLErrorDomain', message: e.error } : null), api: e.api ?? (e.ws ? 'WebSocket' : e.socket ? 'BSD socket' : e.method === 'SERVICE' ? 'service report' : 'URLSession') };
+}
+const detailCategory = (d) => (d.outcome === 'blocked-by-user' ? 'blocked' : d.outcome === 'pending' ? 'pending' : d.outcome === 'offline' ? 'refused' : d.outcome === 'response' ? (d.status >= 400 ? 'fail' : d.status >= 300 ? 'redirect' : 'ok') : 'error');
+
+/** `openModal(options)` is the page's modal host (lib/lab-modal.js): a click or Enter on a request opens its window, as on the Android page. createMock(entry) and redirectHost(entry) are the window's buttons. */
+export function createNetwork({ root, openModal = null, createMock = null, redirectHost = null }) {
   const q = (s) => root.querySelector(s), rows = q('.netlog-rows'), count = q('.netlog-count'), filter = q('.netlog-filter'), category = q('.netlog-category');
   let entries = [];
   const cat = (e) => (e.ws && !e.error ? 'ok' : e.socket && !e.error && !e.status && e.done ? 'ok' : e.error ? 'error' : e.status >= 500 || e.status >= 400 ? 'fail' : e.status >= 300 ? 'redirect' : e.status >= 200 ? 'ok' : 'error');
+  // the window of one request: kept up to date while open (a pending request fills in as it ends); the tab chosen stays for the next one
+  let details = null, lastTab = 'overview';
+  const keyOf = (e) => `${e.run ?? ''}:${e.id}`;
+  const notesOf = (d) => {
+    const out = [];
+    if (d.blockedBy) out.push(['nld-note-blocked', `Stopped by you: Controls › Network › Blocked calls (${d.blockedBy}). The request was not sent; the app got the error below.`]);
+    if (d.mockedBy) out.push(['nld-note-mock', `Answered by the lab, not sent: Controls › Network › Endpoint mocks (${d.mockedBy}).`]);
+    if (d.via) out.push(['nld-note-redirect', `Redirect hosts (Controls › Network): sent to ${d.mappedUrl ?? d.via}${d.redirectKey ? ` by the rule ${d.redirectKey}` : ''}. The app sees the URL it asked for; only the browser request went to the target.`]);
+    if (d.finalUrl) out.push(['', `The server redirected (3xx) and the browser followed to ${d.finalUrl}; the intermediate responses are not visible to a page.`]);
+    if (d.ws) out.push(['', 'WebSocket (NSURLSessionWebSocketTask, carried by the browser\'s WebSocket)']);
+    if (d.socket) out.push(['', 'Socket traffic (BSD sockets, carried by the same transport as URLSession)']);
+    if (d.note && !d.mockedBy && !d.blockedBy) out.push([d.error ? 'nld-note-error' : '', d.note]);
+    if (d.error) out.push(['nld-note-error', `${d.error}${d.note && (d.mockedBy || d.blockedBy) ? ` (${d.note})` : ''}`]);
+    return out;
+  };
+  const statusText = (d) => (d.status ? `${d.status}${REASONS[d.status] ? ` ${REASONS[d.status]}` : ''}` : d.error ? d.error.split(' ')[0] : d.done ? '—' : 'pending');
+  const renderDetails = () => {
+    if (!details) return; const e = entries.find((x) => keyOf(x) === details.key); if (!e) return;
+    const d = detailEntryOf(e); details.modal.setTitle?.(`${d.method} ${d.host}${d.path}`.slice(0, 200));
+    renderRequestDetails(details.box, d, { view: details.view, notes: notesOf, on: { view: (next) => { details.view = next; renderDetails(); } },
+      actions: { createMock: createMock ? (item) => { details?.modal.close('code'); createMock(item); } : null, redirectHost: redirectHost ? (item) => { details?.modal.close('code'); redirectHost(item); } : null },
+      labels: { status: statusText, size: (n) => (n === undefined || n === null ? '' : formatBytes(n)), duration: (ms) => (ms === undefined || ms === null ? '' : `${Math.round(ms)} ms`), time: (t) => (t ? new Date(t).toLocaleTimeString() : ''), category: detailCategory } });
+  };
+  const openDetails = (e) => {
+    if (!openModal) return; if (details) details.modal.close('code');
+    const box = document.createElement('div'); box.className = 'nld';
+    const d = detailEntryOf(e), modal = openModal({ title: `${d.method} ${d.host}${d.path}`.slice(0, 200), size: 'large', content: box, label: 'Network', onClose: () => { if (details?.modal === modal) { lastTab = details.view.tab; details = null; } } });
+    details = { key: keyOf(e), modal, box, view: { tab: lastTab, raw: false } }; renderDetails();
+  };
   const render = () => {
     const shown = entries.filter((e) => (category.value === 'all' || cat(e) === category.value) && (!filter.value.trim() || `${e.method} ${e.url}`.toLowerCase().includes(filter.value.trim().toLowerCase())));
     const nodes = shown.map((e) => {
@@ -53,12 +95,14 @@ export function createNetwork({ root }) {
       let host = e.url, path = ''; try { const u = new URL(e.url); host = u.host; path = u.pathname + u.search; } catch { /* shown whole */ }
       line.append(el('span', '', e.method), el('span', 'netlog-status', e.status ? String(e.status) : e.done ? '—' : '…'), el('span', 'netlog-url', `${host}${path}`), el('span', 'netlog-error', e.error ?? ''), el('span', '', e.size !== undefined ? formatBytes(e.size) : ''), el('span', '', e.ms !== undefined ? `${Math.round(e.ms)} ms` : ''));
       d.append(line);
+      if (openModal) { line.tabIndex = 0; line.setAttribute('role', 'button'); line.setAttribute('aria-haspopup', 'dialog'); line.title = 'Show the request'; line.addEventListener('click', () => openDetails(e)); line.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); openDetails(e); } }); }
       if (e.ws) d.classList.add('ws');
       if (e.via || e.note || e.socket || e.ws) d.append(el('div', 'netlog-note', [e.ws ? 'WebSocket (NSURLSessionWebSocketTask, carried by the browser\'s WebSocket)' : '', e.socket ? 'socket traffic (BSD sockets, carried by the same transport as URLSession)' : '', e.via ? `sent to ${e.via} (Redirect hosts)` : '', e.note ?? ''].filter(Boolean).join(' · ')));
       return d;
     });
     if (!nodes.length) nodes.push(el('div', 'netlog-empty', entries.length ? 'No request matches the filter.' : 'The app\'s requests appear here (URLSession through the browser\'s fetch). Nothing is sent unless the app asks.'));
     rows.replaceChildren(...nodes); count.textContent = `${entries.length} request${entries.length === 1 ? '' : 's'}`;
+    renderDetails();
   };
   filter.addEventListener('input', render); category.addEventListener('change', render); q('.netlog-clear').addEventListener('click', () => { entries = []; render(); });
   render();

@@ -1,31 +1,31 @@
 // The iOS Browser Lab page: wires the controls, the device view, the dock panels, input of an .ipa / .app / folder, and the engines (engine-api.mjs).
 // Structure and behaviour follow the Android lab's src/app.js; everything runs in this browser and the page makes no request beyond its own origin.
-import { initCollapsibleSections } from './lib/panel-sections.js?b=d5da83cf2cc9e9cd54109e0ab31e8519a3a63f83';
-import { initHelpTips } from './lib/help-tips.js?b=d5da83cf2cc9e9cd54109e0ab31e8519a3a63f83';
-import { initControlPanelUI } from './lib/control-panel-ui.js?b=d5da83cf2cc9e9cd54109e0ab31e8519a3a63f83';
-import { createToolDock } from './lib/tool-dock.js?b=d5da83cf2cc9e9cd54109e0ab31e8519a3a63f83';
-import { createDeviceZoom } from './lib/device-zoom.js?b=d5da83cf2cc9e9cd54109e0ab31e8519a3a63f83';
-import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=d5da83cf2cc9e9cd54109e0ab31e8519a3a63f83';
-import { createModalHost } from './lib/lab-modal.js?b=d5da83cf2cc9e9cd54109e0ab31e8519a3a63f83';
-import { DEVICES, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=d5da83cf2cc9e9cd54109e0ab31e8519a3a63f83';
-import { createDeviceView } from './device-view.mjs?b=d5da83cf2cc9e9cd54109e0ab31e8519a3a63f83';
-import { createEngines, EngineUnavailable, PROTOCOL, stallSentence, stallLines } from './engine-api.mjs?b=d5da83cf2cc9e9cd54109e0ab31e8519a3a63f83';
-import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=d5da83cf2cc9e9cd54109e0ab31e8519a3a63f83';
-import { createAnalysisClient } from './analysis-client.mjs?b=d5da83cf2cc9e9cd54109e0ab31e8519a3a63f83';
-import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=d5da83cf2cc9e9cd54109e0ab31e8519a3a63f83';
-import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=d5da83cf2cc9e9cd54109e0ab31e8519a3a63f83';
-import { registerFontAlias, unregisterFontAlias, clearFontAliases, perEmMetrics } from './engines/source-dev/host/text-metrics.mjs?b=d5da83cf2cc9e9cd54109e0ab31e8519a3a63f83';
-import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=d5da83cf2cc9e9cd54109e0ab31e8519a3a63f83';
-import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=d5da83cf2cc9e9cd54109e0ab31e8519a3a63f83';
-import { diagnosticsSummary, diagnosticsSections, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=d5da83cf2cc9e9cd54109e0ab31e8519a3a63f83';
-import * as installedApps from './installed-apps.mjs?b=d5da83cf2cc9e9cd54109e0ab31e8519a3a63f83';
-import { createHomeScreen } from './home-screen.mjs?b=d5da83cf2cc9e9cd54109e0ab31e8519a3a63f83';
-import { createNetRulesPanel } from './net-rules-panel.mjs?b=d5da83cf2cc9e9cd54109e0ab31e8519a3a63f83';
-import { createWebViews } from './web-views.mjs?b=d5da83cf2cc9e9cd54109e0ab31e8519a3a63f83';
-import { createShareRequests } from './share-requests.mjs?b=d5da83cf2cc9e9cd54109e0ab31e8519a3a63f83';
-import { createServicesUI } from './services-ui.mjs?b=d5da83cf2cc9e9cd54109e0ab31e8519a3a63f83';
-import { createWebAuthSheet } from './web-auth-sheet.mjs?b=d5da83cf2cc9e9cd54109e0ab31e8519a3a63f83';
-import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=d5da83cf2cc9e9cd54109e0ab31e8519a3a63f83';
+import { initCollapsibleSections } from './lib/panel-sections.js?b=71b5727c8bcae85b7984bd674448121a227709e5';
+import { initHelpTips } from './lib/help-tips.js?b=71b5727c8bcae85b7984bd674448121a227709e5';
+import { initControlPanelUI } from './lib/control-panel-ui.js?b=71b5727c8bcae85b7984bd674448121a227709e5';
+import { createToolDock } from './lib/tool-dock.js?b=71b5727c8bcae85b7984bd674448121a227709e5';
+import { createDeviceZoom } from './lib/device-zoom.js?b=71b5727c8bcae85b7984bd674448121a227709e5';
+import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=71b5727c8bcae85b7984bd674448121a227709e5';
+import { createModalHost } from './lib/lab-modal.js?b=71b5727c8bcae85b7984bd674448121a227709e5';
+import { DEVICES, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=71b5727c8bcae85b7984bd674448121a227709e5';
+import { createDeviceView } from './device-view.mjs?b=71b5727c8bcae85b7984bd674448121a227709e5';
+import { createEngines, EngineUnavailable, PROTOCOL, stallSentence, stallLines } from './engine-api.mjs?b=71b5727c8bcae85b7984bd674448121a227709e5';
+import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=71b5727c8bcae85b7984bd674448121a227709e5';
+import { createAnalysisClient } from './analysis-client.mjs?b=71b5727c8bcae85b7984bd674448121a227709e5';
+import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=71b5727c8bcae85b7984bd674448121a227709e5';
+import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=71b5727c8bcae85b7984bd674448121a227709e5';
+import { registerFontAlias, unregisterFontAlias, clearFontAliases, perEmMetrics } from './engines/source-dev/host/text-metrics.mjs?b=71b5727c8bcae85b7984bd674448121a227709e5';
+import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=71b5727c8bcae85b7984bd674448121a227709e5';
+import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=71b5727c8bcae85b7984bd674448121a227709e5';
+import { diagnosticsSummary, diagnosticsSections, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=71b5727c8bcae85b7984bd674448121a227709e5';
+import * as installedApps from './installed-apps.mjs?b=71b5727c8bcae85b7984bd674448121a227709e5';
+import { createHomeScreen } from './home-screen.mjs?b=71b5727c8bcae85b7984bd674448121a227709e5';
+import { createNetRulesPanel } from './net-rules-panel.mjs?b=71b5727c8bcae85b7984bd674448121a227709e5';
+import { createWebViews } from './web-views.mjs?b=71b5727c8bcae85b7984bd674448121a227709e5';
+import { createShareRequests } from './share-requests.mjs?b=71b5727c8bcae85b7984bd674448121a227709e5';
+import { createServicesUI } from './services-ui.mjs?b=71b5727c8bcae85b7984bd674448121a227709e5';
+import { createWebAuthSheet } from './web-auth-sheet.mjs?b=71b5727c8bcae85b7984bd674448121a227709e5';
+import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=71b5727c8bcae85b7984bd674448121a227709e5';
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = 'iosweb-lab', PERMS_KEY = 'iosweb-permissions';
@@ -61,7 +61,17 @@ $('theme-toggle').addEventListener('click', () => { const next = theme() === 'li
 const modalHost = createModalHost();
 const trace = createTrace({ $ });
 const consolePanel = createConsole({ root: $('logcat'), getName: () => state.info?.bundleId ?? 'app' });
-const network = createNetwork({ root: $('netlog') });
+const openNetworkSection = () => { for (const id of ['control-panel', 'cp-sec-network']) { const section = $(id); if (section) section.open = true; } };
+// the request window (a click on a request in the Network panel): its "Create mock…" opens the Endpoint mock dialog filled from the request, "Redirect <host>…" adds a Redirect hosts rule (as the Android page does)
+const network = createNetwork({ root: $('netlog'), openModal: (options) => modalHost.open(options),
+  createMock: (entry) => {
+    const skip = new Set(['content-length', 'content-encoding', 'transfer-encoding', 'connection', 'keep-alive', 'date', 'set-cookie', 'vary', 'age', 'server', 'alt-svc', 'strict-transport-security']);
+    let url = entry.url; try { const parsed = new URL(entry.url); url = `${parsed.origin}${parsed.pathname}`; } catch { /* kept as is */ }
+    const headers = (entry.responseHeaders ?? []).filter(([name]) => !skip.has(String(name).toLowerCase())).map(([name, value]) => ({ name, value }));
+    openNetworkSection();
+    netRules.panels.mocks.openPrefilled({ name: `${entry.method} ${entry.host}${entry.path?.split('?')[0] ?? ''}${entry.responseBodyTruncated ? ' (body cut at 48 KB)' : ''}`.slice(0, 120), method: entry.method, url, status: entry.status ?? 200, reason: entry.reason ?? '', headers: headers.length ? headers : [{ name: 'Content-Type', value: entry.contentType ?? 'application/json' }], body: entry.responseBody ?? '' });
+  },
+  redirectHost: (entry) => { openNetworkSection(); netRules.panels.hostMap.addRule(`${entry.scheme ? `${entry.scheme}://` : ''}${entry.host}${entry.port && ![80, 443].includes(Number(entry.port)) ? `:${entry.port}` : ''}`); } });
 // Redirect hosts (a device setting), Endpoint mocks and Blocked calls (per app): the Android lab's panels; a change reaches the running app's next request
 const netRules = createNetRulesPanel({ $, onChange: () => pushEnvironment(), trace: (line) => trace.append(line), entries: () => network.entries,
   getHostMap: () => state.settings.network.hostMap,
