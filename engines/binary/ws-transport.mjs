@@ -16,8 +16,8 @@
 //   - failures before the handshake have no code, reason or TLS detail: -1004 "Could not connect to the server" with the browser's own words about it, the reason of the failure is not known;
 //   - maximumMessageSize is not enforced by the browser: the entry says so when the app set one (a message over it is delivered, where a device would close with 1009);
 //   - a page served over https cannot open ws: to another machine (mixed content), only to this machine's loopback or wss:.
-import { compile, matchBlock, label } from '../../net-rules.mjs?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
-import { parseRedirects } from './net-transport.mjs?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
+import { compile, matchBlock, label } from '../../net-rules.mjs?b=d445ba88747b05749ac418043a442eed13c1e3d9';
+import { redirectFor } from '../../net-rules.mjs?b=d445ba88747b05749ac418043a442eed13c1e3d9';
 
 const hostMatches = (pattern, host) => (pattern.startsWith('*.') ? host.endsWith(pattern.slice(1)) || host === pattern.slice(2) : host === pattern);
 const isLoopback = (h) => h === 'localhost' || h === '127.0.0.1' || h === '[::1]' || h.endsWith('.localhost');
@@ -37,13 +37,12 @@ export function createWebSocketTransport({ getSettings, log, now = () => perform
       let url; try { url = new URL(request.url); } catch { fail(-1000, 'bad URL', 'the URL could not be parsed'); return; }
       if (!/^(wss?|https?):$/.test(url.protocol)) { fail(-1002, 'unsupported URL', `${url.protocol} is not a WebSocket scheme (ws, wss; http and https are read as ws and wss)`); return; }
       const asHttp = toHttp(url), rules = compile({ mocks: [], blocks: s.blocks ?? [] }), block = matchBlock(rules, asHttp, 'GET');
-      if (block) { update({ blockedBy: label(block) }); fail(-1009, 'The Internet connection appears to be offline.', `blocked by you (Controls › Network › Blocked calls: ${label(block)}): not opened`); return; }
+      if (block) { update({ blockedBy: label(block), blockId: block.id }); fail(-1009, 'The Internet connection appears to be offline.', `blocked by you (Controls › Network › Blocked calls: ${label(block)}): not opened`); return; }
       if (s.connectivity === 'offline') { fail(-1009, 'The Internet connection appears to be offline.', 'the device has no connection (Controls › Network › Connectivity)'); return; }
-      const host = url.hostname.toLowerCase();
-      if (s.allowAll === false) { const allowed = String(s.hosts ?? '').split(/[\s,]+/).filter(Boolean).map((h) => h.toLowerCase()); if (!allowed.some((h) => hostMatches(h, host))) { fail(-1009, 'The Internet connection appears to be offline.', `${host} is not in the allowed hosts (Controls › Network): not opened`); return; } }
+      const host = url.hostname.toLowerCase(), rule = redirectFor(s, asHttp);   // a redirected socket is not refused by the allowed hosts (offline still applies)
+      if (s.allowAll === false && !rule) { const allowed = String(s.hosts ?? '').split(/[\s,]+/).filter(Boolean).map((h) => h.toLowerCase()); if (!allowed.some((h) => hostMatches(h, host))) { fail(-1009, 'The Internet connection appears to be offline.', `${host} is not in the allowed hosts (Controls › Network): not opened`); return; } }
       let target = toWs(url), via = null;
-      const rule = parseRedirects(s.redirects).rules.find((r) => hostMatches(r.from, host));
-      if (rule) { target = toWs(new URL(url.pathname + url.search, rule.to)); via = rule.to.origin; }
+      if (rule) { target = toWs(rule.url); via = rule.origin; entry.redirectKey = rule.key; }
       const headers = Object.keys(request.headers ?? {}); if (headers.length) notes.push(`headers a browser does not send on a WebSocket: ${headers.join(', ')}`);
       if (request.maximumMessageSize) notes.push(`maximumMessageSize ${request.maximumMessageSize} is not enforced by a browser`);
       if (s.connectivity === 'metered') notes.push('constrained (cellular) network');

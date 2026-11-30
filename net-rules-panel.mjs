@@ -1,60 +1,98 @@
-// Controls › Network › Endpoint mocks and Blocked calls: editing the rules of net-rules.mjs, kept per app (bundle id) in this browser's localStorage, sent to the
-// engine with the network settings. Each row shows its hits in the current run (from the Network panel's entries).
-import { METHODS, defaultMock, defaultBlock, validate, label } from './net-rules.mjs?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
+// Controls › Network › Redirect hosts, Endpoint mocks and Blocked calls: the Android lab's own panels (lib/host-map-panel.js, lib/endpoint-mocks-panel.js with its
+// dialog #em-dialog, lib/blocked-calls-panel.js; copied by tools/sync-from-android.sh), given what they expect from the Android page:
+//   - `vm`: the running engine. The iOS engine reads the rules with the network settings at each request (app.mjs pushEnvironment), so applying a list is sending
+//     the settings again; the status of each rule is its validation, and its hits are counted from the Network panel's entries (net-transport.mjs marks each
+//     request with the mock, block or redirect rule that took it).
+//   - the open app's key (bundle id), as the Android page gives the package name: mocks and blocked calls are kept per app in localStorage
+//     (iosweb-endpoint-mocks-v1:<key>, iosweb-blocked-calls-v1:<key>; large bodies in IndexedDB iosweb-mock-bodies); Redirect hosts are a device setting.
+// Lists saved by the earlier iOS panel (iosweb-net-rules-v1:<key> = { mocks, blocks }) are read once into the new keys and then removed.
+import { createEndpointMocksPanel } from './lib/endpoint-mocks-panel.js?b=d445ba88747b05749ac418043a442eed13c1e3d9';
+import { createBlockedCallsPanel } from './lib/blocked-calls-panel.js?b=d445ba88747b05749ac418043a442eed13c1e3d9';
+import { createHostMapPanel } from './lib/host-map-panel.js?b=d445ba88747b05749ac418043a442eed13c1e3d9';
+import { validateMock, normalizeMock, saveMocks, MAX_MOCKS, STORAGE_PREFIX as MOCKS_PREFIX } from './lib/endpoint-mocks.js?b=d445ba88747b05749ac418043a442eed13c1e3d9';
+import { validateBlock, normalizeBlock, saveBlocks, MAX_BLOCKS, STORAGE_PREFIX as BLOCKS_PREFIX } from './lib/blocked-calls.js?b=d445ba88747b05749ac418043a442eed13c1e3d9';
+import { mockLabel } from './lib/endpoint-mocks.js?b=d445ba88747b05749ac418043a442eed13c1e3d9';
+import { blockLabel } from './lib/blocked-calls.js?b=d445ba88747b05749ac418043a442eed13c1e3d9';
+import { sanitizeHostMap } from './lib/host-map.js?b=d445ba88747b05749ac418043a442eed13c1e3d9';
 
-const KEY = 'iosweb-net-rules-v1:';
-const el = (tag, attrs = {}, text) => { const n = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) if (k === 'class') n.className = v; else n.setAttribute(k, v); if (text !== undefined) n.textContent = text; return n; };
+export const LEGACY_KEY = 'iosweb-net-rules-v1:';
 
-export function createNetRulesPanel({ $, onChange, getHits }) {
-  let appKey = '', rules = { mocks: [], blocks: [] };
-  const load = (key) => { try { const r = JSON.parse(localStorage.getItem(KEY + key) ?? 'null'); return r && Array.isArray(r.mocks) && Array.isArray(r.blocks) ? r : { mocks: [], blocks: [] }; } catch { return { mocks: [], blocks: [] }; } };
-  const save = () => { try { localStorage.setItem(KEY + appKey, JSON.stringify(rules)); } catch { /* storage unavailable: the rules last for this page */ } };
-  const changed = () => { save(); render(); onChange(rules); };
-  const input = (value, attrs, onInput) => { const i = el('input', { type: 'text', spellcheck: 'false', autocomplete: 'off', ...attrs }); i.value = value ?? ''; i.addEventListener('change', () => onInput(i.value)); return i; };
-  const select = (options, value, onInput, attrs = {}) => { const s = el('select', attrs); for (const o of options) s.append(el('option', { value: o }, o)); s.value = value; s.addEventListener('change', () => onInput(s.value)); return s; };
-  function row(rule, kind, list) {
-    const li = el('li', { class: 'lr-row', 'data-rule-id': rule.id });
-    const on = el('input', { type: 'checkbox', 'aria-label': 'Active' }); on.checked = rule.enabled !== false; on.addEventListener('change', () => { rule.enabled = on.checked; changed(); });
-    const name = input(rule.name, { placeholder: kind === 'mock' ? 'Name (optional)' : 'Name (optional)', 'aria-label': 'Name' }, (v) => { rule.name = v; changed(); });
-    const hits = getHits(kind, label(rule)), right = el('span', { class: 'lr-hits' }, `${hits} hit${hits === 1 ? '' : 's'}`);
-    const rm = el('button', { type: 'button', class: 'cp-button' }, 'Remove'); rm.addEventListener('click', () => { list.splice(list.indexOf(rule), 1); changed(); });
-    li.append(on, name, right);
-    const line = el('div', { class: 'lr-wide' });
-    if (kind === 'block' && rule.scope === 'host') line.append(el('span', {}, 'Host'), input(rule.host, { class: 'lr-url', placeholder: 'tracker.example.com or *.example.com', 'aria-label': 'Host' }, (v) => { rule.host = v; changed(); }));
-    else line.append(select(METHODS, rule.method, (v) => { rule.method = v; changed(); }, { 'aria-label': 'Method' }), input(rule.url, { class: 'lr-url', placeholder: 'https://api.example.com/v1/* or /v1/items', 'aria-label': 'URL pattern' }, (v) => { rule.url = v; changed(); }), select(['ignore', 'exact'], rule.query, (v) => { rule.query = v; changed(); }, { 'aria-label': 'Query', title: 'Query: ignore, or exactly the pattern\'s parameters' }));
-    line.append(rm); li.append(line);
-    if (kind === 'mock') {
-      const resp = el('div', { class: 'lr-wide' });
-      const status = el('input', { type: 'number', min: '100', max: '599', 'aria-label': 'Status' }); status.value = rule.status; status.addEventListener('change', () => { rule.status = Number(status.value); changed(); });
-      const ctype = (rule.headers ?? []).find((h) => /^content-type$/i.test(h.name));
-      const type = input(ctype?.value ?? '', { placeholder: 'Content-Type', 'aria-label': 'Content-Type' }, (v) => { rule.headers = [...(rule.headers ?? []).filter((h) => !/^content-type$/i.test(h.name)), ...(v ? [{ name: 'Content-Type', value: v }] : [])]; changed(); });
-      const delay = el('input', { type: 'number', min: '0', max: '600000', step: '50', 'aria-label': 'Delay (ms)', title: 'Delay before the answer, ms' }); delay.value = rule.delayMs ?? 0; delay.addEventListener('change', () => { rule.delayMs = Number(delay.value); changed(); });
-      const contains = input(rule.bodyContains, { placeholder: 'Request body contains (optional)', 'aria-label': 'Request body contains' }, (v) => { rule.bodyContains = v; changed(); });
-      resp.append(el('span', {}, 'Status'), status, type, el('span', {}, 'Delay ms'), delay, contains);
-      const body = el('textarea', { 'aria-label': 'Response body', placeholder: 'Response body' }); body.value = rule.body ?? ''; body.addEventListener('change', () => { rule.body = body.value; changed(); });
-      const wrap = el('div', { class: 'lr-wide' }); wrap.append(body);
-      li.append(resp, wrap);
-    }
-    const problem = validate(rule, kind); if (problem && (rule.url || rule.host)) li.append(el('div', { class: 'lr-error', role: 'status' }, `Not applied: ${problem}`));
-    return li;
-  }
-  function render() {
-    $('em-list').replaceChildren(...rules.mocks.map((m) => row(m, 'mock', rules.mocks)));
-    $('bc-list').replaceChildren(...rules.blocks.map((b) => row(b, 'block', rules.blocks)));
-    const activeM = rules.mocks.filter((m) => m.enabled !== false && !validate(m, 'mock')).length, activeB = rules.blocks.filter((b) => b.enabled !== false && !validate(b, 'block')).length;
-    $('em-summary').textContent = `${activeM} active`; $('bc-summary').textContent = `${activeB} active`;
-    $('em-status').textContent = rules.mocks.length ? `${activeM} of ${rules.mocks.length} applied${appKey ? ` for ${appKey}` : ''}.` : 'No mocks.';
-    $('bc-status').textContent = rules.blocks.length ? `${activeB} of ${rules.blocks.length} applied${appKey ? ` for ${appKey}` : ''}.` : 'No rules.';
-  }
-  $('em-add').addEventListener('click', () => { rules.mocks.push(defaultMock()); changed(); });
-  $('bc-add-endpoint').addEventListener('click', () => { rules.blocks.push(defaultBlock('endpoint')); changed(); });
-  $('bc-add-host').addEventListener('click', () => { rules.blocks.push(defaultBlock('host')); changed(); });
-  render();
+/** Moves the lists the earlier iOS panel kept for `key` into the Android panels' keys (only when those have nothing yet). Returns what was moved, or null. */
+export function migrateLegacyRules(key, storage = globalThis.localStorage) {
+  try {
+    const old = storage?.getItem(LEGACY_KEY + key); if (old == null) return null;
+    const data = JSON.parse(old), moved = { mocks: 0, blocks: 0 };
+    if (storage.getItem(MOCKS_PREFIX + key) == null && Array.isArray(data?.mocks)) { saveMocks(key, data.mocks.slice(0, MAX_MOCKS).map(normalizeMock), storage); moved.mocks = data.mocks.length; }
+    if (storage.getItem(BLOCKS_PREFIX + key) == null && Array.isArray(data?.blocks)) { saveBlocks(key, data.blocks.slice(0, MAX_BLOCKS).map(normalizeBlock), storage); moved.blocks = data.blocks.length; }
+    storage.removeItem(LEGACY_KEY + key);
+    return moved;
+  } catch { return null; }
+}
+
+export function createNetRulesPanel({ $, onChange, trace = () => {}, entries = () => [], getHostMap, setHostMap }) {
+  let appKey = null, applied = Promise.resolve();
+  const statusOf = (check) => (list) => list.map((rule) => { const { errors } = check(rule); return { id: rule.id, state: errors.length ? 'invalid' : rule.enabled ? 'active' : 'disabled', hits: count(rule.scope !== undefined && rule.status === undefined ? 'blockId' : 'mockId', rule.id), ...(errors.length ? { error: errors.map((e) => e.message).join(' ') } : {}) }; });
+  const count = (field, id) => entries().filter((e) => e[field] === id && e.done).length;
+  const vm = {
+    worker: true,
+    async setEndpointMocks(list) { queueMicrotask(() => onChange()); return statusOf(validateMock)(list); },
+    async setBlockedCalls(list) { queueMicrotask(() => onChange()); return statusOf(validateBlock)(list); },
+  };
+  const mocks = createEndpointMocksPanel({ $, vm });
+  const blocks = createBlockedCallsPanel({ $, vm, trace: (line) => trace(line) });
+  const hostMap = createHostMapPanel({ $, get: () => getHostMap(), set: (rules) => { setHostMap(sanitizeHostMap(rules)); } });
+
+  /** The rules as they are now: { mocks, blocks } as the engine reads them. */
+  const rules = () => ({ mocks: mocks.exportMocks(), blocks: blocks.exportRules() });
   return {
-    /** The rules of another app (its bundle id; '' with none open). */
-    setApp(key) { appKey = key ?? ''; rules = load(appKey); render(); onChange(rules); },
-    get rules() { return rules; }, render,
+    /** Another app (its key; '' with none open): its lists are loaded and sent to the engine. */
+    setApp(key) {
+      appKey = key || null;
+      if (appKey) { const moved = migrateLegacyRules(appKey); if (moved && (moved.mocks || moved.blocks)) trace(`Controls › Network: ${moved.mocks} endpoint mocks and ${moved.blocks} blocked call rules of ${appKey} read from the earlier storage`); }
+      const inventory = appKey ? { packageName: appKey } : null;
+      applied = Promise.all([mocks.attach(inventory), blocks.attach(inventory)]).then(() => onChange());
+      return applied;
+    },
+    get ready() { return applied; },
+    get rules() { return rules(); },
+    get appKey() { return appKey; },
+    /** The Network panel's entries changed: the rows' counts follow. */
+    refreshHits() {
+      const list = entries();
+      const ids = (field) => { const m = new Map(); for (const e of list) if (e[field] && e.done) m.set(e[field], (m.get(e[field]) ?? 0) + 1); return [...m].map(([id, hits]) => ({ id, hits })); };
+      mocks.hits(ids('mockId')); blocks.hits(ids('blockId'));
+      const red = new Map();
+      for (const e of list) {
+        if (!e.redirectKey) continue;
+        const r = red.get(e.redirectKey) ?? { key: e.redirectKey, hits: 0, responses: 0, failures: 0, closed: 0, lastFailure: null }; red.set(e.redirectKey, r);
+        r.hits++; if (e.error) { r.failures++; r.lastFailure = e.error; } else if (e.done && e.status != null) r.responses++;
+      }
+      hostMap.hits([...red.values()]);
+    },
+    /** A new run: the Redirect hosts counts start again (the mocks and blocks count the entries of the Network panel). */
+    resetHits() { hostMap.resetHits(); },
+    /** The device settings changed elsewhere (reset, import): show their Redirect hosts. */
+    refreshHostMap() { hostMap.refresh(); },
     /** Active rules, for the diagnostics summary and the trace. */
-    active() { return { mocks: rules.mocks.filter((m) => m.enabled !== false && !validate(m, 'mock')).map(label), blocks: rules.blocks.filter((b) => b.enabled !== false && !validate(b, 'block')).map(label) }; },
+    active() {
+      const r = rules();
+      return { mocks: r.mocks.filter((m) => m.enabled && !validateMock(m, { checkBody: false }).errors.length).map(mockLabel), blocks: r.blocks.filter((b) => b.enabled && !validateBlock(b).errors.length).map(blockLabel), redirects: hostMap.activeLines() };
+    },
+    /** The per-app part of Export (the Android lab's package part): { name, mocks, blockedCalls }, or null with no app. */
+    exportPackage() { return appKey ? { name: appKey, mocks: mocks.exportMocks().map(({ bodyRef, ...m }) => m), blockedCalls: blocks.exportRules() } : null; },
+    /** Checks the per-app part of an imported file; the problem in words, or null. */
+    checkPackage(pkg) {
+      if (pkg == null) return null;
+      if (typeof pkg !== 'object' || Array.isArray(pkg)) return 'package: not an object';
+      if (pkg.mocks !== undefined) { if (!Array.isArray(pkg.mocks) || pkg.mocks.length > MAX_MOCKS) return `package.mocks: a list of at most ${MAX_MOCKS} mocks`; for (const [i, m] of pkg.mocks.entries()) { const { errors } = validateMock(m); if (errors.length) return `package.mocks[${i}]: ${errors[0].message}`; } }
+      if (pkg.blockedCalls !== undefined) { if (!Array.isArray(pkg.blockedCalls) || pkg.blockedCalls.length > MAX_BLOCKS) return `package.blockedCalls: a list of at most ${MAX_BLOCKS} rules`; for (const [i, b] of pkg.blockedCalls.entries()) { const { errors } = validateBlock(b); if (errors.length) return `package.blockedCalls[${i}]: ${errors[0].message}`; } }
+      if (!appKey && (pkg.mocks?.length || pkg.blockedCalls?.length)) return 'the file has mocks or blocked calls of an app: open that app first (they are kept per app)';
+      return null;
+    },
+    /** Applies a checked per-app part (each list it carries replaces the open app's). */
+    importPackage(pkg) { if (!pkg) return; if (pkg.mocks !== undefined) mocks.replaceMocks(pkg.mocks); if (pkg.blockedCalls !== undefined) blocks.replaceAll(pkg.blockedCalls); },
+    /** Writes the lists now (tests; the panels write after a pause). */
+    async flush() { await mocks.flush(); blocks.flush(); },
+    panels: { mocks, blocks, hostMap },
   };
 }

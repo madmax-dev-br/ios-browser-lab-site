@@ -1,7 +1,7 @@
 // The text of Controls › Execution › Diagnostics summary: what the last run did and where it stopped, in one text the visitor copies and sends.
 // It names nothing of the visitor's machine beyond the browser's name and version, and any host path that reaches it is cut (scrubPaths).
 
-import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
+import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=d445ba88747b05749ac418043a442eed13c1e3d9';
 
 /** What an end message adds to the stop it repeats (the last line the app wrote to stderr before abort(), as the Worker appends it):
  *  printed after 'as in "stopped at" above', so the reason of an uncaught exception is never hidden. */
@@ -219,6 +219,7 @@ export function diagnosticsSummary({ rules = null, installed = null, info, repor
     if (rules.mocks.length) L.push(`endpoint mocks active (answered by the lab, not sent): ${rules.mocks.map((n) => `"${n}" ${hits('mockedBy', n)} hits`).join('; ')}`);
     if (rules.blocks.length) L.push(`blocked calls active (not made): ${rules.blocks.map((n) => `"${n}" ${hits('blockedBy', n)} hits`).join('; ')}`);
   }
+  if (rules?.redirects?.length) L.push(`redirect hosts active (the app saw its own URL): ${rules.redirects.join('; ')}`);
   const failed = network.filter((e) => e.error);
   if (report || exit) L.push(...webViews);
   if (network.some((e) => !e.socket && !e.webView && !e.ws)) L.push(`not observable through the browser's fetch (URLSession): redirects are followed by the browser (${network.filter((e) => e.redirected).length} seen; intermediate status and Location are not visible); Set-Cookie and the browser's cookie jar (cookies are neither sent nor stored for the app: credentials omitted); the browser's own login dialog (never shown; a 401 reaches the app); server trust / TLS details (the browser's, not reported)`);

@@ -1,32 +1,31 @@
 // The iOS Browser Lab page: wires the controls, the device view, the dock panels, input of an .ipa / .app / folder, and the engines (engine-api.mjs).
 // Structure and behaviour follow the Android lab's src/app.js; everything runs in this browser and the page makes no request beyond its own origin.
-import { initCollapsibleSections } from './lib/panel-sections.js?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
-import { initHelpTips } from './lib/help-tips.js?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
-import { initControlPanelUI } from './lib/control-panel-ui.js?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
-import { createToolDock } from './lib/tool-dock.js?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
-import { createDeviceZoom } from './lib/device-zoom.js?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
-import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
-import { createModalHost } from './lib/lab-modal.js?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
-import { DEVICES, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
-import { createDeviceView } from './device-view.mjs?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
-import { createEngines, EngineUnavailable, PROTOCOL } from './engine-api.mjs?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
-import { parseRedirects } from './engines/binary/net-transport.mjs?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
-import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
-import { createAnalysisClient } from './analysis-client.mjs?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
-import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
-import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
-import { registerFontAlias, unregisterFontAlias, clearFontAliases, perEmMetrics } from './engines/source-dev/host/text-metrics.mjs?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
-import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
-import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
-import { diagnosticsSummary, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
-import * as installedApps from './installed-apps.mjs?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
-import { createHomeScreen } from './home-screen.mjs?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
-import { createNetRulesPanel } from './net-rules-panel.mjs?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
-import { createWebViews } from './web-views.mjs?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
-import { createShareRequests } from './share-requests.mjs?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
-import { createServicesUI } from './services-ui.mjs?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
-import { createWebAuthSheet } from './web-auth-sheet.mjs?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
-import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
+import { initCollapsibleSections } from './lib/panel-sections.js?b=d445ba88747b05749ac418043a442eed13c1e3d9';
+import { initHelpTips } from './lib/help-tips.js?b=d445ba88747b05749ac418043a442eed13c1e3d9';
+import { initControlPanelUI } from './lib/control-panel-ui.js?b=d445ba88747b05749ac418043a442eed13c1e3d9';
+import { createToolDock } from './lib/tool-dock.js?b=d445ba88747b05749ac418043a442eed13c1e3d9';
+import { createDeviceZoom } from './lib/device-zoom.js?b=d445ba88747b05749ac418043a442eed13c1e3d9';
+import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=d445ba88747b05749ac418043a442eed13c1e3d9';
+import { createModalHost } from './lib/lab-modal.js?b=d445ba88747b05749ac418043a442eed13c1e3d9';
+import { DEVICES, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=d445ba88747b05749ac418043a442eed13c1e3d9';
+import { createDeviceView } from './device-view.mjs?b=d445ba88747b05749ac418043a442eed13c1e3d9';
+import { createEngines, EngineUnavailable, PROTOCOL } from './engine-api.mjs?b=d445ba88747b05749ac418043a442eed13c1e3d9';
+import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=d445ba88747b05749ac418043a442eed13c1e3d9';
+import { createAnalysisClient } from './analysis-client.mjs?b=d445ba88747b05749ac418043a442eed13c1e3d9';
+import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=d445ba88747b05749ac418043a442eed13c1e3d9';
+import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=d445ba88747b05749ac418043a442eed13c1e3d9';
+import { registerFontAlias, unregisterFontAlias, clearFontAliases, perEmMetrics } from './engines/source-dev/host/text-metrics.mjs?b=d445ba88747b05749ac418043a442eed13c1e3d9';
+import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=d445ba88747b05749ac418043a442eed13c1e3d9';
+import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=d445ba88747b05749ac418043a442eed13c1e3d9';
+import { diagnosticsSummary, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=d445ba88747b05749ac418043a442eed13c1e3d9';
+import * as installedApps from './installed-apps.mjs?b=d445ba88747b05749ac418043a442eed13c1e3d9';
+import { createHomeScreen } from './home-screen.mjs?b=d445ba88747b05749ac418043a442eed13c1e3d9';
+import { createNetRulesPanel } from './net-rules-panel.mjs?b=d445ba88747b05749ac418043a442eed13c1e3d9';
+import { createWebViews } from './web-views.mjs?b=d445ba88747b05749ac418043a442eed13c1e3d9';
+import { createShareRequests } from './share-requests.mjs?b=d445ba88747b05749ac418043a442eed13c1e3d9';
+import { createServicesUI } from './services-ui.mjs?b=d445ba88747b05749ac418043a442eed13c1e3d9';
+import { createWebAuthSheet } from './web-auth-sheet.mjs?b=d445ba88747b05749ac418043a442eed13c1e3d9';
+import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=d445ba88747b05749ac418043a442eed13c1e3d9';
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = 'iosweb-lab', PERMS_KEY = 'iosweb-permissions';
@@ -49,8 +48,10 @@ const modalHost = createModalHost();
 const trace = createTrace({ $ });
 const consolePanel = createConsole({ root: $('logcat'), getName: () => state.info?.bundleId ?? 'app' });
 const network = createNetwork({ root: $('netlog') });
-// Endpoint mocks and Blocked calls, per app; a change reaches the running app's next request
-const netRules = createNetRulesPanel({ $, onChange: () => pushEnvironment(), getHits: (kind, name) => network.entries.filter((e) => (kind === 'mock' ? e.mockedBy : e.blockedBy) === name).length });
+// Redirect hosts (a device setting), Endpoint mocks and Blocked calls (per app): the Android lab's panels; a change reaches the running app's next request
+const netRules = createNetRulesPanel({ $, onChange: () => pushEnvironment(), trace: (line) => trace.append(line), entries: () => network.entries,
+  getHostMap: () => state.settings.network.hostMap,
+  setHostMap: (rules) => { state.settings.network.hostMap = rules; state.settings = sanitizeSettings(state.settings); store.set(SETTINGS_KEY, state.settings); syncControls(); pushEnvironment(); } });
 const ruleHitsSeen = new Set(), bitmapIds = new Set();
 const freeBitmaps = () => { for (const id of bitmapIds) setBitmapPixels(id, null); bitmapIds.clear(); };
 // the web fonts of the fonts the running app registered (by PostScript name): removed when the next run starts
@@ -174,7 +175,6 @@ const binds = [
   ['dev-network', 'value', (s, v) => { s.network.connectivity = v; }, (s) => s.network.connectivity],
   ['dev-hosts-all', 'checked', (s, v) => { s.network.allowAll = v; }, (s) => s.network.allowAll],
   ['dev-hosts', 'value', (s, v) => { s.network.hosts = v; }, (s) => s.network.hosts],
-  ['dev-redirects', 'value', (s, v) => { s.network.redirects = v; }, (s) => s.network.redirects],
   ['vm-engine', 'value', (s, v) => { s.engine = v; }, (s) => s.engine],
   ['vm-memory', 'num', (s, v) => { s.memoryMiB = v; }, (s) => s.memoryMiB],
   ['tolerate-missing', 'value', (s, v) => { s.tolerate = v; }, (s) => s.tolerate],
@@ -204,7 +204,6 @@ function syncControls() {
   $('dev-font-out').textContent = DYNAMIC_TYPE[s.dynamicType].label; $('dev-battery-out').textContent = `${s.battery}%`;
   const g = geometryFor(s);
   $('dev-screen-note').textContent = `${g.name}: ${g.width} × ${g.height} pt at ${g.scale}x, safe area ${g.safeArea.top}/${g.safeArea.leading}/${g.safeArea.bottom}/${g.safeArea.trailing}. ${g.measured ? (g.landscape ? 'Portrait values measured in the iOS Simulator; landscape insets are derived by rotation, not measured.' : 'Measured in the iOS Simulator.') : 'Not measured: size and scale are the published logical resolution; insets and corner radius are estimates.'}`;
-  { const { rules, bad } = parseRedirects(s.network.redirects); $('hm-summary').textContent = `${rules.length} active`; $('hm-status').textContent = bad.length ? `Not read (write host = http://host:port): ${bad.join('; ')}` : rules.length ? rules.map((r) => `${r.from} → ${r.to.origin}`).join(' · ') : 'No rule: every request goes to the host the app names.'; }
   { const sel = $('vm-swiftui'), debug = sel.querySelector('option[value="debug"]'); debug.disabled = debug.hidden = !!state.releaseOnly; if (state.releaseOnly) sel.value = 'release'; sel.title = state.releaseOnly ? `This site serves the release SwiftUI image only (${state.releaseOnly})${s.swiftuiConfig === 'debug' ? '; your saved choice, Debug, runs as Release here' : ''}` : ''; }
   $('dev-module').placeholder = DEFAULT_MODULE;
   $('dev-engine-box').hidden = s.engine !== 'source-dev';
@@ -233,19 +232,26 @@ for (const [id, kind, set] of binds) {
   });
   if ($(id)?.type === 'range') $(id).addEventListener('input', () => { set(state.settings, readControl($(id), kind)); state.settings = sanitizeSettings(state.settings); applySettings(); });
 }
-$('device-reset').addEventListener('click', () => { state.settings = sanitizeSettings(DEFAULT_SETTINGS); applySettings(); $('device-status').textContent = 'Defaults restored.'; });
+$('device-reset').addEventListener('click', () => { state.settings = sanitizeSettings(DEFAULT_SETTINGS); applySettings(); netRules.refreshHostMap(); pushEnvironment(); $('device-status').textContent = 'Defaults restored.'; });
 
 // configuration export / import: the device settings and what the Controls keep for the open app
-$('cfg-export').addEventListener('click', () => { download('ios-lab-config.json', JSON.stringify({ format: 'ios-lab-config', version: 1, settings: state.settings, permissions: state.perms }, null, 2), 'application/json'); $('cfg-status').textContent = 'Configuration exported.'; });
+// one JSON document: { format: 'ios-lab-config', version: 1, exportedAt, settings, permissions, package?: { name, mocks, blockedCalls } } (the Android lab's package part); a file
+// written before the package part existed still imports (it changes no mock or rule)
+$('cfg-export').addEventListener('click', () => {
+  const pkg = netRules.exportPackage(), doc = { format: 'ios-lab-config', version: 1, exportedAt: new Date().toISOString(), settings: state.settings, permissions: state.perms, ...(pkg ? { package: pkg } : {}) };
+  download(`ios-lab-config${pkg ? `-${pkg.name.replace(/[^A-Za-z0-9._-]+/g, '_')}` : ''}.json`, JSON.stringify(doc, null, 2), 'application/json');
+  $('cfg-status').textContent = `Configuration exported: device settings${pkg ? `, and for ${pkg.name}: permissions, ${pkg.mocks.length} mock${pkg.mocks.length === 1 ? '' : 's'}, ${pkg.blockedCalls.length} blocked call rule${pkg.blockedCalls.length === 1 ? '' : 's'}` : ''}.`;
+});
 $('cfg-import').addEventListener('click', () => $('cfg-import-file').click());
 $('cfg-import-file').addEventListener('change', async () => {
   const file = $('cfg-import-file').files[0]; $('cfg-import-file').value = ''; if (!file) return;
   try {
     const doc = JSON.parse(await file.text());
     if (doc?.format !== 'ios-lab-config' || doc.version !== 1 || typeof doc.settings !== 'object') throw new Error('not a file saved with Export (format ios-lab-config, version 1)');
+    const problem = netRules.checkPackage(doc.package); if (problem) throw new Error(problem);
     const next = sanitizeSettings(doc.settings);
-    state.settings = next; if (doc.permissions && typeof doc.permissions === 'object') state.perms = Object.fromEntries(Object.entries(doc.permissions).filter(([, v]) => ['ask', 'allow', 'deny'].includes(v)));
-    applySettings(); renderPermissions(); $('cfg-status').textContent = 'Configuration imported.';
+    state.settings = next; netRules.importPackage(doc.package); netRules.refreshHostMap(); if (doc.permissions && typeof doc.permissions === 'object') state.perms = Object.fromEntries(Object.entries(doc.permissions).filter(([, v]) => ['ask', 'allow', 'deny'].includes(v)));
+    applySettings(); renderPermissions(); pushEnvironment(); $('cfg-status').textContent = 'Configuration imported.';
   } catch (error) { $('cfg-status').textContent = `Nothing changed: ${error.message}`; }
 });
 
@@ -278,7 +284,7 @@ function environment() {
   return { appearance: c.appearance, dynamicType: c.dynamicType, locale: c.locale, region: c.region, timeZone: c.timeZone, hour24: c.hour24, reduceMotion: c.reduceMotion, battery: c.battery, network: { ...c.network, mocks: netRules.rules.mocks, blocks: netRules.rules.blocks }, permissions: state.perms, location: state.settings.location.enabled ? state.settings.location : null };
 }
 function pushEnvironment() { if (state.running) state.engine.setEnvironment(environment()); }
-for (const id of ['dev-dark', 'dev-reduce-motion', 'dev-font', 'dev-locale', 'dev-region', 'dev-tz', 'dev-hour24', 'dev-battery', 'dev-charging', 'dev-network', 'dev-hosts-all', 'dev-hosts', 'dev-redirects', 'loc-enabled', 'loc-lat', 'loc-lon', 'loc-acc']) $(id).addEventListener('change', pushEnvironment);
+for (const id of ['dev-dark', 'dev-reduce-motion', 'dev-font', 'dev-locale', 'dev-region', 'dev-tz', 'dev-hour24', 'dev-battery', 'dev-charging', 'dev-network', 'dev-hosts-all', 'dev-hosts', 'loc-enabled', 'loc-lat', 'loc-lon', 'loc-acc']) $(id).addEventListener('change', pushEnvironment);
 
 // ------------------------------------------------------------------------------------------------------- device files
 const refreshFiles = () => {
@@ -505,7 +511,7 @@ function bindEngine(engine) {
     network.push(e);
     const hit = e.mockedBy ? `mocked by "${e.mockedBy}"` : e.blockedBy ? `blocked by you ("${e.blockedBy}")` : null;
     if (hit && !ruleHitsSeen.has(`${e.run}:${hit}`)) { ruleHitsSeen.add(`${e.run}:${hit}`); trace.append(`network: ${e.method} ${e.url} ${hit} (Controls › Network); later hits are counted there and in the diagnostics summary`); }
-    if (hit && e.done) netRules.render();
+    if ((hit || e.redirectKey) && e.done) netRules.refreshHits();
   });
   on('images', (images) => { codePanel.setLoaded(images); state.swiftLoaded = swiftRuntimeOf(images, state.swiftcore); if (state.swiftLoaded) trace.append(swiftRuntimeLine(state.swiftLoaded, { choice: state.swiftcore?.choice })); queueMicrotask(renderDiagSummary); });
   // run-time pixels for the painter's `bitmap` op: posted (transferred) before the frame that uses them, so the painter has them when the frame arrives; `release` frees them
@@ -805,4 +811,4 @@ refreshInstalled();
 // the development engine's control exists only where that engine is served (never on the public site): removed otherwise, label and all
 engines['source-dev'].available({ delays: [0, 800] }).then((a) => { const row = $('demo-row'); if (a.ok) row.hidden = false; else row.remove(); if (!a.ok && state.settings.engine === 'source-dev') { state.settings.engine = 'binary'; applySettings({ pushToEngine: false }); } });
 { const query = new URLSearchParams(location.search).get('engine-query'); if (query) engines.binary.urlSearch = `?${query}`; }   // dev switch for the binary Worker, e.g. ?engine-query=disable=memory64
-window.iosLab = { openLink, webViews, state, engines, view, toolDock, run, openApp, launch, goHome, relaunch, geometryFor, SYSTEM_VERSION, consolePanel, trace, diagnostics, codePanel, network, installedApps, refreshInstalled, launchInstalled, removeInstalled };
+window.iosLab = { netRules, openLink, webViews, state, engines, view, toolDock, run, openApp, launch, goHome, relaunch, geometryFor, SYSTEM_VERSION, consolePanel, trace, diagnostics, codePanel, network, installedApps, refreshInstalled, launchInstalled, removeInstalled };

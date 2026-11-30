@@ -14,8 +14,7 @@
 //     offline, allowed hosts, blocked calls, endpoint mocks) fails by name before anything is requested.
 // Redirect hosts (Controls › Network) apply as they do to URLSession: the frame loads the target, the app is told the URL it asked for. Each load is one Network panel entry (web view).
 // The requests the framed page itself makes are the browser's and are not listed.
-import { parseRedirects } from './engines/binary/net-transport.mjs?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
-import { compile, matchBlock, matchMock, label } from './net-rules.mjs?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
+import { compile, matchBlock, matchMock, label, redirectFor } from './net-rules.mjs?b=d445ba88747b05749ac418043a442eed13c1e3d9';
 
 export const SANDBOX = 'allow-scripts allow-forms allow-popups';
 const LOAD_TIMEOUT_MS = 30000;
@@ -61,7 +60,7 @@ export function createWebViews({ container, getSettings = () => ({}), report = (
     if (mock) return { why: `an Endpoint mock (${label(mock)}) cannot answer an iframe: the page would have to be served by the lab; not loaded`, error: 'mocked', mockedBy: label(mock) };
     if (s.connectivity === 'offline') return { why: 'the device has no connection (Controls › Network › Connectivity): not loaded', error: 'The Internet connection appears to be offline.' };
     const host = u.hostname.toLowerCase();
-    if (s.allowAll === false && !String(s.hosts ?? '').split(/[\s,]+/).filter(Boolean).some((h) => (h.startsWith('*.') ? host.endsWith(h.slice(1)) || host === h.slice(2) : host === h.toLowerCase()))) return { why: `${host} is not in Allowed network hosts (Controls › Network): not loaded`, error: 'The Internet connection appears to be offline.' };
+    if (s.allowAll === false && !redirectFor(s, u) && !String(s.hosts ?? '').split(/[\s,]+/).filter(Boolean).some((h) => (h.startsWith('*.') ? host.endsWith(h.slice(1)) || host === h.slice(2) : host === h.toLowerCase()))) return { why: `${host} is not in Allowed network hosts (Controls › Network): not loaded`, error: 'The Internet connection appears to be offline.' };
     return null;
   };
   // the document of an app file is served by the lab: what it loads besides its own files is the browser's request like any framed page's (Controls › Network applies to the load, not to those
@@ -82,8 +81,8 @@ export function createWebViews({ container, getSettings = () => ({}), report = (
       const bad = gate(spec.url);
       if (bad) { log({ ...entry, done: true, error: bad.error, note: bad.why, blockedBy: bad.blockedBy, mockedBy: bad.mockedBy }); v.el.removeAttribute('src'); v.el.removeAttribute('srcdoc'); fail(v, spec.url, bad.error, bad.why); return; }
       src = spec.url; const u = new URL(spec.url);
-      const rule = /^https?:$/.test(u.protocol) ? parseRedirects(getSettings()?.redirects).rules.find((r) => (r.from.startsWith('*.') ? u.hostname.endsWith(r.from.slice(1)) : u.hostname === r.from)) : null;
-      if (rule) { src = new URL(u.pathname + u.search + u.hash, rule.to).href; entry.via = rule.to.origin; }
+      const rule = /^https?:$/.test(u.protocol) ? redirectFor(getSettings(), u) : null;
+      if (rule) { src = rule.url.href; entry.via = rule.origin; entry.redirectKey = rule.key; }
     }
     log({ ...entry }); v.loading = true; v.t0 = now();
     v.el.onload = () => {

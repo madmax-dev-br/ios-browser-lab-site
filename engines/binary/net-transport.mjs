@@ -15,30 +15,20 @@
 //   Set-Cookie is a forbidden response header and cookies live in the browser's jar: credentials are 'omit', so the page neither sends nor stores cookies for the app and the transport never sees Set-Cookie;
 //   credentials 'omit' also means the browser never shows its own HTTP authentication dialog: a 401 reaches the app, which answers the challenge (WWW-Authenticate readable only if the server exposes it by CORS);
 //   server trust (TLS) is the browser's and is not reported.
-// Redirect hosts (Controls › Network): a rule "host = http://other:port" sends the app's requests for that host there instead, like an /etc/hosts entry that can
+// Redirect hosts (Controls › Network, the Android lab's rules: lib/host-map.js through net-rules.mjs): a rule "api.example.com → localhost:8080" sends the app's requests for that host there instead, like an /etc/hosts entry that can
 // change port and scheme; the app still sees its own URL (response.url is reported as the URL the app asked for, rewritten back); every redirected request
 // shows where it went. The transport adds no request of its own (no retry, no prefetch) and sends cookies or credentials of this page to nobody (credentials: 'omit').
 
-import { compile, matchBlock, matchMock, label } from '../../net-rules.mjs?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
+import { compile, matchBlock, matchMockRecord, label, redirectFor } from '../../net-rules.mjs?b=d445ba88747b05749ac418043a442eed13c1e3d9';
 
 // header names fetch refuses to send from a page (Fetch standard, forbidden request-header names) and the prefixes it refuses
 const FORBIDDEN = new Set(['accept-charset', 'accept-encoding', 'access-control-request-headers', 'access-control-request-method', 'connection', 'content-length', 'cookie', 'cookie2', 'date', 'dnt', 'expect', 'host', 'keep-alive', 'origin', 'referer', 'set-cookie', 'te', 'trailer', 'transfer-encoding', 'upgrade', 'via']);
 const forbidden = (name) => { const n = name.toLowerCase(); return FORBIDDEN.has(n) || n.startsWith('proxy-') || n.startsWith('sec-'); };
 
-/** Parses "host = http://127.0.0.1:8123" lines (comma or newline separated). Returns [{ from, to: URL }] and the lines it could not read. */
-export function parseRedirects(text) {
-  const rules = [], bad = [];
-  for (const line of String(text ?? '').split(/[\n,]+/).map((s) => s.trim()).filter(Boolean)) {
-    const m = /^([A-Za-z0-9.*-]+)\s*(?:=|->|→)\s*(\S+)$/.exec(line);
-    let to = null; try { to = m ? new URL(m[2].includes('://') ? m[2] : `http://${m[2]}`) : null; } catch { /* bad */ }
-    if (m && to && /^https?:$/.test(to.protocol)) rules.push({ from: m[1].toLowerCase(), to }); else bad.push(line);
-  }
-  return { rules, bad };
-}
 const hostMatches = (pattern, host) => (pattern.startsWith('*.') ? host.endsWith(pattern.slice(1)) || host === pattern.slice(2) : host === pattern);
 
 /**
- * `getSettings()` -> { connectivity: 'online'|'metered'|'offline', allowAll, hosts (text), redirects (text) }, read at each request (a change on the page applies to
+ * `getSettings()` -> { connectivity: 'online'|'metered'|'offline', allowAll, hosts (text), hostMap ([{ from, to, enabled }]; or, saved before it, redirects (text)), mocks, blocks }, read at each request (a change on the page applies to
  * the next request). `log(entry)` receives the Network panel's entry at the start and at each change: { id, method, url, status, size, ms, error, via, note, done }.
  */
 export function createFetchTransport({ getSettings, log, now = () => performance.now() }) {
@@ -55,18 +45,20 @@ export function createFetchTransport({ getSettings, log, now = () => performance
       // Blocked calls (first), then Endpoint mocks (net-rules.mjs): the user's debugging rules, each hit marked on the entry
       const rules = compile({ mocks: s.mocks ?? [], blocks: s.blocks ?? [] }), method0 = (request.method || 'GET').toUpperCase();
       const block = matchBlock(rules, url, method0);
-      if (block) { update({ blockedBy: label(block) }); if (block.scope === 'host') fail(-1003, 'A server with the specified hostname could not be found.', `blocked by you (Controls › Network › Blocked calls: ${label(block)}): not sent`); else fail(-1004, 'Could not connect to the server.', `blocked by you (Controls › Network › Blocked calls: ${label(block)}): not sent`); return; }
-      const mock = matchMock(rules, url, method0, request.body?.length ? new TextDecoder().decode(request.body) : '');
-      if (mock) {
-        const timeout = Number(request.timeout) > 0 ? Number(request.timeout) : 60, delay = Math.max(0, Number(mock.delayMs) || 0);
-        update({ mockedBy: label(mock), note: `answered by the lab (Controls › Network › Endpoint mocks: ${label(mock)}): not sent` });
+      if (block) { update({ blockedBy: label(block), blockId: block.id }); if (block.scope === 'host') fail(-1003, 'A server with the specified hostname could not be found.', `blocked by you (Controls › Network › Blocked calls: ${label(block)}): not sent`); else fail(-1004, 'Could not connect to the server.', `blocked by you (Controls › Network › Blocked calls: ${label(block)}): not sent`); return; }
+      const record = matchMockRecord(rules, url, method0, request.body?.length ? request.body : null);
+      if (record) {
+        const mock = record.rule, answer = record.compiled.response;
+        const timeout = Number(request.timeout) > 0 ? Number(request.timeout) : 60, delay = answer.delayMs;
+        update({ mockedBy: label(mock), mockId: mock.id, note: `answered by the lab (Controls › Network › Endpoint mocks: ${label(mock)}): not sent` });
         const timer = setTimeout(() => {
           live.delete(request.id);
           if (delay >= timeout * 1000) { fail(-1001, 'The request timed out.', `the mock's delay (${delay} ms) is longer than the request's timeout (${timeout} s)`); return; }
-          const bytes = new TextEncoder().encode(mock.body ?? ''), headers = Object.fromEntries((mock.headers ?? []).filter((h) => h.name).map((h) => [h.name, h.value ?? '']));
-          if (!Object.keys(headers).some((k) => k.toLowerCase() === 'content-length')) headers['Content-Length'] = String(bytes.length);
-          update({ status: mock.status, size: bytes.length });
-          emit({ kind: 'response', status: mock.status, url: url.href, headers });
+          // the response lib/endpoint-mocks.js compiled: status, headers (Content-Length stated by the lab; a gzip body decoded, as a transport does), body bytes
+          const bytes = answer.body, headers = {};
+          for (const [name, value] of answer.headers) headers[name] = name in headers ? `${headers[name]}, ${value}` : value;
+          update({ status: answer.status, size: bytes.length });
+          emit({ kind: 'response', status: answer.status, url: url.href, headers });
           if (bytes.length && method0 !== 'HEAD') emit({ kind: 'data', bytes });
           update({ done: true, ms: now() - t0 }); emit({ kind: 'finished' });
         }, Math.min(delay, timeout * 1000));
@@ -74,16 +66,15 @@ export function createFetchTransport({ getSettings, log, now = () => performance
         return;
       }
       if (s.connectivity === 'offline') { fail(-1009, 'The Internet connection appears to be offline.', 'the device has no connection (Controls › Network › Connectivity)'); return; }
-      const host = url.hostname.toLowerCase();
-      if (s.allowAll === false) { const allowed = String(s.hosts ?? '').split(/[\s,]+/).filter(Boolean).map((h) => h.toLowerCase()); if (!allowed.some((h) => hostMatches(h, host))) { fail(-1009, 'The Internet connection appears to be offline.', `${host} is not in Allowed network hosts (Controls › Network)`); return; } }
+      const host = url.hostname.toLowerCase(), rule = redirectFor(s, url);   // a redirected request is not refused by the allowed hosts: the rule names where it goes (offline still applies)
+      if (s.allowAll === false && !rule) { const allowed = String(s.hosts ?? '').split(/[\s,]+/).filter(Boolean).map((h) => h.toLowerCase()); if (!allowed.some((h) => hostMatches(h, host))) { fail(-1009, 'The Internet connection appears to be offline.', `${host} is not in Allowed network hosts (Controls › Network)`); return; } }
       // Redirect hosts
       let target = url, via = null;
-      const rule = parseRedirects(s.redirects).rules.find((r) => hostMatches(r.from, host));
-      if (rule) { target = new URL(url.pathname + url.search, rule.to); via = rule.to.origin; }
+      if (rule) { target = rule.url; via = rule.origin; }
       const headers = new Headers(), dropped = [];
       for (const [k, v] of Object.entries(request.headers ?? {})) { if (forbidden(k)) { dropped.push(k); continue; } try { headers.set(k, String(v)); } catch { dropped.push(k); } }
       const notes = [dropped.length ? `headers a browser does not send: ${dropped.join(', ')}` : null, s.connectivity === 'metered' ? 'constrained (cellular) network' : null].filter(Boolean);
-      update({ via, note: notes.join(' · ') || undefined });
+      update({ via, ...(rule ? { redirectKey: rule.key } : {}), note: notes.join(' · ') || undefined });
       const controller = new AbortController(), timeout = Number(request.timeout) > 0 ? Number(request.timeout) : 60;
       let timedOut = false; const timer = setTimeout(() => { timedOut = true; controller.abort(); }, timeout * 1000);
       live.set(request.id, { controller, timer });
@@ -102,7 +93,7 @@ export function createFetchTransport({ getSettings, log, now = () => performance
         }
         // the app sees the URL it asked for (a redirect host is the lab's routing, not the server's); a redirect the server made shows its own URL
         let finalUrl = response.url || target.href;
-        if (rule && finalUrl.startsWith(rule.to.origin)) finalUrl = new URL(new URL(finalUrl).pathname + new URL(finalUrl).search, url.origin).href;
+        if (rule && finalUrl.startsWith(rule.origin)) finalUrl = new URL(new URL(finalUrl).pathname + new URL(finalUrl).search, url.origin).href;
         update({ status: response.status, redirected: response.redirected || undefined, ...(response.redirected ? { note: [entry.note, `redirected by the server: the browser followed it itself, so the intermediate responses (status, Location) are not visible; final URL ${finalUrl}`].filter(Boolean).join(' · ') } : {}) });
         emit({ kind: 'response', status: response.status, url: finalUrl, headers: Object.fromEntries(response.headers) });
         try {

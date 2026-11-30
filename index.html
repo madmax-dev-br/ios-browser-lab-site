@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en">
-<head><meta name="lab-build" content="6dbd8bd7b6e7752263eac9567db325bae9aeb469">
+<head><meta name="lab-build" content="d445ba88747b05749ac418043a442eed13c1e3d9">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="dark light">
@@ -81,7 +81,7 @@
                 </details>
               </section>
               <section class="cp-sub" id="cp-sub-identity" aria-labelledby="cp-sub-identity-title"><h4 class="cp-subtitle" id="cp-sub-identity-title">Identity</h4>
-                <p id="dev-identity" class="cp-note" role="status">Identity (fixed, the same for every app): iOS 27.0, iPhone, arm64. It is never chosen per app or changed in response to what an app checks.</p>
+                <p id="dev-identity" class="cp-note" role="status">Identity (fixed, the same for every app): iOS 27.2, iPhone, arm64. It is never chosen per app or changed in response to what an app checks.</p>
               </section>
             </div></details>
             <details class="cp-group" id="cp-sec-network" data-section="network">
@@ -96,18 +96,19 @@
                 <div class="cp-item cp-stack" data-keywords="relay cors http"><label for="dev-proxy">Proxy (optional)</label><input id="dev-proxy" type="text" spellcheck="false" autocomplete="off" placeholder="not used by this page yet" disabled aria-describedby="dev-proxy-note"><p id="dev-proxy-note" class="cp-note" role="status">Not available yet: the app's requests go out through this browser's fetch, under the browser's rules (CORS, no raw sockets). To reach a server of your own, use Redirect hosts.</p></div>
               </section>
               <section class="cp-sub" id="cp-sub-hostmap" aria-labelledby="cp-hostmap-title" data-keywords="redirect hosts etc hosts rewrite port localhost"><h4 class="cp-subtitle" id="cp-hostmap-title">Redirect hosts<span id="hm-summary" class="cp-badge">0 active</span></h4>
-                <p class="cp-note">Each rule sends the app's requests for one host to another destination, like an /etc/hosts entry that can also change the port and scheme. The app still sees its own URL; the Network panel shows where each request went. One rule per line.</p>
-                <div class="cp-item cp-stack"><label for="dev-redirects">Rules</label><textarea id="dev-redirects" rows="3" spellcheck="false" autocomplete="off" placeholder="api.example.com = http://127.0.0.1:8080" aria-describedby="hm-status"></textarea></div>
-                <p id="hm-status" class="cp-note lr-status" role="status"></p>
+                <p class="cp-note">Each rule sends the app's requests for one host to another destination, like an /etc/hosts entry that can also change the port and scheme. The app still sees the original URL; only the request the browser makes goes to the destination, and it does not need to be in “Allowed network hosts” (offline mode still applies). Source: <code>https://api.example.com</code>, <code>api.example.com</code>, <code>host:port</code> or <code>*.domain</code>. Destination: <code>host</code>, <code>host:port</code> or <code>http(s)://host:port</code>; without a scheme, <code>localhost</code> and <code>127.0.0.1</code> use http. A local server must answer CORS for the lab page. Applies to URLSession, the app's sockets and WebSockets and the web views; applies immediately, counts the responses of each rule and marks the requests in the Network panel.</p>
+                <ul id="hm-list" class="lr-list hm-list" aria-label="Host redirects, the first match wins"></ul>
+                <p id="hm-status" class="cp-note lr-status" role="status" aria-live="polite">No hosts redirected.</p>
+                <div class="lr-foot"><button id="hm-add" class="cp-button lr-add" type="button">Add redirect</button></div>
               </section>
               <section class="cp-sub" id="cp-sub-mocks" aria-labelledby="cp-mocks-title" data-keywords="endpoint mocks stub response fake server http"><h4 class="cp-subtitle" id="cp-mocks-title">Endpoint mocks<span id="em-summary" class="cp-badge">0 active</span></h4>
-                <p class="cp-note ov-warning">Debugging tool: an app request that matches a mock in the list is <b>answered by the lab</b> with the configured response and does not go to the network. The first active mock that matches, in list order, answers, after the Blocked calls and ahead of the allowed hosts, offline mode and Redirect hosts. URL: <code>https://host/path</code> or <code>/path</code> for any host; <code>*</code> is one segment, <code>**</code> any number. Each response is marked in the Network panel, counted and cited in the diagnostics summary. Kept per app in this browser.</p>
+                <p class="cp-note ov-warning">Debugging tool: an app request that matches a mock in the list is <b>answered by the lab</b> with the configured response and does not go to the network. The first active mock that matches, in list order, answers, after the Blocked calls and ahead of the allowed hosts list, offline mode and Redirect hosts. Applies to URLSession (and what is built on it); web views are loaded by the browser and are not answered by a mock (a matching page fails by name). Each response is counted, marked in the Network panel, cited in the diagnostics summary, and the first one of each mock is written to the execution log.</p>
                 <ul id="em-list" class="lr-list em-list" aria-label="Endpoint mocks, in priority order"></ul>
                 <p id="em-status" class="cp-note lr-status" role="status" aria-live="polite">No mocks.</p>
                 <div class="lr-foot"><button id="em-add" class="cp-button lr-add" type="button">Add mock</button></div>
               </section>
-              <section class="cp-sub" id="cp-sub-blocked" aria-labelledby="cp-blocked-title" data-keywords="blocked calls block requests ignore endpoint host"><h4 class="cp-subtitle" id="cp-blocked-title">Blocked calls<span id="bc-summary" class="cp-badge">0 active</span></h4>
-                <p class="cp-note ov-warning">Debugging tool: an app call that matches a rule here <b>is not made</b>. The lab does not fetch it and does not wait: the app gets at once the failure of a connection that cannot be made (NSURLErrorCannotConnectToHost, or NSURLErrorCannotFindHost for a host rule). It comes before the mocks, the allowed hosts, offline mode and Redirect hosts. Each call is marked "blocked by you" in the Network panel, counted and cited in the diagnostics summary. Kept per app in this browser.</p>
+              <section class="cp-sub" id="cp-sub-blocked" aria-labelledby="cp-blocked-title" data-keywords="blocked calls ignore endpoint host block fail network save resources"><h4 class="cp-subtitle" id="cp-blocked-title">Blocked calls<span id="bc-summary" class="cp-badge">0 active</span></h4>
+                <p class="cp-note ov-warning">Debugging tool: an app call that matches a rule here <b>is not made</b>. The lab does not fetch it and does not wait: the app gets at once the failure of a connection that cannot be made (NSURLErrorCannotConnectToHost, or NSURLErrorCannotFindHost for a host rule). A rule is an endpoint (method and URL pattern, as in the endpoint mocks) or a whole host, and it comes before the mocks, the allowed hosts list and Redirect hosts. Applies to URLSession, the app's sockets and WebSockets and the web views. Each call is counted, marked "blocked by you" in the Network panel, written to the trace and cited in the diagnostics summary. Nothing is blocked until you add a rule.</p>
                 <ul id="bc-list" class="lr-list bc-list" aria-label="Blocked call rules"></ul>
                 <p id="bc-status" class="cp-note lr-status" role="status" aria-live="polite">No rules.</p>
                 <div class="lr-foot"><button id="bc-add-endpoint" class="cp-button lr-add" type="button">Block an endpoint</button><button id="bc-add-host" class="cp-button lr-add" type="button">Block a host</button></div>
@@ -115,24 +116,15 @@
             </div></details>
             <details class="cp-group" id="cp-sec-app" data-section="app">
               <summary><h3 id="cp-app-title">App</h3><span id="cp-sum-app" class="cp-badge cp-sum" title="Privacy permissions and what the cameras see"></span><span class="trace-chevron" aria-hidden="true">⌄</span></summary><div class="cp-body">
-              <section class="cp-sub" id="cp-sub-summary" aria-labelledby="cp-summary-title" data-keywords="bundle id version architecture encryption libraries summary info plist mach-o"><h4 class="cp-subtitle" id="cp-summary-title">Summary<span id="summary-badge" class="cp-badge">no app</span></h4>
-                <dl id="app-summary" class="app-summary-grid"><dt>App</dt><dd>No app is open.</dd></dl>
-                <details id="imports-missing" class="imports-missing" hidden><summary>What this app imports that the lab lacks: <span class="imports-total"></span></summary><div class="imports-body"></div></details>
-                <details id="lab-limits" class="imports-missing lab-limits"><summary>What the lab does not do</summary><div class="limits-body"><p class="cp-note">Loading the list…</p></div></details>
-              </section>
-              <section class="cp-sub" id="cp-sub-installed" aria-labelledby="cp-installed-title" data-keywords="installed apps home screen launcher remove uninstall delete"><h4 class="cp-subtitle" id="cp-installed-title">Installed apps<span id="installed-summary" class="cp-badge">none</span></h4>
-                <p class="cp-note">Opening an app installs it in this browser (IndexedDB): it stays on the home screen after a reload, with its data. Opening a new build of the same bundle id replaces the app and keeps its data, as on iOS. Nothing leaves the browser.</p>
-                <ul id="installed-list" class="installed-list"></ul>
-                <p id="installed-status" class="cp-note" role="status" aria-live="polite"></p>
-              </section>
               <section class="cp-sub" id="cp-sub-perms" aria-labelledby="cp-perms-title" data-keywords="permissions privacy tcc usage description grant deny"><h4 class="cp-subtitle" id="cp-perms-title">Permissions<span id="perms-summary" class="cp-badge">no app</span></h4>
                 <p id="perms-empty" class="cp-note">Open an app to see the privacy permissions it declares in Info.plist (the NS…UsageDescription keys).</p>
                 <div id="perms-list" class="perms-list"></div>
-                <h5 class="cp-subsubtitle" id="services-title">Device services (stored choices)</h5>
-                <p class="cp-note">What the person chose at the app's permission prompts, kept for this app beside its container and removed with its data. Change a choice as the Settings app would; not determined makes the app ask again.</p>
-                <div id="services-list" class="perms-list" aria-labelledby="services-title"></div>
                 <p id="perms-note" class="cp-note" role="status" aria-live="polite">"Ask" is iOS's default: the permission is undetermined and the system alert is shown over the phone when the app requests it. The choices are kept for the app's bundle id and sent to the engine.</p>
                 <button id="perms-reset" class="cp-button" type="button" disabled>Reset this app's permissions</button>
+              </section>
+              <section class="cp-sub" id="cp-sub-services" aria-labelledby="services-title" data-keywords="device services location notifications tracking att stored choices settings"><h4 class="cp-subtitle" id="services-title">Device services</h4>
+                <p class="cp-note">What the person chose at the app's permission prompts, kept for this app beside its container and removed with its data. Change a choice as the Settings app would; not determined makes the app ask again.</p>
+                <div id="services-list" class="perms-list" aria-labelledby="services-title"></div>
               </section>
               <section class="cp-sub" id="cp-sub-location" aria-labelledby="cp-sub-location-title" data-keywords="gps location latitude longitude corelocation"><h4 class="cp-subtitle" id="cp-sub-location-title">Simulated location</h4>
                 <div class="cp-item" data-keywords="gps"><label for="loc-enabled">Location Services on</label><input id="loc-enabled" type="checkbox" role="switch"></div>
@@ -152,6 +144,16 @@
               <section class="cp-sub" id="cp-sub-camera" aria-labelledby="cp-camera-title" data-keywords="camera webcam photo video avfoundation"><h4 class="cp-subtitle" id="cp-camera-title">Camera<span id="cam-summary" class="cp-badge">test pattern</span></h4>
                 <label class="cp-field" for="cam-source"><span>What the cameras see<small>Applies to the back and front cameras</small></span><select id="cam-source" aria-describedby="cam-note"><option value="pattern">Generated test pattern</option><option value="webcam">Computer webcam</option><option value="image">Image from computer…</option></select></label>
                 <p id="cam-note" class="cp-note">The webcam is only requested from the browser when you choose it here. Frames stay in the browser. The app still needs the camera permission (App › Permissions). The engine does not provide AVCaptureSession yet, so this setting is only recorded.</p>
+              </section>
+              <section class="cp-sub" id="cp-sub-summary" aria-labelledby="cp-summary-title" data-keywords="bundle id version architecture encryption libraries summary info plist mach-o"><h4 class="cp-subtitle" id="cp-summary-title">Summary<span id="summary-badge" class="cp-badge">no app</span></h4>
+                <dl id="app-summary" class="app-summary-grid"><dt>App</dt><dd>No app is open.</dd></dl>
+                <details id="imports-missing" class="imports-missing" hidden><summary>What this app imports that the lab lacks: <span class="imports-total"></span></summary><div class="imports-body"></div></details>
+                <details id="lab-limits" class="imports-missing lab-limits"><summary>What the lab does not do</summary><div class="limits-body"><p class="cp-note">Loading the list…</p></div></details>
+              </section>
+              <section class="cp-sub" id="cp-sub-installed" aria-labelledby="cp-installed-title" data-keywords="installed apps home screen launcher remove uninstall delete"><h4 class="cp-subtitle" id="cp-installed-title">Installed apps<span id="installed-summary" class="cp-badge">none</span></h4>
+                <p class="cp-note">Opening an app installs it in this browser (IndexedDB): it stays on the home screen after a reload, with its data. Opening a new build of the same bundle id replaces the app and keeps its data, as on iOS. Nothing leaves the browser.</p>
+                <ul id="installed-list" class="installed-list"></ul>
+                <p id="installed-status" class="cp-note" role="status" aria-live="polite"></p>
               </section>
             </div></details>
             <details class="cp-group" id="cp-sec-data" data-section="data">
@@ -177,12 +179,6 @@
               <section class="cp-sub" id="cp-sub-engine" aria-labelledby="cp-sub-engine-title"><h4 class="cp-subtitle" id="cp-sub-engine-title">Engine and memory</h4>
                 <label class="cp-field" for="vm-engine"><span>Engine<small>What runs the app; applies at the next launch</small></span><select id="vm-engine" aria-describedby="vm-engine-note"><option value="binary">Binary engine (the app's own arm64 code)</option><option value="source-dev">Source-built module (development only)</option></select></label>
                 <p id="vm-engine-note" class="cp-note" role="status"></p>
-                <label class="cp-field" for="vm-swiftui"><span>SwiftUI build<small>The optimized (release) image starts faster and gives the same frames; debug is the unoptimized build</small></span><select id="vm-swiftui"><option value="release">Release (optimized)</option><option value="debug">Debug</option></select></label>
-                <label class="cp-field" for="vm-args"><span>Launch arguments<small>Passed to the app after its path (CommandLine.arguments), e.g. --favorites 2,5 or -AppleLanguages "(pt-BR)"</small></span><input id="vm-args" type="text" autocomplete="off" spellcheck="false" placeholder="none"></label>
-                <label class="cp-check" for="vm-tcache"><input id="vm-tcache" type="checkbox" role="switch" checked><span>Persistent translation cache<small>Translated code is kept in this browser (Cache API) and reused by the next run of the same app: warm starts are faster</small></span></label>
-                <label class="cp-field" for="vm-clock"><span>Guest clock<small>Hybrid (default): the app's time follows the work it does while it runs and real time while it waits, so timers never fire ahead of the work before them on a slow computer. Host: the browser's clock throughout (the engine's ?engine-query=clock=host switch)</small></span><select id="vm-clock"><option value="hybrid">Hybrid (device time busy, real time idle)</option><option value="host">Host (the browser's clock)</option></select></label>
-                <div class="cp-item"><button id="clear-caches" class="cp-button" type="button" title="Deletes the downloaded system image and the translation cache from this browser">Clear caches</button><span id="cache-status" class="cp-note" role="status" aria-live="polite"></span></div>
-                <p id="engine-report" class="cp-note" role="status">Which tier ran, how the stop works and what the browser committed are reported here after Run.</p>
                 <div id="dev-engine-box" class="cp-item cp-stack" hidden>
                   <label for="dev-module">Module (.wasm)</label><input id="dev-module" type="text" spellcheck="false" autocomplete="off" aria-describedby="dev-module-note">
                   <label for="dev-sample">Gallery sample (<code>--sample N</code>)</label><input id="dev-sample" type="number" min="0" max="40" step="1" value="0">
@@ -193,9 +189,18 @@
                   <legend>Memory <em id="vm-core-hint" class="vm-memory-hint" role="status" hidden>reopen the app to apply</em></legend>
                   <label class="cp-field cp-core-mode" for="vm-memory"><span>Address space<small>how much memory the emulated 64-bit address space may back</small></span><select id="vm-memory"><option value="0">Dynamic (default)</option><option value="512">512 MiB</option><option value="1024">1 GiB</option><option value="2048">2 GiB</option><option value="4096">4 GiB</option></select></label>
                 </fieldset>
+                <p id="engine-report" class="cp-note" role="status">Which tier ran, how the stop works and what the browser committed are reported here after Run.</p>
+                <details class="cp-advanced"><summary>Advanced</summary>
+                  <label class="cp-field" for="vm-swiftui"><span>SwiftUI build<small>The optimized (release) image starts faster and gives the same frames; debug is the unoptimized build</small></span><select id="vm-swiftui"><option value="release">Release (optimized)</option><option value="debug">Debug</option></select></label>
+                  <label class="cp-field" for="vm-args"><span>Launch arguments<small>Passed to the app after its path (CommandLine.arguments), e.g. --favorites 2,5 or -AppleLanguages "(pt-BR)"</small></span><input id="vm-args" type="text" autocomplete="off" spellcheck="false" placeholder="none"></label>
+                  <label class="cp-check" for="vm-tcache"><input id="vm-tcache" type="checkbox" role="switch" checked><span>Persistent translation cache<small>Translated code is kept in this browser (Cache API) and reused by the next run of the same app: warm starts are faster</small></span></label>
+                  <label class="cp-field" for="vm-clock"><span>Guest clock<small>Hybrid (default): the app's time follows the work it does while it runs and real time while it waits, so timers never fire ahead of the work before them on a slow computer. Host: the browser's clock throughout (the engine's ?engine-query=clock=host switch)</small></span><select id="vm-clock"><option value="hybrid">Hybrid (device time busy, real time idle)</option><option value="host">Host (the browser's clock)</option></select></label>
+                  <div class="cp-item"><button id="clear-caches" class="cp-button" type="button" title="Deletes the downloaded system image and the translation cache from this browser">Clear caches</button><span id="cache-status" class="cp-note" role="status" aria-live="polite"></span></div>
+                </details>
               </section>
               <section class="cp-sub" id="cp-sub-rendering" aria-labelledby="cp-sub-rendering-title"><h4 class="cp-subtitle" id="cp-sub-rendering-title">Rendering</h4>
-                <p class="cp-note">The engine returns a list of paint operations per frame; the page paints them on a 2D canvas on the CPU. There is no GPU path, so there is nothing to choose: the trace says which path ran.</p>
+                <label class="cp-field" for="vm-renderer"><span>Rendering<small>Where the app's frames are drawn. The engine returns a list of paint operations per frame and the page paints them on a 2D canvas on the CPU; there is no GPU path, so there is nothing to choose</small></span><select id="vm-renderer" disabled aria-describedby="vm-renderer-status"><option value="cpu">CPU (2D canvas)</option></select></label>
+                <p id="vm-renderer-status" class="cp-note" role="status">CPU: the only path; the trace says which path ran.</p>
               </section>
               <section class="cp-sub" id="cp-sub-errors" aria-labelledby="cp-sub-errors-title"><h4 class="cp-subtitle" id="cp-sub-errors-title">Errors and limits</h4>
                 <label class="cp-field" for="tolerate-missing"><span>Tolerant mode<small>Off (strict, the default): a missing function, class or selector stops the app by name where it is first used. On: a call to a missing function answers zero/nil and a missing class is nil, each one named and counted in the diagnostics summary ("tolerant stubs that ran"); never a value chosen to make a check pass. Applies at the next Run</small></span><select id="tolerate-missing"><option value="off">Off (strict)</option><option value="report">On (tolerant: zero/nil, reported)</option></select></label>
@@ -295,6 +300,50 @@
     <div class="diag-summary-actions"><button id="diag-copy" class="cp-button" type="button">Copy</button><button id="diag-copy-anon" class="cp-button" type="button" title="The same text with the app's name, bundle id and executable name replaced by &lt;app&gt;: for pasting somewhere public">Copy without the app's identity</button><button id="diag-download" class="cp-button" type="button">Download as text</button><span id="diag-copy-status" class="cp-note" role="status" aria-live="polite"></span></div>
     <pre id="diag-summary" class="diag-summary" tabindex="0" aria-label="Diagnostics summary"></pre>
   </div></div>
-  <script type="module" src="./app.mjs?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469"></script>
+  <!-- the endpoint mock dialog: the Android lab's own (its src/index.html #em-dialog), opened by lib/endpoint-mocks-panel.js; tools/sync-from-android.sh copies it between these marks -->
+  <!-- em-dialog:begin -->
+<div id="em-dialog" class="em-scrim" hidden>
+  <div class="em-card" role="dialog" aria-modal="true" aria-labelledby="em-dialog-title" aria-describedby="em-dialog-help">
+    <div class="em-card-head"><h2 id="em-dialog-title">Add mock</h2><button id="em-close" type="button" class="em-close" aria-label="Close without saving">×</button></div>
+    <p id="em-dialog-help" class="em-help">A request of the app that matches gets this response from the lab, without the network.</p>
+    <form id="em-form" novalidate>
+      <fieldset class="em-fieldset"><legend>Request</legend>
+        <label class="em-field" for="em-method"><span>Method</span><select id="em-method" aria-describedby="em-err-method"></select></label>
+        <label class="em-field" for="em-query"><span>Query</span><select id="em-query" aria-describedby="em-err-query"><option value="ignore">Ignore</option><option value="exact">Exact</option></select></label>
+        <small id="em-err-method" class="em-error" hidden></small><small id="em-err-query" class="em-error" hidden></small>
+        <label class="em-field em-wide" for="em-url"><span>URL or path</span><input id="em-url" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="https://api.example.com/v1/users/* or /v1/users/*" aria-describedby="em-url-help em-err-url" required></label>
+        <small id="em-err-url" class="em-error em-wide" hidden></small>
+        <details class="em-more em-wide"><summary>Pattern syntax and more conditions</summary>
+          <small id="em-url-help" class="em-help">Full URL (<code>https://host/path</code>) or just the path (<code>/path</code>, any host). <code>*</code> matches one segment, <code>**</code> several; <code>*.domain</code> in the host. Without a port, any port. Exact query: the same parameters in any order (a <code>*</code> value accepts any value).</small>
+          <label class="em-field" for="em-body-contains"><span>Request body contains</span><input id="em-body-contains" type="text" autocomplete="off" spellcheck="false" placeholder="Optional text the app's request body must have"></label>
+          <label class="em-field" for="em-name"><span>Name</span><input id="em-name" type="text" autocomplete="off" spellcheck="false" maxlength="120" placeholder="Optional; shown in the Network panel and the Summary"></label>
+        </details>
+      </fieldset>
+      <fieldset class="em-fieldset"><legend>Response</legend>
+        <label class="em-field" for="em-status-code"><span>Status</span><input id="em-status-code" type="number" inputmode="numeric" min="200" max="599" step="1" aria-describedby="em-err-status"></label>
+        <label class="em-field" for="em-delay"><span>Delay (ms)</span><input id="em-delay" type="number" inputmode="numeric" min="0" max="600000" step="1" aria-describedby="em-err-delay"></label>
+        <label class="em-field em-wide" for="em-reason"><span>Status message</span><input id="em-reason" type="text" autocomplete="off" placeholder="Empty: the status default (OK, Not Found…)" aria-describedby="em-err-status"></label>
+        <small id="em-err-status" class="em-error em-wide" hidden></small><small id="em-err-delay" class="em-error em-wide" hidden></small>
+        <div class="em-wide em-headers-box" role="group" aria-labelledby="em-headers-title">
+          <div class="ce-head"><span id="em-headers-title" class="em-label">Headers</span><span class="ce-tools"><button id="em-headers-mode" type="button" class="ce-tool" aria-pressed="false">Edit as JSON</button></span></div>
+          <ul id="em-headers" class="em-headers"></ul><button id="em-header-add" type="button" class="cp-button ce-add">Add header</button>
+          <div id="em-headers-json-box" class="em-headers-json" hidden><div class="ce" data-lang="json"><div class="ce-gutter" aria-hidden="true"><div id="em-headers-json-gutter" class="ce-gutter-lines"></div></div><div class="ce-main"><pre class="ce-hl" aria-hidden="true"><code id="em-headers-json-hl"></code></pre><textarea id="em-headers-json" class="ce-input" rows="5" wrap="off" spellcheck="false" autocomplete="off" autocapitalize="off" aria-labelledby="em-headers-title" aria-describedby="em-headers-json-status em-err-headers"></textarea></div></div><div id="em-headers-json-large" class="ce-large" hidden><span id="em-headers-json-large-text"></span></div><div class="ce-bar"><span id="em-headers-json-status" class="ce-status" role="status" aria-live="polite"></span><span id="em-headers-json-pos" class="ce-pos" aria-hidden="true"></span></div></div>
+          <small id="em-err-headers" class="em-error" hidden></small>
+        </div>
+        <div class="em-wide em-body-box">
+          <div class="ce-head"><label id="em-body-label" for="em-body" class="em-label">Body</label><span class="ce-tools"><button id="em-body-format" type="button" class="ce-tool" hidden>Format</button><button id="em-body-minify" type="button" class="ce-tool" hidden>Minify</button><button id="em-body-file-button" type="button" class="ce-tool">Load file…</button><input id="em-body-file" type="file" hidden><button id="em-body-download" type="button" class="ce-tool" hidden>Download</button><button id="em-body-clear" type="button" class="ce-tool" hidden>Clear</button></span></div>
+          <div class="ce" data-lang="json"><div class="ce-gutter" aria-hidden="true"><div id="em-body-gutter" class="ce-gutter-lines"></div></div><div class="ce-main"><pre class="ce-hl" aria-hidden="true"><code id="em-body-hl"></code></pre><textarea id="em-body" class="ce-input" rows="10" wrap="off" spellcheck="false" autocomplete="off" autocapitalize="off" aria-labelledby="em-body-label" aria-describedby="em-body-status em-body-hint em-err-body"></textarea></div></div><div id="em-body-large" class="ce-large" hidden><span id="em-body-large-text"></span></div><div class="ce-bar"><span id="em-body-status" class="ce-status" role="status" aria-live="polite"></span><span id="em-body-pos" class="ce-pos" aria-hidden="true"></span></div>
+          <div class="em-body-file"><span id="em-body-file-info" class="em-help" role="status"></span><button id="em-body-file-clear" type="button" class="ce-tool" hidden>Remove file</button></div>
+          <small id="em-body-hint" class="em-hint" role="status" aria-live="polite"></small>
+          <small id="em-err-body" class="em-error" hidden></small>
+        </div>
+      </fieldset>
+      <p id="em-err-form" class="em-error" role="alert" hidden></p>
+      <div class="em-buttons"><button id="em-cancel" type="button" class="cp-button">Cancel</button><button id="em-save" type="submit" class="cp-button primary">Save</button></div>
+    </form>
+  </div>
+</div>
+  <!-- em-dialog:end -->
+  <script type="module" src="./app.mjs?b=d445ba88747b05749ac418043a442eed13c1e3d9"></script>
 </body>
 </html>
