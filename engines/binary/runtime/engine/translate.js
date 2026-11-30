@@ -20,10 +20,10 @@
 //  - Invalidation: a page's translations and decoded instructions go when the page is written by the interpreter or a lab function (src/arm64/decode-cache.js), when it is
 //    mprotect'ed or unmapped, and translated stores to such a page leave the translated code before storing, so the interpreter's write drops them first. Code written or
 //    unpacked at run time is decoded again before it runs.
-import { decodeBitMasks } from './cpu.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
-import { DecodeCache } from './decode-cache.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
-import { Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF, VX } from './wasm-emit.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
-import { fma as fmaJs, fmaf as fmafJs } from './fma.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
+import { decodeBitMasks } from './cpu.js?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
+import { DecodeCache } from './decode-cache.js?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
+import { Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF, VX } from './wasm-emit.js?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
+import { fma as fmaJs, fmaf as fmafJs } from './fma.js?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
 
 const PAGE = 4096, SLOT = 1024, MAX_SLOTS = 4096, HEAT_ENTRIES = 1 << 20;
 // The constants of a region that depend on where things are in this process (macho adaptation, the system translation cache): a guest address (an i64 or f64
@@ -99,6 +99,7 @@ export const tierTuning = { chain: true, host: true, resume: true, threshold: 64
   fpFused: true,         // FMADD / FMSUB / FNMADD / FNMSUB translated (one rounding, as engine/fma.js)
   simdMore: true,        // FMAXNM / FMINNM (scalar), XTN, the across-lanes and pairwise forms, the long / wide forms, int <-> float conversions in vector registers, FP max / min (vector)
   heatTable: true,       // hotness counted in a fixed table of counters instead of a Map cleared at 200 000 addresses (a large app kept losing its counts)
+  budgetHold: true,      // a stop at a block longer than what is left of the allowance (the slice's end, the heartbeat) hands the rest of the allowance to the interpreter instead of one entry and exit per instruction up to it (Arm64Tier.enter)
   fpPreciseTier: true,   // with the precise floating-point mode armed, only the floating-point arithmetic is the interpreter's (not every instruction of the SIMD and FP group), and the common scalar forms stay translated with FPSR's flags computed exactly while FPCR is the default
 };   // batch (macho adaptation): regions per wasm module (1: one module each)   // measured (tools/perf.mjs): the Android defaults were threshold 32, maxBlocks 160, executedOnly false   // executedOnly: a region takes only the blocks the interpreter already ran (their start is in the decode cache)
 
@@ -1708,7 +1709,7 @@ export class Arm64Tier {
   // checking that the guest memory holds the same instructions at the same addresses; a mismatch (other code, another layout) is ignored. The region is compiled
   // with the records that follow it in the blob (the order the earlier run translated them in), `batch` to a module. The key the embedder files it under names
   // the engine version, the tuning, the memory base and the lab-function stubs' base, so a blob is only ever offered to a tier that compiles the same way.
-  cacheKey() { const { batch, ...tuning } = tierTuning; void batch; return JSON.stringify({ v: TIER_VERSION, tuning, base: this.baseN, stubs: this.host?.stubsBase ?? 0, hashAt: this.hashAt, chain: this.chain, host: !!this.host }); }
+  cacheKey() { const { batch, budgetHold, ...tuning } = tierTuning; void batch; void budgetHold; return JSON.stringify({ v: TIER_VERSION, tuning, base: this.baseN, stubs: this.host?.stubsBase ?? 0, hashAt: this.hashAt, chain: this.chain, host: !!this.host }); }
   spanSum(spans) { let a = 0x811c9dc5, b = 0x9e3779b9; const mem = this.memory; for (const [start, len] of spans) for (let pc = start; pc < start + 4 * len; pc += 4) { if (!mem.contains(pc, 4)) return null; const w = mem.fetch32(pc) ^ (pc - this.baseN); a = Math.imul(a ^ w, 0x01000193) >>> 0; b = (Math.imul(b ^ (w >>> 16 | w << 16), 0x85ebca6b) + a) >>> 0; } return a.toString(16) + b.toString(16); }
   /** Loads a blob made by exportCache (ArrayBuffer or Uint8Array) for this run. */
   // A blob this run cannot use (truncated, not JSON, another version's layout, a region record that is not one) is rejected whole: nothing of it is kept,
@@ -1777,7 +1778,7 @@ export class Arm64Tier {
   // the mapped bytes (a checksum of words and offsets, sysSum) when its entry is first reached: a region of another build is never used. Before a region is
   // written out, its relocation is checked by compiling it again at another address and another layout and comparing the bytes with the relocated ones
   // (exportSystemCache): a region whose code depends on something the relocations do not name is left out, by reason.
-  systemKey() { const { batch, ...tuning } = tierTuning; void batch; return JSON.stringify({ v: TIER_VERSION, tuning, base: this.baseN, hostBase: this.host?.hostBase ?? 0, host: !!this.host, chain: this.chain, hashWays: this.hashWays, hashSets: this.hashSets }); }
+  systemKey() { const { batch, budgetHold, ...tuning } = tierTuning; void batch; void budgetHold; return JSON.stringify({ v: TIER_VERSION, tuning, base: this.baseN, hostBase: this.host?.hostBase ?? 0, host: !!this.host, chain: this.chain, hashWays: this.hashWays, hashSets: this.hashSets }); }
   /** A position-independent checksum of the instructions of `spans` (absolute) as offsets from `imageBase` (null when one is not mapped). */
   sysSum(spans, imageBase) { let a = 0x811c9dc5, b = 0x9e3779b9; const mem = this.memory; for (const [start, len] of spans) for (let pc = start; pc < start + 4 * len; pc += 4) { if (!mem.contains(pc, 4)) return null; const w = mem.fetch32(pc) ^ (pc - imageBase); a = Math.imul(a ^ w, 0x01000193) >>> 0; b = (Math.imul(b ^ (w >>> 16 | w << 16), 0x85ebca6b) + a) >>> 0; } return a.toString(16) + b.toString(16); }
   /**
@@ -1896,6 +1897,7 @@ export class Arm64Tier {
   enter(cpu, stopAt, left) {
     let e = this.entryAt(cpu, cpu.pc);
     if (e === undefined || e.fn === null || cpu.pc === stopAt || left <= 0 || (cpu.steps & 0xfffff) === 0xfffff) return 0;
+    if (cpu.steps < cpu.tierHold) return 0;   // a budget stop (below): what is left of the allowance is less than the block there, so translated code would stop again at once
     const S = cpu.tierSlot, i32 = this.i32, cntAt = (S + SCNT) >> 2, reasonAt = (S + SREASON) >> 2, dirtyAt = (S + SDIRTY) >> 2;
     let total = 0, mask = 0;
     this.syncIn(cpu, S); this.counters.entries++;
@@ -1905,7 +1907,15 @@ export class Arm64Tier {
         if (allowed <= 0) break;
         i32[cntAt] = 0; const npc = e.fn(S, e.index, allowed), n = i32[cntAt];
         total += n; cpu.steps += n; mask |= e.region.writeMask; cpu.pc = npc;
-        if (i32[reasonAt] !== 0) { this.noteBail(npc); if (tierTuning.resume) cpu.tierResume = npc; break; }   // the interpreter runs that instruction, then enters again after it (cpu.js run)
+        if (i32[reasonAt] !== 0) {
+          // a budget stop (macho adaptation, tierTuning.budgetHold): translated code checks the allowance once per block and leaves at the start of a block longer
+          // than what is left (a long straight-line block, e.g. an unrolled hash compression of a thousand instructions, near the end of a slice or the next
+          // heartbeat). Entering again after each interpreted instruction stopped again at once, every time (one entry and one exit per instruction up to the
+          // boundary); the interpreter now runs what is left of the allowance, at most the block's length, and translated code is entered again after it.
+          const r = allowed - n, be = tierTuning.budgetHold ? this.entries.get(npc - this.baseN) : undefined, span = be?.region?.spans?.[be.index];
+          if (span !== undefined && span[0] === npc && r < span[1]) { cpu.tierHold = cpu.steps + r; this.counters.budgetStops = (this.counters.budgetStops ?? 0) + 1; break; }
+          this.noteBail(npc); if (tierTuning.resume) cpu.tierResume = npc; break;   // the interpreter runs that instruction, then enters again after it (cpu.js run)
+        }
         if (npc === stopAt) break;
         e = this.entryAt(cpu, npc);
         if (e === undefined || e.fn === null) break;

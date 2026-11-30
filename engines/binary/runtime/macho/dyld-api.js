@@ -1,10 +1,10 @@
 // The dyld API libobjc, the Swift runtime and apps call (libdyld, re-exported by libSystem), answered from the loader's real image list (macho/dyld.js).
 // There is no shared cache: every image is mapped from its own file. What is not answered here fails by name.
-import { APKError } from '../engine/apk-error.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
-import { n, s32, u32 } from '../libsystem/libc.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
+import { APKError } from '../engine/apk-error.js?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
+import { n, s32, u32 } from '../libsystem/libc.js?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
 
 const RTLD_NEXT = -1n, RTLD_DEFAULT = -2n, RTLD_SELF = -3n, RTLD_MAIN_ONLY = -5n;
-import { VERSION_SETS } from '../libsystem/version-sets.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';   // dyld's version sets -> iOS versions (AvailabilityVersions DSL, generated)
+import { VERSION_SETS } from '../libsystem/version-sets.js?b=43eedea305a463ec9694fbfd86b61e6f508b8365';   // dyld's version sets -> iOS versions (AvailabilityVersions DSL, generated)
 const parseVersion = s => { const [a = 0, b = 0, c = 0] = String(s).split('.').map(Number); return (a << 16) | (b << 8) | c; };
 
 /** The loader's selector table (../objc/README.md): `uniqueSelrefs` false leaves every image's selector references to libobjc's own pass in _read_images

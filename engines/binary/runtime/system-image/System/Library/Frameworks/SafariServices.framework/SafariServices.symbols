@@ -1,0 +1,87 @@
+4000 -[SFSafariViewControllerConfiguration init]
+4040 -[SFSafariViewControllerConfiguration copyWithZone:]
+4084 -[SFSafariViewControllerConfiguration entersReaderIfAvailable]
+408c -[SFSafariViewControllerConfiguration setEntersReaderIfAvailable:]
+4094 -[SFSafariViewControllerConfiguration barCollapsingEnabled]
+409c -[SFSafariViewControllerConfiguration setBarCollapsingEnabled:]
+40a4 -[SFSafariViewController initWithURL:]
+4104 -[SFSafariViewController initWithURL:configuration:]
+428c -[SFSafariViewController delegate]
+42ac -[SFSafariViewController setDelegate:]
+42c0 -[SFSafariViewController configuration]
+42e0 -[SFSafariViewController preferredBarTintColor]
+42f0 -[SFSafariViewController setPreferredBarTintColor:]
+4304 -[SFSafariViewController preferredControlTintColor]
+4314 -[SFSafariViewController setPreferredControlTintColor:]
+4328 -[SFSafariViewController dismissButtonStyle]
+4338 -[SFSafariViewController setDismissButtonStyle:]
+4348 +[SFSafariViewController prewarmConnectionsToURLs:]
+4360 -[SFSafariViewController loadView]
+4568 -[SFSafariViewController viewDidAppear:]
+468c ___40-[SFSafariViewController viewDidAppear:]_block_invoke
+46f8 ___copy_helper_block_e8_32w
+4704 ___destroy_helper_block_e8_32w
+470c -[SFSafariViewController _labDone]
+47ac ___34-[SFSafariViewController _labDone]_block_invoke
+47ec ___copy_helper_block_e8_32s40s
+4814 ___destroy_helper_block_e8_32s40s
+483c -[SFSafariViewController .cxx_destruct]
+4a20 _objc_msgSend$absoluteString
+4a40 _objc_msgSend$addSubview:
+4a60 _objc_msgSend$addTarget:action:forControlEvents:
+4a80 _objc_msgSend$bounds
+4aa0 _objc_msgSend$buttonWithType:
+4ac0 _objc_msgSend$copy
+4ae0 _objc_msgSend$dismissViewControllerAnimated:completion:
+4b00 _objc_msgSend$entersReaderIfAvailable
+4b20 _objc_msgSend$host
+4b40 _objc_msgSend$initWithFrame:
+4b60 _objc_msgSend$initWithURL:configuration:
+4b80 _objc_msgSend$isEqualToString:
+4ba0 _objc_msgSend$lowercaseString
+4bc0 _objc_msgSend$mainScreen
+4be0 _objc_msgSend$openURL:options:completionHandler:
+4c00 _objc_msgSend$presentingViewController
+4c20 _objc_msgSend$raise:format:
+4c40 _objc_msgSend$safariViewController:didCompleteInitialLoad:
+4c60 _objc_msgSend$safariViewControllerDidFinish:
+4c80 _objc_msgSend$scheme
+4ca0 _objc_msgSend$setBackgroundColor:
+4cc0 _objc_msgSend$setBarCollapsingEnabled:
+4ce0 _objc_msgSend$setEntersReaderIfAvailable:
+4d00 _objc_msgSend$setFrame:
+4d20 _objc_msgSend$setNumberOfLines:
+4d40 _objc_msgSend$setText:
+4d60 _objc_msgSend$setTextAlignment:
+4d80 _objc_msgSend$setTitle:forState:
+4da0 _objc_msgSend$setView:
+4dc0 _objc_msgSend$sharedApplication
+4de0 _objc_msgSend$stringWithFormat:
+4e00 _objc_msgSend$systemBackgroundColor
+4e20 __OBJC_$_CLASS_METHODS_SFSafariViewController
+4e38 __OBJC_$_INSTANCE_METHODS_SFSafariViewController
+4ef8 __OBJC_$_INSTANCE_METHODS_SFSafariViewControllerConfiguration
+4f48 __OBJC_$_PROTOCOL_INSTANCE_METHODS_NSCopying
+5154 GCC_except_table19
+8030 ___block_descriptor_40_e8_32w_e8_v12?0B8l
+8060 ___block_descriptor_48_e8_32s40s_e5_v8?0l
+82a0 __OBJC_LABEL_PROTOCOL_$_NSCopying
+c000 __OBJC_$_PROTOCOL_METHOD_TYPES_NSCopying
+c008 __OBJC_CLASS_PROTOCOLS_$_SFSafariViewControllerConfiguration
+c020 __OBJC_METACLASS_RO_$_SFSafariViewControllerConfiguration
+c068 __OBJC_$_INSTANCE_VARIABLES_SFSafariViewControllerConfiguration
+c0b0 __OBJC_$_PROP_LIST_SFSafariViewControllerConfiguration
+c0d8 __OBJC_CLASS_RO_$_SFSafariViewControllerConfiguration
+c120 __OBJC_METACLASS_RO_$_SFSafariViewController
+c168 __OBJC_$_INSTANCE_VARIABLES_SFSafariViewController
+c250 __OBJC_CLASS_RO_$_SFSafariViewController
+c488 _OBJC_IVAR_$_SFSafariViewControllerConfiguration._entersReaderIfAvailable
+c48c _OBJC_IVAR_$_SFSafariViewControllerConfiguration._barCollapsingEnabled
+c490 _OBJC_IVAR_$_SFSafariViewController._url
+c494 _OBJC_IVAR_$_SFSafariViewController._configuration
+c498 _OBJC_IVAR_$_SFSafariViewController._delegate
+c49c _OBJC_IVAR_$_SFSafariViewController._barTint
+c4a0 _OBJC_IVAR_$_SFSafariViewController._controlTint
+c4a4 _OBJC_IVAR_$_SFSafariViewController._dismissStyle
+c4a8 _OBJC_IVAR_$_SFSafariViewController._opened
+c550 __OBJC_PROTOCOL_$_NSCopying

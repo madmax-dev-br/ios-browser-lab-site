@@ -99,12 +99,17 @@ export class WorkerEngine extends Emitter {
     this.spawnedUrl = `${this.url}${this.urlSearch ?? ''}`; this.kept = null; this.unfit = null;
     this.worker = new Worker(this.spawnedUrl, { type: 'module', name: this.id });   // urlSearch: a dev switch such as ?disable=memory64 (page URL ?engine-query=)
     this.lastMessageAt = performance.now();   // the page's watchdog: a Worker that sends nothing for a long time while the app starts is reported, not waited for
+    this.lastBeat = null; this.lastLoopAt = this.lastMessageAt;   // the heartbeat (stallOf): the last snapshot and the last one its message loop posted
     this.worker.onmessage = ({ data }) => {
       this.lastMessageAt = performance.now();
       if (data && data.id !== undefined && this.pending.has(data.id)) {
         const { resolve, reject } = this.pending.get(data.id); this.pending.delete(data.id);
         if (data.ok) resolve(data.value); else reject(Object.assign(new Error(data.error?.message ?? String(data.error)), { name: data.error?.name ?? 'Error', missing: data.error?.missing, workerStack: data.error?.stack ?? null, step: data.error?.step ?? null, kind: data.error?.kind, phase: data.error?.phase }));
-      } else if (data?.event === 'stopflag') this.stopFlag = data.data;   // an Int32Array on a SharedArrayBuffer (the Worker is cross-origin isolated): stop() sets it
+      } else if (data?.event === 'stopflag') this.stopFlag = data.data;
+      else if (data?.event === 'heartbeat') {   // the Worker's snapshot (worker.mjs, at most every second): kept, so a Worker that stops answering still says where it was
+        const at = performance.now(); this.lastBeat = { at, data: data.data }; if (data.data?.via === 'loop') this.lastLoopAt = at;
+        this.emit('heartbeat', data.data);
+      }   // an Int32Array on a SharedArrayBuffer (the Worker is cross-origin isolated): stop() sets it
       else if (data?.event) {
         // keepworker: a run that ended with a crash or an error (the engine's, the app's, the Worker's own) leaves a Worker the next Run does not reuse
         if (data.event === 'exit' && (data.data?.reason === 'crash' || data.data?.reason === 'error')) this.unfit ??= `the previous run ended with ${data.data.reason === 'crash' ? 'a crash' : 'an error'}`;
@@ -167,7 +172,15 @@ export class WorkerEngine extends Emitter {
       if (!kept) { worker.terminate(); if (this.worker === worker) this.worker = null; this.freshWhy = keep ? (this.unfit ?? (this.keepRun ? 'the previous Worker was not kept' : null)) : null; this.kept = null; this.keepRun = false; }
       for (const { reject } of this.pending.values()) reject(new Error('stopped')); this.pending.clear();
     }
-    if (how === 'terminate') this.emit('exit', { reason: 'stopped', message: 'Stopped: the engine Worker did not answer within the grace period and was terminated' });
+    if (how === 'terminate') {   // the Worker could send no report: the exit carries the last heartbeat snapshot, and says since when the Worker did not answer
+      const stall = this.stallOf();
+      this.emit('exit', { reason: 'stopped', terminated: true, stall, steps: stall?.beat?.instructions, wallMs: stall?.beat?.t, message: `Stopped: ${stall ? stallSentence(stall) : 'the engine Worker did not answer within the grace period'}; it was terminated` });
+    }
+  }
+  /** Where the Worker is now, from its heartbeat: { beat (the last snapshot, or null), loopSilentMs (since its message loop last posted), beatSilentMs (since any snapshot) }; null before a run. */
+  stallOf(now = performance.now()) {
+    if (!this.worker && !this.lastBeat) return null;
+    return { beat: this.lastBeat?.data ?? null, loopSilentMs: Math.round(now - (this.lastLoopAt ?? now)), beatSilentMs: this.lastBeat ? Math.round(now - this.lastBeat.at) : null };
   }
   /**
    * keepworker: called by the page before each Run of the binary engine with the flag on. Reuses the Worker kept by the last stop() when it is the same app (`appKey`) and the
@@ -187,6 +200,40 @@ export class WorkerEngine extends Emitter {
     this.workerRuns = (this.workerRuns ?? 1) + 1; this.lastMessageAt = performance.now();   // the watchdog counts from this Run, not from the last message of the previous one
     return { reused: true, run: this.workerRuns, why: null, text: `reused (run ${this.workerRuns})` };
   }
+}
+
+// ---- the heartbeat as text (the page's freeze notice, the terminate exit, the diagnostics summary) ---------------------------------------------------------
+const fmtN = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(2)} G` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)} k` : String(n));
+const sec = (ms) => `${(ms / 1000).toFixed(1)} s`;
+/** One sentence: "the engine Worker stopped answering 12.3 s into the run (14:02:11) after 1.20 G instructions; no answer for 9.8 s; while its heartbeat still came: the guest ran ...". */
+export function stallSentence({ beat, loopSilentMs, beatSilentMs }) {
+  if (!beat) return `the engine Worker did not answer for ${sec(loopSilentMs)} and had sent no heartbeat (it never reached the run, or it is an older Worker)`;
+  const since = Math.max(0, (beat.t ?? 0) - Math.max(0, loopSilentMs - (beatSilentMs ?? 0)));
+  const clock = beat.wall ? new Date(beat.wall - Math.max(0, loopSilentMs - (beatSilentMs ?? 0))).toLocaleTimeString('en-GB') : null;
+  const still = beatSilentMs !== null && beatSilentMs < 3000 && loopSilentMs >= 3000;
+  return `the engine Worker stopped answering ${sec(since)} into the run${clock ? ` (${clock})` : ''}${typeof beat.instructions === 'number' ? ` after ${fmtN(beat.instructions)} instructions` : ''}; no answer for ${sec(loopSilentMs)}`
+    + (still ? `; its heartbeat still came from inside a synchronous path (${beat.via === 'wait' ? 'a wait the lab drives itself' : 'the guest running'}), so the Worker is busy, not dead` : beatSilentMs !== null ? `; no heartbeat either for ${sec(beatSilentMs)} (a JavaScript path that runs no guest instruction: a host function, a compile, or the Worker died)` : '');
+}
+/** The last snapshot as lines (the freeze notice in the trace, the summary's RESULT and sections). */
+export function stallLines(stall) {
+  const b = stall?.beat; if (!b) return [];
+  const L = [`last known (${b.via === 'loop' ? 'from its message loop' : b.via === 'fetch' ? 'just before a synchronous fetch' : b.via === 'wait' ? 'from a wait the lab drove synchronously' : 'from the guest\'s heartbeat'}, ${sec(b.t ?? 0)} into the run): phase ${b.phase ?? '?'}; ${typeof b.instructions === 'number' ? `${fmtN(b.instructions)} instructions` : 'instructions unknown'}${typeof b.rate === 'number' ? `, ${fmtN(b.rate)}/s` : ''}${typeof b.translated === 'number' && b.instructions ? `, ${Math.min(100, Math.round((100 * b.translated) / b.instructions))}% translated` : b.tier === null ? ', interpreter only' : ''}; ${b.threads ?? '?'} threads${b.states ? ` (${b.states.running ?? 0} running, ${b.states.runnable ?? 0} runnable, ${b.states.waiting ?? 0} waiting)` : ''}; frames ${b.frames ?? 0}`];
+  if (b.at?.pc) L.push(`  at: ${b.at.thread ?? 'a thread'} in ${b.at.pc}${b.at.nested ? ` (${b.at.nested} call${b.at.nested === 1 ? '' : 's'} deep from the lab)` : ''}`);
+  if (b.syncWait) L.push(`  synchronous wait in progress: ${b.syncWait.thread ?? 'a thread'} waits on ${b.syncWait.what ?? '?'} inside a call the lab made into guest code, for ${sec(b.syncWait.forMs ?? 0)}${b.syncWait.depth > 1 ? ` (${b.syncWait.depth} such waits nested)` : ''}; the lab runs the other threads itself meanwhile and does not return to the Worker's message loop`);
+  if (b.fetching) L.push(`  a synchronous fetch of the system image was in progress: ${b.fetching.path} (${(b.fetching.size / 1048576).toFixed(2)} MiB); the Worker waits for the network there`);
+  if (b.fetched) L.push(`  a synchronous fetch had just ended: ${b.fetched.path} (${(b.fetched.size / 1048576).toFixed(2)} MiB, ${b.fetched.ms} ms)`);
+  if (b.initializer) L.push(`  initializers running: ${b.initializer}`);
+  if (b.api) L.push(`  expensive call in progress: ${b.api.api}${b.api.detail ? ` (${b.api.detail})` : ''} on ${b.api.thread}, ${fmtN(b.api.instructions)} instructions so far`);
+  if (b.recentLab?.length) L.push(`  last lab functions called: ${b.recentLab.join(', ')}`);
+  if (b.tier) L.push(`  translation: ${b.tier.regions} regions, ${b.tier.failed} failed, ${b.tier.compileMs} ms compiling${b.tier.queued ? `, ${b.tier.queued} queued` : ''}`);
+  if (b.profile?.top?.length) L.push(`  profile so far (${b.profile.samples} samples): ${b.profile.top.map((f) => `${f.function} ${b.profile.samples ? Math.round((100 * f.samples) / b.profile.samples) : 0}%`).join('; ')}`);
+  if (b.error) L.push(`  ${b.error}`);
+  return L;
+}
+/** The threads of the last snapshot as lines (the summary's Threads section when the Worker sent no report). */
+export function stallThreadLines(stall) {
+  const b = stall?.beat; if (!b?.list?.length) return [];
+  return [`threads at the last heartbeat (${b.threads}${b.list.length < b.threads ? `, ${b.list.length} shown` : ''}; the Worker sent no report):`, ...b.list.map((t) => `  ${t.thread}: ${t.state}${t.what ? ` on ${t.what}` : ''}${t.nested ? `, ${t.nested} call${t.nested === 1 ? '' : 's'} deep from the lab` : ''}; ${t.steps} instructions; pc ${t.pc ?? '?'}`)];
 }
 
 /** What the binary engine needs that the page cannot find yet, by name (used while ./engines/binary/worker.mjs does not exist). */

@@ -4,17 +4,20 @@
 // A thread at the top of its own run is suspended (its pc stays on the waiting call, retried later); code called synchronously from Java (a native method, a
 // JNI_OnLoad) cannot suspend the Java thread, so its wait runs the other native threads itself until the condition holds. When every thread waits and nothing
 // can wake one, the run fails naming the wait (a deadlock or a missing waker), never silently.
-import { APKError } from './apk-error.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
-import { Arm64Cpu, BLOCKED, RETURN_SENTINEL } from './cpu.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
+import { APKError } from './apk-error.js?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
+import { Arm64Cpu, BLOCKED, RETURN_SENTINEL } from './cpu.js?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
 const ART_BLOCKED = 0;   // macho adaptation: Darwin threads start with no signal blocked (the Android lab's ART mask does not apply); a 32-bit mask (libsystem/signals.js)
 
 // macho adaptation: a synchronous wait with nothing else to run sleeps until its time (Atomics.wait where the engine allows it, a Node main thread or a Worker; a clock
 // loop otherwise), the same wake time on every path
 const SLEEP_CELL = typeof SharedArrayBuffer === 'function' ? new Int32Array(new SharedArrayBuffer(4)) : null;
-function sleepUntil(now, until) {
+// tick (macho adaptation): called about every 250 ms of a long sleep (the embedder's heartbeat: a Worker that sleeps here does not return to its message loop)
+function sleepUntil(now, until, tick = null) {
   for (let left = until - now(); left > 0; left = until - now()) {
-    if (SLEEP_CELL) { try { Atomics.wait(SLEEP_CELL, 0, 0, Math.min(left, 1000)); continue; } catch { /* the main thread of a page refuses Atomics.wait: fall back to the clock loop */ } }
-    while (now() < until) { /* clock loop */ }
+    if (tick !== null) tick();
+    if (SLEEP_CELL) { try { Atomics.wait(SLEEP_CELL, 0, 0, Math.min(left, tick !== null ? 250 : 1000)); continue; } catch { /* the main thread of a page refuses Atomics.wait: fall back to the clock loop */ } }
+    const stop = tick !== null ? Math.min(until, now() + 250) : until;
+    while (now() < stop) { /* clock loop */ }
   }
 }
 
@@ -146,7 +149,11 @@ export class NativeThreads {
     // a chain of them would end in a JavaScript stack overflow; it stops by name instead (macho adaptation)
     if ((this.syncWaits ?? 0) >= 64) throw new APKError(`ARM64 native code waits on ${typeof what === 'function' ? what() : what} inside ${this.syncWaits} other waits that run inside calls the lab made into guest code (nested waits the lab cannot suspend)`, { kind: 'arm64-threads', wait: typeof what === 'function' ? what() : what });
     this.syncWaits = (this.syncWaits ?? 0) + 1;   // how many waits are driving the other threads now
+    // the embedder's heartbeat (macho adaptation, macho/heartbeat.js): this loop does not return to the embedder until the wait ends, so it beats from here
+    const beat = this.process.heartbeat ?? null, tick = beat !== null ? () => beat(null, 'wait') : null;
+    const outer = this.syncWait ?? null; this.syncWait = { what, since: performance.now(), thread: caller, outer };   // the innermost synchronous wait (the snapshot names it)
     try { for (;;) {
+      if (tick !== null) tick();
       if (ready()) return true;
       if (this.now() >= deadline) return false;
       if (this.signalFor(caller)) { this.process.signals.deliver(this.process, caller); if (ready()) return true; }   // a timer or a signal for the waiting thread: its handler runs inside the wait, as a signal interrupts a blocking call
@@ -156,11 +163,11 @@ export class NativeThreads {
         // nothing else can run: the caller (which cannot be suspended) sleeps until the first time-based wake, its own deadline included, then looks again; a timed wait
         // alone on its thread therefore lasts its full time and ends with its timeout result, as on a device
         const until = Math.min(wakeAt?.() ?? Infinity, this.nextTimer(caller), deadline);
-        if (until !== Infinity) { const k = this.process.clock; if (k?.hybrid) { const t0 = performance.now(), ms = until - this.now(); sleepUntil(() => performance.now(), t0 + ms); k.advanceTo(until); } else if (k) k.advanceTo(until); else sleepUntil(this.now, until); continue; }   // a virtual clock jumps there; a hybrid one waits that long in host time
+        if (until !== Infinity) { const k = this.process.clock; if (k?.hybrid) { const t0 = performance.now(), ms = until - this.now(); sleepUntil(() => performance.now(), t0 + ms, tick); k.advanceTo(until); } else if (k) k.advanceTo(until); else sleepUntil(this.now, until, tick); continue; }   // a virtual clock jumps there; a hybrid one waits that long in host time
             if (this.embedderWaiting()) throw new APKError(`ARM64 native code waits on ${typeof what === 'function' ? what() : what} while ${this.embedderWaiting().main ? 'the main thread' : `thread ${this.embedderWaiting().tid}`} waits for the embedder, which a synchronous launch() cannot hand events to between slices (launchSliced can)`, { kind: 'arm64-threads', wait: typeof what === 'function' ? what() : what });
             throw new APKError(`ARM64 native code waits on ${typeof what === 'function' ? what() : what} and no other native thread can make progress (deadlock, or a waker the lab does not run)`, { kind: 'arm64-threads', wait: typeof what === 'function' ? what() : what });
       }
-    } } finally { this.syncWaits--; }
+    } } finally { this.syncWaits--; this.syncWait = outer; }
   }
   /** macho adaptation: a thread (main or another) parked in process.waitForEmbedder, or undefined. */
   embedderWaiting() { for (const t of this.threads.values()) if (t.state === 'waiting' && t.embedderWait) return t; return undefined; }

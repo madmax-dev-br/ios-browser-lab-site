@@ -1,0 +1,34 @@
+4000 +[ATTrackingManager trackingAuthorizationStatus]
+403c +[ATTrackingManager requestTrackingAuthorizationWithCompletionHandler:]
+4134 ___71+[ATTrackingManager requestTrackingAuthorizationWithCompletionHandler:]_block_invoke
+4150 ___copy_helper_block_e8_32b
+4160 ___destroy_helper_block_e8_32s
+4168 ___71+[ATTrackingManager requestTrackingAuthorizationWithCompletionHandler:]_block_invoke.17
+4188 _LabOSObjectCreate
+428c _LabOSObjectState
+42dc _LabUnsupported
+42fc _LabAppName
+43c0 _LabRequestPermission
+466c _LabTerminate
+468c ___LabRequestPermission_block_invoke
+4940 _objc_msgSend$UTF8String
+4960 _objc_msgSend$addEntriesFromDictionary:
+4980 _objc_msgSend$dataWithJSONObject:options:error:
+49a0 _objc_msgSend$dictionaryWithDictionary:
+49c0 _objc_msgSend$dictionaryWithObjects:forKeys:count:
+49e0 _objc_msgSend$initWithData:encoding:
+4a00 _objc_msgSend$length
+4a20 _objc_msgSend$mainBundle
+4a40 _objc_msgSend$objectForInfoDictionaryKey:
+4a60 _objc_msgSend$processInfo
+4a80 _objc_msgSend$processName
+4aa0 _objc_msgSend$stringWithFormat:
+4ac0 _objc_msgSend$trackingAuthorizationStatus
+4ae0 __OBJC_$_CLASS_METHODS_ATTrackingManager
+8000 ___block_descriptor_48_e8_32bs_e5_v8?0l
+8030 ___block_descriptor_40_e8_32bs_e8_v16?0q8l
+8060 ___block_descriptor_56_e8_32bs_e5_v8?0l
+c000 __OBJC_$_CLASS_PROP_LIST_ATTrackingManager
+c018 __OBJC_METACLASS_RO_$_ATTrackingManager
+c060 __OBJC_CLASS_RO_$_ATTrackingManager
+c1a0 _lock

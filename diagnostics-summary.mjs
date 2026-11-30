@@ -1,7 +1,8 @@
 // The text of Controls › Execution › Diagnostics summary: what the last run did and where it stopped, in one text the visitor copies and sends.
 // It names nothing of the visitor's machine beyond the browser's name and version, and any host path that reaches it is cut (scrubPaths).
 
-import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=b241a5833598dbebcbf859033a1263d95d6d704f';
+import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
+import { stallSentence, stallLines, stallThreadLines } from './engine-api.mjs?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
 
 /** What an end message adds to the stop it repeats (the last line the app wrote to stderr before abort(), as the Worker appends it):
  *  printed after 'as in "stopped at" above', so the reason of an uncaught exception is never hidden. */
@@ -191,6 +192,12 @@ function stoppedLines({ dg, report, exit, stubs }) {
   const runMs = report?.timings?.runMs ?? exit?.wallMs ?? null, executed = report?.counters?.executed;
   const rate = total && runMs > 0 ? ` in ${(runMs / 1000).toFixed(1)} s (${(total / runMs / 1000).toFixed(1)} M/s; ${typeof executed === 'number' && total ? `${Math.min(100, Math.round((100 * executed) / total))}% translated` : 'translated share unknown'})` : total ? ' (run time unknown)' : '';
   const busy = p?.samples && top ? `busy: ${total} instructions${rate}, mostly in ${top.function} (${top.percent}%)` : p ? `idle: ${total ?? '?'} instructions in all, no thread ran a whole profile interval (${p.interval} instructions)` : null;
+  if (exit?.terminated && !dg) {   // the Worker did not answer Stop and was terminated: no report; its last heartbeat says where it was (engine-api.mjs)
+    L.push(`RESULT: ${how}; ${exit.stall ? stallSentence(exit.stall) : 'the engine Worker did not answer within the grace period'}; it was terminated, so the engine sent no report`);
+    for (const line of stallLines(exit.stall).slice(0, RESULT_MAX_LINES - 2)) L.push(`  ${line}`);
+    if (!exit.stall?.beat) L.push('  no heartbeat arrived from this Worker (it sent none before it went silent, or it is an older copy of the engine)');
+    return L;
+  }
   L.push(`RESULT: ${how}${busy ? `; ${busy}` : ''}`);
   const dom = dominantApiCall(dg?.apiCalls);
   if (dom) L.push(`  most of the work is in one API: ${dom.api}, ${dom.percent}% of the instructions (${dom.calls} call${dom.calls === 1 ? '' : 's'}${dom.running ? `, ${dom.running} still running at the stop` : ''}${dom.detail ? `; ${dom.detail}` : ''})`);
@@ -306,7 +313,13 @@ export function diagnosticsSummary({ rules = null, installed = null, info, repor
     if (exit) L.push(`end: ${exit.reason}${exit.code !== undefined && exit.code !== null ? ` (status ${exit.code})` : ''}${exit.message ? `: ${dg?.stop?.message && exit.message.includes(dg.stop.message.slice(0, 80)) ? `as in "stopped at" above${exitExtra(exit.message, dg.stop.message)}` : exit.message}` : ''}${exit.where ? ` at ${exit.where}` : ''}`);
     for (const line of dg?.profileLines ?? []) S.time.push(line);
     for (const line of dg?.apiLines ?? []) S.time.push(line);   // the expensive library calls and their work (macho/api-accounts.js)   // where the instructions went, at any end (macho/profile.js): the top functions, the top call stacks, instructions per thread
-    for (const line of dg?.threadLines ?? []) S.threads.push(line);   // every thread when the run ended without the app choosing to: state, what it waits for, where (macho/provenance.js threadsReport)
+    for (const line of dg?.threadLines ?? []) S.threads.push(line);
+    if (!dg && exit?.stall?.beat) {   // a terminated Worker: the last heartbeat's profile and threads stand in for the report it could not send
+      const b = exit.stall.beat;
+      if (b.profile?.top?.length) S.time.push(`CPU profile at the last heartbeat (${b.profile.samples} samples of 2^20 instructions; the Worker sent no report): ${b.profile.top.map((f) => `${f.function} ${b.profile.samples ? Math.round((100 * f.samples) / b.profile.samples) : 0}%`).join('; ')}`);
+      if (b.api) S.time.push(`expensive call in progress at the last heartbeat: ${b.api.api}${b.api.detail ? ` (${b.api.detail})` : ''} on ${b.api.thread}, ${b.api.instructions} instructions so far`);
+      S.threads.push(...stallThreadLines(exit.stall));
+    }   // every thread when the run ended without the app choosing to: state, what it waits for, where (macho/provenance.js threadsReport)
     for (const line of dg?.provenance?.lines ?? []) L.push(line);   // a fault or a trap: the function, the code before it, the frames, the initializer that ran (macho/provenance.js)
     if (dg) { const L = S.crash, fr = dg.stop?.faultReport;   // the engine's detailed crash report (a debug setting, off by default): plain text, kept whole
       if (fr?.text) { L.push(`detailed crash report (${fr.captured ?? 'engine'}${fr.thread !== undefined ? `, thread ${fr.thread}` : ''}; the registers, the app's memory at each pointer register, every thread, the heap history: the app's own data in words of memory):`); for (const line of String(fr.text).split('\n')) L.push(`  ${line}`); }
@@ -411,7 +424,7 @@ export function diagnosticsSummary({ rules = null, installed = null, info, repor
   { const L = S.lab;
     L.push(`lab build: ${build?.revision ? `${build.revision}${build.built ? ` (${build.built})` : ''}` : 'local (no build-info.json)'}; browser: ${browserName()}; engine: ${settings?.engine ?? '—'}; mode: ${mode}`);
     if (buildNotes.length) L.push(...buildNotes.slice(0, 4));
-    L.push(`engine settings: mode ${mode}; guest clock ${report?.clock ?? settings?.clock ?? 'hybrid'}; SwiftUI image ${report?.swiftuiConfig ?? settings?.swiftuiConfig ?? 'release'}; translation cache ${settings?.translationCache === false ? 'off' : 'on'}; system translation cache ${report?.systcache?.enabled ?? settings?.systemTranslationCache === true ? 'on' : 'off'}; keep app data ${settings?.keepContainer === false ? 'off' : 'on'}; detailed crash report ${settings?.faultReport === true ? 'on' : 'off'}`);
+    L.push(`engine settings: mode ${mode}; guest clock ${report?.clock ?? settings?.clock ?? 'hybrid'}; SwiftUI image ${report?.swiftuiConfig ?? settings?.swiftuiConfig ?? 'release'}; translation cache ${settings?.translationCache === false ? 'off' : 'on'}; system translation cache ${report?.systcache?.enabled ?? settings?.systemTranslationCache === true ? 'on' : 'off'}; keep app data ${settings?.keepContainer === false ? 'off' : 'on'}; detailed crash report ${settings?.faultReport === true ? 'on' : 'off'}; translation ${report?.tierTuning ?? (settings?.arm64Translate === false ? 'off' : 'on')}`);
     { const rt = swiftLoaded ?? swiftRuntimeOfImage(swiftcore); if (rt) L.push(swiftRuntimeLine(rt, { fromRun: !!swiftLoaded, choice: swiftcore?.choice })); }
     { const d = report?.deviceIdentity; if (d) { const gib = (n) => `${+(n / 1073741824).toFixed(2)} GiB`; L.push(`device identity (the same for every app): iOS ${d.osVersion} (${d.osBuild}), ${d.machine}, ${d.cpuCount} CPUs, memory ${gib(d.memoryBytes)}, app memory limit (appMemoryLimitBytes) ${gib(d.appMemoryLimitBytes)} (${d.appMemoryLimitBytes} bytes), page size ${d.pageSize}, disk ${gib(d.diskBytes)} (${gib(d.diskFreeBytes)} free)`); } }
     if (report) S.browser.push(`browser features: ${Object.entries(report.features ?? {}).map(([k, v]) => `${k} ${v ? 'yes' : 'no'}`).join(', ')}`);

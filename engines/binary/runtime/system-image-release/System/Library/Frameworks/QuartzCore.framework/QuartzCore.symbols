@@ -1,0 +1,141 @@
+468c +[CALayer layer]
+46a0 -[CALayer init]
+47b4 -[CALayer dealloc]
+4818 -[CALayer bounds]
+4824 -[CALayer setBounds:]
+486c _changed
+493c -[CALayer position]
+4944 -[CALayer setPosition:]
+4988 -[CALayer anchorPoint]
+4990 -[CALayer setAnchorPoint:]
+49d4 -[CALayer affineTransform]
+49ec -[CALayer setAffineTransform:]
+4a40 -[CALayer frame]
+4a98 -[CALayer setFrame:]
+4b38 _unsupported
+4b74 -[CALayer zPosition]
+4b7c -[CALayer setZPosition:]
+4b84 -[CALayer cornerRadius]
+4b8c -[CALayer setCornerRadius:]
+4bd0 -[CALayer cornerCurve]
+4bd8 -[CALayer setCornerCurve:]
+4c04 -[CALayer maskedCorners]
+4c0c -[CALayer setMaskedCorners:]
+4c50 -[CALayer borderWidth]
+4c58 -[CALayer setBorderWidth:]
+4c9c -[CALayer opacity]
+4ca4 -[CALayer setOpacity:]
+4ce8 -[CALayer isHidden]
+4cf0 -[CALayer setHidden:]
+4d34 -[CALayer masksToBounds]
+4d3c -[CALayer setMasksToBounds:]
+4d80 -[CALayer isOpaque]
+4d88 -[CALayer setOpaque:]
+4d90 -[CALayer backgroundColor]
+4d98 -[CALayer setBackgroundColor:]
+4df8 -[CALayer borderColor]
+4e00 -[CALayer setBorderColor:]
+4e60 -[CALayer delegate]
+4e78 -[CALayer setDelegate:]
+4e84 -[CALayer name]
+4e8c -[CALayer setName:]
+4eb8 -[CALayer superlayer]
+4ed0 -[CALayer sublayers]
+4f24 -[CALayer setSublayers:]
+50c8 -[CALayer insertSublayer:atIndex:]
+517c -[CALayer addSublayer:]
+51c8 -[CALayer insertSublayer:above:]
+5258 -[CALayer insertSublayer:below:]
+52c4 -[CALayer removeFromSuperlayer]
+5320 -[CALayer setNeedsDisplay]
+5398 -[CALayer setNeedsLayout]
+5410 -[CALayer layoutIfNeeded]
+5488 -[CALayer contents]
+5490 -[CALayer setContents:]
+54b4 -[CALayer shadowOpacity]
+54bc -[CALayer setShadowOpacity:]
+5500 -[CALayer shadowColor]
+5508 -[CALayer setShadowColor:]
+5568 -[CALayer shadowOffset]
+5570 -[CALayer setShadowOffset:]
+55b4 -[CALayer shadowRadius]
+55bc -[CALayer setShadowRadius:]
+5600 -[CALayer shadowPath]
+5608 -[CALayer setShadowPath:]
+5624 -[CALayer setMask:]
+5648 -[CALayer mask]
+5650 -[CALayer addAnimation:forKey:]
+5674 -[CALayer removeAllAnimations]
+5678 -[CALayer removeAnimationForKey:]
+567c -[CALayer animationKeys]
+5684 -[CALayer setTransform:]
+5698 -[CALayer .cxx_destruct]
+56e4 -[CAGradientLayer init]
+5750 -[CAGradientLayer colors]
+5758 -[CAGradientLayer setColors:]
+57b0 -[CAGradientLayer locations]
+57b8 -[CAGradientLayer setLocations:]
+5810 -[CAGradientLayer startPoint]
+5818 -[CAGradientLayer setStartPoint:]
+585c -[CAGradientLayer endPoint]
+5864 -[CAGradientLayer setEndPoint:]
+58a8 -[CAGradientLayer type]
+58b0 -[CAGradientLayer setType:]
+5970 -[CAGradientLayer .cxx_destruct]
+59b0 __OBJC_$_CLASS_METHODS_CALayer
+59c8 __OBJC_$_INSTANCE_METHODS_CAGradientLayer
+5a60 __OBJC_$_INSTANCE_METHODS_CALayer
+6180 _objc_msgSend$addSublayer:
+61a0 _objc_msgSend$copy
+61c0 _objc_msgSend$count
+61e0 _objc_msgSend$countByEnumeratingWithState:objects:count:
+6200 _objc_msgSend$delegate
+6220 _objc_msgSend$indexOfObjectIdenticalTo:
+6240 _objc_msgSend$insertObject:atIndex:
+6260 _objc_msgSend$insertSublayer:atIndex:
+6280 _objc_msgSend$isEqualToString:
+62a0 _objc_msgSend$layoutIfNeeded
+62c0 _objc_msgSend$performSelector:
+62e0 _objc_msgSend$raise:format:
+6300 _objc_msgSend$removeFromSuperlayer
+6320 _objc_msgSend$removeObjectIdenticalTo:
+6340 _objc_msgSend$setNeedsDisplay
+6360 _objc_msgSend$setNeedsLayout
+6380 _objc_msgSend$stringWithFormat:
+63a0 _objc_msgSend$superlayer
+81e0 __OBJC_METACLASS_RO_$_CALayer
+8228 __OBJC_$_INSTANCE_VARIABLES_CALayer
+8510 __OBJC_CLASS_RO_$_CALayer
+8558 __OBJC_METACLASS_RO_$_CAGradientLayer
+85a0 __OBJC_$_INSTANCE_VARIABLES_CAGradientLayer
+8648 __OBJC_CLASS_RO_$_CAGradientLayer
+c028 _OBJC_IVAR_$_CALayer._bounds
+c02c _OBJC_IVAR_$_CALayer._position
+c030 _OBJC_IVAR_$_CALayer._anchorPoint
+c034 _OBJC_IVAR_$_CALayer._transform
+c038 _OBJC_IVAR_$_CALayer._cornerRadius
+c03c _OBJC_IVAR_$_CALayer._borderWidth
+c040 _OBJC_IVAR_$_CALayer._zPosition
+c044 _OBJC_IVAR_$_CALayer._opacity
+c048 _OBJC_IVAR_$_CALayer._hidden
+c04c _OBJC_IVAR_$_CALayer._masksToBounds
+c050 _OBJC_IVAR_$_CALayer._opaque
+c054 _OBJC_IVAR_$_CALayer._backgroundColor
+c058 _OBJC_IVAR_$_CALayer._borderColor
+c05c _OBJC_IVAR_$_CALayer._cornerCurve
+c060 _OBJC_IVAR_$_CALayer._maskedCorners
+c064 _OBJC_IVAR_$_CALayer._delegate
+c068 _OBJC_IVAR_$_CALayer._superlayer
+c06c _OBJC_IVAR_$_CALayer._sublayers
+c070 _OBJC_IVAR_$_CALayer._name
+c074 _OBJC_IVAR_$_CALayer._shadowOpacity
+c078 _OBJC_IVAR_$_CALayer._shadowColor
+c07c _OBJC_IVAR_$_CALayer._shadowOffset
+c080 _OBJC_IVAR_$_CALayer._shadowRadius
+c084 _OBJC_IVAR_$_CAGradientLayer._colors
+c088 _OBJC_IVAR_$_CAGradientLayer._locations
+c08c _OBJC_IVAR_$_CAGradientLayer._startPoint
+c090 _OBJC_IVAR_$_CAGradientLayer._endPoint
+c094 _OBJC_IVAR_$_CAGradientLayer._type
+c138 _CACurrentMediaTime.tb
+c140 _init.black

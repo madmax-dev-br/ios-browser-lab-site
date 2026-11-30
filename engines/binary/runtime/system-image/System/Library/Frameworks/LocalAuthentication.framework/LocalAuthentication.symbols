@@ -1,0 +1,81 @@
+4000 -[LAContext canEvaluatePolicy:error:]
+4040 _errorFor
+40c4 -[LAContext evaluatePolicy:localizedReason:reply:]
+41b4 ___50-[LAContext evaluatePolicy:localizedReason:reply:]_block_invoke
+41c8 ___copy_helper_block_e8_32s40b
+41fc ___destroy_helper_block_e8_32s40s
+4224 -[LAContext evaluateAccessControl:operation:localizedReason:reply:]
+439c _LabUnsupported
+43bc _constraintError
+4838 ___67-[LAContext evaluateAccessControl:operation:localizedReason:reply:]_block_invoke
+4850 -[LAContext invalidate]
+485c -[LAContext setCredential:type:]
+4864 -[LAContext isCredentialSet:]
+486c -[LAContext biometryType]
+4874 -[LAContext evaluatedPolicyDomainState]
+487c -[LAContext localizedFallbackTitle]
+4884 -[LAContext setLocalizedFallbackTitle:]
+488c -[LAContext maxBiometryFailures]
+4894 -[LAContext setMaxBiometryFailures:]
+48a0 -[LAContext localizedCancelTitle]
+48a8 -[LAContext setLocalizedCancelTitle:]
+48b0 -[LAContext touchIDAuthenticationAllowableReuseDuration]
+48b8 -[LAContext setTouchIDAuthenticationAllowableReuseDuration:]
+48c0 -[LAContext localizedReason]
+48c8 -[LAContext setLocalizedReason:]
+48d0 -[LAContext interactionNotAllowed]
+48d8 -[LAContext setInteractionNotAllowed:]
+48e0 -[LAContext domainState]
+48e8 -[LAContext .cxx_destruct]
+493c ___constraintError_block_invoke
+49c8 ___copy_helper_block_e8_32s
+49d0 ___destroy_helper_block_e8_32s
+49d8 _LabOSObjectCreate
+4adc _LabOSObjectState
+4b2c _LabUnsupported
+4b4c _LabAppName
+4c10 _LabRequestPermission
+4ebc _LabTerminate
+4edc ___LabRequestPermission_block_invoke
+4f64 ___copy_helper_block_e8_32b
+5200 _objc_msgSend$UTF8String
+5220 _objc_msgSend$addEntriesFromDictionary:
+5240 _objc_msgSend$allKeys
+5260 _objc_msgSend$compare:
+5280 _objc_msgSend$componentsJoinedByString:
+52a0 _objc_msgSend$countByEnumeratingWithState:objects:count:
+52c0 _objc_msgSend$dataWithJSONObject:options:error:
+52e0 _objc_msgSend$dictionaryWithDictionary:
+5300 _objc_msgSend$dictionaryWithObjects:forKeys:count:
+5320 _objc_msgSend$errorWithDomain:code:userInfo:
+5340 _objc_msgSend$indexOfObject:
+5360 _objc_msgSend$initWithData:encoding:
+5380 _objc_msgSend$integerValue
+53a0 _objc_msgSend$isEqual:
+53c0 _objc_msgSend$isEqualToString:
+53e0 _objc_msgSend$length
+5400 _objc_msgSend$mainBundle
+5420 _objc_msgSend$objectForInfoDictionaryKey:
+5440 _objc_msgSend$objectForKeyedSubscript:
+5460 _objc_msgSend$processInfo
+5480 _objc_msgSend$processName
+54a0 _objc_msgSend$raise:format:
+54c0 _objc_msgSend$sortedArrayUsingComparator:
+54e0 _objc_msgSend$stringWithFormat:
+5500 __OBJC_$_INSTANCE_METHODS_LAContext
+8008 ___block_descriptor_48_e8_32s40bs_e5_v8?0l
+8038 ___block_descriptor_40_e8_32s_e31_q24?0"NSString"8"NSString"16l
+8098 ___block_descriptor_56_e8_32bs_e5_v8?0l
+c000 __OBJC_METACLASS_RO_$_LAContext
+c048 __OBJC_$_INSTANCE_VARIABLES_LAContext
+c150 __OBJC_$_PROP_LIST_LAContext
+c1e8 __OBJC_CLASS_RO_$_LAContext
+c3e0 _OBJC_IVAR_$_LAContext._invalidated
+c3e4 _OBJC_IVAR_$_LAContext._interactionNotAllowed
+c3e8 _OBJC_IVAR_$_LAContext._localizedFallbackTitle
+c3ec _OBJC_IVAR_$_LAContext._maxBiometryFailures
+c3f0 _OBJC_IVAR_$_LAContext._localizedCancelTitle
+c3f4 _OBJC_IVAR_$_LAContext._reuse
+c3f8 _OBJC_IVAR_$_LAContext._localizedReason
+c3fc _OBJC_IVAR_$_LAContext._domainState
+c450 _lock

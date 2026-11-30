@@ -1,0 +1,65 @@
+4000 +[DCDevice currentDevice]
+4030 ___25+[DCDevice currentDevice]_block_invoke
+4058 -[DCDevice isSupported]
+4060 -[DCDevice generateTokenWithCompletionHandler:]
+40d4 _fail
+4224 ___47-[DCDevice generateTokenWithCompletionHandler:]_block_invoke
+4238 ___copy_helper_block_e8_32b
+4248 ___destroy_helper_block_e8_32s
+4250 +[DCAppAttestService sharedService]
+4280 ___35+[DCAppAttestService sharedService]_block_invoke
+42a8 -[DCAppAttestService isSupported]
+42b0 -[DCAppAttestService generateKeyWithCompletionHandler:]
+4324 ___55-[DCAppAttestService generateKeyWithCompletionHandler:]_block_invoke
+4338 -[DCAppAttestService attestKey:clientDataHash:completionHandler:]
+43ac ___65-[DCAppAttestService attestKey:clientDataHash:completionHandler:]_block_invoke
+43c0 -[DCAppAttestService generateAssertion:clientDataHash:completionHandler:]
+4434 ___73-[DCAppAttestService generateAssertion:clientDataHash:completionHandler:]_block_invoke
+4448 ___fail_block_invoke
+4458 ___copy_helper_block_e8_32s40b
+448c ___destroy_helper_block_e8_32s40s
+44b4 _LabOSObjectCreate
+45b8 _LabOSObjectState
+4608 _LabUnsupported
+4628 _LabAppName
+46ec _LabRequestPermission
+4998 _LabTerminate
+49b8 ___LabRequestPermission_block_invoke
+4a40 +[DCDevice currentDevice].cold.1
+4a54 +[DCAppAttestService sharedService].cold.1
+4ce0 _objc_msgSend$UTF8String
+4d00 _objc_msgSend$addEntriesFromDictionary:
+4d20 _objc_msgSend$dataWithJSONObject:options:error:
+4d40 _objc_msgSend$dictionaryWithDictionary:
+4d60 _objc_msgSend$dictionaryWithObjects:forKeys:count:
+4d80 _objc_msgSend$errorWithDomain:code:userInfo:
+4da0 _objc_msgSend$initWithData:encoding:
+4dc0 _objc_msgSend$length
+4de0 _objc_msgSend$mainBundle
+4e00 _objc_msgSend$objectForInfoDictionaryKey:
+4e20 _objc_msgSend$processInfo
+4e40 _objc_msgSend$processName
+4e60 _objc_msgSend$stringWithFormat:
+4e80 __OBJC_$_CLASS_METHODS_DCAppAttestService
+4e98 __OBJC_$_CLASS_METHODS_DCDevice
+4eb0 __OBJC_$_INSTANCE_METHODS_DCAppAttestService
+4ee8 __OBJC_$_INSTANCE_METHODS_DCDevice
+8008 ___block_descriptor_32_e5_v8?0l
+8028 ___block_literal_global
+8048 ___block_descriptor_40_e8_32bs_e17_v16?0"NSError"8l
+8078 ___block_literal_global.11
+8098 ___block_descriptor_48_e8_32s40bs_e5_v8?0l
+80c8 ___block_descriptor_56_e8_32bs_e5_v8?0l
+c000 __OBJC_$_CLASS_PROP_LIST_DCDevice
+c018 __OBJC_METACLASS_RO_$_DCDevice
+c060 __OBJC_$_PROP_LIST_DCDevice
+c078 __OBJC_CLASS_RO_$_DCDevice
+c0c0 __OBJC_$_CLASS_PROP_LIST_DCAppAttestService
+c0d8 __OBJC_METACLASS_RO_$_DCAppAttestService
+c120 __OBJC_$_PROP_LIST_DCAppAttestService
+c138 __OBJC_CLASS_RO_$_DCAppAttestService
+c308 _lock
+c348 _currentDevice.d
+c350 _currentDevice.once
+c358 _sharedService.s
+c360 _sharedService.once

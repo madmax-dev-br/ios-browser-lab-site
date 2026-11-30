@@ -1,10 +1,10 @@
 // libpthread, os_unfair_lock and the once primitives of the lab's libSystem, over the engine's green threads (engine/threads.js).
 // Darwin layouts: pthread_mutex_t / pthread_cond_t / pthread_rwlock_t / pthread_once_t start with a 64-bit signature (the static initializers' values);
 // the lab keeps its state in the opaque bytes after it. pthread keys are TSD slots (TPIDRRO_EL0 + 8 * key), so inline TSD reads see the same values.
-import { tolerate } from './tolerant.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
-import { APKError } from '../engine/apk-error.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
-import { BLOCKED } from '../engine/cpu.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
-import { n, s32, u32, E } from './libc.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
+import { tolerate } from './tolerant.js?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
+import { APKError } from '../engine/apk-error.js?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
+import { BLOCKED } from '../engine/cpu.js?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
+import { n, s32, u32, E } from './libc.js?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
 
 const SIG = { MUTEX_INIT: 0x32AAABA7, RMUTEX_INIT: 0x32AAABA1, EMUTEX_INIT: 0x32AAABA2, FFMUTEX_INIT: 0x32AAABA3, MUTEX: 0x4D555458, COND_INIT: 0x3CB0B1BB, COND: 0x434F4E44, ONCE_INIT: 0x30B1BCBA, ONCE: 0x4F4E4345, RWLOCK_INIT: 0x2DA8B3B4, RWLOCK: 0x52574C4B };
 const TYPE = { NORMAL: 0, ERRORCHECK: 1, RECURSIVE: 2 };
@@ -195,23 +195,36 @@ export function addPthread(lib, data, ctx) {
   lib.os_unfair_recursive_lock_owned = (p, c) => p.memory.readU32(n(c, 0)) === T(p).current.tid ? 1 : 0;
   lib.pthread_is_threaded_np = p => p.threads.threads.size > 1 ? 1 : 0;
   // ---- once: pthread_once (+8: 0 none, 1 running, 2 done) and dispatch_once (the predicate becomes ~0 when done)
-  const once = (p, c, run, state, setState, what) => {
+  // The block runs as a TOP-LEVEL guest call of the thread (macho adaptation), as dispatch's work items do (libsystem/dispatch.js startItem): the argument registers
+  // and X30 are set to a continuation (a lab function) and the thread jumps to the block; its return lands in the continuation, which marks the once done and returns
+  // to the caller of dispatch_once. A wait inside the block (a Swift global's lazy initializer that calls dispatch_sync, a semaphore, a mutex) is then at the top
+  // of the thread's own run and can return to the embedder (launchSliced) instead of being driven synchronously inside a call the lab made, which kept a browser
+  // Worker from its message loop for as long as the work it waited for took (tests/heartbeat.test.mjs, NestedKdfProbe). `result`: the caller's return value.
+  const onceContinue = (p, c) => {
+    const t = T(p).current, tops = t.onceTops ?? [], sp = Number(c.sp);
+    let top = tops.pop(); while (top && top.sp !== sp && tops.length) top = tops.pop();   // an entry whose block left by longjmp or an exception never reached here: dropped (its once stays running, as on a device)
+    if (!top) throw new APKError(`a once block returned into the lab's once continuation with no once running on this thread (sp 0x${sp.toString(16)})`, { kind: 'libsystem-once' });
+    top.finish(); c.jumpTo = top.ret; return top.result;
+  };
+  const once = (p, c, fn, args, state, setState, what, result = undefined) => {
     const t = T(p).current;
     for (;;) {
       const s = state();
-      if (s === 'done') return 0;
+      if (s === 'done') return result;
       if (s === 'running') {
         if (t.onceRunning?.has(what.key)) throw new APKError(`${what.text()}: the once block calls itself recursively (deadlock on a device)`, { kind: 'process-abort' });
-        const got = T(p).wait(c, () => state() === 'done', { what: what.text }); if (got === BLOCKED) return BLOCKED; return 0;
+        const got = T(p).wait(c, () => state() === 'done', { what: what.text }); if (got === BLOCKED) return BLOCKED; return result;
       }
       setState('running'); (t.onceRunning ??= new Set()).add(what.key); (t.onceStack ??= []).push(what.text);   // onceStack: a fault report says it ran inside the block (macho/provenance.js)
-      try { run(); } finally { t.onceRunning.delete(what.key); t.onceStack.pop(); }
-      setState('done'); T(p).wake(); return 0;
+      const finish = () => { t.onceRunning.delete(what.key); const i = t.onceStack.lastIndexOf(what.text); if (i >= 0) t.onceStack.splice(i, 1); setState('done'); T(p).wake(); };
+      (t.onceTops ??= []).push({ ret: Number(c.x[30]), sp: Number(c.sp), finish, result });
+      args.forEach((v, i) => { c.x[i] = BigInt.asUintN(64, BigInt(v)); });
+      c.x[30] = BigInt(p.hostEntry('once:continue', onceContinue)); c.jumpTo = fn; return undefined;
     }
   };
-  lib.pthread_once = (p, c) => { const o = n(c, 0), fn = n(c, 1), mem = p.memory; return once(p, c, () => p.call(fn, []), () => ['none', 'running', 'done'][mem.readU32(o + 8)] ?? 'none', s => mem.writeU32(o + 8, { none: 0, running: 1, done: 2 }[s]), { key: o, text: () => `pthread_once at ${p.describe(o)}` }); };
-  const dispatchOnce = (p, c, pred, run) => { const mem = p.memory; return once(p, c, run, () => { const v = mem.read64(pred); return v === 0xffffffffffffffffn ? 'done' : v === 0n ? 'none' : 'running'; }, s => mem.write64(pred, s === 'done' ? 0xffffffffffffffffn : s === 'running' ? 1n : 0n), { key: pred, text: () => `dispatch_once at ${p.describe(pred)}` }); };
-  lib.dispatch_once = (p, c) => { const pred = n(c, 0), block = n(c, 1); return dispatchOnce(p, c, pred, () => p.call(p.memory.readPtr(block + 16), [block])); };
-  lib.dispatch_once_f = (p, c) => { const pred = n(c, 0), context = n(c, 1), fn = n(c, 2); return dispatchOnce(p, c, pred, () => p.call(fn, [context])); };
+  lib.pthread_once = (p, c) => { const o = n(c, 0), fn = n(c, 1), mem = p.memory; return once(p, c, fn, [], () => ['none', 'running', 'done'][mem.readU32(o + 8)] ?? 'none', s => mem.writeU32(o + 8, { none: 0, running: 1, done: 2 }[s]), { key: o, text: () => `pthread_once at ${p.describe(o)}` }, 0); };
+  const dispatchOnce = (p, c, pred, fn, args) => { const mem = p.memory; return once(p, c, fn, args, () => { const v = mem.read64(pred); return v === 0xffffffffffffffffn ? 'done' : v === 0n ? 'none' : 'running'; }, s => mem.write64(pred, s === 'done' ? 0xffffffffffffffffn : s === 'running' ? 1n : 0n), { key: pred, text: () => `dispatch_once at ${p.describe(pred)}` }); };
+  lib.dispatch_once = (p, c) => { const pred = n(c, 0), block = n(c, 1); return dispatchOnce(p, c, pred, p.memory.readPtr(block + 16), [block]); };
+  lib.dispatch_once_f = (p, c) => { const pred = n(c, 0), context = n(c, 1), fn = n(c, 2); return dispatchOnce(p, c, pred, fn, [context]); };
   lib._dispatch_once = lib.dispatch_once; lib._dispatch_once_f = lib.dispatch_once_f;
 }

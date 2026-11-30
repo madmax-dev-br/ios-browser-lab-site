@@ -1,0 +1,231 @@
+4000 +[PHPhotoLibrary sharedPhotoLibrary]
+4030 ___36+[PHPhotoLibrary sharedPhotoLibrary]_block_invoke
+4058 +[PHPhotoLibrary authorizationStatusForAccessLevel:]
+40ac +[PHPhotoLibrary authorizationStatus]
+40b4 +[PHPhotoLibrary requestAuthorizationForAccessLevel:handler:]
+4270 ___61+[PHPhotoLibrary requestAuthorizationForAccessLevel:handler:]_block_invoke
+4280 ___copy_helper_block_e8_32b
+4290 ___destroy_helper_block_e8_32s
+4298 ___61+[PHPhotoLibrary requestAuthorizationForAccessLevel:handler:]_block_invoke.19
+42b0 +[PHPhotoLibrary requestAuthorization:]
+42bc -[PHPhotoLibrary registerChangeObserver:]
+42c0 -[PHPhotoLibrary unregisterChangeObserver:]
+42c4 -[PHPhotoLibrary registerAvailabilityObserver:]
+42c8 -[PHPhotoLibrary unregisterAvailabilityObserver:]
+42cc -[PHPhotoLibrary unavailabilityReason]
+42d4 -[PHPhotoLibrary performChanges:completionHandler:]
+42f8 _LabUnsupported
+4318 -[PHPhotoLibrary performChangesAndWait:error:]
+4330 -[PHPhotoLibrary isUploadJobExtensionEnabled]
+433c -[PHPhotoLibrary uploadJobExtensionOptions]
+4348 -[PHPhotoLibrary currentChangeToken]
+4350 -[PHPhotoLibrary .cxx_destruct]
+4380 -[PHFetchOptions copyWithZone:]
+43d0 -[PHFetchOptions predicate]
+43d8 -[PHFetchOptions setPredicate:]
+43e4 -[PHFetchOptions sortDescriptors]
+43ec -[PHFetchOptions setSortDescriptors:]
+43f8 -[PHFetchOptions includeHiddenAssets]
+4400 -[PHFetchOptions setIncludeHiddenAssets:]
+4408 -[PHFetchOptions includeAllBurstAssets]
+4410 -[PHFetchOptions setIncludeAllBurstAssets:]
+4418 -[PHFetchOptions includeAssetSourceTypes]
+4420 -[PHFetchOptions setIncludeAssetSourceTypes:]
+4428 -[PHFetchOptions fetchLimit]
+4430 -[PHFetchOptions setFetchLimit:]
+4438 -[PHFetchOptions wantsIncrementalChangeDetails]
+4440 -[PHFetchOptions setWantsIncrementalChangeDetails:]
+4448 -[PHFetchOptions prefetchAssetExtendedMetadata]
+4450 -[PHFetchOptions setPrefetchAssetExtendedMetadata:]
+4458 -[PHFetchOptions .cxx_destruct]
+4488 -[PHFetchResult count]
+4490 -[PHFetchResult objectAtIndex:]
+44d4 -[PHFetchResult objectAtIndexedSubscript:]
+44ec -[PHFetchResult containsObject:]
+44f4 -[PHFetchResult indexOfObject:]
+44fc -[PHFetchResult indexOfObject:inRange:]
+4504 -[PHFetchResult firstObject]
+450c -[PHFetchResult lastObject]
+4514 -[PHFetchResult objectsAtIndexes:]
+4568 -[PHFetchResult enumerateObjectsUsingBlock:]
+456c -[PHFetchResult enumerateObjectsWithOptions:usingBlock:]
+4570 -[PHFetchResult enumerateObjectsAtIndexes:options:usingBlock:]
+4574 -[PHFetchResult countOfAssetsWithMediaType:]
+457c -[PHFetchResult copyWithZone:]
+4580 -[PHFetchResult countByEnumeratingWithState:objects:count:]
+4588 -[PHObject localIdentifier]
+4594 +[PHAsset fetchAssetsWithOptions:]
+45b0 +[PHAsset fetchAssetsWithMediaType:options:]
+45cc +[PHAsset fetchAssetsWithLocalIdentifiers:options:]
+45e8 +[PHAsset fetchAssetsInAssetCollection:options:]
+4604 -[PHAsset playbackStyle]
+460c -[PHAsset playbackVariation]
+4614 -[PHAsset mediaType]
+461c -[PHAsset mediaSubtypes]
+4624 -[PHAsset contentType]
+462c -[PHAsset pixelWidth]
+4634 -[PHAsset pixelHeight]
+463c -[PHAsset creationDate]
+4644 -[PHAsset modificationDate]
+464c -[PHAsset addedDate]
+4654 -[PHAsset location]
+465c -[PHAsset duration]
+4664 -[PHAsset isHidden]
+466c -[PHAsset isFavorite]
+4674 -[PHAsset rating]
+467c -[PHAsset isSyncFailureHidden]
+4684 -[PHAsset burstIdentifier]
+468c -[PHAsset burstSelectionTypes]
+4694 -[PHAsset representsBurst]
+469c -[PHAsset sourceType]
+46a4 -[PHAsset hasAdjustments]
+46ac -[PHAsset adjustmentFormatIdentifier]
+46b4 -[PHAsset originalResourceChoice]
+46bc -[PHAsset extendedMetadata]
+46c8 -[PHAsset adjustmentsState]
+46d0 -[PHAsset adjustmentTimestamp]
+46d8 -[PHAsset .cxx_destruct]
+475c -[PHCollection canContainAssets]
+4764 -[PHCollection canContainCollections]
+476c -[PHCollection localizedTitle]
+4774 -[PHCollection modificationDate]
+477c -[PHCollection .cxx_destruct]
+47ac +[PHAssetCollection fetchAssetCollectionsWithType:subtype:options:]
+47c8 +[PHAssetCollection fetchAssetCollectionsWithLocalIdentifiers:options:]
+47e4 -[PHAssetCollection assetCollectionType]
+47ec -[PHAssetCollection assetCollectionSubtype]
+47f4 -[PHAssetCollection estimatedAssetCount]
+47fc -[PHAssetCollection startDate]
+4804 -[PHAssetCollection endDate]
+480c -[PHAssetCollection approximateLocation]
+4814 -[PHAssetCollection localizedLocationNames]
+481c -[PHAssetCollection .cxx_destruct]
+4864 _LabOSObjectCreate
+4968 _LabOSObjectState
+49b8 _LabUnsupported
+49d8 _LabAppName
+4a9c _LabRequestPermission
+4d48 _LabTerminate
+4d68 ___LabRequestPermission_block_invoke
+4df0 +[PHPhotoLibrary sharedPhotoLibrary].cold.1
+50a0 _objc_msgSend$UTF8String
+50c0 _objc_msgSend$addEntriesFromDictionary:
+50e0 _objc_msgSend$authorizationStatusForAccessLevel:
+5100 _objc_msgSend$count
+5120 _objc_msgSend$dataWithJSONObject:options:error:
+5140 _objc_msgSend$dictionaryWithDictionary:
+5160 _objc_msgSend$dictionaryWithObjects:forKeys:count:
+5180 _objc_msgSend$firstIndex
+51a0 _objc_msgSend$initWithData:encoding:
+51c0 _objc_msgSend$length
+51e0 _objc_msgSend$mainBundle
+5200 _objc_msgSend$objectAtIndex:
+5220 _objc_msgSend$objectForInfoDictionaryKey:
+5240 _objc_msgSend$processInfo
+5260 _objc_msgSend$processName
+5280 _objc_msgSend$raise:format:
+52a0 _objc_msgSend$requestAuthorizationForAccessLevel:handler:
+52c0 _objc_msgSend$stringWithFormat:
+52e0 __OBJC_$_CLASS_METHODS_PHAsset
+5318 __OBJC_$_CLASS_METHODS_PHAssetCollection
+5338 __OBJC_$_CLASS_METHODS_PHPhotoLibrary
+5380 __OBJC_$_INSTANCE_METHODS_PHAsset
+54d0 __OBJC_$_INSTANCE_METHODS_PHAssetCollection
+5538 __OBJC_$_INSTANCE_METHODS_PHCollection
+5580 __OBJC_$_INSTANCE_METHODS_PHFetchOptions
+5660 __OBJC_$_INSTANCE_METHODS_PHFetchResult
+5720 __OBJC_$_INSTANCE_METHODS_PHObject
+5738 __OBJC_$_INSTANCE_METHODS_PHPhotoLibrary
+57c8 __OBJC_$_PROTOCOL_INSTANCE_METHODS_NSCopying
+57e0 __OBJC_$_PROTOCOL_INSTANCE_METHODS_NSFastEnumeration
+8008 ___block_descriptor_32_e5_v8?0l
+8028 ___block_literal_global
+8048 ___block_descriptor_48_e8_32bs_e5_v8?0l
+8078 ___block_descriptor_40_e8_32bs_e8_v16?0q8l
+80a8 ___block_descriptor_56_e8_32bs_e5_v8?0l
+8310 __OBJC_LABEL_PROTOCOL_$_NSCopying
+8318 __OBJC_LABEL_PROTOCOL_$_NSFastEnumeration
+c000 __OBJC_METACLASS_RO_$_PHPhotoLibrary
+c048 __OBJC_$_INSTANCE_VARIABLES_PHPhotoLibrary
+c0b0 __OBJC_$_PROP_LIST_PHPhotoLibrary
+c0f8 __OBJC_CLASS_RO_$_PHPhotoLibrary
+c140 __OBJC_$_PROTOCOL_METHOD_TYPES_NSCopying
+c148 __OBJC_CLASS_PROTOCOLS_$_PHFetchOptions
+c160 __OBJC_METACLASS_RO_$_PHFetchOptions
+c1a8 __OBJC_$_INSTANCE_VARIABLES_PHFetchOptions
+c2b0 __OBJC_$_PROP_LIST_PHFetchOptions
+c338 __OBJC_CLASS_RO_$_PHFetchOptions
+c380 __OBJC_$_PROTOCOL_METHOD_TYPES_NSFastEnumeration
+c388 __OBJC_CLASS_PROTOCOLS_$_PHFetchResult
+c3a8 __OBJC_METACLASS_RO_$_PHFetchResult
+c3f0 __OBJC_$_PROP_LIST_PHFetchResult
+c428 __OBJC_CLASS_RO_$_PHFetchResult
+c470 __OBJC_CLASS_PROTOCOLS_$_PHObject
+c488 __OBJC_METACLASS_RO_$_PHObject
+c4d0 __OBJC_$_PROP_LIST_PHObject
+c4e8 __OBJC_CLASS_RO_$_PHObject
+c530 __OBJC_METACLASS_RO_$_PHAsset
+c578 __OBJC_$_INSTANCE_VARIABLES_PHAsset
+c8c0 __OBJC_$_PROP_LIST_PHAsset
+ca68 __OBJC_CLASS_RO_$_PHAsset
+cab0 __OBJC_METACLASS_RO_$_PHCollection
+caf8 __OBJC_$_INSTANCE_VARIABLES_PHCollection
+cb80 __OBJC_$_PROP_LIST_PHCollection
+cbc8 __OBJC_CLASS_RO_$_PHCollection
+cc10 __OBJC_METACLASS_RO_$_PHAssetCollection
+cc58 __OBJC_$_INSTANCE_VARIABLES_PHAssetCollection
+cd40 __OBJC_$_PROP_LIST_PHAssetCollection
+cdb8 __OBJC_CLASS_RO_$_PHAssetCollection
+d190 _OBJC_IVAR_$_PHPhotoLibrary._uploadJobExtensionEnabled
+d194 _OBJC_IVAR_$_PHPhotoLibrary._uploadJobExtensionOptions
+d198 _OBJC_IVAR_$_PHPhotoLibrary._currentChangeToken
+d19c _OBJC_IVAR_$_PHFetchOptions._hidden
+d1a0 _OBJC_IVAR_$_PHFetchOptions._burst
+d1a4 _OBJC_IVAR_$_PHFetchOptions._incremental
+d1a8 _OBJC_IVAR_$_PHFetchOptions._prefetchAssetExtendedMetadata
+d1ac _OBJC_IVAR_$_PHFetchOptions._predicate
+d1b0 _OBJC_IVAR_$_PHFetchOptions._sort
+d1b4 _OBJC_IVAR_$_PHFetchOptions._sources
+d1b8 _OBJC_IVAR_$_PHFetchOptions._limit
+d1bc _OBJC_IVAR_$_PHAsset._hidden
+d1c0 _OBJC_IVAR_$_PHAsset._favorite
+d1c4 _OBJC_IVAR_$_PHAsset._syncFailureHidden
+d1c8 _OBJC_IVAR_$_PHAsset._representsBurst
+d1cc _OBJC_IVAR_$_PHAsset._hasAdjustments
+d1d0 _OBJC_IVAR_$_PHAsset._playbackStyle
+d1d4 _OBJC_IVAR_$_PHAsset._playbackVariation
+d1d8 _OBJC_IVAR_$_PHAsset._mediaType
+d1dc _OBJC_IVAR_$_PHAsset._mediaSubtypes
+d1e0 _OBJC_IVAR_$_PHAsset._contentType
+d1e4 _OBJC_IVAR_$_PHAsset._pixelWidth
+d1e8 _OBJC_IVAR_$_PHAsset._pixelHeight
+d1ec _OBJC_IVAR_$_PHAsset._creationDate
+d1f0 _OBJC_IVAR_$_PHAsset._modificationDate
+d1f4 _OBJC_IVAR_$_PHAsset._addedDate
+d1f8 _OBJC_IVAR_$_PHAsset._location
+d1fc _OBJC_IVAR_$_PHAsset._duration
+d200 _OBJC_IVAR_$_PHAsset._rating
+d204 _OBJC_IVAR_$_PHAsset._burstIdentifier
+d208 _OBJC_IVAR_$_PHAsset._burstSelectionTypes
+d20c _OBJC_IVAR_$_PHAsset._sourceType
+d210 _OBJC_IVAR_$_PHAsset._adjustmentFormatIdentifier
+d214 _OBJC_IVAR_$_PHAsset._originalResourceChoice
+d218 _OBJC_IVAR_$_PHAsset._extendedMetadata
+d21c _OBJC_IVAR_$_PHAsset._adjustmentsState
+d220 _OBJC_IVAR_$_PHAsset._adjustmentTimestamp
+d224 _OBJC_IVAR_$_PHCollection._canContainAssets
+d228 _OBJC_IVAR_$_PHCollection._canContainCollections
+d22c _OBJC_IVAR_$_PHCollection._localizedTitle
+d230 _OBJC_IVAR_$_PHCollection._modificationDate
+d234 _OBJC_IVAR_$_PHAssetCollection._assetCollectionType
+d238 _OBJC_IVAR_$_PHAssetCollection._assetCollectionSubtype
+d23c _OBJC_IVAR_$_PHAssetCollection._estimatedAssetCount
+d240 _OBJC_IVAR_$_PHAssetCollection._startDate
+d244 _OBJC_IVAR_$_PHAssetCollection._endDate
+d248 _OBJC_IVAR_$_PHAssetCollection._approximateLocation
+d24c _OBJC_IVAR_$_PHAssetCollection._localizedLocationNames
+d480 __OBJC_PROTOCOL_$_NSCopying
+d4e0 __OBJC_PROTOCOL_$_NSFastEnumeration
+d540 _lock
+d580 _sharedPhotoLibrary.l
+d588 _sharedPhotoLibrary.once

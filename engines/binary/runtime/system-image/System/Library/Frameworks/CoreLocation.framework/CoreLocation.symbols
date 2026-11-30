@@ -1,0 +1,370 @@
+4000 +[CLLocationManager initialize]
+4058 -[CLLocationManager init]
+4118 +[CLLocationManager locationServicesEnabled]
+4120 -[CLLocationManager locationServicesEnabled]
+4128 +[CLLocationManager headingAvailable]
+4130 -[CLLocationManager headingAvailable]
+4138 +[CLLocationManager significantLocationChangeMonitoringAvailable]
+4140 +[CLLocationManager isMonitoringAvailableForClass:]
+4148 +[CLLocationManager isRangingAvailable]
+4150 +[CLLocationManager deferredLocationUpdatesAvailable]
+4158 +[CLLocationManager regionMonitoringAvailable]
+4160 +[CLLocationManager regionMonitoringEnabled]
+4168 +[CLLocationManager authorizationStatus]
+41a0 -[CLLocationManager authorizationStatus]
+41d8 -[CLLocationManager accuracyAuthorization]
+4270 -[CLLocationManager isAuthorizedForWidgetUpdates]
+4278 -[CLLocationManager location]
+4280 -[CLLocationManager heading]
+4288 -[CLLocationManager maximumRegionMonitoringDistance]
+4290 -[CLLocationManager monitoredRegions]
+42b0 -[CLLocationManager rangedRegions]
+42d0 -[CLLocationManager rangedBeaconConstraints]
+42f0 -[CLLocationManager delegate]
+4308 -[CLLocationManager setDelegate:]
+4388 ___33-[CLLocationManager setDelegate:]_block_invoke
+4390 ___copy_helper_block_e8_32s
+4398 ___destroy_helper_block_e8_32s
+43a0 -[CLLocationManager tellAuthorization]
+444c -[CLLocationManager lab_authorizationChanged]
+4488 -[CLLocationManager requestWhenInUseAuthorization]
+44e4 _ask
+4704 -[CLLocationManager requestAlwaysAuthorization]
+4790 -[CLLocationManager requestTemporaryFullAccuracyAuthorizationWithPurposeKey:completion:]
+488c ___88-[CLLocationManager requestTemporaryFullAccuracyAuthorizationWithPurposeKey:completion:]_block_invoke
+489c ___copy_helper_block_e8_32b
+48ac _LabUnsupported
+48c4 -[CLLocationManager requestTemporaryFullAccuracyAuthorizationWithPurposeKey:]
+48cc -[CLLocationManager fail:]
+492c -[CLLocationManager deliverUpdate]
+4a3c -[CLLocationManager startUpdatingLocation]
+4a94 ___42-[CLLocationManager startUpdatingLocation]_block_invoke
+4aac -[CLLocationManager stopUpdatingLocation]
+4ab4 -[CLLocationManager requestLocation]
+4b64 ___36-[CLLocationManager requestLocation]_block_invoke
+4b6c -[CLLocationManager startUpdatingHeading]
+4c44 ___41-[CLLocationManager startUpdatingHeading]_block_invoke
+4cb8 -[CLLocationManager stopUpdatingHeading]
+4cc0 -[CLLocationManager dismissHeadingCalibrationDisplay]
+4cc4 -[CLLocationManager startMonitoringSignificantLocationChanges]
+4d58 -[CLLocationManager stopMonitoringSignificantLocationChanges]
+4d5c -[CLLocationManager startMonitoringVisits]
+4df0 -[CLLocationManager stopMonitoringVisits]
+4df4 -[CLLocationManager regionFailed:]
+4ee8 ___34-[CLLocationManager regionFailed:]_block_invoke
+4f78 ___copy_helper_block_e8_32s40s
+4fa0 ___destroy_helper_block_e8_32s40s
+4fc8 -[CLLocationManager startMonitoringForRegion:]
+4fcc -[CLLocationManager startMonitoringForRegion:desiredAccuracy:]
+4fd0 -[CLLocationManager stopMonitoringForRegion:]
+4fd4 -[CLLocationManager requestStateForRegion:]
+4fd8 -[CLLocationManager startRangingBeaconsSatisfyingConstraint:]
+50cc ___61-[CLLocationManager startRangingBeaconsSatisfyingConstraint:]_block_invoke
+515c -[CLLocationManager stopRangingBeaconsSatisfyingConstraint:]
+5160 -[CLLocationManager allowDeferredLocationUpdatesUntilTraveled:timeout:]
+51b0 ___71-[CLLocationManager allowDeferredLocationUpdatesUntilTraveled:timeout:]_block_invoke
+5234 -[CLLocationManager disallowDeferredLocationUpdates]
+5238 -[CLLocationManager distanceFilter]
+5240 -[CLLocationManager setDistanceFilter:]
+5248 -[CLLocationManager desiredAccuracy]
+5250 -[CLLocationManager setDesiredAccuracy:]
+5258 -[CLLocationManager activityType]
+5260 -[CLLocationManager setActivityType:]
+5268 -[CLLocationManager pausesLocationUpdatesAutomatically]
+5270 -[CLLocationManager setPausesLocationUpdatesAutomatically:]
+5278 -[CLLocationManager allowsBackgroundLocationUpdates]
+5280 -[CLLocationManager setAllowsBackgroundLocationUpdates:]
+5288 -[CLLocationManager showsBackgroundLocationIndicator]
+5290 -[CLLocationManager setShowsBackgroundLocationIndicator:]
+5298 -[CLLocationManager headingFilter]
+52a0 -[CLLocationManager setHeadingFilter:]
+52a8 -[CLLocationManager headingOrientation]
+52b0 -[CLLocationManager setHeadingOrientation:]
+52b8 -[CLLocationManager purpose]
+52c0 -[CLLocationManager setPurpose:]
+52c8 -[CLLocationManager headingBody]
+52d0 -[CLLocationManager setHeadingBody:]
+52dc -[CLLocationManager .cxx_destruct]
+5320 -[CLRegion initLabWithIdentifier:]
+5394 -[CLRegion identifier]
+539c +[CLRegion supportsSecureCoding]
+53a4 -[CLRegion copyWithZone:]
+53a8 -[CLRegion encodeWithCoder:]
+53c0 -[CLRegion initWithCoder:]
+5434 -[CLRegion notifyOnEntry]
+5440 -[CLRegion setNotifyOnEntry:]
+5448 -[CLRegion notifyOnExit]
+5454 -[CLRegion setNotifyOnExit:]
+545c -[CLRegion center]
+5494 -[CLRegion radius]
+549c -[CLRegion .cxx_destruct]
+54a8 -[CLCircularRegion initWithCenter:radius:identifier:]
+5504 -[CLCircularRegion center]
+550c -[CLCircularRegion radius]
+5514 -[CLCircularRegion containsCoordinate:]
+559c -[CLBeaconIdentityCondition initWithUUID:]
+5614 -[CLBeaconIdentityCondition initWithUUID:major:]
+5668 -[CLBeaconIdentityCondition initWithUUID:major:minor:]
+56bc -[CLBeaconIdentityCondition UUID]
+56cc -[CLBeaconIdentityCondition major]
+56dc -[CLBeaconIdentityCondition minor]
+56ec -[CLBeaconIdentityCondition .cxx_destruct]
+5740 -[CLCondition initLab]
+5774 +[CLCondition supportsSecureCoding]
+577c -[CLCondition copyWithZone:]
+5780 -[CLCondition encodeWithCoder:]
+5784 -[CLCondition initWithCoder:]
+57b8 -[CLBeaconRegion initWithUUID:identifier:]
+5840 -[CLBeaconRegion initWithUUID:major:identifier:]
+58d0 -[CLBeaconRegion initWithUUID:major:minor:identifier:]
+5970 -[CLBeaconRegion UUID]
+598c -[CLBeaconRegion major]
+59a8 -[CLBeaconRegion minor]
+59c4 -[CLBeaconRegion beaconIdentityConstraint]
+59cc -[CLBeaconRegion notifyEntryStateOnDisplay]
+59d8 -[CLBeaconRegion setNotifyEntryStateOnDisplay:]
+59e0 -[CLBeaconRegion proximityUUID]
+59e8 -[CLBeaconRegion .cxx_destruct]
+5a18 -[CLGeocoder isGeocoding]
+5a20 -[CLGeocoder failWith:call:]
+5b0c ___28-[CLGeocoder failWith:call:]_block_invoke
+5b6c -[CLGeocoder reverseGeocodeLocation:completionHandler:]
+5b7c -[CLGeocoder reverseGeocodeLocation:preferredLocale:completionHandler:]
+5b8c -[CLGeocoder geocodeAddressDictionary:completionHandler:]
+5b9c -[CLGeocoder geocodeAddressString:completionHandler:]
+5bac -[CLGeocoder geocodeAddressString:inRegion:completionHandler:]
+5bbc -[CLGeocoder geocodeAddressString:inRegion:preferredLocale:completionHandler:]
+5bcc -[CLGeocoder cancelGeocode]
+5bd0 -[CLGeocoder .cxx_destruct]
+5bdc +[CLPlacemark supportsSecureCoding]
+5be4 -[CLPlacemark copyWithZone:]
+5be8 -[CLPlacemark encodeWithCoder:]
+5bec -[CLPlacemark initWithCoder:]
+5c20 -[CLPlacemark location]
+5c28 -[CLPlacemark region]
+5c30 -[CLPlacemark timeZone]
+5c38 -[CLPlacemark addressDictionary]
+5c40 -[CLPlacemark name]
+5c48 -[CLPlacemark thoroughfare]
+5c50 -[CLPlacemark subThoroughfare]
+5c58 -[CLPlacemark locality]
+5c60 -[CLPlacemark subLocality]
+5c68 -[CLPlacemark administrativeArea]
+5c70 -[CLPlacemark subAdministrativeArea]
+5c78 -[CLPlacemark postalCode]
+5c80 -[CLPlacemark ISOcountryCode]
+5c88 -[CLPlacemark country]
+5c90 -[CLPlacemark inlandWater]
+5c98 -[CLPlacemark ocean]
+5ca0 -[CLPlacemark areasOfInterest]
+5ca8 -[CLPlacemark .cxx_destruct]
+5d98 +[CLHeading supportsSecureCoding]
+5da0 -[CLHeading copyWithZone:]
+5da4 -[CLHeading encodeWithCoder:]
+5da8 -[CLHeading initWithCoder:]
+5ddc -[CLHeading magneticHeading]
+5de4 -[CLHeading trueHeading]
+5dec -[CLHeading headingAccuracy]
+5df4 -[CLHeading x]
+5dfc -[CLHeading y]
+5e04 -[CLHeading z]
+5e0c -[CLHeading timestamp]
+5e14 -[CLHeading .cxx_destruct]
+5e44 ___ask_block_invoke
+5e58 ___changed_block_invoke
+5f88 _LabOSObjectCreate
+608c _LabOSObjectState
+60dc _LabUnsupported
+60fc _LabAppName
+61c0 _LabRequestPermission
+646c _LabTerminate
+648c ___LabRequestPermission_block_invoke
+6840 _objc_msgSend$UTF8String
+6860 _objc_msgSend$UUID
+6880 _objc_msgSend$addEntriesFromDictionary:
+68a0 _objc_msgSend$addObject:
+68c0 _objc_msgSend$allObjects
+68e0 _objc_msgSend$copy
+6900 _objc_msgSend$countByEnumeratingWithState:objects:count:
+6920 _objc_msgSend$dataWithJSONObject:options:error:
+6940 _objc_msgSend$decodeObjectOfClass:forKey:
+6960 _objc_msgSend$deliverUpdate
+6980 _objc_msgSend$dictionaryWithDictionary:
+69a0 _objc_msgSend$dictionaryWithObjects:forKeys:count:
+69c0 _objc_msgSend$distanceFromLocation:
+69e0 _objc_msgSend$encodeObject:forKey:
+6a00 _objc_msgSend$errorWithDomain:code:userInfo:
+6a20 _objc_msgSend$fail:
+6a40 _objc_msgSend$failWith:call:
+6a60 _objc_msgSend$initLabWithIdentifier:
+6a80 _objc_msgSend$initWithData:encoding:
+6aa0 _objc_msgSend$initWithLatitude:longitude:
+6ac0 _objc_msgSend$initWithUUID:
+6ae0 _objc_msgSend$initWithUUID:major:
+6b00 _objc_msgSend$initWithUUID:major:minor:
+6b20 _objc_msgSend$lab_authorizationChanged
+6b40 _objc_msgSend$length
+6b60 _objc_msgSend$locationManager:didChangeAuthorizationStatus:
+6b80 _objc_msgSend$locationManager:didFailRangingBeaconsForConstraint:error:
+6ba0 _objc_msgSend$locationManager:didFailWithError:
+6bc0 _objc_msgSend$locationManager:didFinishDeferredUpdatesWithError:
+6be0 _objc_msgSend$locationManager:monitoringDidFailForRegion:withError:
+6c00 _objc_msgSend$locationManagerDidChangeAuthorization:
+6c20 _objc_msgSend$mainBundle
+6c40 _objc_msgSend$major
+6c60 _objc_msgSend$minor
+6c80 _objc_msgSend$numberWithUnsignedShort:
+6ca0 _objc_msgSend$objectForInfoDictionaryKey:
+6cc0 _objc_msgSend$processInfo
+6ce0 _objc_msgSend$processName
+6d00 _objc_msgSend$raise:format:
+6d20 _objc_msgSend$regionFailed:
+6d40 _objc_msgSend$requestTemporaryFullAccuracyAuthorizationWithPurposeKey:completion:
+6d60 _objc_msgSend$set
+6d80 _objc_msgSend$stringWithFormat:
+6da0 _objc_msgSend$tellAuthorization
+6dc0 _objc_msgSend$weakObjectsHashTable
+6de0 __OBJC_$_CLASS_METHODS_CLCondition
+6df8 __OBJC_$_CLASS_METHODS_CLHeading
+6e10 __OBJC_$_CLASS_METHODS_CLLocationManager
+6e90 __OBJC_$_CLASS_METHODS_CLPlacemark
+6ea8 __OBJC_$_CLASS_METHODS_CLRegion
+6ec0 __OBJC_$_INSTANCE_METHODS_CLBeaconIdentityCondition
+6f20 __OBJC_$_INSTANCE_METHODS_CLBeaconRegion
+6fb0 __OBJC_$_INSTANCE_METHODS_CLCircularRegion
+6fe8 __OBJC_$_INSTANCE_METHODS_CLCondition
+7020 __OBJC_$_INSTANCE_METHODS_CLGeocoder
+70a0 __OBJC_$_INSTANCE_METHODS_CLHeading
+7130 __OBJC_$_INSTANCE_METHODS_CLLocationManager
+7420 __OBJC_$_INSTANCE_METHODS_CLPlacemark
+7528 __OBJC_$_INSTANCE_METHODS_CLRegion
+75c0 __OBJC_$_PROTOCOL_CLASS_METHODS_NSSecureCoding
+75d8 __OBJC_$_PROTOCOL_INSTANCE_METHODS_NSCoding
+75f8 __OBJC_$_PROTOCOL_INSTANCE_METHODS_NSCopying
+760c GCC_except_table1
+7620 GCC_except_table173
+c018 ___block_descriptor_40_e8_32s_e5_v8?0l
+c048 ___block_descriptor_40_e8_32bs_e5_v8?0l
+c078 ___block_descriptor_48_e8_32s40s_e5_v8?0l
+c0a8 ___block_descriptor_32_e8_v16?0q8l
+c0c8 ___block_literal_global
+c0e8 ___block_descriptor_32_e5_v8?0l
+c108 ___block_literal_global.448
+c128 ___block_descriptor_56_e8_32bs_e5_v8?0l
+c448 __OBJC_LABEL_PROTOCOL_$_NSCopying
+c450 __OBJC_LABEL_PROTOCOL_$_NSCoding
+c458 __OBJC_LABEL_PROTOCOL_$_NSSecureCoding
+10000 __OBJC_METACLASS_RO_$_CLLocationManager
+10048 __OBJC_$_INSTANCE_VARIABLES_CLLocationManager
+10230 __OBJC_$_PROP_LIST_CLLocationManager
+10398 __OBJC_CLASS_RO_$_CLLocationManager
+103e0 __OBJC_$_PROTOCOL_METHOD_TYPES_NSCopying
+103e8 __OBJC_$_PROTOCOL_METHOD_TYPES_NSCoding
+103f8 __OBJC_$_PROTOCOL_REFS_NSSecureCoding
+10410 __OBJC_$_PROTOCOL_METHOD_TYPES_NSSecureCoding
+10418 __OBJC_$_CLASS_PROP_LIST_NSSecureCoding
+10430 __OBJC_CLASS_PROTOCOLS_$_CLRegion
+10450 __OBJC_$_CLASS_PROP_LIST_CLRegion
+10468 __OBJC_METACLASS_RO_$_CLRegion
+104b0 __OBJC_$_INSTANCE_VARIABLES_CLRegion
+10558 __OBJC_$_PROP_LIST_CLRegion
+105b0 __OBJC_CLASS_RO_$_CLRegion
+105f8 __OBJC_METACLASS_RO_$_CLCircularRegion
+10640 __OBJC_$_INSTANCE_VARIABLES_CLCircularRegion
+10688 __OBJC_$_PROP_LIST_CLCircularRegion
+106b0 __OBJC_CLASS_RO_$_CLCircularRegion
+106f8 __OBJC_CLASS_PROTOCOLS_$_CLBeaconIdentityCondition
+10718 __OBJC_$_CLASS_PROP_LIST_CLBeaconIdentityCondition
+10730 __OBJC_METACLASS_RO_$_CLBeaconIdentityCondition
+10778 __OBJC_$_INSTANCE_VARIABLES_CLBeaconIdentityCondition
+107e0 __OBJC_$_PROP_LIST_CLBeaconIdentityCondition
+10818 __OBJC_CLASS_RO_$_CLBeaconIdentityCondition
+10860 __OBJC_CLASS_PROTOCOLS_$_CLCondition
+10880 __OBJC_$_CLASS_PROP_LIST_CLCondition
+10898 __OBJC_METACLASS_RO_$_CLCondition
+108e0 __OBJC_CLASS_RO_$_CLCondition
+10928 __OBJC_CLASS_PROTOCOLS_$_CLBeaconIdentityConstraint
+10948 __OBJC_$_CLASS_PROP_LIST_CLBeaconIdentityConstraint
+10960 __OBJC_METACLASS_RO_$_CLBeaconIdentityConstraint
+109a8 __OBJC_CLASS_RO_$_CLBeaconIdentityConstraint
+109f0 __OBJC_METACLASS_RO_$_CLBeaconRegion
+10a38 __OBJC_$_INSTANCE_VARIABLES_CLBeaconRegion
+10aa0 __OBJC_$_PROP_LIST_CLBeaconRegion
+10b08 __OBJC_CLASS_RO_$_CLBeaconRegion
+10b50 __OBJC_METACLASS_RO_$_CLGeocoder
+10b98 __OBJC_$_INSTANCE_VARIABLES_CLGeocoder
+10bc0 __OBJC_$_PROP_LIST_CLGeocoder
+10bd8 __OBJC_CLASS_RO_$_CLGeocoder
+10c20 __OBJC_CLASS_PROTOCOLS_$_CLPlacemark
+10c40 __OBJC_$_CLASS_PROP_LIST_CLPlacemark
+10c58 __OBJC_METACLASS_RO_$_CLPlacemark
+10ca0 __OBJC_$_INSTANCE_VARIABLES_CLPlacemark
+10ee8 __OBJC_$_PROP_LIST_CLPlacemark
+11000 __OBJC_CLASS_RO_$_CLPlacemark
+11048 __OBJC_CLASS_PROTOCOLS_$_CLHeading
+11068 __OBJC_$_CLASS_PROP_LIST_CLHeading
+11080 __OBJC_METACLASS_RO_$_CLHeading
+110c8 __OBJC_$_INSTANCE_VARIABLES_CLHeading
+111d0 __OBJC_$_PROP_LIST_CLHeading
+11248 __OBJC_CLASS_RO_$_CLHeading
+11848 _OBJC_IVAR_$_CLLocationManager._internal
+1184c _OBJC_IVAR_$_CLLocationManager._delegate
+11850 _OBJC_IVAR_$_CLLocationManager._told
+11854 _OBJC_IVAR_$_CLLocationManager._updating
+11858 _OBJC_IVAR_$_CLLocationManager._heading
+1185c _OBJC_IVAR_$_CLLocationManager._pauses
+11860 _OBJC_IVAR_$_CLLocationManager._background
+11864 _OBJC_IVAR_$_CLLocationManager._indicator
+11868 _OBJC_IVAR_$_CLLocationManager._headingOrientation
+1186c _OBJC_IVAR_$_CLLocationManager._distanceFilter
+11870 _OBJC_IVAR_$_CLLocationManager._desiredAccuracy
+11874 _OBJC_IVAR_$_CLLocationManager._activityType
+11878 _OBJC_IVAR_$_CLLocationManager._headingFilter
+1187c _OBJC_IVAR_$_CLLocationManager._purpose
+11880 _OBJC_IVAR_$_CLLocationManager._headingBody
+11884 _OBJC_IVAR_$_CLRegion._identifier
+11888 _OBJC_IVAR_$_CLRegion._entry
+1188c _OBJC_IVAR_$_CLRegion._exit
+11890 _OBJC_IVAR_$_CLRegion._radius
+11894 _OBJC_IVAR_$_CLRegion._center
+11898 _OBJC_IVAR_$_CLCircularRegion._center
+1189c _OBJC_IVAR_$_CLCircularRegion._radius
+118a0 _OBJC_IVAR_$_CLBeaconIdentityCondition._uuid
+118a4 _OBJC_IVAR_$_CLBeaconIdentityCondition._major
+118a8 _OBJC_IVAR_$_CLBeaconIdentityCondition._minor
+118ac _OBJC_IVAR_$_CLBeaconRegion._constraint
+118b0 _OBJC_IVAR_$_CLBeaconRegion._onDisplay
+118b4 _OBJC_IVAR_$_CLBeaconRegion._proximityUUID
+118b8 _OBJC_IVAR_$_CLGeocoder._internal
+118bc _OBJC_IVAR_$_CLPlacemark._internal
+118c0 _OBJC_IVAR_$_CLPlacemark._location
+118c4 _OBJC_IVAR_$_CLPlacemark._region
+118c8 _OBJC_IVAR_$_CLPlacemark._timeZone
+118cc _OBJC_IVAR_$_CLPlacemark._addressDictionary
+118d0 _OBJC_IVAR_$_CLPlacemark._name
+118d4 _OBJC_IVAR_$_CLPlacemark._thoroughfare
+118d8 _OBJC_IVAR_$_CLPlacemark._subThoroughfare
+118dc _OBJC_IVAR_$_CLPlacemark._locality
+118e0 _OBJC_IVAR_$_CLPlacemark._subLocality
+118e4 _OBJC_IVAR_$_CLPlacemark._administrativeArea
+118e8 _OBJC_IVAR_$_CLPlacemark._subAdministrativeArea
+118ec _OBJC_IVAR_$_CLPlacemark._postalCode
+118f0 _OBJC_IVAR_$_CLPlacemark._ISOcountryCode
+118f4 _OBJC_IVAR_$_CLPlacemark._country
+118f8 _OBJC_IVAR_$_CLPlacemark._inlandWater
+118fc _OBJC_IVAR_$_CLPlacemark._ocean
+11900 _OBJC_IVAR_$_CLPlacemark._areasOfInterest
+11904 _OBJC_IVAR_$_CLHeading._internal
+11908 _OBJC_IVAR_$_CLHeading._magneticHeading
+1190c _OBJC_IVAR_$_CLHeading._trueHeading
+11910 _OBJC_IVAR_$_CLHeading._headingAccuracy
+11914 _OBJC_IVAR_$_CLHeading._x
+11918 _OBJC_IVAR_$_CLHeading._y
+1191c _OBJC_IVAR_$_CLHeading._z
+11920 _OBJC_IVAR_$_CLHeading._timestamp
+11c48 __OBJC_PROTOCOL_$_NSCopying
+11ca8 __OBJC_PROTOCOL_$_NSCoding
+11d08 __OBJC_PROTOCOL_$_NSSecureCoding
+11d68 _lock
+11da8 _managers
+11db0 _alwaysAsked

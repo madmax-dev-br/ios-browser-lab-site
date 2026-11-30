@@ -1,0 +1,127 @@
+4038 _LabGeodesicDistance
+4330 -[CLFloor level]
+4338 +[CLFloor supportsSecureCoding]
+4340 -[CLFloor copyWithZone:]
+4344 -[CLFloor encodeWithCoder:]
+435c -[CLFloor initWithCoder:]
+43c8 -[CLLocationSourceInformation initWithSoftwareSimulationState:andExternalAccessoryState:]
+4418 -[CLLocationSourceInformation isSimulatedBySoftware]
+4420 -[CLLocationSourceInformation isProducedByAccessory]
+4428 +[CLLocationSourceInformation supportsSecureCoding]
+4430 -[CLLocationSourceInformation copyWithZone:]
+4434 -[CLLocationSourceInformation encodeWithCoder:]
+448c -[CLLocationSourceInformation initWithCoder:]
+44ec -[CLLocation initWithCoordinate:altitude:horizontalAccuracy:verticalAccuracy:course:courseAccuracy:speed:speedAccuracy:timestamp:sourceInfo:]
+45d4 -[CLLocation initWithLatitude:longitude:]
+4688 -[CLLocation initWithCoordinate:altitude:horizontalAccuracy:verticalAccuracy:timestamp:]
+46bc -[CLLocation initWithCoordinate:altitude:horizontalAccuracy:verticalAccuracy:course:speed:timestamp:]
+46ec -[CLLocation initWithCoordinate:altitude:horizontalAccuracy:verticalAccuracy:course:courseAccuracy:speed:speedAccuracy:timestamp:]
+46f4 -[CLLocation coordinate]
+46fc -[CLLocation altitude]
+4704 -[CLLocation ellipsoidalAltitude]
+470c -[CLLocation horizontalAccuracy]
+4714 -[CLLocation verticalAccuracy]
+471c -[CLLocation course]
+4724 -[CLLocation courseAccuracy]
+472c -[CLLocation speed]
+4734 -[CLLocation speedAccuracy]
+473c -[CLLocation timestamp]
+4744 -[CLLocation floor]
+474c -[CLLocation sourceInformation]
+4754 -[CLLocation distanceFromLocation:]
+4784 -[CLLocation getDistanceFrom:]
+4788 +[CLLocation supportsSecureCoding]
+4790 -[CLLocation copyWithZone:]
+4794 -[CLLocation encodeWithCoder:]
+486c -[CLLocation initWithCoder:]
+49b8 -[CLLocation .cxx_destruct]
+49f4 _LabOSObjectCreate
+4af8 _LabOSObjectState
+4b48 _LabUnsupported
+4b68 _LabAppName
+4c2c _LabRequestPermission
+4ed8 _LabTerminate
+4ef8 ___LabRequestPermission_block_invoke
+4f80 ___copy_helper_block_e8_32b
+4f90 ___destroy_helper_block_e8_32s
+5220 _objc_msgSend$UTF8String
+5240 _objc_msgSend$addEntriesFromDictionary:
+5260 _objc_msgSend$coordinate
+5280 _objc_msgSend$copy
+52a0 _objc_msgSend$dataWithJSONObject:options:error:
+52c0 _objc_msgSend$date
+52e0 _objc_msgSend$decodeBoolForKey:
+5300 _objc_msgSend$decodeDoubleForKey:
+5320 _objc_msgSend$decodeIntegerForKey:
+5340 _objc_msgSend$decodeObjectOfClass:forKey:
+5360 _objc_msgSend$dictionaryWithDictionary:
+5380 _objc_msgSend$dictionaryWithObjects:forKeys:count:
+53a0 _objc_msgSend$distanceFromLocation:
+53c0 _objc_msgSend$encodeBool:forKey:
+53e0 _objc_msgSend$encodeDouble:forKey:
+5400 _objc_msgSend$encodeInteger:forKey:
+5420 _objc_msgSend$encodeObject:forKey:
+5440 _objc_msgSend$initWithCoordinate:altitude:horizontalAccuracy:verticalAccuracy:course:courseAccuracy:speed:speedAccuracy:timestamp:sourceInfo:
+5460 _objc_msgSend$initWithData:encoding:
+5480 _objc_msgSend$initWithSoftwareSimulationState:andExternalAccessoryState:
+54a0 _objc_msgSend$length
+54c0 _objc_msgSend$mainBundle
+54e0 _objc_msgSend$objectForInfoDictionaryKey:
+5500 _objc_msgSend$processInfo
+5520 _objc_msgSend$processName
+5540 _objc_msgSend$stringWithFormat:
+5560 __OBJC_$_CLASS_METHODS_CLFloor
+5578 __OBJC_$_CLASS_METHODS_CLLocation
+5590 __OBJC_$_CLASS_METHODS_CLLocationSourceInformation
+55a8 __OBJC_$_INSTANCE_METHODS_CLFloor
+55e0 __OBJC_$_INSTANCE_METHODS_CLLocation
+5700 __OBJC_$_INSTANCE_METHODS_CLLocationSourceInformation
+5750 __OBJC_$_PROTOCOL_CLASS_METHODS_NSSecureCoding
+5768 __OBJC_$_PROTOCOL_INSTANCE_METHODS_NSCoding
+5788 __OBJC_$_PROTOCOL_INSTANCE_METHODS_NSCopying
+8000 ___block_descriptor_56_e8_32bs_e5_v8?0l
+8268 __OBJC_LABEL_PROTOCOL_$_NSCopying
+8270 __OBJC_LABEL_PROTOCOL_$_NSCoding
+8278 __OBJC_LABEL_PROTOCOL_$_NSSecureCoding
+c000 __OBJC_$_PROTOCOL_METHOD_TYPES_NSCopying
+c008 __OBJC_$_PROTOCOL_METHOD_TYPES_NSCoding
+c018 __OBJC_$_PROTOCOL_REFS_NSSecureCoding
+c030 __OBJC_$_PROTOCOL_METHOD_TYPES_NSSecureCoding
+c038 __OBJC_$_CLASS_PROP_LIST_NSSecureCoding
+c050 __OBJC_CLASS_PROTOCOLS_$_CLFloor
+c070 __OBJC_$_CLASS_PROP_LIST_CLFloor
+c088 __OBJC_METACLASS_RO_$_CLFloor
+c0d0 __OBJC_$_INSTANCE_VARIABLES_CLFloor
+c0f8 __OBJC_$_PROP_LIST_CLFloor
+c110 __OBJC_CLASS_RO_$_CLFloor
+c158 __OBJC_CLASS_PROTOCOLS_$_CLLocationSourceInformation
+c178 __OBJC_$_CLASS_PROP_LIST_CLLocationSourceInformation
+c190 __OBJC_METACLASS_RO_$_CLLocationSourceInformation
+c1d8 __OBJC_$_INSTANCE_VARIABLES_CLLocationSourceInformation
+c220 __OBJC_$_PROP_LIST_CLLocationSourceInformation
+c248 __OBJC_CLASS_RO_$_CLLocationSourceInformation
+c290 __OBJC_CLASS_PROTOCOLS_$_CLLocation
+c2b0 __OBJC_$_CLASS_PROP_LIST_CLLocation
+c2c8 __OBJC_METACLASS_RO_$_CLLocation
+c310 __OBJC_$_INSTANCE_VARIABLES_CLLocation
+c498 __OBJC_$_PROP_LIST_CLLocation
+c560 __OBJC_CLASS_RO_$_CLLocation
+c798 _OBJC_IVAR_$_CLFloor._level
+c79c _OBJC_IVAR_$_CLLocationSourceInformation._simulated
+c7a0 _OBJC_IVAR_$_CLLocationSourceInformation._accessory
+c7a4 _OBJC_IVAR_$_CLLocation._internal
+c7a8 _OBJC_IVAR_$_CLLocation._coordinate
+c7ac _OBJC_IVAR_$_CLLocation._altitude
+c7b0 _OBJC_IVAR_$_CLLocation._ellipsoidalAltitude
+c7b4 _OBJC_IVAR_$_CLLocation._hacc
+c7b8 _OBJC_IVAR_$_CLLocation._vacc
+c7bc _OBJC_IVAR_$_CLLocation._course
+c7c0 _OBJC_IVAR_$_CLLocation._courseAccuracy
+c7c4 _OBJC_IVAR_$_CLLocation._speed
+c7c8 _OBJC_IVAR_$_CLLocation._speedAccuracy
+c7cc _OBJC_IVAR_$_CLLocation._timestamp
+c7d0 _OBJC_IVAR_$_CLLocation._source
+c8c8 __OBJC_PROTOCOL_$_NSCopying
+c928 __OBJC_PROTOCOL_$_NSCoding
+c988 __OBJC_PROTOCOL_$_NSSecureCoding
+c9e8 _lock

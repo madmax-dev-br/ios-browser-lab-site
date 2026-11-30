@@ -1,31 +1,31 @@
 // The iOS Browser Lab page: wires the controls, the device view, the dock panels, input of an .ipa / .app / folder, and the engines (engine-api.mjs).
 // Structure and behaviour follow the Android lab's src/app.js; everything runs in this browser and the page makes no request beyond its own origin.
-import { initCollapsibleSections } from './lib/panel-sections.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
-import { initHelpTips } from './lib/help-tips.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
-import { initControlPanelUI } from './lib/control-panel-ui.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
-import { createToolDock } from './lib/tool-dock.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
-import { createDeviceZoom } from './lib/device-zoom.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
-import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
-import { createModalHost } from './lib/lab-modal.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
-import { DEVICES, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=b241a5833598dbebcbf859033a1263d95d6d704f';
-import { createDeviceView } from './device-view.mjs?b=b241a5833598dbebcbf859033a1263d95d6d704f';
-import { createEngines, EngineUnavailable, PROTOCOL } from './engine-api.mjs?b=b241a5833598dbebcbf859033a1263d95d6d704f';
-import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=b241a5833598dbebcbf859033a1263d95d6d704f';
-import { createAnalysisClient } from './analysis-client.mjs?b=b241a5833598dbebcbf859033a1263d95d6d704f';
-import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=b241a5833598dbebcbf859033a1263d95d6d704f';
-import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=b241a5833598dbebcbf859033a1263d95d6d704f';
-import { registerFontAlias, unregisterFontAlias, clearFontAliases, perEmMetrics } from './engines/source-dev/host/text-metrics.mjs?b=b241a5833598dbebcbf859033a1263d95d6d704f';
-import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=b241a5833598dbebcbf859033a1263d95d6d704f';
-import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=b241a5833598dbebcbf859033a1263d95d6d704f';
-import { diagnosticsSummary, diagnosticsSections, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=b241a5833598dbebcbf859033a1263d95d6d704f';
-import * as installedApps from './installed-apps.mjs?b=b241a5833598dbebcbf859033a1263d95d6d704f';
-import { createHomeScreen } from './home-screen.mjs?b=b241a5833598dbebcbf859033a1263d95d6d704f';
-import { createNetRulesPanel } from './net-rules-panel.mjs?b=b241a5833598dbebcbf859033a1263d95d6d704f';
-import { createWebViews } from './web-views.mjs?b=b241a5833598dbebcbf859033a1263d95d6d704f';
-import { createShareRequests } from './share-requests.mjs?b=b241a5833598dbebcbf859033a1263d95d6d704f';
-import { createServicesUI } from './services-ui.mjs?b=b241a5833598dbebcbf859033a1263d95d6d704f';
-import { createWebAuthSheet } from './web-auth-sheet.mjs?b=b241a5833598dbebcbf859033a1263d95d6d704f';
-import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=b241a5833598dbebcbf859033a1263d95d6d704f';
+import { initCollapsibleSections } from './lib/panel-sections.js?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
+import { initHelpTips } from './lib/help-tips.js?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
+import { initControlPanelUI } from './lib/control-panel-ui.js?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
+import { createToolDock } from './lib/tool-dock.js?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
+import { createDeviceZoom } from './lib/device-zoom.js?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
+import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
+import { createModalHost } from './lib/lab-modal.js?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
+import { DEVICES, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
+import { createDeviceView } from './device-view.mjs?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
+import { createEngines, EngineUnavailable, PROTOCOL, stallSentence, stallLines } from './engine-api.mjs?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
+import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
+import { createAnalysisClient } from './analysis-client.mjs?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
+import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
+import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
+import { registerFontAlias, unregisterFontAlias, clearFontAliases, perEmMetrics } from './engines/source-dev/host/text-metrics.mjs?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
+import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
+import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
+import { diagnosticsSummary, diagnosticsSections, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
+import * as installedApps from './installed-apps.mjs?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
+import { createHomeScreen } from './home-screen.mjs?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
+import { createNetRulesPanel } from './net-rules-panel.mjs?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
+import { createWebViews } from './web-views.mjs?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
+import { createShareRequests } from './share-requests.mjs?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
+import { createServicesUI } from './services-ui.mjs?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
+import { createWebAuthSheet } from './web-auth-sheet.mjs?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
+import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = 'iosweb-lab', PERMS_KEY = 'iosweb-permissions';
@@ -621,6 +621,8 @@ function bindEngine(engine) {
     for (const line of r.text.split('\n')) trace.append(`report: ${line}`);
   });
   on('exit', (e) => {
+    clearInterval(state.stallWatch); state.stallWatch = null;
+    if (e.terminated) for (const line of stallLines(e.stall)) trace.append(line);   // the Worker was terminated: what its last heartbeat said
     state.lastExit = e; queueMicrotask(renderDiagSummary); if (e.reason !== 'stopped') trace.append(`diagnostics summary updated (Execution log › Summary)`);
     state.running = false; state.exited = true; updateRunButton(); $('boot-overlay').hidden = true;
     const bad = e.reason === 'crash' || e.reason === 'error';
@@ -730,6 +732,24 @@ function showStop(title, detail, { message = '', failure = false } = {}) {
   $('stop-reopen').hidden = !state.info?.canRun; view.showApp(false); setHomeText(); homeScreen.sync(); hideError();
 }
 function clearStop() { $('stop-reload').hidden = true; $('stop-copy-anon').hidden = true; $('stop-copy').hidden = true; $('stop-diagnostics').hidden = true; delete $('ios-stop').dataset.failure; $('ios-stop').hidden = true; $('ios-stop').textContent = ''; $('ios-stop-actions').hidden = true; $('stop-panel').hidden = true; $('stop-title').textContent = ''; $('stop-message').textContent = ''; setHomeText(); homeScreen.sync(); }
+/**
+ * The freeze notice: while an app runs, a binary engine Worker whose message loop posted no heartbeat for state.stallMs (10 s) is said in the status line and the
+ * trace with its last snapshot ("engine not answering since ..."), before anyone presses Stop; once its loop answers again, that is said too. Only after the
+ * Worker sent a first heartbeat (an older Worker sends none: nothing is said).
+ */
+function watchStall(engine) {
+  clearInterval(state.stallWatch); let noticed = null;
+  state.stallWatch = setInterval(() => {
+    if (state.engine !== engine || !engine.worker) { clearInterval(state.stallWatch); state.stallWatch = null; return; }
+    const stall = engine.stallOf(); if (!stall?.beat) return;
+    if (stall.loopSilentMs >= (state.stallMs ?? 10000)) {
+      if (noticed && performance.now() - noticed < 30000) return;   // repeated every 30 s while it lasts, with the newer snapshot
+      noticed = performance.now(); state.stall = stall;
+      trace.append(`engine not answering: ${stallSentence(stall)}`); for (const line of stallLines(stall)) trace.append(line);
+      setStatus(`The engine is not answering (${Math.round(stall.loopSilentMs / 1000)} s)${stall.beatSilentMs !== null && stall.beatSilentMs < 3000 ? ': busy in a synchronous path' : ''}; Stop will end it. See the execution log.`, 'error');
+    } else if (noticed) { trace.append(`engine answering again after ${Math.round((performance.now() - noticed) / 1000 + (state.stallMs ?? 10000) / 1000)} s without an answer`); noticed = null; state.stall = null; }
+  }, 2000);
+}
 async function stopEngine() {
   if (!state.engine) return;
   const engine = state.engine; state.running = false;
@@ -752,7 +772,7 @@ async function run() {
     const keep = choice === 'binary' && keepWorkerOn(); state.engineWorker = null; if (!keep) engine.dropKept?.();
     if (choice === 'binary' && (!engine.worker || keep)) { await state.tabs; const q = new URLSearchParams(new URLSearchParams(location.search).get('engine-query') ?? ''); if (state.pageBuild ?? state.build?.revision) q.set('b', state.pageBuild ?? state.build.revision); engine.urlSearch = q.toString() ? `?${q}` : ''; }   // the Worker's URL carries the build it belongs to
     if (keep) { state.engineWorker = engine.beginRun({ appKey: appKeyOf() }); trace.append(`engine Worker: ${state.engineWorker.text}`); }   // keepworker: a kept Worker is reused for the same app and build, else a fresh one says why
-    state.engine = engine; bindEngine(engine);
+    state.engine = engine; bindEngine(engine); if (choice === 'binary') watchStall(engine);
     // a Worker that sends nothing for a long time while the app starts is reported, not waited for (the page's own clock; state.watchdogMs, 45 s)
     clearTimeout(state.watchdog); const guard = () => { if (!state.busy || view.hasFrame) return; const quiet = performance.now() - (engine.lastMessageAt ?? performance.now()); if (quiet > (state.watchdogMs ?? 45000)) { state.watchdogFired = true; trace.append(`the engine sent nothing for ${(quiet / 1000).toFixed(0)} s while starting`); engine.stop().catch(() => {}); fail({ message: `The engine Worker sent nothing for ${(quiet / 1000).toFixed(0)} s while the app was starting (it died or never answered).`, phase: 'engine' }); state.busy = false; updateRunButton(); } else state.watchdog = setTimeout(guard, 1000); }; state.watchdog = setTimeout(guard, 1000);
     if (choice === 'source-dev') await runSourceDev(engine); else await runBinary(engine);

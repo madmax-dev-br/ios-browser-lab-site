@@ -1,0 +1,32 @@
+4000 +[ASIdentifierManager sharedManager]
+401c -[ASIdentifierManager advertisingIdentifier]
+40e0 -[ASIdentifierManager isAdvertisingTrackingEnabled]
+4190 _LabOSObjectCreate
+4294 _LabOSObjectState
+42e4 _LabUnsupported
+4304 _LabAppName
+43c8 _LabRequestPermission
+4674 _LabTerminate
+4694 ___LabRequestPermission_block_invoke
+471c ___copy_helper_block_e8_32b
+472c ___destroy_helper_block_e8_32s
+4960 _objc_msgSend$UTF8String
+4980 _objc_msgSend$addEntriesFromDictionary:
+49a0 _objc_msgSend$dataWithJSONObject:options:error:
+49c0 _objc_msgSend$dictionaryWithDictionary:
+49e0 _objc_msgSend$dictionaryWithObjects:forKeys:count:
+4a00 _objc_msgSend$initWithData:encoding:
+4a20 _objc_msgSend$initWithUUIDString:
+4a40 _objc_msgSend$length
+4a60 _objc_msgSend$mainBundle
+4a80 _objc_msgSend$objectForInfoDictionaryKey:
+4aa0 _objc_msgSend$processInfo
+4ac0 _objc_msgSend$processName
+4ae0 _objc_msgSend$stringWithFormat:
+4b00 __OBJC_$_CLASS_METHODS_ASIdentifierManager
+4b18 __OBJC_$_INSTANCE_METHODS_ASIdentifierManager
+8000 ___block_descriptor_56_e8_32bs_e5_v8?0l
+c000 __OBJC_METACLASS_RO_$_ASIdentifierManager
+c048 __OBJC_$_PROP_LIST_ASIdentifierManager
+c070 __OBJC_CLASS_RO_$_ASIdentifierManager
+c1c8 _lock

@@ -1,0 +1,94 @@
+4000 +[CNContactStore authorizationStatusForEntityType:]
+403c -[CNContactStore requestAccessForEntityType:completionHandler:]
+4164 ___63-[CNContactStore requestAccessForEntityType:completionHandler:]_block_invoke
+4264 ___copy_helper_block_e8_32b
+4274 ___destroy_helper_block_e8_32s
+427c ___63-[CNContactStore requestAccessForEntityType:completionHandler:]_block_invoke.99
+4388 -[CNContactStore unifiedContactsMatchingPredicate:keysToFetch:error:]
+43a8 _allowedOrFail
+44c0 -[CNContactStore unifiedContactWithIdentifier:keysToFetch:error:]
+45d0 -[CNContactStore enumerateContactsWithFetchRequest:error:usingBlock:]
+45d8 -[CNContactStore groupsMatchingPredicate:error:]
+45f8 -[CNContactStore containersMatchingPredicate:error:]
+4618 -[CNContactStore executeSaveRequest:error:]
+4630 _LabUnsupported
+4650 -[CNContactStore defaultContainerIdentifier]
+4664 -[CNContactStore currentHistoryToken]
+466c -[CNContactStore .cxx_destruct]
+4678 -[CNContactFetchRequest initWithKeysToFetch:]
+46ec +[CNContactFetchRequest supportsSecureCoding]
+46f4 -[CNContactFetchRequest encodeWithCoder:]
+470c -[CNContactFetchRequest initWithCoder:]
+47bc -[CNContactFetchRequest keysToFetch]
+47c4 -[CNContactFetchRequest setKeysToFetch:]
+47cc -[CNContactFetchRequest predicate]
+47d4 -[CNContactFetchRequest setPredicate:]
+47dc -[CNContactFetchRequest mutableObjects]
+47e4 -[CNContactFetchRequest setMutableObjects:]
+47ec -[CNContactFetchRequest unifyResults]
+47f4 -[CNContactFetchRequest setUnifyResults:]
+47fc -[CNContactFetchRequest sortOrder]
+4804 -[CNContactFetchRequest setSortOrder:]
+480c -[CNContactFetchRequest .cxx_destruct]
+483c _LabOSObjectCreate
+4940 _LabOSObjectState
+4990 _LabUnsupported
+49b0 _LabAppName
+4a74 _LabRequestPermission
+4d20 _LabTerminate
+4d40 ___LabRequestPermission_block_invoke
+5040 _objc_msgSend$UTF8String
+5060 _objc_msgSend$addEntriesFromDictionary:
+5080 _objc_msgSend$arrayWithObjects:count:
+50a0 _objc_msgSend$copy
+50c0 _objc_msgSend$dataWithJSONObject:options:error:
+50e0 _objc_msgSend$decodeObjectOfClasses:forKey:
+5100 _objc_msgSend$dictionaryWithDictionary:
+5120 _objc_msgSend$dictionaryWithObjects:forKeys:count:
+5140 _objc_msgSend$encodeObject:forKey:
+5160 _objc_msgSend$errorWithDomain:code:userInfo:
+5180 _objc_msgSend$initWithData:encoding:
+51a0 _objc_msgSend$initWithKeysToFetch:
+51c0 _objc_msgSend$length
+51e0 _objc_msgSend$mainBundle
+5200 _objc_msgSend$objectForInfoDictionaryKey:
+5220 _objc_msgSend$processInfo
+5240 _objc_msgSend$processName
+5260 _objc_msgSend$setWithObjects:
+5280 _objc_msgSend$stringWithFormat:
+52a0 __OBJC_$_CLASS_METHODS_CNContactFetchRequest
+52b8 __OBJC_$_CLASS_METHODS_CNContactStore
+52d0 __OBJC_$_INSTANCE_METHODS_CNContactFetchRequest
+5380 __OBJC_$_INSTANCE_METHODS_CNContactStore
+5400 __OBJC_$_PROTOCOL_CLASS_METHODS_NSSecureCoding
+5418 __OBJC_$_PROTOCOL_INSTANCE_METHODS_NSCoding
+8150 ___block_descriptor_41_e8_32bs_e5_v8?0l
+8180 ___block_descriptor_40_e8_32bs_e8_v16?0q8l
+81b0 ___block_descriptor_56_e8_32bs_e5_v8?0l
+8918 __OBJC_LABEL_PROTOCOL_$_NSCoding
+8920 __OBJC_LABEL_PROTOCOL_$_NSSecureCoding
+c000 __OBJC_METACLASS_RO_$_CNContactStore
+c048 __OBJC_$_INSTANCE_VARIABLES_CNContactStore
+c070 __OBJC_$_PROP_LIST_CNContactStore
+c088 __OBJC_CLASS_RO_$_CNContactStore
+c0d0 __OBJC_METACLASS_RO_$_CNFetchRequest
+c118 __OBJC_CLASS_RO_$_CNFetchRequest
+c160 __OBJC_$_PROTOCOL_METHOD_TYPES_NSCoding
+c170 __OBJC_$_PROTOCOL_REFS_NSSecureCoding
+c188 __OBJC_$_PROTOCOL_METHOD_TYPES_NSSecureCoding
+c190 __OBJC_$_CLASS_PROP_LIST_NSSecureCoding
+c1a8 __OBJC_CLASS_PROTOCOLS_$_CNContactFetchRequest
+c1c0 __OBJC_$_CLASS_PROP_LIST_CNContactFetchRequest
+c1d8 __OBJC_METACLASS_RO_$_CNContactFetchRequest
+c220 __OBJC_$_INSTANCE_VARIABLES_CNContactFetchRequest
+c2c8 __OBJC_$_PROP_LIST_CNContactFetchRequest
+c320 __OBJC_CLASS_RO_$_CNContactFetchRequest
+c518 _OBJC_IVAR_$_CNContactStore._currentHistoryToken
+c51c _OBJC_IVAR_$_CNContactFetchRequest._mutable
+c520 _OBJC_IVAR_$_CNContactFetchRequest._unify
+c524 _OBJC_IVAR_$_CNContactFetchRequest._keys
+c528 _OBJC_IVAR_$_CNContactFetchRequest._predicate
+c52c _OBJC_IVAR_$_CNContactFetchRequest._sort
+c620 __OBJC_PROTOCOL_$_NSCoding
+c680 __OBJC_PROTOCOL_$_NSSecureCoding
+c6e0 _lock

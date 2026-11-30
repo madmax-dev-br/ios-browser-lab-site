@@ -1,0 +1,68 @@
+4000 +[MFMailComposeViewController canSendMail]
+4008 -[MFMailComposeViewController init]
+40a0 -[MFMailComposeViewController initWithNibName:bundle:]
+40a4 -[MFMailComposeViewController mailComposeDelegate]
+40c4 -[MFMailComposeViewController setMailComposeDelegate:]
+40d8 -[MFMailComposeViewController .cxx_destruct]
+4114 +[MFMessageComposeViewController canSendText]
+411c +[MFMessageComposeViewController canSendSubject]
+4124 +[MFMessageComposeViewController canSendAttachments]
+412c +[MFMessageComposeViewController isSupportedAttachmentUTI:]
+4134 -[MFMessageComposeViewController init]
+41cc -[MFMessageComposeViewController initWithNibName:bundle:]
+41d0 -[MFMessageComposeViewController messageComposeDelegate]
+41f0 -[MFMessageComposeViewController setMessageComposeDelegate:]
+4204 -[MFMessageComposeViewController recipients]
+4214 -[MFMessageComposeViewController setRecipients:]
+4220 -[MFMessageComposeViewController body]
+4230 -[MFMessageComposeViewController setBody:]
+423c -[MFMessageComposeViewController subject]
+424c -[MFMessageComposeViewController setSubject:]
+4258 -[MFMessageComposeViewController attachments]
+4268 -[MFMessageComposeViewController message]
+4278 -[MFMessageComposeViewController setMessage:]
+4284 -[MFMessageComposeViewController .cxx_destruct]
+4310 _LabOSObjectCreate
+4414 _LabOSObjectState
+4464 _LabUnsupported
+4484 _LabAppName
+4548 _LabRequestPermission
+47f4 _LabTerminate
+4814 ___LabRequestPermission_block_invoke
+489c ___copy_helper_block_e8_32b
+48ac ___destroy_helper_block_e8_32s
+4b20 _objc_msgSend$UTF8String
+4b40 _objc_msgSend$addEntriesFromDictionary:
+4b60 _objc_msgSend$dataWithJSONObject:options:error:
+4b80 _objc_msgSend$dictionaryWithDictionary:
+4ba0 _objc_msgSend$dictionaryWithObjects:forKeys:count:
+4bc0 _objc_msgSend$init
+4be0 _objc_msgSend$initWithData:encoding:
+4c00 _objc_msgSend$length
+4c20 _objc_msgSend$mainBundle
+4c40 _objc_msgSend$objectForInfoDictionaryKey:
+4c60 _objc_msgSend$processInfo
+4c80 _objc_msgSend$processName
+4ca0 _objc_msgSend$stringWithFormat:
+4cc0 __OBJC_$_CLASS_METHODS_MFMailComposeViewController
+4cd8 __OBJC_$_CLASS_METHODS_MFMessageComposeViewController
+4d10 __OBJC_$_INSTANCE_METHODS_MFMailComposeViewController
+4d58 __OBJC_$_INSTANCE_METHODS_MFMessageComposeViewController
+8018 ___block_descriptor_56_e8_32bs_e5_v8?0l
+c000 __OBJC_METACLASS_RO_$_MFMailComposeViewController
+c048 __OBJC_$_INSTANCE_VARIABLES_MFMailComposeViewController
+c090 __OBJC_$_PROP_LIST_MFMailComposeViewController
+c0a8 __OBJC_CLASS_RO_$_MFMailComposeViewController
+c0f0 __OBJC_METACLASS_RO_$_MFMessageComposeViewController
+c138 __OBJC_$_INSTANCE_VARIABLES_MFMessageComposeViewController
+c200 __OBJC_$_PROP_LIST_MFMessageComposeViewController
+c268 __OBJC_CLASS_RO_$_MFMessageComposeViewController
+c3e8 _OBJC_IVAR_$_MFMailComposeViewController._mailComposeDelegate
+c3ec _OBJC_IVAR_$_MFMailComposeViewController._internal
+c3f0 _OBJC_IVAR_$_MFMessageComposeViewController._messageComposeDelegate
+c3f4 _OBJC_IVAR_$_MFMessageComposeViewController._recipients
+c3f8 _OBJC_IVAR_$_MFMessageComposeViewController._body
+c3fc _OBJC_IVAR_$_MFMessageComposeViewController._subject
+c400 _OBJC_IVAR_$_MFMessageComposeViewController._attachments
+c404 _OBJC_IVAR_$_MFMessageComposeViewController._message
+c4a8 _lock

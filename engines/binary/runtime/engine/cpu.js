@@ -6,16 +6,16 @@
 // entry (a libc or JNI function the lab provides, src/arm64/libc.js, src/arm64/jni.js; code reaches it through the 16-byte stub src/arm64/process.js gives each one): branching there calls the JavaScript body with the AAPCS64 argument
 // registers and returns to X30. An encoding this interpreter does not implement stops the run with an Arm64Unsupported error naming the encoding: nothing is
 // emulated by approximation.
-import { APKError } from './apk-error.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
-import { executeNeon } from './neon.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
-import { fma, fmaf } from './fma.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
-import { halfToNumber, numberToHalf, convertNaN } from './half.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
+import { APKError } from './apk-error.js?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
+import { executeNeon } from './neon.js?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
+import { fma, fmaf } from './fma.js?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
+import { halfToNumber, numberToHalf, convertNaN } from './half.js?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
 const nudgeView = new DataView(new ArrayBuffer(8));
 /** the double next to v towards the sign of `toward` (one ulp: it cannot cross a single-precision boundary, only break a tie the way the exact value would) */
 const nudge = (v, toward) => { nudgeView.setFloat64(0, v); const b = nudgeView.getBigUint64(0); nudgeView.setBigUint64(0, (toward > 0) === (v > 0) ? b + 1n : b - 1n); return nudgeView.getFloat64(0); };
-import { executePrecise } from './fp-precise-exec.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
-import { ALL_FLAGS, FMT, FpState, minmax, fma as fmaBits } from './fp-precise.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
-import { DecodeCache, decodeTuning } from './decode-cache.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
+import { executePrecise } from './fp-precise-exec.js?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
+import { ALL_FLAGS, FMT, FpState, minmax, fma as fmaBits } from './fp-precise.js?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
+import { DecodeCache, decodeTuning } from './decode-cache.js?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
 
 export const M64 = (1n << 64n) - 1n, M32 = 0xffffffffn;
 // Top Byte Ignore (macho adaptation): Darwin arm64 user space runs with TCR_EL1.TBI0 set and, on the PAC hardware every iOS 17/18 device has, TBID0 (TBI for data
@@ -61,7 +61,7 @@ export class Arm64Cpu {
     this.x = new Array(32).fill(0n);   // x[31] is SP
     this.vbuf = new Uint8Array(32 * 16); this.vview = new DataView(this.vbuf.buffer);
     this.n = false; this.z = false; this.c = false; this.v = false;
-    this.pc = 0; this.tpidr = 0n; this.fpcr = 0n; this.fpsr = 0n; this.fpUnknown = memory?.fpPrecise === true ? 0 : ALL_FLAGS; this.steps = 0; this.exclusive = null; this.tierResume = -1;
+    this.pc = 0; this.tpidr = 0n; this.fpcr = 0n; this.fpsr = 0n; this.fpUnknown = memory?.fpPrecise === true ? 0 : ALL_FLAGS; this.steps = 0; this.exclusive = null; this.tierResume = -1; this.tierHold = 0;
     // The runaway guard (runaway()): a device has no instruction budget. Code that can be preempted (a native thread in its slices, a Java thread's native call that parks
     // between quanta: src/arm64/threads.js) is never stopped by an instruction count; a call made synchronously from JavaScript (nested > 0: the main thread's native
     // methods, JNI_OnLoad, a call nested in a JNI callback) cannot be preempted, and when no wall-clock limit watches it (`watched()`, the operation monitor: the main

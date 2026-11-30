@@ -5,20 +5,20 @@
 //   launchSliced(options)    async: main runs in slices of instructions with the embedder's turn between them (a browser Worker handles messages there); the
 //                            main thread is suspendable, so its waits (dispatch_main, a mutex, a join) return to the embedder, which runs the other threads
 //                            and sleeps (a timer, not a spin) until the wait can end. Same start-up code, same result record.
-import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
+import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
 export { formatInstructionScan };
-import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
-import { APKError } from '../engine/apk-error.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
-import { RETURN_SENTINEL } from '../engine/cpu.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
-import { MachProcess } from './process.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
-import { VirtualClock } from '../engine/clock.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
-import { Dyld, asBytes } from './dyld.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
-import { parseMachO } from './macho.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
-import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
-import { ProcessExit } from '../libsystem/libc.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
-import { provenance, threadsReport, threadsLines } from './provenance.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
-import { Profiler, profileReport, profileLines } from './profile.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
-import { ApiAccounts, apiAccountsReport, apiAccountsLines } from './api-accounts.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
+import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
+import { APKError } from '../engine/apk-error.js?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
+import { RETURN_SENTINEL } from '../engine/cpu.js?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
+import { MachProcess } from './process.js?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
+import { VirtualClock } from '../engine/clock.js?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
+import { Dyld, asBytes } from './dyld.js?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
+import { parseMachO } from './macho.js?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
+import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
+import { ProcessExit } from '../libsystem/libc.js?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
+import { provenance, threadsReport, threadsLines } from './provenance.js?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
+import { Profiler, profileReport, profileLines } from './profile.js?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
+import { ApiAccounts, apiAccountsReport, apiAccountsLines } from './api-accounts.js?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
 export { threadsLines, profileLines };
 
 /** The persistent translation cache provider for runs that do not pass one: { load(executable) -> Uint8Array | null, save(executable, Uint8Array) }. */
@@ -52,7 +52,7 @@ export function metadataVfs(vfs) {
   rec.meta = path => seen.get(path) ?? own?.(path) ?? null; rec.meta.labRecorder = true;
   return rec;
 }
-function prepare({ executable, args = [], env = {}, vfs, exists = null, release = () => {}, identity = null, isDir = () => false, write = () => {}, osLog = () => {}, osSignpost = null, log = () => {}, translate = true, extraHle = [], home = null, stopFlag = null, onLoaded = null, translationCache = defaultTranslationCache, systemTranslationCache = null, container = null, tolerant = false, network = null, clock = defaultClock, device = null, faultReport = false, apiAccounts = true }, result) {
+function prepare({ executable, args = [], env = {}, vfs, exists = null, release = () => {}, identity = null, isDir = () => false, write = () => {}, osLog = () => {}, osSignpost = null, log = () => {}, translate = true, extraHle = [], home = null, stopFlag = null, onLoaded = null, translationCache = defaultTranslationCache, systemTranslationCache = null, container = null, tolerant = false, network = null, clock = defaultClock, device = null, faultReport = false, apiAccounts = true, heartbeat = null }, result) {
   // clock: 'virtual' (or { nsPerInstruction, readNs, startEpochMs }): guest time from the instructions run and the waits, not the host's (engine/clock.js);
   // a scripted run (tests, an embedder replaying events) is then the same at any host speed. Default: the host's clocks.
   // clock: 'hybrid': the same while a thread can run, host time 1:1 while every thread waits (engine/clock.js): proposed for a live app, not the default
@@ -69,7 +69,10 @@ function prepare({ executable, args = [], env = {}, vfs, exists = null, release 
   // the heartbeat (every 2^20 instructions of a thread, engine/cpu.js; created threads copy it): one CPU profile sample (macho/profile.js), then the embedder's stop flag
   if (apiAccounts !== false) process.apiAccounts = new ApiAccounts(process);   // expensive library calls counted by the lab's own libraries (macho/api-accounts.js); off: apiAccounts: false
   const profiler = process.profiler = new Profiler(process);
-  process.cpu.progress = stopFlag ? (cpu) => { profiler.sample(cpu); if (Atomics.load(stopFlag, 0) !== 0) throw new StopRequested('atomics'); } : (cpu) => profiler.sample(cpu);
+  // heartbeat(cpu, via): the embedder's own beat (a browser Worker posts a snapshot of what the process does, macho/heartbeat.js, so a Worker that stops answering
+  // still says where it was); called at the interpreter's heartbeat ('guest') and from a wait the lab drives synchronously (engine/threads.js, 'wait'); the embedder throttles it
+  const beat = typeof heartbeat === 'function' ? heartbeat : null; process.heartbeat = beat;
+  process.cpu.progress = stopFlag ? (cpu) => { profiler.sample(cpu); if (beat !== null) beat(cpu, 'guest'); if (Atomics.load(stopFlag, 0) !== 0) throw new StopRequested('atomics'); } : beat !== null ? (cpu) => { profiler.sample(cpu); beat(cpu, 'guest'); } : (cpu) => profiler.sample(cpu);
   const ctx = { env: { ...env }, vfs, isDir, write, osLog, osSignpost, home, container, network, wallMs: () => process.wallMs(), ...(device ? { device } : {}) }; process.ctx = ctx;   // device: fields over libsystem/device.js (an embedder's, the same for every app)   // network: { transport, settings(), report(entry), onChange(fn) } (libsystem/sockets.js, NOTES-FOR-LAB-UI.md)   // container: { load(), save(snapshot) } persists the app's data container (libsystem/container.js)
   const libSystem = createLibSystem(process, ctx);
   const hle = new Map([[LIBSYSTEM, libSystem]]);

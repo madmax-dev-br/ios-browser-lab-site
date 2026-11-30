@@ -11,8 +11,8 @@
 // dlopen of a path chosen at run time, a symbol sidecar when an address is named) uses a synchronous XMLHttpRequest, which a Worker may use, decoded and checked
 // in-line (sync-codec.mjs); that is recorded in stats.syncFetches, written to the Cache API, and the on-demand files a run read are fetched from the cache
 // before the next run starts (a warm run asks the network for nothing).
-import { selectArm64 } from './runtime/macho/macho.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
-import { gunzip, sha256Hex } from './sync-codec.mjs?b=b241a5833598dbebcbf859033a1263d95d6d704f';
+import { selectArm64 } from './runtime/macho/macho.js?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
+import { gunzip, sha256Hex } from './sync-codec.mjs?b=43eedea305a463ec9694fbfd86b61e6f508b8365';
 
 const CACHE_NAME = 'ios-lab-system-image-v1';
 const LC_LOAD_DYLIB = 0xc, LC_ID_DYLIB = 0xd, LC_RPATH = 0x8000001c, DEP_KINDS = { 0xc: 'load', 0x80000018: 'weak', 0x8000001f: 'reexport', 0x80000023: 'upward', 0x20: 'lazy' };
@@ -197,6 +197,7 @@ export class SystemImage {
     const have = this.loaded.get(path); if (have) { if (this.#entry(path)?.onDemand || this.warmed.has(path)) this.onDemandRead.add(path); return have; }
     const entry = this.#entry(path); if (!entry || entry.notPublished) return null;
     const started = performance.now(); let bytes = null, transfer = 0, how = null;
+    try { this.onSyncFetch?.(path, entry.size); } catch { /* the embedder's note only */ }   // the Worker posts a heartbeat naming it: a request that never answers leaves the Worker silent here
     for (const form of this.#plan(entry).filter((f) => f.enc !== 'br')) {   // brotli has no in-line decoder here
       const request = new XMLHttpRequest(); request.open('GET', this.urlOf(path) + form.suffix, false); request.responseType = 'arraybuffer';
       try { request.send(); } catch (error) { this.stats.fallbacks.push(`${path}${form.suffix}: ${error.message}`); continue; }
@@ -209,6 +210,7 @@ export class SystemImage {
         bytes = out; transfer = body.length; how = form.enc === 'gz' ? (isGzip(body) ? 'gzip (the page\'s inflate, in-line)' : 'gzip decoded by the server') : 'uncompressed'; break;
       } catch (error) { this.stats.fallbacks.push(`${path}${form.suffix}: ${error.message}`); this.onEvent(`system image: ${path}${form.suffix} could not be used (${error.message})`); }
     }
+    try { this.onSyncFetch?.(path, entry.size, performance.now() - started); } catch { /* the embedder's note only */ }
     if (!bytes) { this.onEvent(`system image: ${path} could not be fetched synchronously`); return null; }   // the vfs then stops the run by name (libsystem-vfs-missing): never ENOENT for a listed file
     this.loaded.set(path, bytes); this.onDemandRead.add(path);   // every file read after start-up is remembered (not only ICU items): a library the app dlopens late (CoreLocation, ...) is then in the Cache API for the next run
     const ms = performance.now() - started;

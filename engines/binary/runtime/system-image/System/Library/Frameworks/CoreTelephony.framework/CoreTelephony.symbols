@@ -1,0 +1,110 @@
+4000 -[CTCarrier carrierName]
+400c -[CTCarrier mobileCountryCode]
+4018 -[CTCarrier mobileNetworkCode]
+4024 -[CTCarrier isoCountryCode]
+4030 -[CTCarrier allowsVOIP]
+4038 -[CTTelephonyNetworkInfo dataServiceIdentifier]
+4040 -[CTTelephonyNetworkInfo serviceSubscriberCellularProviders]
+4048 -[CTTelephonyNetworkInfo subscriberCellularProvider]
+4050 -[CTTelephonyNetworkInfo serviceCurrentRadioAccessTechnology]
+4058 -[CTTelephonyNetworkInfo currentRadioAccessTechnology]
+4060 -[CTTelephonyNetworkInfo delegate]
+4078 -[CTTelephonyNetworkInfo setDelegate:]
+4084 -[CTTelephonyNetworkInfo serviceSubscriberCellularProvidersDidUpdateNotifier]
+408c -[CTTelephonyNetworkInfo setServiceSubscriberCellularProvidersDidUpdateNotifier:]
+4094 -[CTTelephonyNetworkInfo subscriberCellularProviderDidUpdateNotifier]
+409c -[CTTelephonyNetworkInfo setSubscriberCellularProviderDidUpdateNotifier:]
+40a4 -[CTTelephonyNetworkInfo .cxx_destruct]
+40dc -[CTCall callID]
+40e8 -[CTCall callState]
+40f4 -[CTCall .cxx_destruct]
+4124 -[CTCallCenter currentCalls]
+412c -[CTCallCenter callEventHandler]
+4134 -[CTCallCenter setCallEventHandler:]
+413c -[CTCallCenter .cxx_destruct]
+4148 -[CTCellularData restrictedState]
+4150 -[CTCellularData cellularDataRestrictionDidUpdateNotifier]
+415c -[CTCellularData setCellularDataRestrictionDidUpdateNotifier:]
+4164 -[CTCellularData .cxx_destruct]
+4170 -[CTCellularPlanProvisioning supportsEmbeddedSIM]
+4178 -[CTCellularPlanProvisioning supportsCellularPlan]
+4180 -[CTCellularPlanProvisioning addPlanWith:completionHandler:]
+4208 ___60-[CTCellularPlanProvisioning addPlanWith:completionHandler:]_block_invoke
+4218 ___copy_helper_block_e8_32b
+4228 ___destroy_helper_block_e8_32s
+4230 -[CTSubscriber carrierToken]
+4238 -[CTSubscriber refreshCarrierToken]
+4240 -[CTSubscriber isSIMInserted]
+4248 -[CTSubscriber identifier]
+4250 -[CTSubscriber delegate]
+4268 -[CTSubscriber setDelegate:]
+4274 -[CTSubscriber .cxx_destruct]
+42a0 +[CTSubscriberInfo subscribers]
+42ac +[CTSubscriberInfo subscriber]
+42c8 _LabOSObjectCreate
+43cc _LabOSObjectState
+441c _LabUnsupported
+443c _LabAppName
+4500 _LabRequestPermission
+47ac _LabTerminate
+47cc ___LabRequestPermission_block_invoke
+4ae0 _objc_msgSend$UTF8String
+4b00 _objc_msgSend$addEntriesFromDictionary:
+4b20 _objc_msgSend$dataWithJSONObject:options:error:
+4b40 _objc_msgSend$dictionaryWithDictionary:
+4b60 _objc_msgSend$dictionaryWithObjects:forKeys:count:
+4b80 _objc_msgSend$initWithData:encoding:
+4ba0 _objc_msgSend$length
+4bc0 _objc_msgSend$mainBundle
+4be0 _objc_msgSend$objectForInfoDictionaryKey:
+4c00 _objc_msgSend$processInfo
+4c20 _objc_msgSend$processName
+4c40 _objc_msgSend$stringWithFormat:
+4c60 __OBJC_$_CLASS_METHODS_CTSubscriberInfo
+4c80 __OBJC_$_INSTANCE_METHODS_CTCall
+4cb0 __OBJC_$_INSTANCE_METHODS_CTCallCenter
+4ce8 __OBJC_$_INSTANCE_METHODS_CTCarrier
+4d30 __OBJC_$_INSTANCE_METHODS_CTCellularData
+4d68 __OBJC_$_INSTANCE_METHODS_CTCellularPlanProvisioning
+4d98 __OBJC_$_INSTANCE_METHODS_CTSubscriber
+4df8 __OBJC_$_INSTANCE_METHODS_CTTelephonyNetworkInfo
+80a0 ___block_descriptor_40_e8_32bs_e5_v8?0l
+80d0 ___block_descriptor_56_e8_32bs_e5_v8?0l
+c000 __OBJC_METACLASS_RO_$_CTCarrier
+c048 __OBJC_$_PROP_LIST_CTCarrier
+c0a0 __OBJC_CLASS_RO_$_CTCarrier
+c0e8 __OBJC_METACLASS_RO_$_CTTelephonyNetworkInfo
+c130 __OBJC_$_INSTANCE_VARIABLES_CTTelephonyNetworkInfo
+c198 __OBJC_$_PROP_LIST_CTTelephonyNetworkInfo
+c220 __OBJC_CLASS_RO_$_CTTelephonyNetworkInfo
+c268 __OBJC_METACLASS_RO_$_CTCall
+c2b0 __OBJC_$_INSTANCE_VARIABLES_CTCall
+c2f8 __OBJC_$_PROP_LIST_CTCall
+c320 __OBJC_CLASS_RO_$_CTCall
+c368 __OBJC_METACLASS_RO_$_CTCallCenter
+c3b0 __OBJC_$_INSTANCE_VARIABLES_CTCallCenter
+c3d8 __OBJC_$_PROP_LIST_CTCallCenter
+c400 __OBJC_CLASS_RO_$_CTCallCenter
+c448 __OBJC_METACLASS_RO_$_CTCellularData
+c490 __OBJC_$_INSTANCE_VARIABLES_CTCellularData
+c4b8 __OBJC_$_PROP_LIST_CTCellularData
+c4e0 __OBJC_CLASS_RO_$_CTCellularData
+c528 __OBJC_METACLASS_RO_$_CTCellularPlanProvisioning
+c570 __OBJC_$_PROP_LIST_CTCellularPlanProvisioning
+c588 __OBJC_CLASS_RO_$_CTCellularPlanProvisioning
+c5d0 __OBJC_METACLASS_RO_$_CTSubscriber
+c618 __OBJC_$_INSTANCE_VARIABLES_CTSubscriber
+c660 __OBJC_$_PROP_LIST_CTSubscriber
+c6a8 __OBJC_CLASS_RO_$_CTSubscriber
+c6f0 __OBJC_METACLASS_RO_$_CTSubscriberInfo
+c738 __OBJC_CLASS_RO_$_CTSubscriberInfo
+c928 _OBJC_IVAR_$_CTTelephonyNetworkInfo._delegate
+c92c _OBJC_IVAR_$_CTTelephonyNetworkInfo._providersNotifier
+c930 _OBJC_IVAR_$_CTTelephonyNetworkInfo._providerNotifier
+c934 _OBJC_IVAR_$_CTCall._callState
+c938 _OBJC_IVAR_$_CTCall._callID
+c93c _OBJC_IVAR_$_CTCallCenter._callEventHandler
+c940 _OBJC_IVAR_$_CTCellularData._notifier
+c944 _OBJC_IVAR_$_CTSubscriber._identifier
+c948 _OBJC_IVAR_$_CTSubscriber._delegate
+cbd0 _lock
