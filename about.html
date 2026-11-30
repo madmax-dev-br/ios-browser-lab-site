@@ -37,6 +37,10 @@
     svg.diagram .arrow{stroke:var(--muted);fill:none;stroke-width:1.4}
     svg.diagram .head{fill:var(--muted)}
     ol.steps>li{margin:.35em 0}
+    /* this page scrolls normally: lab-theme.css locks html/body to the viewport for the app shell (min-width:1001px) */
+    html,body{height:auto;min-height:100%;overflow:visible}
+    body{display:block;overflow-y:auto}
+    main{display:block;flex:none;min-height:0}
   </style>
 </head>
 <body>

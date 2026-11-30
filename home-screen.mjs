@@ -47,8 +47,9 @@ export function createHomeScreen({ $, onLaunch, onRemove, onForceStop = () => {}
     if (!apps.length) list.replaceChildren(el('li', 'il-empty', 'No app installed yet: open an .ipa or an .app above.'));
     sync();
   }
-  /** The board shows when there are apps and no stop message is on the screen; the one line stays as the empty state. */
-  function sync() { const stopShown = !$('ios-stop').hidden, show = apps.length > 0 && !stopShown; board.hidden = !show; home.classList.toggle('has-apps', show); $('ios-home-text').hidden = show; }
+  /** The board shows when there are apps (also behind the error screen); the one line stays as the empty state. */
+  function sync() { const show = apps.length > 0;   // the error screen is over the preview, not on the phone: the home screen behind it shows the app's icon, as the Android lab's launcher does
+    board.hidden = !show; home.classList.toggle('has-apps', show); $('ios-home-text').hidden = show; }
   document.addEventListener('click', (e) => { if (menuFor && !e.target.closest('.sb-menu') && e.target.closest('.sb-app')?.dataset.bundleId !== menuFor) closeMenu(); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
   return { set(next) { apps = next; render(); }, sync, get apps() { return apps; } };

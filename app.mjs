@@ -1,32 +1,32 @@
 // The iOS Browser Lab page: wires the controls, the device view, the dock panels, input of an .ipa / .app / folder, and the engines (engine-api.mjs).
 // Structure and behaviour follow the Android lab's src/app.js; everything runs in this browser and the page makes no request beyond its own origin.
-import { initCollapsibleSections } from './lib/panel-sections.js?b=0eacc4ccf04127cffef9181d551eb16a327954de';
-import { initHelpTips } from './lib/help-tips.js?b=0eacc4ccf04127cffef9181d551eb16a327954de';
-import { initControlPanelUI } from './lib/control-panel-ui.js?b=0eacc4ccf04127cffef9181d551eb16a327954de';
-import { createToolDock } from './lib/tool-dock.js?b=0eacc4ccf04127cffef9181d551eb16a327954de';
-import { createDeviceZoom } from './lib/device-zoom.js?b=0eacc4ccf04127cffef9181d551eb16a327954de';
-import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=0eacc4ccf04127cffef9181d551eb16a327954de';
-import { createModalHost } from './lib/lab-modal.js?b=0eacc4ccf04127cffef9181d551eb16a327954de';
-import { DEVICES, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=0eacc4ccf04127cffef9181d551eb16a327954de';
-import { createDeviceView } from './device-view.mjs?b=0eacc4ccf04127cffef9181d551eb16a327954de';
-import { createEngines, EngineUnavailable, PROTOCOL } from './engine-api.mjs?b=0eacc4ccf04127cffef9181d551eb16a327954de';
-import { parseRedirects } from './engines/binary/net-transport.mjs?b=0eacc4ccf04127cffef9181d551eb16a327954de';
-import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=0eacc4ccf04127cffef9181d551eb16a327954de';
-import { createAnalysisClient } from './analysis-client.mjs?b=0eacc4ccf04127cffef9181d551eb16a327954de';
-import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=0eacc4ccf04127cffef9181d551eb16a327954de';
-import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=0eacc4ccf04127cffef9181d551eb16a327954de';
-import { registerFontAlias, unregisterFontAlias, clearFontAliases, perEmMetrics } from './engines/source-dev/host/text-metrics.mjs?b=0eacc4ccf04127cffef9181d551eb16a327954de';
-import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=0eacc4ccf04127cffef9181d551eb16a327954de';
-import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=0eacc4ccf04127cffef9181d551eb16a327954de';
-import { diagnosticsSummary, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=0eacc4ccf04127cffef9181d551eb16a327954de';
-import * as installedApps from './installed-apps.mjs?b=0eacc4ccf04127cffef9181d551eb16a327954de';
-import { createHomeScreen } from './home-screen.mjs?b=0eacc4ccf04127cffef9181d551eb16a327954de';
-import { createNetRulesPanel } from './net-rules-panel.mjs?b=0eacc4ccf04127cffef9181d551eb16a327954de';
-import { createWebViews } from './web-views.mjs?b=0eacc4ccf04127cffef9181d551eb16a327954de';
-import { createShareRequests } from './share-requests.mjs?b=0eacc4ccf04127cffef9181d551eb16a327954de';
-import { createServicesUI } from './services-ui.mjs?b=0eacc4ccf04127cffef9181d551eb16a327954de';
-import { createWebAuthSheet } from './web-auth-sheet.mjs?b=0eacc4ccf04127cffef9181d551eb16a327954de';
-import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=0eacc4ccf04127cffef9181d551eb16a327954de';
+import { initCollapsibleSections } from './lib/panel-sections.js?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
+import { initHelpTips } from './lib/help-tips.js?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
+import { initControlPanelUI } from './lib/control-panel-ui.js?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
+import { createToolDock } from './lib/tool-dock.js?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
+import { createDeviceZoom } from './lib/device-zoom.js?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
+import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
+import { createModalHost } from './lib/lab-modal.js?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
+import { DEVICES, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
+import { createDeviceView } from './device-view.mjs?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
+import { createEngines, EngineUnavailable, PROTOCOL } from './engine-api.mjs?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
+import { parseRedirects } from './engines/binary/net-transport.mjs?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
+import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
+import { createAnalysisClient } from './analysis-client.mjs?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
+import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
+import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
+import { registerFontAlias, unregisterFontAlias, clearFontAliases, perEmMetrics } from './engines/source-dev/host/text-metrics.mjs?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
+import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
+import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
+import { diagnosticsSummary, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
+import * as installedApps from './installed-apps.mjs?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
+import { createHomeScreen } from './home-screen.mjs?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
+import { createNetRulesPanel } from './net-rules-panel.mjs?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
+import { createWebViews } from './web-views.mjs?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
+import { createShareRequests } from './share-requests.mjs?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
+import { createServicesUI } from './services-ui.mjs?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
+import { createWebAuthSheet } from './web-auth-sheet.mjs?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
+import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=6dbd8bd7b6e7752263eac9567db325bae9aeb469';
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = 'iosweb-lab', PERMS_KEY = 'iosweb-permissions';
@@ -77,7 +77,8 @@ function showOpenRequest(url) {
   bar.append(text, open, dismiss); document.body.append(bar); trace.append(`open-URL request ${url}: shown to you (UIApplication openURL: or SFSafariViewController); the app was told it was not opened`);
 }
 const diagnostics = createDiagnostics({ $ });
-// Controls › Execution › Diagnostics summary: always there (also where the Diagnostics tab is left out), copied or downloaded as text
+// The diagnostics summary: always there (also where the Diagnostics tab is left out), shown as the Android lab shows its diagnostics: from the error screen over the preview
+// (Show summary, Copy diagnostics) and from the Execution log tab (Summary); Controls › Execution keeps only a link. Copied or downloaded as text.
 function renderDiagSummary() {
   const text = diagnosticsSummary({ rules: netRules.active(), installed: state.installed, info: state.info, report: state.lastReport, exit: state.lastExit, reports: state.reports, settings: state.settings, build: state.build, network: network.entries, webViews: [...webViews.summaryLines(), ...shares.summaryLines(), ...webAuth.summaryLines(), ...servicesUI.summaryLines()], steadyMemory: state.steadyMemory, failure: state.failure, traceTail: trace.lines.slice(-60), storedNotes: trace.lines.filter((l) => /stored data:|app data storage is unavailable|build check:/.test(l)), imageFiles: state.imageFiles, swiftcore: state.swiftcore, swiftLoaded: state.swiftLoaded, sysfwEvents: state.sysfwEvents ?? [], importAnalysis: state.importAnalysis });
   $('diag-summary').textContent = text; state.diagText = text;
@@ -85,8 +86,16 @@ function renderDiagSummary() {
   $('diag-summary-badge').textContent = !state.lastReport && !state.lastExit ? 'no run' : state.lastExit ? state.lastExit.reason : 'running';
   const tolerant = state.settings.tolerate === 'report'; $('mode-badge').hidden = !tolerant; $('mode-badge').textContent = tolerant ? `tolerant${state.lastReport ? ` · ${stubs} stub${stubs === 1 ? '' : 's'} ran` : ''}` : 'tolerant';
 }
-/** Diagnostics: the tab where the site has it, else the summary in Controls › Execution. */
-function openDiagnostics() { if (!$('diagnostics').hidden) { toolDock.open('diagnostics'); return; } const g = $('cp-sec-run'); g.open = true; $('control-panel').open = true; $('cp-sub-diagsum').scrollIntoView({ block: 'nearest' }); }
+/** The diagnostics summary in the page's modal (the box lives in #diag-park between two openings, so its ids always exist). */
+let diagModal = null;
+function openDiagnostics() {
+  renderDiagSummary(); if (diagModal) return diagModal;
+  const box = $('diag-box');
+  diagModal = modalHost.open({ title: 'Diagnostics summary', size: 'large', content: box, label: $('diag-summary-badge').textContent, onClose: () => { $('diag-park').append(box); diagModal = null; } });
+  return diagModal;
+}
+$('diag-open').addEventListener('click', () => openDiagnostics());
+$('trace-summary').addEventListener('click', (event) => { event.preventDefault(); event.stopPropagation(); openDiagnostics(); });
 $('diag-copy-anon').addEventListener('click', async () => { try { await navigator.clipboard.writeText(withoutIdentity(state.diagText, state.info, bundleImageNames({ importAnalysis: state.importAnalysis, info: state.info }))); $('diag-copy-status').textContent = 'Copied without the app\'s identity.'; } catch { $('diag-copy-status').textContent = 'The browser refused the clipboard.'; } });
 $('diag-copy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(state.diagText); $('diag-copy-status').textContent = 'Copied.'; } catch { const r = document.createRange(); r.selectNodeContents($('diag-summary')); getSelection().removeAllRanges(); getSelection().addRange(r); $('diag-copy-status').textContent = 'The browser refused the clipboard: the text is selected, copy it with the keyboard.'; } });
 $('diag-download').addEventListener('click', () => { renderDiagSummary(); download(`ios-lab-diagnostics-${(state.info?.bundleId ?? 'run').replace(/[^A-Za-z0-9._-]+/g, '_')}.txt`, `${state.diagText}\n`); });
@@ -448,6 +457,8 @@ $('stop-reopen').addEventListener('click', () => relaunch());
   bar.addEventListener('pointercancel', () => { start = null; });
 }
 // Alt+H goes home (outside a text field); Escape never closes the app
+// Esc closes the error screen (its Close), as the Android lab's error window: the app has already stopped, so nothing is closed that still runs
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.defaultPrevented && !$('stop-panel').hidden && !modalHost.count && !e.target?.closest?.('input,textarea,select,[contenteditable]')) { e.preventDefault(); goHome(); } });
 document.addEventListener('keydown', (e) => { if (e.altKey && !e.ctrlKey && !e.metaKey && (e.code === 'KeyH') && !e.target?.closest?.('input,textarea,select,[contenteditable]')) { e.preventDefault(); goHome(); } });
 function showReference(url) { const ref = $('ios-ref'); ref.hidden = !url; if (url) $('ios-ref-img').src = url; }
 
@@ -545,7 +556,7 @@ function bindEngine(engine) {
     for (const line of r.text.split('\n')) trace.append(`report: ${line}`);
   });
   on('exit', (e) => {
-    state.lastExit = e; queueMicrotask(renderDiagSummary); if (e.reason !== 'stopped') trace.append(`diagnostics summary updated (Controls › Execution)`);
+    state.lastExit = e; queueMicrotask(renderDiagSummary); if (e.reason !== 'stopped') trace.append(`diagnostics summary updated (Execution log › Summary)`);
     state.running = false; state.exited = true; updateRunButton(); $('boot-overlay').hidden = true;
     const bad = e.reason === 'crash' || e.reason === 'error';
     const stats = e.steps !== undefined ? ` · ${e.steps.toLocaleString('en-US')} instructions · ${Math.round(e.wallMs)} ms` : '';
@@ -554,7 +565,7 @@ function bindEngine(engine) {
     // no frame ever came: the device view says what happened, by name (never a made-up screen)
     const named = /unresolved symbol (\S+) from (\S+)/.exec(e.message ?? '');
     if (bad && state.settings.engine === 'binary') fail({ message: e.message ?? e.reason, phase: e.phase, kind: e.kind ?? (e.reason === 'crash' ? 'crash' : undefined), where: e.where, stack: e.jsStack, image: e.image, step: e.step });
-    else if (e.reason !== 'stopped' && state.settings.engine === 'binary') showStop(view.hasFrame ? 'The app exited' : 'The program exited', `exit status ${e.code ?? '?'}${stats}${view.hasFrame ? '\n\nThe app ended its process (as when it calls exit()).' : '\n\nIt is a program without a screen; its output is in the Console.'}`);
+    else if (e.reason !== 'stopped' && state.settings.engine === 'binary') showStop(view.hasFrame ? 'The app exited' : 'The program exited', `exit status ${e.code ?? '?'}${stats}${view.hasFrame ? '\n\nThe app ended its process (as when it calls exit()).' : '\n\nIt is a program without a screen; its output is in the Console.'}`, { message: view.hasFrame ? 'The app ended its process (as when it calls exit()).' : 'It is a program without a screen; its output is in the Console.' });
   });
 }
 // The text field the guest asks the embedder for (swiftui_host_text_input_focus): a real DOM input over the field, its text transparent (the canvas draws the field), so that the keyboard,
@@ -610,7 +621,7 @@ function fail({ message, phase: rawPhase, kind, where, stack, image, sentence, s
   state.failure = failure; trace.append(`FAILED (${failure.phase}): ${failure.sentence}${message ? ` — ${String(message).split('\n')[0].slice(0, 200)}` : ''}`);
   $('boot-overlay').hidden = true; clearTimeout(state.watchdog);
   const named = /unresolved symbol (\S+) from (\S+)/.exec(message ?? '');
-  showStop(failure.sentence, `Phase: ${failure.phase}\n\n${named ? `symbol  ${named[1]}\nlibrary ${named[2]}\n\n` : ''}${shortUrls(message ?? '')}${where ? `\n\nat ${shortUrls(where)}` : ''}${stack ? `\n\n${shortUrls(String(stack).split('\n').slice(0, 8).join('\n'))}` : ''}${isDataStop({ kind, message }) ? '\n\nA missing DATA symbol: tolerant mode cannot help with data imports (there is no neutral value to read); the library that defines it is what is missing.' : ''}`);
+  showStop(/^(run|initializers)$/.test(phase) || kind === 'crash' ? 'The app stopped' : 'Could not run', `Phase: ${failure.phase}\n\n${named ? `symbol  ${named[1]}\nlibrary ${named[2]}\n\n` : ''}${shortUrls(message ?? '')}${where ? `\n\nat ${shortUrls(where)}` : ''}${stack ? `\n\n${shortUrls(String(stack).split('\n').slice(0, 8).join('\n'))}` : ''}${isDataStop({ kind, message }) ? '\n\nA missing DATA symbol: tolerant mode cannot help with data imports (there is no neutral value to read); the library that defines it is what is missing.' : ''}`, { message: failure.sentence, failure: true });
   $('stop-copy').hidden = false; $('stop-copy-anon').hidden = false; $('stop-diagnostics').hidden = false; $('ios-stop').dataset.failure = '1';
   $('stop-reload').hidden = !(kind === 'skew' || kind === 'host-entry');
   loadImageFiles().then(() => renderDiagSummary());
@@ -643,9 +654,16 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') { hiddenSent = true; state.engine.lifecycle('background').catch(() => {}); }
   else if (hiddenSent) { hiddenSent = false; state.engine.lifecycle('foreground').catch(() => {}); }
 });
-$('stop-copy-anon').addEventListener('click', async (event) => { const button = event.currentTarget; renderDiagSummary(); try { await navigator.clipboard.writeText(withoutIdentity(state.diagText ?? '', state.info, bundleImageNames({ importAnalysis: state.importAnalysis, info: state.info }))); button.textContent = 'Copied without the identity'; } catch { openDiagnostics(); button.textContent = 'Use Copy without the app\'s identity in Controls'; } setTimeout(() => { button.textContent = 'Copy without the app\'s identity'; }, 2500); });
-function showStop(title, detail) { $('ios-home-text').textContent = title; $('ios-stop').textContent = detail; $('ios-stop').hidden = false; $('ios-stop-actions').hidden = false; $('stop-reopen').hidden = !state.info?.canRun; view.showApp(false); homeScreen.sync(); $('ios-home-text').hidden = false; }
-function clearStop() { $('stop-reload').hidden = true; $('stop-copy-anon').hidden = true; $('stop-copy').hidden = true; $('stop-diagnostics').hidden = true; delete $('ios-stop').dataset.failure; $('ios-stop').hidden = true; $('ios-stop').textContent = ''; $('ios-stop-actions').hidden = true; setHomeText(); homeScreen.sync(); }
+$('stop-copy-anon').addEventListener('click', async (event) => { const button = event.currentTarget; renderDiagSummary(); try { await navigator.clipboard.writeText(withoutIdentity(state.diagText ?? '', state.info, bundleImageNames({ importAnalysis: state.importAnalysis, info: state.info }))); button.textContent = 'Copied without the identity'; } catch { openDiagnostics(); button.textContent = 'Use Copy without the app\'s identity in the summary'; } setTimeout(() => { button.textContent = 'Copy without the app\'s identity'; }, 2500); });
+/** The error screen over the preview (the Android lab's error window): a headline, one sentence, the technical details (collapsed for a failure), and the ways on.
+ *  An exit that is not a failure uses the same screen with a neutral mark and its details open. The device behind shows the home screen with the app's icon. */
+function showStop(title, detail, { message = '', failure = false } = {}) {
+  $('stop-title').textContent = title; $('stop-message').textContent = message; $('stop-message').hidden = !message;
+  $('ios-stop').textContent = detail; $('ios-stop').hidden = false; $('stop-details').open = !failure; $('ios-stop-actions').hidden = false;
+  $('stop-icon').textContent = failure ? '!' : 'i'; $('stop-panel').dataset.kind = failure ? 'failure' : 'exit'; $('stop-panel').hidden = false;
+  $('stop-reopen').hidden = !state.info?.canRun; view.showApp(false); setHomeText(); homeScreen.sync(); hideError();
+}
+function clearStop() { $('stop-reload').hidden = true; $('stop-copy-anon').hidden = true; $('stop-copy').hidden = true; $('stop-diagnostics').hidden = true; delete $('ios-stop').dataset.failure; $('ios-stop').hidden = true; $('ios-stop').textContent = ''; $('ios-stop-actions').hidden = true; $('stop-panel').hidden = true; $('stop-title').textContent = ''; $('stop-message').textContent = ''; setHomeText(); homeScreen.sync(); }
 async function stopEngine() {
   if (!state.engine) return;
   const engine = state.engine; state.running = false;
