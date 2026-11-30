@@ -1,10 +1,11 @@
 // The device view: the iPhone frame on the preview stage, its system bars, the canvas the engine's frames are painted on, and input.
 // It is the iOS counterpart of the Android page's src/device-view.js: the whole device is scaled to the stage with a CSS transform (fitDevice), the screen is in points,
 // pointer and wheel events are converted to points and given to the engine, and the page (not the app) draws the status bar and the home indicator.
-import { paint } from './engines/source-dev/host/canvas-painter.mjs?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
-import { geometryFor } from './devices.mjs?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
-import { layoutStatusBar, drawStatusBar, clockText } from './ios/status-bar.mjs?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
-import { createGpuRenderer } from './gpu-renderer.mjs?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
+import { paint } from './engines/source-dev/host/canvas-painter.mjs?b=b241a5833598dbebcbf859033a1263d95d6d704f';
+import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=b241a5833598dbebcbf859033a1263d95d6d704f';
+import { geometryFor } from './devices.mjs?b=b241a5833598dbebcbf859033a1263d95d6d704f';
+import { layoutStatusBar, drawStatusBar, clockText } from './ios/status-bar.mjs?b=b241a5833598dbebcbf859033a1263d95d6d704f';
+import { createGpuRenderer } from './gpu-renderer.mjs?b=b241a5833598dbebcbf859033a1263d95d6d704f';
 
 export function createDeviceView({ $, deviceState, input, onRenderer = () => {} }) {
   const device = $('ios-device'), screen = $('ios-screen'), canvas = $('ios-canvas'), home = $('ios-home'), stage = $('preview-stage');
@@ -96,6 +97,7 @@ export function createDeviceView({ $, deviceState, input, onRenderer = () => {} 
 
   /** Paints one frame (the op stream of the engine, in points). */
   function paintFrame(frame) {
+    decodeFrameInPlace(frame);   // a binary draw list (engine-query binaryframes=1) becomes the frame the text path sends
     const g = view.geometry; if (!g) return;
     const t0 = performance.now(); let path = 'cpu';
     if (gpu) {
@@ -177,7 +179,8 @@ export function createDeviceView({ $, deviceState, input, onRenderer = () => {} 
   return {
     setStatusMetrics(m) { sb.metrics = m; drawStatus(); },
     /** What the engine reports about the bar: { statusBarStyle: 'light'|'dark' (the content colour), statusBarHidden: boolean }; absent keys are "not reported". */
-    setStatusFromFrame(frame) { if (frame.statusBar && typeof frame.statusBar === 'object') frame = { ...frame, statusBarStyle: frame.statusBar.style === 'lightContent' ? 'light' : frame.statusBar.style === 'darkContent' ? 'dark' : frame.statusBar.style, statusBarHidden: !!frame.statusBar.hidden };   // UIKit's frames: "statusBar":{style: darkContent|lightContent, hidden}
+    setStatusFromFrame(frame) { decodeFrameInPlace(frame);   // the first reader of an engine frame: a binary draw list is decoded here, in place, for every later reader
+      if (frame.statusBar && typeof frame.statusBar === 'object') frame = { ...frame, statusBarStyle: frame.statusBar.style === 'lightContent' ? 'light' : frame.statusBar.style === 'darkContent' ? 'dark' : frame.statusBar.style, statusBarHidden: !!frame.statusBar.hidden };   // UIKit's frames: "statusBar":{style: darkContent|lightContent, hidden}
       const was = [sb.style, sb.hidden].join(); if ('statusBarStyle' in frame) sb.style = frame.statusBarStyle; if ('statusBarHidden' in frame) sb.hidden = !!frame.statusBarHidden; sb.reported = 'statusBarHidden' in frame; if ([sb.style, sb.hidden].join() !== was) drawStatus(); return sb.reported; },
     resetStatus() { sb.style = null; sb.hidden = false; sb.reported = false; drawStatus(); },
     redrawStatus: drawStatus, compositeCanvas, get statusBar() { return view.statusBar; },

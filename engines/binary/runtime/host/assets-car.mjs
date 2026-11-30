@@ -11,7 +11,7 @@
 // Group ids are assigned in the order of first request per (appearance, name), as image-assets.mjs does.
 // A colour stored in another colour space than sRGB, or a rendition the reader cannot decode, is reported through
 // `report` (never converted silently).
-import { openCar } from '../assetscar/reader/car.mjs?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
+import { openCar } from '../assetscar/reader/car.mjs?b=b241a5833598dbebcbf859033a1263d95d6d704f';
 
 const TEMPLATE = { template: 1, original: 2 };
 

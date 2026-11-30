@@ -1,12 +1,12 @@
 // stdio and file descriptors of the lab's libSystem. Descriptors 0/1/2 are the runner's stdin (empty unless given), stdout and stderr; files of the virtual
 // device (the app bundle, the system image) open read-only; nothing reaches the host's file system. FILE is Darwin's 152-byte struct with _p/_r/_w kept at 0,
 // so the inline __sputc / __sgetc macros always call __swbuf / __srget, which are the lab's.
-import { tolerate } from './tolerant.js?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
-import { APKError } from '../engine/apk-error.js?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
-import { formatC, slots, varargs, latinToBytes, EncodingError } from './format.js?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
-import { scanC, stringInput, streamInput } from './scanf.js?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
-import { fpHostCall, hasFloatConversion } from './fp-host.js?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
-import { n, s32, u32, setErrno, E } from './libc.js?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
+import { tolerate } from './tolerant.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
+import { APKError } from '../engine/apk-error.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
+import { formatC, slots, varargs, latinToBytes, EncodingError } from './format.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
+import { scanC, stringInput, streamInput } from './scanf.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
+import { fpHostCall, hasFloatConversion } from './fp-host.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
+import { n, s32, u32, setErrno, E } from './libc.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
 
 const O_ACCMODE = 3, O_CREAT = 0x200, O_TRUNC = 0x400, O_APPEND = 8;
 
@@ -20,10 +20,18 @@ export function addStdio(lib, data, ctx) {
   ctx.formatBytes = format;
   // A stream's end-of-file and error state live in its FILE's _flags (offset 16: __SEOF 0x20, __SERR 0x40), where the header's macros read and write them
   // (feof_unlocked, ferror_unlocked and clearerr_unlocked are __sfeof, __sferror and __sclearerr); the lab's functions read and write the same bits.
-  const flagBit = (p, f, bit) => ({ get() { return (p.memory.int16(f + 16) & bit) !== 0; }, set(v) { const old = p.memory.int16(f + 16); p.memory.setInt16(f + 16, v ? old | bit : old & ~bit); }, enumerable: true });
+  // The record holds the process only through a WeakRef and its accessors are class methods: no closure over the process lives in a per-FILE object
+  // (V8 keeps closures made at a literal's allocation site for the Worker's life, which pinned the first process that opened a FILE).
+  class FileRecord {
+    constructor(p, f, fd) { this.fd = fd; this.ungot = []; this.f = f; this.proc = new WeakRef(p); }
+    #bit(bit) { return (this.proc.deref().memory.int16(this.f + 16) & bit) !== 0; }
+    #set(bit, v) { const m = this.proc.deref().memory, old = m.int16(this.f + 16); m.setInt16(this.f + 16, v ? old | bit : old & ~bit); }
+    get eof() { return this.#bit(0x20); } set eof(v) { this.#set(0x20, v); }
+    get error() { return this.#bit(0x40); } set error(v) { this.#set(0x40, v); }
+  }
   const makeFile = (p, fd) => {
     const f = p.malloc(152); p.memory.fill(f, 0, 152); p.memory.setInt16(f + 18, fd);
-    files.set(f, Object.defineProperties({ fd, ungot: [] }, { eof: flagBit(p, f, 0x20), error: flagBit(p, f, 0x40) })); return f;
+    files.set(f, new FileRecord(p, f, fd)); return f;
   };
   ctx.makeFile = makeFile;   // libsystem/memstreams.js
   ctx.stdFiles = p => ctx.std ??= [makeFile(p, 0), makeFile(p, 1), makeFile(p, 2)];

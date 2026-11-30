@@ -11,8 +11,8 @@
 // dlopen of a path chosen at run time, a symbol sidecar when an address is named) uses a synchronous XMLHttpRequest, which a Worker may use, decoded and checked
 // in-line (sync-codec.mjs); that is recorded in stats.syncFetches, written to the Cache API, and the on-demand files a run read are fetched from the cache
 // before the next run starts (a warm run asks the network for nothing).
-import { selectArm64 } from './runtime/macho/macho.js?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
-import { gunzip, sha256Hex } from './sync-codec.mjs?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
+import { selectArm64 } from './runtime/macho/macho.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
+import { gunzip, sha256Hex } from './sync-codec.mjs?b=b241a5833598dbebcbf859033a1263d95d6d704f';
 
 const CACHE_NAME = 'ios-lab-system-image-v1';
 const LC_LOAD_DYLIB = 0xc, LC_ID_DYLIB = 0xd, LC_RPATH = 0x8000001c, DEP_KINDS = { 0xc: 'load', 0x80000018: 'weak', 0x8000001f: 'reexport', 0x80000023: 'upward', 0x20: 'lazy' };
@@ -81,6 +81,7 @@ export class SystemImage {
     for (const [path, e] of Object.entries(this.files)) {
       let d = path; while ((d = d.slice(0, d.lastIndexOf('/')))) this.dirs.add(d);
       if (e.symbols && !e.notPublished) this.sidecars.set(`${path}.symbols`, { ...e.symbols, variant: e.variant, onDemand: true, sidecar: true });   // asked for only when an address is named
+      if (e.tcache && !e.notPublished && !e.link) this.sidecars.set(`${path}.tcache`, { ...e.tcache, variant: e.variant, onDemand: true, sidecar: true });   // the shipped translation cache of the image (ensureTcache)
     }
     try { this.cache = await caches.open(CACHE_NAME); } catch { this.cache = null; this.stats.cacheAvailable = false; }
   }
@@ -130,6 +131,7 @@ export class SystemImage {
     if (this.pendingEnsure?.has(path)) return this.pendingEnsure.get(path);
     const entry = this.files[path]; if (!entry) return null;
     if (entry.notPublished) throw new Error(`${path} is not served by this site: ${entry.notPublished}`);
+    if (this.prefetchTcache) this.ensureTcache(path);   // the system translation cache (off by default): fetched beside the image
     const job = this.#ensure(path, entry); (this.pendingEnsure ??= new Map()).set(path, job);
     try { return await job; } finally { this.pendingEnsure.delete(path); }
   }
@@ -157,6 +159,23 @@ export class SystemImage {
     if (source === 'network') { this.stats.networkBytes += entry.size; this.stats.transferBytes += transfer; this.stats.networkFiles++; } else { this.stats.cacheBytes += entry.size; this.stats.cacheFiles++; }
     this.onEvent(`system image: ${path} ${(entry.size / 1048576).toFixed(2)} MiB from the ${source}${source === 'network' ? ` (${how}, ${(transfer / 1048576).toFixed(2)} MiB transferred)` : ''} in ${ms.toFixed(0)} ms`);
     this.loaded.set(path, bytes); return bytes;
+  }
+  /**
+   * The shipped translation cache of the system image `path` (`<path>.tcache`, macho/tools/build-system-tcache.mjs; manifest `tcache`), fetched like the image
+   * itself (Cache API by hash, a compressed form where listed, size and sha256 checked), or null when the image has none or it cannot be read (said in the trace:
+   * the run translates without it). Only with the system translation cache on (worker.mjs: ?engine-query=systcache=1 or the setting); with `prefetchTcache`
+   * set, ensure() starts it beside the image, and tcacheReady() waits for every one started.
+   */
+  ensureTcache(path) {
+    const p = `${this.canon(path)}.tcache`, entry = this.sidecars.get(p); if (!entry) return Promise.resolve(null);
+    this.tcacheJobs ??= new Map(); if (this.tcacheJobs.has(p)) return this.tcacheJobs.get(p);
+    const job = this.#ensure(p, entry).catch((error) => { this.onEvent(`system image: ${p} could not be read (${error.message}); this image translates without its shipped cache`); return null; });
+    this.tcacheJobs.set(p, job); return job;
+  }
+  /** Every shipped translation cache started so far: Map canonical image path -> bytes (the ones that could not be read are left out). */
+  async tcacheReady() {
+    const out = new Map(); for (const [p, job] of this.tcacheJobs ?? []) { const b = await job; this.loaded.delete(p); if (b) out.set(p.slice(0, -'.tcache'.length), b); }   // handed over, not kept here (the run copies the regions it imports)
+    return out;
   }
   /** Before a run: the on-demand files (ICU items) earlier runs of this configuration read, from the Cache API only (nothing from the network). */
   async warmOnDemand() {

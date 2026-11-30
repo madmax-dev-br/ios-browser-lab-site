@@ -8,17 +8,19 @@
 //   surface      { width, height, scale, scheme }          (default 402 x 874 @3x light: the lab's device screen)
 //   images       { image(name, scale, dark) -> [id, pw, ph, scale, template, ...] | null, color(name, dark) -> [r, g, b, a] | null }
 //   openURL      (url) => boolean: the embedder opens (or refuses) a URL the app asked UIApplication to open; default: refused
+//   onBinaryFrame (bytes: Uint8Array, timeMs, process) => stop: given, uikit_host_frame_formats answers 1 and frames come as the
+//                binary draw list through uikit_host_present_binary (else text through onFrame)
 //   onEvent      (kind, detail) => void: every reported event (pasteboard writes, haptics, symbol placeholders, unsupported
 //                APIs, layout reports); they are also kept in ctx.uikitEvents
-import { fakeTextMetrics } from '../../../source-dev/host/text-metrics.mjs?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
-import { BLOCKED } from '../engine/cpu.js?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
+import { fakeTextMetrics } from '../../../source-dev/host/text-metrics.mjs?b=b241a5833598dbebcbf859033a1263d95d6d704f';
+import { BLOCKED } from '../engine/cpu.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
 
 const dec = new TextDecoder();
 // The compiled asset catalog reader for the catalogs of bundles other than the main one (an embedded framework's
 // Assets.car, read by UIKit from the app's files and handed over once): options.createCarAssets, else the abi front's
 // assets-car.mjs, found next to this file (the page's runtime/host copy) or in the repository's layout.
 let createCarAssetsShared = null;
-for (const rel of ['./assets-car.mjs?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8']) {
+for (const rel of ['./assets-car.mjs?b=b241a5833598dbebcbf859033a1263d95d6d704f']) {
   try { ({ createCarAssets: createCarAssetsShared } = await import(new URL(rel, import.meta.url).href)); break; } catch {}
 }
 
@@ -255,6 +257,15 @@ export function uikitHost(process, ctx, options = {}) {
     (ctx.uikitFrames ??= []).push({ timeMs: t });
     return options.onFrame?.(json, t, process) ? 1 : 0;
   };
+  // the binary draw list (../../../ios-swiftui/web/frame-codec.mjs): offered only to an embedder that reads it
+  // (options.onBinaryFrame(bytes, timeMs, process), the bytes a copy it owns); UIKit asks once, with dlsym
+  lib._uikit_host_frame_formats = () => (typeof options.onBinaryFrame === 'function' ? 1 | (options.frameCheck ? 2 : 0) : 0);   // bit 1 (options.frameCheck, a test hook): the frame's text from the same tree is presented first
+  lib._uikit_host_present_binary = (p, c) => {
+    const t = c.getD(0), bytes = mem().bytes(Number(c.x[0]), Number(c.x[1])).slice();
+    (ctx.uikitFrames ??= []).push({ timeMs: t, binary: true });
+    if (typeof options.onBinaryFrame !== 'function') throw new Error('uikit_host_present_binary: this embedder did not offer the binary draw list (uikit_host_frame_formats answered 0)');
+    return options.onBinaryFrame(bytes, t, process) ? 1 : 0;
+  };
   return { name: '/lab/uikit-host', lookup(symbol) { return typeof lib[symbol] === 'function' ? process.hostEntry('uikit-host ' + symbol, lib[symbol]) : null; } };
 }
 
@@ -266,4 +277,4 @@ export function uikitHle(options = {}) {
 export const UIKIT_HOST_FUNCTIONS = ['_uikit_host_screen', '_uikit_host_measure_text', '_uikit_host_font_metrics', '_uikit_host_event',
   '_uikit_host_open_url', '_uikit_host_image_info', '_uikit_host_color_info', '_uikit_host_next_event', '_uikit_host_present', '_uikit_host_launch_screen',
   '_uikit_host_text_input_focus', '_uikit_host_text_input_blur', '_uikit_host_text_input_copy', '_uikit_host_webview', '_uikit_host_share', '_uikit_host_bitmap', '_uikit_host_bitmap_release',
-  '_uikit_host_car_open', '_uikit_host_car_image', '_uikit_host_car_color', '_uikit_host_car_data', '_uikit_host_font'];
+  '_uikit_host_car_open', '_uikit_host_car_image', '_uikit_host_car_color', '_uikit_host_car_data', '_uikit_host_font', '_uikit_host_frame_formats', '_uikit_host_present_binary'];

@@ -20,23 +20,87 @@
 //  - Invalidation: a page's translations and decoded instructions go when the page is written by the interpreter or a lab function (src/arm64/decode-cache.js), when it is
 //    mprotect'ed or unmapped, and translated stores to such a page leave the translated code before storing, so the interpreter's write drops them first. Code written or
 //    unpacked at run time is decoded again before it runs.
-import { decodeBitMasks } from './cpu.js?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
-import { DecodeCache } from './decode-cache.js?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
-import { Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF } from './wasm-emit.js?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
+import { decodeBitMasks } from './cpu.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
+import { DecodeCache } from './decode-cache.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
+import { Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF, VX } from './wasm-emit.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
+import { fma as fmaJs, fmaf as fmafJs } from './fma.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
 
-const PAGE = 4096, SLOT = 1024, MAX_SLOTS = 4096;
+const PAGE = 4096, SLOT = 1024, MAX_SLOTS = 4096, HEAT_ENTRIES = 1 << 20;
+// The constants of a region that depend on where things are in this process (macho adaptation, the system translation cache): a guest address (an i64 or f64
+// constant: a branch target, a return address, an ADR/ADRP result, a literal's address, the pc of an exit), the lab-function stubs' base, the chain cache's place
+// in the state memory. compileRegion records their byte offsets in a body when the tier's recordRelocs is set; relocateBody writes other values there.
+export const RELOC = { I64: 1, F64: 2, STUBS: 3, HASH_AT: 4 };
+const RELOC_OP = { 1: OP.i64_const, 2: OP.f64_const, 3: OP.i64_const, 4: OP.i32_const };
+/** The function body `body` with each relocation [offset, kind, value] given value(kind, value) instead (an i64/i32 constant is re-encoded at its own LEB length:
+ *  nothing in a function body refers to byte offsets, so the result is the body compileRegion would emit with those values). Throws when an offset does not hold the
+ *  constant its kind names. */
+export function relocateBody(body, relocs, value) {
+  const sorted = relocs.length > 1 ? [...relocs].sort((a, b) => a[0] - b[0]) : relocs, parts = []; let at = 0, size = 0;
+  for (const [pos, kind, v] of sorted) {
+    if (pos < at || body[pos] !== RELOC_OP[kind]) throw new Error(`relocation at ${pos} (kind ${kind}) does not name a constant of its kind`);
+    let end = pos + 1;
+    if (kind === RELOC.F64) end += 8; else { while (body[end] & 0x80) end++; end++; }
+    if (end > body.length) throw new Error(`relocation at ${pos} runs past the body`);
+    const c = new Code(), nv = value(kind, v);
+    if (kind === RELOC.F64) c.f64(nv); else if (kind === RELOC.HASH_AT) c.i32(nv); else c.i64(BigInt.asUintN(64, BigInt(nv)));
+    parts.push(pos, at, c.b); size += pos - at + c.b.length; at = end;
+  }
+  const out = new Uint8Array(size + body.length - at); let o = 0;   // typed copies: a UI app relocates megabytes of bodies at start (PERFORMANCE-STUDY.md 4.4)
+  for (let i = 0; i < parts.length; i += 3) { const [pos, from, b] = [parts[i], parts[i + 1], parts[i + 2]]; out.set(body.subarray(from, pos), o); o += pos - from; out.set(b, o); o += b.length; }
+  out.set(body.subarray(at), o);
+  return out;
+}
+/** A system-cache blob: [u32 header length][JSON header][bodies]; the header's `regions` give each body's length in order. { head, bodies }, or { error } naming why it is not one. */
+export function readTierBlob(blob) {
+  const u8 = blob instanceof Uint8Array ? blob : ArrayBuffer.isView(blob) ? new Uint8Array(blob.buffer, blob.byteOffset, blob.byteLength) : blob instanceof ArrayBuffer ? new Uint8Array(blob) : null;
+  if (!u8 || u8.length < 4) return { error: `not a cache blob (${u8 ? `${u8.length} bytes` : typeof blob})` };
+  const jl = new DataView(u8.buffer, u8.byteOffset, u8.byteLength).getUint32(0, true); if (4 + jl > u8.length) return { error: `its header (${jl} bytes) runs past the blob (${u8.length} bytes)` };
+  let head; try { head = JSON.parse(new TextDecoder().decode(u8.subarray(4, 4 + jl))); } catch (e) { return { error: `its header is not JSON (${e.message})` }; }
+  if (!head || typeof head !== 'object' || !Array.isArray(head.regions)) return { error: 'its header has no region list' };
+  const bodies = []; let at = 4 + jl;
+  for (const [i, r] of head.regions.entries()) { if (!r || !Number.isInteger(r.length) || r.length < 0 || at + r.length > u8.length) return { error: `region ${i} of ${head.regions.length} runs past the blob` }; bodies.push(u8.subarray(at, at + r.length)); at += r.length; }
+  return { head, bodies };
+}
+/** A region's relocations as bytes: per relocation the offset's distance from the previous one (unsigned LEB), the kind (a byte) and, for a guest address, its
+ *  distance from `origin` (signed LEB; the image offset of the region's first instruction). */
+export function encodeRelocs(relocs, origin) {
+  const out = [], u = v => { do { let b = v % 128; v = Math.floor(v / 128); if (v > 0) b |= 128; out.push(b); } while (v > 0); }, sv = v => { for (;;) { const b = ((v % 128) + 128) % 128; v = (v - b) / 128; const done = (v === 0 && !(b & 64)) || (v === -1 && (b & 64)); out.push(done ? b : b | 128); if (done) return; } };
+  let last = 0; for (const [pos, kind, v] of [...relocs].sort((a, b) => a[0] - b[0])) { u(pos - last); last = pos; out.push(kind); if (kind === RELOC.I64 || kind === RELOC.F64) sv(v - origin); }
+  return Uint8Array.from(out);
+}
+export function decodeRelocs(bytes, origin) {
+  const relocs = []; let at = 0, last = 0;
+  const u = () => { let v = 0, m = 1, b; do { if (at >= bytes.length) throw new Error('relocations run past their table'); b = bytes[at++]; v += (b & 127) * m; m *= 128; } while (b & 128); return v; };
+  const sv = () => { let v = 0, m = 1, b; do { if (at >= bytes.length) throw new Error('relocations run past their table'); b = bytes[at++]; v += (b & 127) * m; m *= 128; } while (b & 128); return b & 64 ? v - m : v; };
+  while (at < bytes.length) { const pos = last + u(); last = pos; const kind = bytes[at++]; if (!RELOC_OP[kind]) throw new Error(`relocation kind ${kind} is not one`); relocs.push([pos, kind, kind === RELOC.I64 || kind === RELOC.F64 ? origin + sv() : 0]); }
+  return relocs;
+}
+export function writeTierBlob(head, bodies) {
+  const h = new TextEncoder().encode(JSON.stringify(head)), total = 4 + h.length + bodies.reduce((n, p) => n + p.length, 0), out = new Uint8Array(total);
+  new DataView(out.buffer).setUint32(0, h.length, true); out.set(h, 4); let at = 4 + h.length; for (const p of bodies) { out.set(p, at); at += p.length; }
+  return out;
+}
 // slot layout (bytes from the slot's start)
-const SX = 0, SV = 256, SN = 768, SZ = 772, SC = 776, SVF = 780, SCNT = 784, SREASON = 788, STPIDR = 792, SEXCL = 800, SEXCLV = 808, SLAST = 816, STPIDRRO = 832, SDIRTY = 840, SINFL = 848;   // SDIRTY: the general registers chained regions wrote (macho adaptation)   // STPIDRRO: macho adaptation (Darwin's TPIDRRO_EL0, read-only)
+const SX = 0, SV = 256, SN = 768, SZ = 772, SC = 776, SVF = 780, SCNT = 784, SREASON = 788, STPIDR = 792, SEXCL = 800, SEXCLV = 808, SLAST = 816, STPIDRRO = 832, SDIRTY = 840, SINFL = 848;
+const SFPCRX = 856, SFPFLAGS = 860;   // the precise floating-point mode (macho adaptation): 1 when FPCR asks for more than round to nearest without flush-to-zero or default NaN; the FPSR flags translated code raised, ORed into cpu.fpsr when it returns   // SDIRTY: the general registers chained regions wrote (macho adaptation)   // STPIDRRO: macho adaptation (Darwin's TPIDRRO_EL0, read-only)
 // function locals: params S (slot), entry (block index), allowed (instructions); X0..X30 and SP; i64 temps; flags; count; reason; i32 temps; next pc
 const P_S = 0, P_ENTRY = 1, P_ALLOWED = 2, X = n => 3 + n, T0 = 35, T1 = 36, T2 = 37, T3 = 38, T4 = 39, T5 = 40, T6 = 41, TO = 42;
 const LN = 43, LZ = 44, LC = 45, LV = 46, CNT = 47, REASON = 48, U0 = 49, U1 = 50, U2 = 51, NPC = 53;
-const LOCALS = [[40, T.i64], [10, T.i32], [3, T.f64], [2, T.f32]];   // f64 NPC, F0, F1; f32 G0, G1 (the scalar FP forms: macho adaptation)
+const LOCALS = [[40, T.i64], [10, T.i32], [3, T.f64], [2, T.f32], [14, T.f64], [1, T.v128]];   // f64 NPC, F0, F1; f32 G0, G1 (the scalar FP forms: macho adaptation); f64 FA..FZ (the fused multiply-adds and the precise mode's checks)
 const F0 = 54, F1 = 55, G0 = 56, G1 = 57;
+const FA = 58, FB = 59, FC = 60, FPR = 61, FAH = 62, FAL = 63, FBH = 64, FBL = 65, FUL = 66, FTH = 67, FTL = 68, FS = 69, FE = 70, FZ = 71, VT0 = 72;
 const EXIT = 0, TOP = 1;   // label positions
 const M32 = 0xffffffffn, M64 = (1n << 64n) - 1n, MIN64 = -(1n << 63n);
 // region shape and hotness (macho adaptation: tunable, see TUNING.md / tools/stats.mjs; the defaults are the Android lab's)
-export const TIER_VERSION = 'macho-tier-6';   // bump when the emitted code changes: a persistent cache from another version is never used
-export const tierTuning = { chain: true, host: true, resume: true, threshold: 64, window: 32 * 1024, maxInsns: 1500, maxBlocks: 40, executedOnly: true, batch: 16 };   // batch (macho adaptation): regions per wasm module (1: one module each)   // measured (tools/perf.mjs): the Android defaults were threshold 32, maxBlocks 160, executedOnly false   // executedOnly: a region takes only the blocks the interpreter already ran (their start is in the decode cache)
+export const TIER_VERSION = 'macho-tier-7';   // bump when the emitted code changes: a persistent cache from another version is never used (importCache names it)
+export const tierTuning = { chain: true, host: true, resume: true, threshold: 64, window: 32 * 1024, maxInsns: 1500, maxBlocks: 40, executedOnly: true, batch: 16,
+  // macho-tier-7 (PERFORMANCE-STUDY.md rows 1, 5, 9; each measured, and each checked by the differential tests before its default went on; false / the old value gives the earlier tier):
+  hashEntries: 1 << 18, hashWays: 2,   // the chain cache: entries (a power of two) and ways (1 direct-mapped, 2 two-way set-associative); was 65536 x 1. Measured (Node, showcase / 10-realistic): JS-to-wasm calls per entry 10.2 / 6.1 at 64K x 1, 5.1 / 2.5 at 256K x 1, 2.6 / 2.0 at 1M x 1, 1.9 / 1.2 at 256K x 2 (4 MiB)
+  fpFused: true,         // FMADD / FMSUB / FNMADD / FNMSUB translated (one rounding, as engine/fma.js)
+  simdMore: true,        // FMAXNM / FMINNM (scalar), XTN, the across-lanes and pairwise forms, the long / wide forms, int <-> float conversions in vector registers, FP max / min (vector)
+  heatTable: true,       // hotness counted in a fixed table of counters instead of a Map cleared at 200 000 addresses (a large app kept losing its counts)
+  fpPreciseTier: true,   // with the precise floating-point mode armed, only the floating-point arithmetic is the interpreter's (not every instruction of the SIMD and FP group), and the common scalar forms stay translated with FPSR's flags computed exactly while FPCR is the default
+};   // batch (macho adaptation): regions per wasm module (1: one module each)   // measured (tools/perf.mjs): the Android defaults were threshold 32, maxBlocks 160, executedOnly false   // executedOnly: a region takes only the blocks the interpreter already ran (their start is in the decode cache)
 
 const bit = (word, n) => (word >>> n) & 1, field = (word, lo, width) => (word >>> lo) & ((1 << width) - 1);
 const signExtend = (value, bits) => (value << (32 - bits)) >> (32 - bits);
@@ -46,7 +110,8 @@ const signExtend = (value, bits) => (value << (32 - bits)) >> (32 - bits);
 // the guest base) to (table index, block index); JavaScript fills it when regions are registered and clears it when they die. The count of executed instructions
 // accumulates in the slot (JavaScript zeroes it before each call), and every chained call gets what is left of the caller's allowance, so the budget and the
 // heartbeat fall exactly where they did. Without wasm tail calls the tier runs unchained.
-const HASH_ENTRIES = 65536, HASH_MASK = HASH_ENTRIES - 1, HASH_BYTES = HASH_ENTRIES * 16;
+// The cache's size and ways are tierTuning.hashEntries / hashWays (macho adaptation, PERFORMANCE-STUDY.md section 4.1: at 65 536 direct-mapped entries a UI app's
+// regions missed it and went back to the JavaScript loop ten times per entry). Two ways: a set of two 16-byte entries, the newer first.
 let tailCalls;
 export function tailCallsSupported() {
   if (tailCalls !== undefined) return tailCalls;
@@ -70,7 +135,7 @@ export function tierSupported() {
 
 // ---- the emitter of one region
 class Emitter extends Code {
-  constructor(base) { super(); this.base = base; this.reads = new Uint8Array(32); this.writes = new Uint8Array(32); this.flagsUsed = false; this.flagsWritten = false; this.k = 0; this.pc = 0; }
+  constructor(base, precise = false, fmaIndex = 0) { super(); this.base = base; this.reads = new Uint8Array(32); this.writes = new Uint8Array(32); this.flagsUsed = false; this.flagsWritten = false; this.k = 0; this.pc = 0; this.precise = precise; this.fmaIndex = fmaIndex; }
   x(n) { if (n === 31) return this.i64(0); this.reads[n] = 1; return this.get(X(n)); }          // Xn / XZR
   xsp(n) { this.reads[n] = 1; return this.get(X(n)); }                                           // Xn / SP
   setx(n) { if (n === 31) return this.op(OP.drop); this.writes[n] = 1; return this.set(X(n)); }
@@ -80,7 +145,11 @@ class Emitter extends Code {
   flag(local) { this.flagsUsed = true; return this.get(local); }
   setFlag(local) { this.flagsUsed = this.flagsWritten = true; return this.set(local); }
   /** Leaves through the exit: the state before the current instruction, which the interpreter then executes (reason 1). */
-  bail() { return this.get(CNT).i32(this.k).op(OP.i32_add).set(CNT).f64(this.pc).set(NPC).i32(1).set(REASON).br(EXIT); }
+  bail() { return this.get(CNT).i32(this.k).op(OP.i32_add).set(CNT).pcF64(this.pc).set(NPC).i32(1).set(REASON).br(EXIT); }
+  // guest addresses as constants (macho adaptation, the system translation cache): the same bytes as i64 / f64, and when `relocs` is set (a run that builds
+  // the shipped cache) their places are recorded, so that relocateBody can move the region to another load address of its image (RELOC below)
+  pcI64(value) { if (this.relocs) this.relocs.push([this.b.length, RELOC.I64, Number(BigInt.asUintN(64, BigInt(value)))]); return this.i64(value); }
+  pcF64(value) { if (this.relocs) this.relocs.push([this.b.length, RELOC.F64, value]); return this.f64(value); }
   bailIf() { this.open(OP.if); this.bail(); return this.end(); }   // on an i32 condition
   /** The condition `code` (Arm ARM ConditionHolds) as an i32 0/1. */
   cond(code) {
@@ -191,7 +260,7 @@ function dataImmediate(e, word, at) {
   switch (op) {
     case 0b000: case 0b001: {   // ADR / ADRP
       const imm = BigInt(signExtend(field(word, 5, 19), 19) * 4 + field(word, 29, 2));
-      e.i64(BigInt.asUintN(64, bit(word, 31) ? (BigInt(at) & ~0xfffn) + (imm << 12n) : BigInt(at) + imm)).setx(rd); return OK;
+      e.pcI64(BigInt.asUintN(64, bit(word, 31) ? (BigInt(at) & ~0xfffn) + (imm << 12n) : BigInt(at) + imm)).setx(rd); return OK;
     }
     case 0b010: {   // ADD / SUB (immediate), with or without flags
       const sub = bit(word, 30), flags = bit(word, 29), imm = BigInt(field(word, 10, 12)) << (bit(word, 22) ? 12n : 0n);
@@ -253,7 +322,7 @@ function dataImmediate(e, word, at) {
 function branchSystem(e, word, at) {
   if ((word & 0x7c000000) === 0x14000000) {   // B / BL
     const target = at + signExtend(word & 0x3ffffff, 26) * 4;
-    if (bit(word, 31)) { e.i64(at + 4).setx(30); return { kind: 'call', target }; }
+    if (bit(word, 31)) { e.pcI64(at + 4).setx(30); return { kind: 'call', target }; }
     return { kind: 'jump', target };
   }
   if ((word & 0xff000000) === 0x54000000) {   // B.cond (and BC.cond)
@@ -274,8 +343,8 @@ function branchSystem(e, word, at) {
   if (indirect === 0xd61f0000 || indirect === 0xd63f0000 || indirect === 0xd65f0000) {   // BR / BLR / RET
     const rn = field(word, 5, 5);
     e.x(rn).op(OP.f64_convert_i64_u).set(NPC);
-    e.get(P_S).f64(at).mem(OP.f64_store, 1, SLAST);   // the last indirect branch (named in fault reports)
-    if (indirect === 0xd63f0000) e.i64(at + 4).setx(30);
+    e.get(P_S).pcF64(at).mem(OP.f64_store, 1, SLAST);   // the last indirect branch (named in fault reports)
+    if (indirect === 0xd63f0000) e.pcI64(at + 4).setx(30);
     return { kind: 'indirect' };
   }
   if (((word & 0xffc00000) >>> 0) === 0xd5000000) return system(e, word);
@@ -452,10 +521,10 @@ function loadStore(e, word, at) {
 }
 function literal(e, word, at) {
   const opc = field(word, 30, 2), v = bit(word, 26), rt = word & 31, address = at + signExtend(field(word, 5, 19), 19) * 4;
-  if (v) { if (opc === 3) return null; const bytes = [4, 8, 16][opc]; e.i64(BigInt.asUintN(64, BigInt(address))).access(bytes, false).loadVector(rt, bytes); return OK; }
+  if (v) { if (opc === 3) return null; const bytes = [4, 8, 16][opc]; e.pcI64(BigInt.asUintN(64, BigInt(address))).access(bytes, false).loadVector(rt, bytes); return OK; }
   if (opc === 3) return OK;   // PRFM (literal): no effect
   const bytes = opc === 1 ? 8 : 4;
-  e.i64(BigInt.asUintN(64, BigInt(address))).access(bytes, false).load(bytes, opc === 2).setx(rt);
+  e.pcI64(BigInt.asUintN(64, BigInt(address))).access(bytes, false).load(bytes, opc === 2).setx(rt);
   return OK;
 }
 function pair(e, word) {
@@ -581,13 +650,23 @@ function fmovGeneral(e, word) {
   return undefined;
 }
 
-// ---- scalar floating point (macho adaptation), the forms whose WebAssembly operation gives what Arm64Cpu.fpScalar / fpIntConvert compute (the interpreter is the
-// reference): FMOV (register, immediate), FABS, FNEG, FSQRT, FCVT between S and D, FRINTN/P/M/Z/X/I, FADD, FSUB, FMUL, FDIV, FNMUL, FMAX, FMIN, FCMP/FCMPE (register,
-// #0.0), FCSEL, SCVTF/UCVTF and FCVT{N,P,M,Z}{S,U} with general registers. Single precision: the interpreter computes in double and rounds to float once, which for
-// these operations equals the float operation (no double rounding for +, -, *, /, sqrt). SCVTF to S rounds through double, as the interpreter does. FCCMP/FCCMPE
-// (the FCMP flags or the immediate, by condition) and FRINTA (trunc, then away from zero when the exact fraction is at least one half) too. FCVTA*,
-// FMAXNM/FMINNM, FMADD and the half-precision forms are left to the interpreter.
+// ---- scalar floating point (macho adaptation), the forms whose WebAssembly operation gives what Arm64Cpu.fpScalar / fpIntConvert / fpThreeSource compute (the
+// interpreter is the reference): FMOV (register, immediate), FABS, FNEG, FSQRT, FCVT between S and D, FRINTN/P/M/Z/X/I, FADD, FSUB, FMUL, FDIV, FNMUL, FMAX, FMIN,
+// FMAXNM, FMINNM (a NaN operand gives the other one, as the interpreter), FCMP/FCMPE (register, #0.0), FCSEL, SCVTF/UCVTF and FCVT{N,P,M,Z}{S,U} with general
+// registers, FMADD/FMSUB/FNMADD/FNMSUB (one rounding: engine/fma.js's algorithm inline, its JavaScript functions imported for the operands the inline path leaves).
+// Single precision: the interpreter computes in double and rounds to float once, which for these operations equals the float operation (no double rounding for
+// +, -, *, /, sqrt). SCVTF to S rounds once (the interpreter's residual nudge; f32.convert). FCCMP/FCCMPE (the FCMP flags or the immediate, by condition) and FRINTA
+// (trunc, then away from zero when the exact fraction is at least one half) too. FCVTA* and the half-precision forms are left to the interpreter.
+//
+// The precise floating-point mode (engine/fp-precise.js; macho adaptation, tierTuning.fpPreciseTier): once the program touched the floating-point environment the
+// interpreter computes every floating-point instruction exactly with FPSR's flags. The tier then keeps what does no floating-point arithmetic (moves, FABS / FNEG /
+// FCSEL / FMOV bit operations, the integer vector set), and translates the common scalar forms with the flags computed exactly: while FPCR is the default (round to
+// nearest, no flush-to-zero, no default NaN; otherwise each leaves for the interpreter), for operands that are not NaN or infinite, and in the ranges where the
+// error-free transformations below are exact (TwoSum, Dekker's product, the expansion of a fused sum), raising IXC, OFC, UFC as Arm's FPRound does (tininess
+// before rounding). Anything else -- a NaN, an infinity, division by zero, an out-of-range conversion, a vector floating-point form -- leaves for the interpreter.
 const fload = (e, t, n) => e.get(P_S).mem(t === 'd' ? OP.f64_load : OP.f32_load, 1, vreg(n));
+/** Sn / Dn as f64 (single precision promoted, as the interpreter's fget reads it). */
+const fload64 = (e, t, n) => { fload(e, t, n); if (t === 's') e.op(OP.f64_promote_f32); return e; };
 /** Vd (scalar S or D) <- the value `push()` leaves on the stack; the rest of the register cleared, as setD / setS do. */
 function fwrite(e, t, rd, push) {
   push(); e.set(t === 'd' ? F0 : G0);
@@ -595,14 +674,176 @@ function fwrite(e, t, rd, push) {
   e.get(P_S).get(t === 'd' ? F0 : G0).mem(t === 'd' ? OP.f64_store : OP.f32_store, 1, vreg(rd)); return OK;
 }
 const fop = (t, d, s) => t === 'd' ? d : s;
+const DMAX = Number.MAX_VALUE, F32MAX = 3.4028234663852886e38, F32MIN_NORMAL = 2 ** -126, SPLIT = 134217729;
+const OFC = 4, UFC = 8, IXC = 16;   // FPSR's cumulative flags (Overflow, Underflow, Inexact; Invalid Operation and Divide by Zero leave for the interpreter)
+const absLe = (e, l, k) => e.get(l).op(OP.f64_abs).f64(k).op(OP.f64_le);
+const absGe = (e, l, k) => e.get(l).op(OP.f64_abs).f64(k).op(OP.f64_ge);
+const nan2 = (e, a, b) => e.get(a).get(a).op(OP.f64_ne).get(b).get(b).op(OP.f64_ne).op(OP.i32_or);   // either f64 local a NaN, as i32
+/** The precise mode: leaves for the interpreter while FPCR is not the default (the forms below compute round to nearest only). */
+const preciseGuard = e => e.get(P_S).mem(OP.i32_load, 1, SFPCRX).bailIf();
+/** FPSR |= the i32 on the stack (the slot's accumulator, ORed into cpu.fpsr when translated code returns). */
+const raise = e => { e.set(U2); e.get(P_S).get(P_S).mem(OP.i32_load, 1, SFPFLAGS).get(U2).op(OP.i32_or).mem(OP.i32_store, 1, SFPFLAGS); return e; };
+/** i32 select of two constants by the i32 on the stack */
+const pick = (e, yes, no) => { e.set(U1).i32(yes).i32(no).get(U1).op(OP.select); return e; };
+/** (s, err) = TwoSum(x, y) of f64 locals, Knuth's: exact for finite x, y when x + y does not overflow. FE is scratch: x, y, s are not FE. */
+function twoSum(e, x, y, s, err) {
+  e.get(x).get(y).op(OP.f64_add).set(s);
+  e.get(s).get(x).op(OP.f64_sub).set(FE);
+  e.get(x).get(s).get(FE).op(OP.f64_sub).op(OP.f64_sub).get(y).get(FE).op(OP.f64_sub).op(OP.f64_add).set(err);
+}
+/** hi + lo = x, Veltkamp's split as engine/fma.js computes it (FE scratch) */
+function split(e, x, hi, lo) { e.f64(SPLIT).get(x).op(OP.f64_mul).set(FE); e.get(FE).get(FE).get(x).op(OP.f64_sub).op(OP.f64_sub).set(hi); e.get(x).get(hi).op(OP.f64_sub).set(lo); }
+/** err = x * y - p exactly, p = x * y already in local p (Dekker, as engine/fma.js: ((ah*bh - p) + ah*bl + al*bh) + al*bl); |x|, |y| <= 2^995 and |p| >= 2^-960. */
+function twoProdErr(e, x, y, p, err) {
+  split(e, x, FAH, FAL); split(e, y, FBH, FBL);
+  e.get(FAH).get(FBH).op(OP.f64_mul).get(p).op(OP.f64_sub).get(FAH).get(FBL).op(OP.f64_mul).op(OP.f64_add).get(FAL).get(FBH).op(OP.f64_mul).op(OP.f64_add).get(FAL).get(FBL).op(OP.f64_mul).op(OP.f64_add).set(err);
+}
+/** The f64 `s` made odd toward err (engine/fma.js roundToOdd's last step, err the sign of the rounding error): when err != 0, s finite and its last bit even,
+ *  s steps one unit toward err; s stays otherwise. On the stack. */
+function oddToward(e, s, err) {
+  e.get(err).f64(0).op(OP.f64_ne); absLe(e, s, DMAX); e.op(OP.i32_and).get(s).op(OP.i64_reinterpret_f64).tee(T3).i64(1).op(OP.i64_and, OP.i64_eqz, OP.i32_and).open(OP.if, T.f64);
+  e.get(T3).i64(1).i64(-1).get(s).f64(0).op(OP.f64_gt).get(err).f64(0).op(OP.f64_gt).op(OP.i32_eq).op(OP.select).op(OP.i64_add).op(OP.f64_reinterpret_i64);
+  e.else().get(s).end();
+}
+const callFma = (e, single) => e.get(FA).get(FB).get(FC).op(OP.call, e.fmaIndex + single);
+/** FA * FB + FC rounded once to double, in FZ: engine/fma.js fma. Its fast path inline (Dekker's product, TwoSum, the sum's error rounded to odd); the rest (NaN,
+ *  infinity, zero, the far ranges, a result near the subnormals) by the imported fma itself, or (precise) the interpreter. Precise: IXC when inexact. */
+function fmaD(e, precise) {
+  e.get(FA).get(FB).op(OP.f64_mul).set(FPR);
+  absLe(e, FPR, 2 ** 1000); absGe(e, FPR, 2 ** -960); e.op(OP.i32_and); absLe(e, FC, 2 ** 1000); e.op(OP.i32_and); absLe(e, FA, 2 ** 995); e.op(OP.i32_and); absLe(e, FB, 2 ** 995); e.op(OP.i32_and);
+  e.get(FC).f64(0).op(OP.f64_eq); absGe(e, FC, 2 ** -960); e.op(OP.i32_or, OP.i32_and);
+  const body = () => {
+    twoProdErr(e, FA, FB, FPR, FUL);                       // a*b = p + ul
+    twoSum(e, FC, FPR, FTH, FTL);                          // c + p = th + tl
+    twoSum(e, FTL, FUL, FS, FE); e.get(FE).set(FBL);       // tl + ul = s + err (roundToOdd)
+    oddToward(e, FS, FBL); e.get(FTH).op(OP.f64_add).set(FZ);   // th + RO(tl + ul)
+  };
+  e.set(U0);
+  e.get(FA).f64(0).op(OP.f64_eq).get(FB).f64(0).op(OP.f64_eq).op(OP.i32_or).tee(U1);   // a zero factor: p + c, exact (engine/fma.js does the same; the operands are finite)
+  if (!precise) {
+    e.open(OP.if); e.get(FPR).get(FC).op(OP.f64_add).set(FZ);
+    e.else().get(U0).open(OP.if); body(); absGe(e, FZ, 2 ** -960).op(OP.i32_eqz).open(OP.if); callFma(e, 0).set(FZ); e.end();
+    e.else(); callFma(e, 0).set(FZ); e.end();
+    e.end();
+    return;
+  }
+  e.get(U0).op(OP.i32_or, OP.i32_eqz).bailIf();
+  e.get(U1).open(OP.if); e.get(FPR).get(FC).op(OP.f64_add).set(FZ); e.else();
+  body(); absGe(e, FZ, 2 ** -960).op(OP.i32_eqz).bailIf();
+  // exact? c + p + ul - z, grown into a nonoverlapping expansion (Shewchuk's Grow-Expansion), is zero when every component is
+  twoSum(e, FUL, FTL, FAH, FAL); twoSum(e, FAH, FTH, FBH, FBL);           // [FAL, FBL, FBH] = c + p + ul
+  e.get(FZ).op(OP.f64_neg).set(FS);
+  twoSum(e, FS, FAL, FA, FB); twoSum(e, FA, FBL, FC, FTL); twoSum(e, FC, FBH, FAH, FUL);   // [FB, FTL, FUL, FAH] = that - z
+  e.get(FB).f64(0).op(OP.f64_ne).get(FTL).f64(0).op(OP.f64_ne).op(OP.i32_or).get(FUL).f64(0).op(OP.f64_ne).op(OP.i32_or).get(FAH).f64(0).op(OP.f64_ne).op(OP.i32_or);
+  pick(e, IXC, 0); raise(e);
+  e.end();
+}
+/** FA * FB + FC (binary32 values as f64) rounded once to binary32 (engine/fma.js fmaf: the exact product, the sum rounded to odd, then to float), an f32 on the stack.
+ *  Precise: NaN / infinity leave; IXC, OFC, UFC as FPRound. */
+function fmaS(e, precise) {
+  e.get(FA).get(FB).op(OP.f64_mul).set(FPR);
+  twoSum(e, FC, FPR, FS, FE); e.get(FE).set(FTL);
+  if (!precise) { absLe(e, FS, DMAX).open(OP.if, T.f64); oddToward(e, FS, FTL); e.else(); callFma(e, 1); e.end(); e.op(OP.f32_demote_f64); return; }
+  absLe(e, FS, DMAX).op(OP.i32_eqz).bailIf();
+  oddToward(e, FS, FTL); e.op(OP.f32_demote_f64).set(G1);
+  e.get(G1).op(OP.f64_promote_f32).op(OP.f64_neg).set(FZ);
+  twoSum(e, FZ, FTL, FA, FB); twoSum(e, FA, FS, FC, FUL);   // th + tl - r = [FB, FUL, FC]
+  e.get(FB).f64(0).op(OP.f64_ne).get(FUL).f64(0).op(OP.f64_ne).op(OP.i32_or).get(FC).f64(0).op(OP.f64_ne).op(OP.i32_or).set(U0);   // inexact
+  e.get(FS).op(OP.f64_abs).f64(F32MIN_NORMAL).op(OP.f64_lt).get(FS).op(OP.f64_abs).f64(F32MIN_NORMAL).op(OP.f64_eq).get(FS).get(FTL).op(OP.f64_mul).f64(0).op(OP.f64_lt).op(OP.i32_and).op(OP.i32_or).set(U1);   // tiny before rounding
+  e.get(G1).op(OP.f32_abs).f64(F32MAX).op(OP.f32_demote_f64).op(OP.f32_gt).open(OP.if, T.i32); e.i32(OFC | IXC);
+  e.else().get(U0).open(OP.if, T.i32); e.i32(UFC | IXC).i32(IXC).get(U1).op(OP.select); e.else().i32(0).end(); e.end();
+  raise(e).get(G1);
+}
+/** FMADD / FMSUB / FNMADD / FNMSUB, single and double: n*m + a, (-n)*m + a, (-n)*m + (-a), n*m + (-a), as Arm64Cpu.fpThreeSource (finite operands). */
+function fpThreeSourceT(e, word) {
+  if (!tierTuning.fpFused) return null;
+  const type = field(word, 22, 2), rd = word & 31, rn = field(word, 5, 5), rm = field(word, 16, 5), ra = field(word, 10, 5), o1 = bit(word, 21), o0 = bit(word, 15);
+  if (type > 1 || bit(word, 31) || bit(word, 29)) return null;
+  const t = type ? 'd' : 's';
+  if (e.precise) preciseGuard(e);
+  fload64(e, t, rn); if (o0 !== o1) e.op(OP.f64_neg); e.set(FA);   // Arm's operands: FMSUB -n; FNMADD -a, -n; FNMSUB -a
+  fload64(e, t, rm).set(FB);
+  fload64(e, t, ra); if (o1) e.op(OP.f64_neg); e.set(FC);
+  if (e.precise) { absLe(e, FA, DMAX); absLe(e, FB, DMAX); e.op(OP.i32_and); absLe(e, FC, DMAX); e.op(OP.i32_and, OP.i32_eqz).bailIf(); }   // an infinite or NaN operand: the interpreter
+  else nan2(e, FA, FB).get(FC).get(FC).op(OP.f64_ne, OP.i32_or).bailIf();   // a NaN operand: the interpreter (Arm's NaN rules on the bits)
+  const fused = () => { if (t === 'd') { fmaD(e, e.precise); e.get(FZ); } else fmaS(e, e.precise); };
+  if (e.precise) return fwrite(e, t, rd, fused);
+  // an infinite operand (no NaN): Arm's FPMulAdd gives the infinite product (when it is one) or the infinite addend, and the default NaN for infinity times
+  // zero or infinities of opposite signs (Invalid Operation), as the interpreter's fmaBits; the double-rounded wasm sum could give a NaN where the exact one is infinite
+  const INF = Infinity, isInf = l => e.get(l).op(OP.f64_abs).f64(INF).op(OP.f64_eq);
+  return fwrite(e, t, rd, () => {
+    isInf(FA); isInf(FB); e.op(OP.i32_or).tee(U0); isInf(FC); e.op(OP.i32_or).open(OP.if, t === 'd' ? T.f64 : T.f32);
+    e.get(U0); e.get(FA).f64(0).op(OP.f64_eq).get(FB).f64(0).op(OP.f64_eq).op(OP.i32_or); isInf(FC); e.get(FA).get(FB).op(OP.f64_mul).get(FC).op(OP.f64_ne).op(OP.i32_and, OP.i32_or, OP.i32_and).set(U1);   // invalid
+    if (t === 'd') { e.i64(0x7ff8000000000000n).op(OP.f64_reinterpret_i64); e.get(FA).get(FB).op(OP.f64_mul).get(FC).get(U0).op(OP.select); e.get(U1).op(OP.select); }
+    else { e.i32(0x7fc00000).op(OP.f32_reinterpret_i32); e.get(FA).get(FB).op(OP.f64_mul).get(FC).get(U0).op(OP.select).op(OP.f32_demote_f64); e.get(U1).op(OP.select); }
+    e.else(); fused(); e.end();
+  });
+}
+/** The precise mode's two-source forms (FMUL FDIV FADD FSUB FMAX FMIN FMAXNM FMINNM FNMUL): operands that are not NaN or infinite, the flags of FPRound. */
+function preciseTwoSource(e, t, op, rd, rn, rm) {
+  if (op > 8) return null;
+  preciseGuard(e);
+  fload64(e, t, rn).set(FA); fload64(e, t, rm).set(FB);
+  absLe(e, FA, DMAX); absLe(e, FB, DMAX); e.op(OP.i32_and, OP.i32_eqz).bailIf();   // NaN or infinity: the interpreter
+  const d = t === 'd', out = l => { e.get(l); if (!d) e.op(OP.f32_demote_f64); };
+  if (op >= 4 && op <= 7) return fwrite(e, t, rd, () => { e.get(FA).get(FB).op(op & 1 ? OP.f64_min : OP.f64_max); if (!d) e.op(OP.f32_demote_f64); });   // no NaN: no flag
+  if (op === 2 || op === 3) {   // FADD / FSUB: TwoSum; a tiny sum is exact (no Underflow)
+    if (op === 3) e.get(FB).op(OP.f64_neg).set(FB);
+    twoSum(e, FA, FB, FS, FTL);
+    if (d) { absLe(e, FS, DMAX).open(OP.if, T.i32); e.get(FTL).f64(0).op(OP.f64_ne); pick(e, IXC, 0); e.else().i32(OFC | IXC).end(); raise(e); return fwrite(e, t, rd, () => out(FS)); }
+    e.get(FS).op(OP.f32_demote_f64).set(G1);
+    e.get(G1).op(OP.f32_abs).f64(F32MAX).op(OP.f32_demote_f64).op(OP.f32_le).open(OP.if, T.i32); e.get(FTL).f64(0).op(OP.f64_ne).get(G1).op(OP.f64_promote_f32).get(FS).op(OP.f64_ne).op(OP.i32_or); pick(e, IXC, 0); e.else().i32(OFC | IXC).end();
+    raise(e); return fwrite(e, t, rd, () => e.get(G1));
+  }
+  if (op === 0 || op === 8) {   // FMUL / FNMUL
+    e.get(FA).get(FB).op(OP.f64_mul).set(FPR);
+    if (d) {
+      e.get(FA).f64(0).op(OP.f64_eq).get(FB).f64(0).op(OP.f64_eq).op(OP.i32_or).set(U0);   // a zero operand: exact
+      absLe(e, FPR, DMAX).op(OP.i32_eqz).tee(U1);                                         // overflow
+      e.get(U0).op(OP.i32_or); absLe(e, FA, 2 ** 995); absLe(e, FB, 2 ** 995); e.op(OP.i32_and); absGe(e, FPR, 2 ** -960); e.op(OP.i32_and, OP.i32_or, OP.i32_eqz).bailIf();   // else Dekker's range
+      twoProdErr(e, FA, FB, FPR, FUL);
+      e.get(U1).open(OP.if, T.i32); e.i32(OFC | IXC); e.else().get(U0).open(OP.if, T.i32); e.i32(0); e.else().get(FUL).f64(0).op(OP.f64_ne); pick(e, IXC, 0); e.end(); e.end();
+      raise(e); return fwrite(e, t, rd, () => { e.get(FPR); if (op === 8) e.op(OP.f64_neg); });
+    }
+    e.get(FPR).op(OP.f32_demote_f64).set(G1);   // the product of two floats is exact in double
+    e.get(G1).op(OP.f32_abs).f64(F32MAX).op(OP.f32_demote_f64).op(OP.f32_gt).open(OP.if, T.i32); e.i32(OFC | IXC);
+    e.else().get(G1).op(OP.f64_promote_f32).get(FPR).op(OP.f64_ne).open(OP.if, T.i32); absLe(e, FPR, F32MIN_NORMAL).get(FPR).op(OP.f64_abs).f64(F32MIN_NORMAL).op(OP.f64_ne).op(OP.i32_and); pick(e, UFC | IXC, IXC); e.else().i32(0).end(); e.end();
+    raise(e); return fwrite(e, t, rd, () => { e.get(G1); if (op === 8) e.op(OP.f32_neg); });
+  }
+  // FDIV: a zero divisor leaves (Divide by Zero, Invalid)
+  e.get(FB).f64(0).op(OP.f64_eq).bailIf();
+  e.get(FA).get(FB).op(OP.f64_div).set(FPR);
+  if (d) {
+    e.get(FA).f64(0).op(OP.f64_eq).set(U0);
+    absLe(e, FPR, DMAX).op(OP.i32_eqz).tee(U1);
+    e.get(U0).op(OP.i32_or); absLe(e, FPR, 2 ** 995); absGe(e, FPR, 2 ** -960); e.op(OP.i32_and); absLe(e, FB, 2 ** 995); e.op(OP.i32_and); absLe(e, FA, 2 ** 1000); e.op(OP.i32_and); absGe(e, FA, 2 ** -960); e.op(OP.i32_and, OP.i32_or, OP.i32_eqz).bailIf();
+    e.get(FPR).get(FB).op(OP.f64_mul).set(FS); twoProdErr(e, FPR, FB, FS, FUL);   // q * b = FS + FUL: exact when that is a
+    e.get(U1).open(OP.if, T.i32); e.i32(OFC | IXC); e.else().get(U0).open(OP.if, T.i32); e.i32(0); e.else().get(FS).get(FA).op(OP.f64_ne).get(FUL).f64(0).op(OP.f64_ne).op(OP.i32_or); pick(e, IXC, 0); e.end(); e.end();
+    raise(e); return fwrite(e, t, rd, () => e.get(FPR));
+  }
+  e.get(FPR).op(OP.f32_demote_f64).set(G1);
+  e.get(G1).op(OP.f64_promote_f32).tee(FS).get(FB).op(OP.f64_mul).set(FTL);   // r * b, exact in double
+  e.get(G1).op(OP.f32_abs).f64(F32MAX).op(OP.f32_demote_f64).op(OP.f32_gt).open(OP.if, T.i32); e.i32(OFC | IXC);
+  e.else().get(FTL).get(FA).op(OP.f64_ne).open(OP.if, T.i32);
+  e.get(FS).op(OP.f64_abs).f64(F32MIN_NORMAL).op(OP.f64_lt).get(FS).op(OP.f64_abs).f64(F32MIN_NORMAL).op(OP.f64_eq).get(FA).op(OP.f64_abs).get(FTL).op(OP.f64_abs).op(OP.f64_lt).op(OP.i32_and).op(OP.i32_or);   // tiny before rounding
+  pick(e, UFC | IXC, IXC); e.else().i32(0).end(); e.end();
+  raise(e); return fwrite(e, t, rd, () => e.get(G1));
+}
 function fpScalar(e, word) {
   const rd = word & 31, rn = field(word, 5, 5), rm = field(word, 16, 5), type = field(word, 22, 2), bits10 = field(word, 10, 2);
   if (bit(word, 31) && field(word, 10, 6) !== 0) return null;
   if (field(word, 10, 6) === 0) return fpIntConvertT(e, word);
   if (type > 1 || bit(word, 29) || bit(word, 31)) return null;
-  const t = type === 1 ? 'd' : 's';
+  const t = type === 1 ? 'd' : 's', P = e.precise;
   if (bits10 === 0b10) {   // 2 source
-    const op = field(word, 12, 4), code = [fop(t, OP.f64_mul, OP.f32_mul), fop(t, OP.f64_div, OP.f32_div), fop(t, OP.f64_add, OP.f32_add), fop(t, OP.f64_sub, OP.f32_sub), fop(t, OP.f64_max, OP.f32_max), fop(t, OP.f64_min, OP.f32_min)][op];
+    const op = field(word, 12, 4);
+    if (P) return preciseTwoSource(e, t, op, rd, rn, rm);
+    if (op >= 4 && op <= 7) {   // FMAX FMIN FMAXNM FMINNM: on numbers one IEEE max / min (both give +0 for max(-0, +0)); a NaN operand (Arm's NaN rules, the interpreter's minmax) leaves for the interpreter
+      if (op >= 6 && !tierTuning.simdMore) return null;
+      fload64(e, t, rn).set(FA); fload64(e, t, rm).set(FB); nan2(e, FA, FB).bailIf();
+      return fwrite(e, t, rd, () => { fload(e, t, rn); fload(e, t, rm); e.op(fop(t, op & 1 ? OP.f64_min : OP.f64_max, op & 1 ? OP.f32_min : OP.f32_max)); });
+    }
+    const code = [fop(t, OP.f64_mul, OP.f32_mul), fop(t, OP.f64_div, OP.f32_div), fop(t, OP.f64_add, OP.f32_add), fop(t, OP.f64_sub, OP.f32_sub)][op];
     if (op === 8) return fwrite(e, t, rd, () => { fload(e, t, rn); fload(e, t, rm); e.op(fop(t, OP.f64_mul, OP.f32_mul), fop(t, OP.f64_neg, OP.f32_neg)); });   // FNMUL: -(a * b)
     if (code === undefined) return null;
     return fwrite(e, t, rd, () => { fload(e, t, rn); fload(e, t, rm); e.op(code); });
@@ -614,6 +855,7 @@ function fpScalar(e, word) {
   }
   if (bits10 === 0b01) {   // FCCMP / FCCMPE: the condition holds, NZCV as FCMP; it does not, NZCV the immediate
     const A = t === 'd' ? F0 : G0, B = t === 'd' ? F1 : G1, lt = fop(t, OP.f64_lt, OP.f32_lt), eq = fop(t, OP.f64_eq, OP.f32_eq), ne = fop(t, OP.f64_ne, OP.f32_ne), imm = word & 15;
+    if (P) { preciseGuard(e); fload64(e, t, rn).set(FA); fload64(e, t, rm).set(FB); nan2(e, FA, FB).bailIf(); }   // a NaN operand (Invalid Operation): the interpreter
     e.cond(field(word, 12, 4)).set(U0); fload(e, t, rn).set(A); fload(e, t, rm).set(B);
     e.get(A).get(B).op(lt).i32((imm >> 3) & 1).get(U0).op(OP.select).setFlag(LN);
     e.get(A).get(B).op(eq).i32((imm >> 2) & 1).get(U0).op(OP.select).setFlag(LZ);
@@ -631,11 +873,36 @@ function fpScalar(e, word) {
     fload(e, t, rn).set(A);
     if (word & 8) { e.f64(0); if (t === 's') e.op(OP.f32_demote_f64); } else fload(e, t, rm);
     e.set(B);
+    if (P) { preciseGuard(e); e.get(A).get(A).op(ne).get(B).get(B).op(ne).op(OP.i32_or).bailIf(); }   // a NaN operand (Invalid Operation): the interpreter
     e.get(A).get(B).op(lt).setFlag(LN); e.get(A).get(B).op(eq).setFlag(LZ); e.get(A).get(B).op(lt, OP.i32_eqz).setFlag(LC);
     e.get(A).get(A).op(ne).get(B).get(B).op(ne).op(OP.i32_or).setFlag(LV); return OK;
   }
   if (field(word, 10, 5) === 0b10000) {   // 1 source
     const opcode = field(word, 15, 6);
+    if (P && opcode >= 3) {   // (FMOV, FABS, FNEG: bits, as below)
+      if (![3, 4, 5, 8, 9, 10, 11, 12, 14, 15].includes(opcode) || (opcode === 4 && t !== 'd') || (opcode === 5 && t !== 's')) return null;
+      preciseGuard(e); fload64(e, t, rn).set(FA); e.get(FA).get(FA).op(OP.f64_ne).bailIf();   // NaN: the interpreter
+      if (opcode === 3) {   // FSQRT: never overflows or underflows; inexact unless r * r == a
+        if (t === 's') {
+          e.get(FA).f64(0).op(OP.f64_ge); absLe(e, FA, F32MAX); e.op(OP.i32_and, OP.i32_eqz).bailIf();
+          e.get(FA).op(OP.f64_sqrt, OP.f32_demote_f64).tee(G1).op(OP.f64_promote_f32).tee(FS).get(FS).op(OP.f64_mul).get(FA).op(OP.f64_ne); pick(e, IXC, 0); raise(e);
+          return fwrite(e, t, rd, () => e.get(G1));
+        }
+        e.get(FA).f64(0).op(OP.f64_eq).tee(U0); e.get(FA).f64(2 ** -960).op(OP.f64_ge).get(FA).f64(2 ** 1000).op(OP.f64_le).op(OP.i32_and, OP.i32_or, OP.i32_eqz).bailIf();
+        e.get(FA).op(OP.f64_sqrt).set(FPR); e.get(FPR).get(FPR).op(OP.f64_mul).set(FS); twoProdErr(e, FPR, FPR, FS, FUL);
+        e.get(FS).get(FA).op(OP.f64_ne).get(FUL).f64(0).op(OP.f64_ne).op(OP.i32_or).get(U0).op(OP.i32_eqz, OP.i32_and); pick(e, IXC, 0); raise(e);
+        return fwrite(e, t, rd, () => e.get(FPR));
+      }
+      if (opcode === 4) {   // FCVT Sd, Dn: Overflow, Inexact, Underflow (tiny before rounding) as FPRound
+        e.get(FA).op(OP.f32_demote_f64).set(G1);
+        e.get(G1).op(OP.f32_abs).f64(F32MAX).op(OP.f32_demote_f64).op(OP.f32_gt); absLe(e, FA, DMAX); e.op(OP.i32_and).open(OP.if, T.i32); e.i32(OFC | IXC);
+        e.else().get(G1).op(OP.f64_promote_f32).get(FA).op(OP.f64_ne).open(OP.if, T.i32); absLe(e, FA, F32MIN_NORMAL).get(FA).op(OP.f64_abs).f64(F32MIN_NORMAL).op(OP.f64_ne).op(OP.i32_and); pick(e, UFC | IXC, IXC); e.else().i32(0).end(); e.end();
+        raise(e); return fwrite(e, 's', rd, () => e.get(G1));
+      }
+      if (opcode === 5) return fwrite(e, 'd', rd, () => e.get(FA));   // FCVT Dd, Sn: exact
+      if (opcode === 14) { fload(e, t, rn).op(fop(t, OP.f64_nearest, OP.f32_nearest)); if (t === 's') e.op(OP.f64_promote_f32); e.get(FA).op(OP.f64_ne); pick(e, IXC, 0); raise(e); }   // FRINTX: Inexact when the value changes
+      // the other FRINT forms raise nothing for a number; computed as below
+    }
     const un = { 0: null, 1: fop(t, OP.f64_abs, OP.f32_abs), 2: fop(t, OP.f64_neg, OP.f32_neg), 3: fop(t, OP.f64_sqrt, OP.f32_sqrt), 8: fop(t, OP.f64_nearest, OP.f32_nearest), 9: fop(t, OP.f64_ceil, OP.f32_ceil), 10: fop(t, OP.f64_floor, OP.f32_floor), 11: fop(t, OP.f64_trunc, OP.f32_trunc), 14: fop(t, OP.f64_nearest, OP.f32_nearest), 15: fop(t, OP.f64_nearest, OP.f32_nearest) };
     if (opcode === 12) {   // FRINTA: t = trunc(a); |a - t| (exact) >= 0.5 gives t + copysign(1, a), else t (keeps -0, infinities; NaN as the other FRINT forms)
       const X = t === 'd' ? F1 : G1, f = (d, s1) => fop(t, d, s1);
@@ -657,17 +924,41 @@ function fpScalar(e, word) {
 function fpIntConvertT(e, word) {
   const sf = bit(word, 31), type = field(word, 22, 2), rmode = field(word, 19, 2), opcode = field(word, 16, 3), rd = word & 31, rn = field(word, 5, 5);
   if (type > 1 || bit(word, 29)) return null;
-  const t = type === 1 ? 'd' : 's';
-  if ((opcode === 2 || opcode === 3) && rmode === 0) {   // SCVTF / UCVTF: Number(the integer) rounded to double, then (S) to float, as the interpreter
+  const t = type === 1 ? 'd' : 's', P = e.precise;
+  if ((opcode === 2 || opcode === 3) && rmode === 0) {   // SCVTF / UCVTF: the integer rounded once (to S as well: the interpreter's residual nudge does that), as the interpreter
+    const signed = opcode === 2;
+    if (P) {   // Inexact when the value is not the integer: converted back (2^63 / 2^64, which do not convert back, are inexact)
+      preciseGuard(e);
+      if (sf) {
+        e.x(rn).op(signed ? (t === 'd' ? OP.f64_convert_i64_s : OP.f32_convert_i64_s) : (t === 'd' ? OP.f64_convert_i64_u : OP.f32_convert_i64_u)); if (t === 's') e.op(OP.f64_promote_f32); e.set(FA);
+        e.get(FA).f64(signed ? 2 ** 63 : 2 ** 64).op(OP.f64_ge).get(FA).op(0xfc, signed ? SAT.i64_f64_s : SAT.i64_f64_u).x(rn).op(OP.i64_ne).op(OP.i32_or);
+      } else {
+        e.x32(rn).op(signed ? OP.f64_convert_i32_s : OP.f64_convert_i32_u).set(FB);   // exact
+        e.get(FB); if (t === 's') e.op(OP.f32_demote_f64, OP.f64_promote_f32); e.set(FA); e.get(FA).get(FB).op(OP.f64_ne);
+      }
+      pick(e, IXC, 0); raise(e);
+      return fwrite(e, t, rd, () => { e.get(FA); if (t === 's') e.op(OP.f32_demote_f64); });
+    }
     return fwrite(e, t, rd, () => {
-      if (sf) e.x(rn).op(opcode === 2 ? OP.f64_convert_i64_s : OP.f64_convert_i64_u); else e.x32(rn).op(opcode === 2 ? OP.f64_convert_i32_s : OP.f64_convert_i32_u);
-      if (t === 's') e.op(OP.f32_demote_f64);
+      if (sf) e.x(rn).op(signed ? (t === 'd' ? OP.f64_convert_i64_s : OP.f32_convert_i64_s) : (t === 'd' ? OP.f64_convert_i64_u : OP.f32_convert_i64_u));
+      else e.x32(rn).op(signed ? (t === 'd' ? OP.f64_convert_i32_s : OP.f32_convert_i32_s) : (t === 'd' ? OP.f64_convert_i32_u : OP.f32_convert_i32_u));
     });
   }
   if (opcode <= 1) {   // FCVT{N,P,M,Z}{S,U}: round as rmode says, then saturate (NaN is 0): trunc_sat of the rounded value
+    const sat = sf ? (t === 'd' ? (opcode ? SAT.i64_f64_u : SAT.i64_f64_s) : (opcode ? SAT.i64_f32_u : SAT.i64_f32_s)) : (t === 'd' ? (opcode ? SAT.i32_f64_u : SAT.i32_f64_s) : (opcode ? SAT.i32_f32_u : SAT.i32_f32_s));
+    if (P) {   // a NaN or a rounded value out of range (Invalid Operation, saturated): the interpreter; Inexact when rounding changed the value
+      preciseGuard(e); fload64(e, t, rn).set(FA);
+      e.get(FA); if (rmode !== 3) e.op([OP.f64_nearest, OP.f64_ceil, OP.f64_floor][rmode]); else e.op(OP.f64_trunc); e.set(FS);
+      const w = sf ? 64 : 32;
+      if (opcode) e.get(FS).f64(0).op(OP.f64_ge).get(FS).f64(2 ** w).op(OP.f64_lt).op(OP.i32_and);
+      else e.get(FS).f64(-(2 ** (w - 1))).op(OP.f64_ge).get(FS).f64(2 ** (w - 1)).op(OP.f64_lt).op(OP.i32_and);
+      e.op(OP.i32_eqz).bailIf();
+      e.get(FS).get(FA).op(OP.f64_ne); pick(e, IXC, 0); raise(e);
+      e.get(FS).op(0xfc, sf ? (opcode ? SAT.i64_f64_u : SAT.i64_f64_s) : (opcode ? SAT.i32_f64_u : SAT.i32_f64_s)); if (!sf) e.op(OP.i64_extend_i32_u);
+      e.setx(rd); return OK;
+    }
     fload(e, t, rn);
     if (rmode !== 3) e.op([fop(t, OP.f64_nearest, OP.f32_nearest), fop(t, OP.f64_ceil, OP.f32_ceil), fop(t, OP.f64_floor, OP.f32_floor)][rmode]);
-    const sat = sf ? (t === 'd' ? (opcode ? SAT.i64_f64_u : SAT.i64_f64_s) : (opcode ? SAT.i64_f32_u : SAT.i64_f32_s)) : (t === 'd' ? (opcode ? SAT.i32_f64_u : SAT.i32_f64_s) : (opcode ? SAT.i32_f32_u : SAT.i32_f32_s));
     e.op(0xfc, sat); if (!sf) e.op(OP.i64_extend_i32_u);
     e.setx(rd); return OK;
   }
@@ -695,19 +986,26 @@ function simdData(e, word) {
   const top = field(word, 24, 8);
   const fmov = fmovGeneral(e, word); if (fmov !== undefined) return fmov;
   if ((top & 0b01011111) === 0b00011110 && bit(word, 21)) return fpScalar(e, word);   // scalar floating point (data processing, compares, conversions)
-  if ((top & 0b01011111) === 0b00011110 || (top & 0b01011111) === 0b00011111) return null;   // fixed-point conversions, FMADD and the rest: the interpreter
+  if ((top & 0b01011111) === 0b00011111) return fpThreeSourceT(e, word);   // FMADD, FMSUB, FNMADD, FNMSUB
+  if ((top & 0b01011111) === 0b00011110) return null;   // fixed-point conversions: the interpreter
   const q = bit(word, 30), u = bit(word, 29), rd = word & 31, rn = field(word, 5, 5), rm = field(word, 16, 5), top5 = field(word, 24, 5);
   if (bit(word, 31)) return null;
-  if (((word & 0xffa0fc00) >>> 0) === 0x7ea0d400) { const t = bit(word, 22) ? 'd' : 's'; return fwrite(e, t, rd, () => { fload(e, t, rn); fload(e, t, rm); e.op(fop(t, OP.f64_sub, OP.f32_sub), fop(t, OP.f64_abs, OP.f32_abs)); }); }   // FABD (scalar)
+  if (((word & 0xffa0fc00) >>> 0) === 0x7ea0d400) { if (e.precise) return null; const t = bit(word, 22) ? 'd' : 's'; return fwrite(e, t, rd, () => { fload(e, t, rn); fload(e, t, rm); e.op(fop(t, OP.f64_sub, OP.f32_sub), fop(t, OP.f64_abs, OP.f32_abs)); }); }   // FABD (scalar)
   if (((word & 0xffe0fc00) >>> 0) === 0x5e000400) {   // DUP (element, scalar), MOV Vd.<T>[0]-style: one element into the low lane, the rest cleared
     const imm5 = field(word, 16, 5), shift = elemShift(imm5), index = imm5 >> (shift + 1); if ((imm5 & 15) === 0) return null;
     e.get(P_S).mem([OP.i64_load8_u, OP.i64_load16_u, OP.i64_load32_u, OP.i64_load][shift], 1, vreg(rn) + index * (1 << shift)).set(T0);
     e.get(P_S).v128(ZERO).simd(SIMD.v128_store, 1, vreg(rd)); e.get(P_S).get(T0).mem(OP.i64_store, 1, vreg(rd)); return OK;
   }
+  if (top5 === 0b11110 && tierTuning.simdMore && bit(word, 21) && field(word, 10, 2) === 0b10) {   // scalar: the conversions and compares against zero, ADDP, FADDP
+    if (field(word, 17, 4) === 0) return fpTwoRegMisc(e, word, true, 1, u, rd, rn) ?? null;
+    if (field(word, 17, 4) === 0b1000) return scalarPairwiseT(e, word, u, rd, rn);
+  }
   if (top5 === 0b01110) {
     if (bit(word, 21) && bit(word, 10)) return threeSameV(e, word, q, u, rd, rn, rm);
     if (bit(word, 21) && field(word, 10, 2) === 0b10 && field(word, 17, 4) === 0) return twoRegMiscV(e, word, q, u, rd, rn);
     if (bit(word, 21) && field(word, 10, 2) === 0 && field(word, 12, 4) === 0b1110 && !u && field(word, 22, 2) === 0) return pmull8(e, q, rd, rn, rm);
+    if (bit(word, 21) && field(word, 10, 2) === 0 && tierTuning.simdMore) return longV(e, word, q, u, rd, rn, rm);
+    if (bit(word, 21) && field(word, 10, 2) === 0b10 && field(word, 17, 4) === 0b1000 && tierTuning.simdMore) return acrossLanesV(e, word, q, u, rd, rn);
     if (bit(word, 21)) return null;
     if (bit(word, 10) && field(word, 22, 2) !== 0) return null;   // bits 23:21 must be 000 for the copy group (bit 22 set: the half-precision three-same group)
     if (bit(word, 10) && field(word, 11, 4) === 0 && !u && !bit(word, 15)) {   // DUP (element)
@@ -764,6 +1062,13 @@ function bailOnNaN(e, sz, q, regs) {
 function fpThreeSameV(e, word, q, u, rd, rn, rm) {
   const size = field(word, 22, 2), opcode = field(word, 11, 5), sz = size & 1, key = `${u}${size >> 1}${opcode.toString(2)}`;
   if (sz && !q) return null;
+  if (e.precise) return null;   // floating-point arithmetic: the precise mode's interpreter
+  if (tierTuning.simdMore) {
+    const mm = { '0011110': VF.max, '0111110': VF.min, '0011000': VF.max, '0111000': VF.min }[key];   // FMAX FMIN FMAXNM FMINNM: one operation on numbers
+    if (mm) { bailOnNaN(e, sz, q, [rn, rm]); return vwrite(e, rd, q, () => { vread(e, rn); vread(e, rm); e.simdOp(mm[sz]); }); }
+    const pw = { '1011110': VF.max, '1111110': VF.min, '1011000': VF.max, '1111000': VF.min, '1011010': VF.add }[key];   // FMAXP FMINP FMAXNMP FMINNMP FADDP
+    if (pw) { bailOnNaN(e, sz, q, [rn, rm]); const [even, odd] = pairLanes(4 << sz, (q ? 16 : 8) >> (2 + sz)); return vwrite(e, rd, q, () => { vread(e, rn); vread(e, rm); e.shuffle(even); vread(e, rn); vread(e, rm); e.shuffle(odd); e.simdOp(pw[sz]); }); }
+  }
   const op = { '0011010': VF.add, '0111010': VF.sub, '1011011': VF.mul, '1011111': VF.div, '0011100': VF.eq, '1011100': VF.ge, '1111100': VF.gt }[key];
   if (key === '1111010') { bailOnNaN(e, sz, q, [rn, rm]); return vwrite(e, rd, q, () => { vread(e, rn); vread(e, rm); e.simdOp(VF.sub[sz]).simdOp(VF.abs[sz]); }); }   // FABD
   if (!op) return null;
@@ -790,6 +1095,12 @@ function threeSameV(e, word, q, u, rd, rn, rm) {
     const mul = V.mul[size]; if (!mul) return null;
     return vwrite(e, rd, q, () => { vread(e, rd); vread(e, rn); vread(e, rm); e.simdOp(mul).simdOp(key === '018' ? V.add[size] : V.sub[size]); });
   }
+  const pairwise = tierTuning.simdMore && { '023': V.add, '020': V.max_s, '120': V.max_u, '021': V.min_s, '121': V.min_u }[key];   // ADDP SMAXP UMAXP SMINP UMINP
+  if (pairwise) {
+    if (!pairwise[size] || (size === 3 && key !== '023')) return null;
+    const [even, odd] = pairLanes(1 << size, (q ? 16 : 8) >> size);
+    return vwrite(e, rd, q, () => { vread(e, rn); vread(e, rm); e.shuffle(even); vread(e, rn); vread(e, rm); e.shuffle(odd); e.simdOp(pairwise[size]); });
+  }
   const code = THREE_SAME[key]?.[size]; if (!code) return null;
   const wrapping = SATURATING[key];
   if (wrapping) {   // SQADD / UQADD / SQSUB / UQSUB: a lane that saturates sets FPSR.QC, which only the interpreter writes; the instruction leaves for it then
@@ -803,6 +1114,11 @@ const SATURATING = { '01': V.add, '11': V.add, '05': V.sub, '15': V.sub };   // 
 function twoRegMiscV(e, word, q, u, rd, rn) {
   const size = field(word, 22, 2), opcode = field(word, 12, 5), key = `${u}${opcode}`;
   if (size === 3 && !q) return null;
+  if (tierTuning.simdMore) {
+    if (key === '018') return narrowV(e, q, size, rd, rn);   // XTN / XTN2
+    if (key === '02' || key === '12' || key === '06' || key === '16') return addPairsLongV(e, q, u, size, opcode, rd, rn);   // SADDLP UADDLP SADALP UADALP
+    if (opcode >= 0b01100) { const fp = fpTwoRegMisc(e, word, false, q, u, rd, rn); if (fp !== undefined) return fp; }
+  }
   const reverse = { '00': 8, '10': 4, '01': 2 }[key];   // REV64 / REV32 / REV16: the elements of each container, reversed
   if (reverse) {
     const eb = 1 << size; if (eb >= reverse) return null;
@@ -939,11 +1255,142 @@ function structures(e, word) {   // LD1-LD4 / ST1-ST4 (multiple structures), wit
   return OK;
 }
 
+// ---- more Advanced SIMD (macho adaptation, tierTuning.simdMore): the narrowing, across-lanes, pairwise, long and wide integer forms, int <-> float conversions,
+// FRINT, FSQRT, FABS / FNEG and compares against zero in vector (and the scalar conversions and compares) registers, FP max / min / FADDP (vector). engine/neon.js
+// is the reference: the lanes it computes as BigInt are computed here with the WebAssembly SIMD operation that gives the same bits (extadd_pairwise, extmul,
+// extend, narrowing shuffles, trunc_sat / convert, IEEE max / min, which equal Arm's FPMax / FPMin on numbers); a NaN lane leaves for the interpreter, as in
+// fpThreeSameV. 64-bit int <-> float lanes, which WebAssembly SIMD lacks, are converted one by one with the scalar operations.
+/** the byte shuffles of a pairwise operation over the concatenation Vn:Vm (`count` lanes of `eb` bytes per register): its even and its odd lanes */
+function pairLanes(eb, count) {
+  const at = j => (j < count ? j * eb : 16 + (j - count) * eb), even = [], odd = [];
+  for (let i = 0; i < count; i++) for (let k = 0; k < eb; k++) { even.push(at(2 * i) + k); odd.push(at(2 * i + 1) + k); }
+  while (even.length < 16) { even.push(0); odd.push(0); }
+  return [even, odd];
+}
+const lowBytes = bytes => Array.from({ length: 16 }, (_, i) => (i < bytes ? 255 : 0));
+/** XTN / XTN2: the low half of each wide lane of Vn, into the lower half of Vd (the upper cleared) or (Q = 1) its upper half (the lower kept) */
+function narrowV(e, q, size, rd, rn) {
+  if (size === 3) return null;
+  const eb = 1 << size, lanes = [];
+  for (let i = 0; i < 8 / eb; i++) for (let k = 0; k < eb; k++) lanes.push(2 * eb * i + k);
+  if (!q) return vwrite(e, rd, 0, () => { vread(e, rn); vread(e, rn); e.shuffle([...lanes, ...lanes]); });
+  return vwrite(e, rd, 1, () => { vread(e, rd); vread(e, rn); e.shuffle([0, 1, 2, 3, 4, 5, 6, 7, ...lanes.map(k => 16 + k)]); });
+}
+/** Vd <- the integer `value()` pushes (i32, or i64 for 8 bytes) as a scalar of `bytes` bytes, the rest of the register cleared (setLanes of one lane) */
+function scalarOut(e, rd, bytes, value) {
+  value(); e.set(bytes === 8 ? T0 : U0);
+  e.get(P_S).v128(ZERO).simd(SIMD.v128_store, 1, vreg(rd));
+  if (bytes === 8) e.get(P_S).get(T0).mem(OP.i64_store, 1, vreg(rd)); else e.get(P_S).get(U0).mem(bytes === 1 ? OP.i32_store8 : bytes === 2 ? OP.i32_store16 : OP.i32_store, 1, vreg(rd));
+  return OK;
+}
+/** the four i32 lanes of the v128 on the stack, added (wrapping) */
+function addLanes32(e) { e.set(VT0); for (let i = 0; i < 4; i++) { e.get(VT0).lane(V.extract[2], i); if (i) e.op(OP.i32_add); } return e; }
+// across lanes: ADDV, SADDLV / UADDLV, SMAXV / UMAXV / SMINV / UMINV (neon.js acrossLanes)
+function acrossLanesV(e, word, q, u, rd, rn) {
+  const size = field(word, 22, 2), opcode = field(word, 12, 5), key = `${u}${opcode}`;
+  if (!['027', '03', '13', '010', '110', '026', '126'].includes(key) || size === 3 || (size === 2 && !q)) return null;
+  const eb = 1 << size, src = () => { vread(e, rn); if (!q) e.v128(LOW).simdOp(V.and); };
+  if (key === '027') return scalarOut(e, rd, eb, () => { src(); if (size === 0) e.simdOp(VX.extaddPairwise_u[0]); if (size <= 1) e.simdOp(VX.extaddPairwise_u[1]); addLanes32(e); });   // the sum modulo 2^esize
+  if (key === '03' || key === '13') {   // the sum of the (sign-) extended lanes, at twice the width
+    const pw = u ? VX.extaddPairwise_u : VX.extaddPairwise_s;
+    if (size < 2) return scalarOut(e, rd, 2 * eb, () => { src(); if (size === 0) e.simdOp(pw[0]); e.simdOp(pw[1]); addLanes32(e); });
+    return scalarOut(e, rd, 8, () => { src(); e.set(VT0); for (let i = 0; i < 4; i++) { e.get(VT0).lane(V.extract[2], i).op(u ? OP.i64_extend_i32_u : OP.i64_extend_i32_s); if (i) e.op(OP.i64_add); } });
+  }
+  const op = { '010': V.max_s, '110': V.max_u, '026': V.min_s, '126': V.min_u }[key][size];
+  return scalarOut(e, rd, eb, () => {   // folded: each lane against the one `w` bytes away, w = 8, 4, ... down to the lane size; a 64-bit form first doubles its low half
+    vread(e, rn); if (!q) { vread(e, rn); e.shuffle([0, 1, 2, 3, 4, 5, 6, 7, 0, 1, 2, 3, 4, 5, 6, 7]); }
+    e.set(VT0);
+    for (let w = 8; w >= eb; w >>= 1) { e.get(VT0).get(VT0).get(VT0).shuffle(Array.from({ length: 16 }, (_, i) => i ^ w)).simdOp(op).set(VT0); }
+    e.get(VT0).lane(V.extract[size], 0);
+  });
+}
+// the long and wide forms (three different): SADDL / UADDL, SSUBL / USUBL, SADDW / UADDW, SSUBW / USUBW, SMULL / UMULL, SMLAL / UMLAL, SMLSL / UMLSL and their "2"
+// forms (Q = 1: the upper halves of the narrow operands); a 128-bit result (neon.js threeDifferent)
+function longV(e, word, q, u, rd, rn, rm) {
+  const size = field(word, 22, 2), opcode = field(word, 12, 4);
+  if (size === 3) return null;
+  const s = u ? 'u' : 's', ext = EXTEND[(q ? 'high_' : 'low_') + s][size], W = size + 1, mul = VX[`extmul_${q ? 'high' : 'low'}_${s}`][size];
+  switch (opcode) {
+    case 0b0000: case 0b0010: return vwrite(e, rd, 1, () => { vread(e, rn).simdOp(ext); vread(e, rm).simdOp(ext); e.simdOp(opcode ? V.sub[W] : V.add[W]); });
+    case 0b0001: case 0b0011: return vwrite(e, rd, 1, () => { vread(e, rn); vread(e, rm).simdOp(ext); e.simdOp(opcode === 1 ? V.add[W] : V.sub[W]); });
+    case 0b1100: return vwrite(e, rd, 1, () => { vread(e, rn); vread(e, rm); e.simdOp(mul); });
+    case 0b1000: case 0b1010: return vwrite(e, rd, 1, () => { vread(e, rd); vread(e, rn); vread(e, rm); e.simdOp(mul).simdOp(opcode === 0b1000 ? V.add[W] : V.sub[W]); });
+    default: return null;
+  }
+}
+// SADDLP / UADDLP, SADALP / UADALP: the sums of adjacent lane pairs at twice the width (added to Vd's wide lanes)
+function addPairsLongV(e, q, u, size, opcode, rd, rn) {
+  if (size === 3) return null;
+  const s = u ? 'u' : 's';
+  return vwrite(e, rd, q, () => {
+    if (opcode === 6) vread(e, rd);
+    vread(e, rn); if (!q) e.v128(LOW).simdOp(V.and);
+    if (size < 2) e.simdOp(VX[`extaddPairwise_${s}`][size]);
+    else {
+      e.set(VT0); const pad = [0, 0, 0, 0, 0, 0, 0, 0];
+      e.get(VT0).get(VT0).shuffle([0, 1, 2, 3, 8, 9, 10, 11, ...pad]).simdOp(EXTEND[`low_${s}`][2]);
+      e.get(VT0).get(VT0).shuffle([4, 5, 6, 7, 12, 13, 14, 15, ...pad]).simdOp(EXTEND[`low_${s}`][2]).simdOp(V.add[3]);
+    }
+    if (opcode === 6) e.simdOp(V.add[size + 1]);
+  });
+}
+// the floating-point two-register forms (neon.js twoRegMisc, the keys u, size >> 1, opcode): conversions, FRINT, FSQRT, compares against zero, FABS / FNEG
+const FP2 = {
+  '0029': { cvt: 's' }, '1029': { cvt: 'u' },
+  '0127': { toInt: 's', round: 'trunc' }, '1127': { toInt: 'u', round: 'trunc' }, '0026': { toInt: 's', round: 'nearest' }, '1026': { toInt: 'u', round: 'nearest' },
+  '0027': { toInt: 's', round: 'floor' }, '1027': { toInt: 'u', round: 'floor' }, '0126': { toInt: 's', round: 'ceil' }, '1126': { toInt: 'u', round: 'ceil' },
+  '0113': { cmp: VF.eq }, '0112': { cmp: VF.gt }, '1112': { cmp: VF.ge }, '1113': { cmp: VF.le }, '0114': { cmp: VF.lt },
+  '0115': { bits: 'abs' }, '1115': { bits: 'neg' },
+  '0024': { frint: 'nearest' }, '1025': { frint: 'nearest' }, '1125': { frint: 'nearest' }, '0025': { frint: 'floor' }, '0124': { frint: 'ceil' }, '0125': { frint: 'trunc' }, '1131': { sqrt: true },
+};
+const SQRT = [227, 239], ROUND_SCALAR = { nearest: OP.f64_nearest, floor: OP.f64_floor, ceil: OP.f64_ceil, trunc: OP.f64_trunc };
+/** undefined: not one of these keys (the caller goes on); null: not translated; OK */
+function fpTwoRegMisc(e, word, scalar, q, u, rd, rn) {
+  const size = field(word, 22, 2), opcode = field(word, 12, 5), key = `${u}${size >> 1}${opcode}`, sz = size & 1, kind = FP2[key];
+  if (!kind) return undefined;
+  if (e.precise && !kind.bits) return null;   // floating-point arithmetic: the precise mode's interpreter
+  if (scalar && !(kind.cvt || kind.toInt || kind.cmp)) return null;
+  if (!scalar && sz && !q) return null;   // .1D: reserved (the interpreter runs it as one lane)
+  const mask = scalar ? lowBytes(4 << sz) : q ? null : LOW, eb = 4 << sz;
+  const out = value => { e.get(P_S); value(); if (mask) e.v128(mask).simdOp(V.and); e.simd(SIMD.v128_store, 1, vreg(rd)); return OK; };
+  if (kind.bits) { const sign = bytesOf(sz ? 1n << 63n | 1n << 127n : (0x80000000n | 0x80000000n << 32n | 0x80000000n << 64n | 0x80000000n << 96n)); return out(() => { vread(e, rn).v128(sign).simdOp(kind.bits === 'abs' ? V.andnot : V.xor); }); }
+  if (kind.cmp) return out(() => { vread(e, rn).v128(ZERO).simdOp(kind.cmp[sz]); });
+  if (kind.frint) { bailOnNaN(e, sz, q, [rn]); return out(() => { vread(e, rn).simdOp(VF[kind.frint][sz]); }); }
+  if (kind.sqrt) {   // a NaN or a negative lane (a NaN result) leaves for the interpreter
+    vread(e, rn); vread(e, rn); e.simdOp(VF.ne[sz]); vread(e, rn).v128(ZERO).simdOp(VF.lt[sz]).simdOp(V.or); if (!q) e.v128(LOW).simdOp(V.and); e.simdOp(83).bailIf();
+    return out(() => { vread(e, rn).simdOp(SQRT[sz]); });
+  }
+  if (!sz) {   // 32-bit lanes
+    if (kind.cvt) return out(() => { vread(e, rn).simdOp(kind.cvt === 'u' ? VX.convert_i32_u : VX.convert_i32_s); });
+    return out(() => { vread(e, rn); if (kind.round !== 'trunc') e.simdOp(VF[kind.round][0]); e.simdOp(kind.toInt === 'u' ? VX.trunc_sat_f32_u : VX.trunc_sat_f32_s); });
+  }
+  const count = scalar ? 1 : 2;   // 64-bit lanes, one by one
+  for (let i = 0; i < count; i++) {
+    if (kind.cvt) e.get(P_S).mem(OP.i64_load, 1, vreg(rn) + 8 * i).op(kind.cvt === 'u' ? OP.f64_convert_i64_u : OP.f64_convert_i64_s).op(OP.i64_reinterpret_f64);
+    else { e.get(P_S).mem(OP.f64_load, 1, vreg(rn) + 8 * i); if (kind.round !== 'trunc') e.op(ROUND_SCALAR[kind.round]); e.op(0xfc, kind.toInt === 'u' ? SAT.i64_f64_u : SAT.i64_f64_s); }
+    e.set(T0 + i);
+  }
+  e.get(P_S).v128(ZERO).simd(SIMD.v128_store, 1, vreg(rd));
+  for (let i = 0; i < count; i++) e.get(P_S).get(T0 + i).mem(OP.i64_store, 1, vreg(rd) + 8 * i);
+  void eb; return OK;
+}
+// ADDP (scalar): the two 64-bit lanes added; FADDP (scalar): the two lanes added (a NaN lane leaves) -- neon.js scalarPairwise
+function scalarPairwiseT(e, word, u, rd, rn) {
+  const size = field(word, 22, 2), opcode = field(word, 12, 5);
+  if (!u && opcode === 0b11011 && size === 3) return scalarOut(e, rd, 8, () => { e.get(P_S).mem(OP.i64_load, 1, vreg(rn)).get(P_S).mem(OP.i64_load, 1, vreg(rn) + 8).op(OP.i64_add); });
+  if (u && opcode === 0b01101 && !(size >> 1) && !e.precise) {
+    const sz = size & 1, t = sz ? 'd' : 's', load = fop(t, OP.f64_load, OP.f32_load);
+    bailOnNaN(e, sz, sz, [rn]);
+    return fwrite(e, t, rd, () => { e.get(P_S).mem(load, 1, vreg(rn)).get(P_S).mem(load, 1, vreg(rn) + (sz ? 8 : 4)).op(fop(t, OP.f64_add, OP.f32_add)); });
+  }
+  return null;
+}
+
 // ---- regions
 /** Classifies the instruction `word` at `at` for a region: the result of emitInsn into a scratch emitter (null: not translated). */
-function classify(base, word, at) { const e = new Emitter(base); return emitInsn(e, word, at); }
-/** Does the tier translate this instruction word (at address `at`)? The tests' coverage measure. */
-export function translatable(word, at = 0x10000) { return classify(0n, word >>> 0, at) !== null; }
+function classify(base, word, at, precise = false) { const e = new Emitter(base, precise); return emitInsn(e, word, at); }
+/** Does the tier translate this instruction word (at address `at`; `precise`: with the precise floating-point mode armed)? The tests' coverage measure. */
+export function translatable(word, at = 0x10000, precise = false) { return classify(0n, word >>> 0, at, precise) !== null; }
 
 function discover(tier, entry) {
   const mem = tier.memory, scanned = new Map(), leaders = new Set([entry]), work = [entry], near = pc => Math.abs(pc - entry) <= tierTuning.window, MAX_INSNS = tierTuning.maxInsns, MAX_BLOCKS = tierTuning.maxBlocks, executed = tierTuning.executedOnly ? mem.decodeCache ?? null : null;
@@ -951,7 +1398,7 @@ function discover(tier, entry) {
     let pc = work.pop();
     for (;;) {
       if (scanned.has(pc) || !mem.contains(pc, 4) || scanned.size >= MAX_INSNS) break;
-      const word = mem.fetch32(pc), info = tier.fpPrecise === true && ((word >>> 25) & 7) === 7 ? null : classify(tier.base, word, pc);   // the precise floating-point mode: the scalar FP and Advanced SIMD group is the interpreter's
+      const word = mem.fetch32(pc), precise = tier.fpPrecise === true, info = precise && !tierTuning.fpPreciseTier && ((word >>> 25) & 7) === 7 ? null : classify(tier.base, word, pc, precise);   // the precise floating-point mode: its floating-point arithmetic is the interpreter's (fpPreciseTier off: the whole scalar FP and Advanced SIMD group)
       scanned.set(pc, { word, info });
       if (!info) {   // resume (macho adaptation): the instruction after one the tier refuses starts a block, so the interpreter runs only that one instruction (cpu.js run)
         const t = pc + 4; if (tierTuning.resume && near(t) && !leaders.has(t) && (!executed || executed.ran(t - mem.base))) { leaders.add(t); work.push(t); }
@@ -1004,7 +1451,7 @@ function emitHostCall(e, tier) {
   e.get(T5).i64(4).op(OP.i64_shr_u, OP.i32_wrap_i64).set(U1); call();
   e.else();
   if (stubsBase) {
-    e.get(T6).i64(stubsBase).op(OP.i64_sub).tee(T5).i64(32 * 65536).op(OP.i64_lt_u).get(CNT).i32(4).op(OP.i32_add).get(P_ALLOWED).op(OP.i32_le_u).op(OP.i32_and).open(OP.if);
+    e.get(T6); if (e.relocs) e.relocs.push([e.b.length, RELOC.STUBS, stubsBase]); e.i64(stubsBase).op(OP.i64_sub).tee(T5).i64(32 * 65536).op(OP.i64_lt_u).get(CNT).i32(4).op(OP.i32_add).get(P_ALLOWED).op(OP.i32_le_u).op(OP.i32_and).open(OP.if);
     e.get(T5).i64(5).op(OP.i64_shr_u, OP.i32_wrap_i64).set(U1);
     e.get(CNT).i32(4).op(OP.i32_add).set(CNT);   // the stub's MOVZ, MOVK, MOVK, BR
     call();
@@ -1015,7 +1462,8 @@ function emitHostCall(e, tier) {
 }
 
 function compileRegion(tier, blocks) {
-  const e = new Emitter(tier.base), index = new Map(blocks.map((b, i) => [b.start, i])), n = blocks.length;
+  const e = new Emitter(tier.base, tier.fpPrecise === true, tier.host ? 1 : 0), index = new Map(blocks.map((b, i) => [b.start, i])), n = blocks.length;
+  if (tier.recordRelocs === true) e.relocs = [];
   // return points: the instruction after a call inside the region, where a RET (any indirect branch) lands without leaving the function (at most 24, the nearest first)
   const returns = blocks.filter(b => b.end.kind === 'term' && b.insns.length && bit(b.insns[b.insns.length - 1].word, 31) && (b.insns[b.insns.length - 1].word & 0x7c000000) === 0x14000000)
     .map(b => b.insns[b.insns.length - 1].pc + 4).filter(pc => index.has(pc)).slice(0, 24);
@@ -1025,14 +1473,14 @@ function compileRegion(tier, blocks) {
   const goto = (target, len, k, inIf) => {
     e.get(CNT).i32(len).op(OP.i32_add).set(CNT);
     const j = index.get(target);
-    if (j === undefined) { e.f64(target).set(NPC).i32(0).set(REASON).br(EXIT); return; }
+    if (j === undefined) { e.pcF64(target).set(NPC).i32(0).set(REASON).br(EXIT); return; }
     if (!inIf && j === k + 1) return;   // the next block follows
     e.i32(j).set(P_ENTRY).br(TOP);
   };
   blocks.forEach((block, k) => {
     e.end();   // block k's label: its code follows
     const len = block.insns.length;
-    e.get(CNT).i32(len).op(OP.i32_add).get(P_ALLOWED).op(OP.i32_gt_u).open(OP.if); e.f64(block.start).set(NPC).i32(1).set(REASON).br(EXIT); e.end();
+    e.get(CNT).i32(len).op(OP.i32_add).get(P_ALLOWED).op(OP.i32_gt_u).open(OP.if); e.pcF64(block.start).set(NPC).i32(1).set(REASON).br(EXIT); e.end();
     let info = null;
     block.insns.forEach(({ pc, word }, i) => { e.k = i; e.pc = pc; info = emitInsn(e, word, pc); if (!info) throw new Error(`ARM64 tier: 0x${word.toString(16)} at 0x${pc.toString(16)} classified but not emitted`); });
     const last = block.insns[len - 1];
@@ -1045,14 +1493,14 @@ function compileRegion(tier, blocks) {
       case 'indirect':
         e.get(CNT).i32(len).op(OP.i32_add).set(CNT);
         if (tier.host) emitHostCall(e, tier);
-        for (const pc of returns) { e.get(NPC).f64(pc).op(OP.f64_eq).open(OP.if); e.i32(index.get(pc)).set(P_ENTRY).br(TOP); e.end(); }
+        for (const pc of returns) { e.get(NPC).pcF64(pc).op(OP.f64_eq).open(OP.if); e.i32(index.get(pc)).set(P_ENTRY).br(TOP); e.end(); }
         e.i32(0).set(REASON).br(EXIT); break;
       default: throw new Error('ARM64 tier: a block ends with a straight-line instruction');
     }
   });
   e.end(); e.end();   // loop, exit block
   // prologue (loads) and epilogue (stores) around the body
-  const pro = new Code(), epi = new Code();
+  const pro = new Code(), epi = new Code(), epiRelocs = e.relocs ? [] : null;
   let writeMask = 0;
   for (let r = 0; r < 32; r++) {
     if (e.reads[r] || e.writes[r]) pro.get(P_S).mem(OP.i64_load, 1, SX + 8 * r).set(X(r));
@@ -1067,14 +1515,20 @@ function compileRegion(tier, blocks) {
   if (tier.chain) {   // a branch out of the region (reason 0) to a block of a live region: tail-call it with what is left of the allowance
     epi.get(REASON).op(OP.i32_eqz).open(OP.if);
     epi.get(NPC).op(OP.i64_trunc_f64_u).i64(tier.baseN).op(OP.i64_sub).set(T0);
-    epi.get(T0).i64(2).op(OP.i64_shr_u, OP.i32_wrap_i64).i32(HASH_MASK).op(OP.i32_and).i32(16).op(OP.i32_mul).i32(tier.hashAt).op(OP.i32_add).set(U0);
-    epi.get(U0).mem(OP.i64_load, 1, 0).get(T0).i64(1).op(OP.i64_add).op(OP.i64_eq).get(P_ALLOWED).get(CNT).op(OP.i32_gt_u).op(OP.i32_and).open(OP.if);
-    epi.get(P_S).get(U0).mem(OP.i32_load, 1, 12).get(P_ALLOWED).get(CNT).op(OP.i32_sub).get(U0).mem(OP.i32_load, 1, 8).op(OP.return_call_indirect, 0, 0);
-    epi.end(); epi.end();
+    const ways = tier.hashWays;
+    epi.get(T0).i64(2).op(OP.i64_shr_u, OP.i32_wrap_i64).i32(tier.hashSets - 1).op(OP.i32_and).i32(16 * ways).op(OP.i32_mul); epiRelocs?.push([epi.length, RELOC.HASH_AT, tier.hashAt]); epi.i32(tier.hashAt).op(OP.i32_add).set(U0);
+    for (let w = 0; w < ways; w++) {   // the entry of this target in its set (way w at 16 * w)
+      epi.get(U0).mem(OP.i64_load, 1, 16 * w).get(T0).i64(1).op(OP.i64_add).op(OP.i64_eq).get(P_ALLOWED).get(CNT).op(OP.i32_gt_u).op(OP.i32_and).open(OP.if);
+      epi.get(P_S).get(U0).mem(OP.i32_load, 1, 16 * w + 12).get(P_ALLOWED).get(CNT).op(OP.i32_sub).get(U0).mem(OP.i32_load, 1, 16 * w + 8).op(OP.return_call_indirect, 0, 0);
+      epi.end();
+    }
+    epi.end();
   }
   epi.get(NPC);
   const body = [...pro.b]; for (let i = 0; i < e.b.length; i++) body.push(e.b[i]); for (const b of epi.b) body.push(b);
-  return { body, writeMask };
+  if (!e.relocs) return { body, writeMask };
+  const relocs = [...e.relocs.map(([at, kind, v]) => [at + pro.length, kind, v]), ...epiRelocs.map(([at, kind, v]) => [at + pro.length + e.b.length, kind, v])];
+  return { body, writeMask, relocs };
 }
 
 // ---- the tier of one process memory
@@ -1085,11 +1539,13 @@ export class Arm64Tier {
     this.memory = memory; this.base = BigInt(memory.base); this.baseN = memory.base; this.threshold = threshold;
     this.bitmapBytes = Math.ceil(memory.maxBytes / PAGE) + 16; this.slotsAt = Math.ceil(this.bitmapBytes / SLOT) * SLOT;
     this.chain = tierTuning.chain !== false && tailCallsSupported(); this.hashAt = this.slotsAt + MAX_SLOTS * SLOT;
-    const pages = Math.ceil((this.hashAt + HASH_BYTES) / 65536);
+    const entries = 2 ** Math.round(Math.log2(Math.max(1024, Number(tierTuning.hashEntries) || 65536))); this.hashWays = tierTuning.hashWays === 2 ? 2 : 1; this.hashSets = entries / this.hashWays;
+    this.heatCounts = tierTuning.heatTable === false ? null : new Uint16Array(HEAT_ENTRIES);   // hotness by address, aliased modulo HEAT_ENTRIES (an alias only reaches the threshold sooner)
+    const pages = Math.ceil((this.hashAt + entries * 16) / 65536);
     this.state = new WebAssembly.Memory({ initial: pages, maximum: pages });
     const buffer = this.state.buffer; this.bytes = new Uint8Array(buffer); this.i32 = new Int32Array(buffer); this.big = new BigUint64Array(buffer); this.f64 = new Float64Array(buffer);
     this.sizeGlobal = new WebAssembly.Global({ value: 'i64', mutable: true }, BigInt(memory.size));
-    this.imports = { m: { g: memory.wasmMemory, s: this.state, z: this.sizeGlobal } };
+    this.imports = { m: { g: memory.wasmMemory, s: this.state, z: this.sizeGlobal, fm: fmaJs, ff: fmafJs } };
     if (this.chain) { this.table = new WebAssembly.Table({ element: 'anyfunc', initial: 0 }); this.imports.m.t = this.table; }
     // the fast host-call path: the embedder (macho/process.js) sets memory.hostFast = { hostBase, stubsBase, safe(index), dispatch(cpu, index) } before guest code runs
     this.host = tierTuning.host === false ? null : memory.hostFast ?? null; this.slotCpu = new Map();
@@ -1097,6 +1553,7 @@ export class Arm64Tier {
     this.entries = new Map(); this.heat = new Map(); this.pages = new Map(); this.free = []; this.nextSlot = 0; this.bailWords = new Map(); this.watchedPages = new Set();
     this.released = new FinalizationRegistry(index => this.free.push(index));
     this.counters = { regions: 0, blocks: 0, instructions: 0, failed: 0, compileMs: 0, bytes: 0, entries: 0, executed: 0, invalidated: 0 };
+    if (memory.fpPrecise === true) this.fpPrecise = true;
     const cache = memory.decodeCache; if (cache) for (const page of cache.pages) this.mark(page);
     for (const [first, end] of memory.watchedPages ?? []) this.watch(first, end);
   }
@@ -1136,7 +1593,7 @@ export class Arm64Tier {
    *  scalar floating-point and Advanced SIMD group to the interpreter; translated code running now leaves at its next host call (codeChanged). */
   setFpPrecise() {
     if (this.fpPrecise === true) return;
-    this.fpPrecise = true; this.codeChanged = true; this.persisted = undefined;
+    this.fpPrecise = true; this.codeChanged = true; this.persisted = undefined; this.sysPersisted = undefined;
     for (const regions of [...this.pages.values()]) for (const region of [...regions]) this.kill(region);
     for (const [key, e] of [...this.entries]) if (!e.region) this.entries.delete(key);
     this.counters.fpPreciseAt = this.counters.executed;
@@ -1147,8 +1604,19 @@ export class Arm64Tier {
     for (const pc of region.starts) if (this.entries.get(pc - this.baseN)?.region === region) this.entries.delete(pc - this.baseN);
     for (const page of region.pages) this.pages.get(page)?.delete(region);
   }
-  hashSet(key, table, block) { const at = this.hashAt + ((Math.floor(key / 4) & HASH_MASK) * 16); this.big[at >> 3] = BigInt(key + 1); this.i32[(at + 8) >> 2] = table; this.i32[(at + 12) >> 2] = block; }
-  hashClear(key, table) { const at = this.hashAt + ((Math.floor(key / 4) & HASH_MASK) * 16); if (this.big[at >> 3] === BigInt(key + 1) && this.i32[(at + 8) >> 2] === table) this.big[at >> 3] = 0n; }
+  hashSet(key, table, block) {
+    const set = this.hashAt + ((Math.floor(key / 4) & (this.hashSets - 1)) * 16 * this.hashWays), tag = BigInt(key + 1), big = this.big, i32 = this.i32;
+    let at = set;
+    if (this.hashWays === 2 && big[set >> 3] !== tag) {   // two ways: the newer entry first, the older one moves to the second way (unless it is this target's)
+      if (big[set >> 3] !== 0n) { big[(set + 16) >> 3] = big[set >> 3]; i32[(set + 24) >> 2] = i32[(set + 8) >> 2]; i32[(set + 28) >> 2] = i32[(set + 12) >> 2]; }
+      else if (big[(set + 16) >> 3] === tag) big[(set + 16) >> 3] = 0n;
+    }
+    big[at >> 3] = tag; i32[(at + 8) >> 2] = table; i32[(at + 12) >> 2] = block;
+  }
+  hashClear(key, table) {
+    const set = this.hashAt + ((Math.floor(key / 4) & (this.hashSets - 1)) * 16 * this.hashWays), tag = BigInt(key + 1);
+    for (let w = 0; w < this.hashWays; w++) { const at = set + 16 * w; if (this.big[at >> 3] === tag && this.i32[(at + 8) >> 2] === table) this.big[at >> 3] = 0n; }
+  }
   fastHost(S, index) {
     const h = this.host; if (!h.safe(index)) return 1;
     const cpu = this.slotCpu.get(S)?.deref(); if (!cpu) return 1;
@@ -1156,12 +1624,17 @@ export class Arm64Tier {
     for (let r = 0; r < 8; r++) x[r] = big[b + r]; x[30] = big[b + 30]; x[31] = big[b + 31];
     const pc = cpu.pc; cpu.pc = h.hostBase + 16 * index; this.codeChanged = false; this.counters.fastHost = (this.counters.fastHost ?? 0) + 1;
     cpu.inFlight = this.i32[(S + SCNT) >> 2] + this.i32[(S + SINFL) >> 2];   // the instructions run in translated code and not yet in cpu.steps (enter adds them when it returns)
+    const precise = this.fpPrecise === true;   // the flags translated code raised are the CPU's before the function runs (fetestexcept), and FPCR is read again after it (fesetround)
+    if (precise) { const flags = this.i32[(S + SFPFLAGS) >> 2]; if (flags) { cpu.fpsr |= BigInt(flags); this.i32[(S + SFPFLAGS) >> 2] = 0; } }
     let result; try { result = h.dispatch(cpu, index); } finally { cpu.inFlight = 0; } cpu.pc = pc;
+    if (precise) this.i32[(S + SFPCRX) >> 2] = (cpu.fpcr & 0x3c00000n) !== 0n ? 1 : 0;
     if (result === h.BLOCKED) return 1;   // not done (dispatchHost put the arguments back): the interpreter retries the call
     big[b] = x[0]; big[b + 1] = x[1];
     return this.codeChanged ? 2 : 0;
   }
   stats() { return { ...this.counters, live: this.entries.size }; }
+  /** The hotness count of the branch target at offset `key` from the base (the table's counter, which aliases; or the Map's). */
+  heatOf(key) { return this.heatCounts !== null ? this.heatCounts[(key >>> 2) & (HEAT_ENTRIES - 1)] : this.heat.get(key) ?? 0; }
   /** Where translated code handed over to the interpreter (an instruction not translated, a fault, a store to a code page, the budget), by instruction word: the
    *  tier's coverage report (`top` most frequent). */
   noteBail(pc) { this.counters.bails = (this.counters.bails ?? 0) + 1; if (this.memory.contains(pc, 4)) { const word = this.memory.fetch32(pc); this.bailWords.set(word, (this.bailWords.get(word) ?? 0) + 1); if (this.bailWords.size > 4096) this.bailWords.clear(); } }
@@ -1172,9 +1645,16 @@ export class Arm64Tier {
     const key = pc - this.baseN, e = this.entries.get(key);
     if (e !== undefined) { if (e.pending === true && ++e.hits >= this.threshold) { this.flush(); return this.entries.get(key); } return e; }   // keys are offsets from the memory's base (small integers: faster Map hashing; macho adaptation)
     if (this.persisted !== undefined && this.memory.contains(pc, 4)) { const hit = this.fromCache(key); if (hit !== undefined) return hit; }   // the persistent cache: translated at first execution
+    if (this.sysPersisted !== undefined) { const hit = this.fromSystemCache(key); if (hit !== undefined) return hit; }   // the shipped cache of the system libraries (off by default)
     if (!this.memory.contains(pc, 4)) return undefined;   // a lab function, the call sentinel, an unmapped address: the interpreter's
+    const counts = this.heatCounts;
+    if (counts !== null) {   // a fixed table of counters (macho adaptation, tierTuning.heatTable): no clearing, so a large app keeps its counts
+      const slot = (key >>> 2) & (HEAT_ENTRIES - 1), h = counts[slot] + 1;
+      if (h < this.threshold) { counts[slot] = h; return undefined; }
+      counts[slot] = 0; return this.translate(pc);
+    }
     const h = (this.heat.get(key) ?? 0) + 1;
-    if (h < this.threshold) { if (this.heat.size > 200000) this.heat.clear(); this.heat.set(key, h); return undefined; }
+    if (h < this.threshold) { if (this.heat.size > 200000) { this.heat.clear(); this.counters.heatClears = (this.counters.heatClears ?? 0) + 1; } this.heat.set(key, h); return undefined; }
     this.heat.delete(key);
     return this.translate(pc);
   }
@@ -1187,7 +1667,8 @@ export class Arm64Tier {
       region.starts.push(entry); region.pages.add(Math.floor((entry - mem.base) / PAGE)); cache.track(entry - mem.base);
       this.register(region); this.counters.failed++; return this.entries.get(entry - this.baseN);
     }
-    const { body, writeMask } = compileRegion(this, blocks), bytes = Uint8Array.from(body);
+    const { body, writeMask, relocs } = compileRegion(this, blocks), bytes = Uint8Array.from(body);
+    if (relocs) { region.relocs = relocs; region.blocks = blocks; region.precise = this.fpPrecise === true; }   // a run that builds the system translation cache (recordRelocs)
     this.prepare(region, writeMask, blocks.map(b => [b.start, b.insns.length]));
     const c = this.counters; c.regions++; c.blocks += blocks.length; c.instructions += blocks.reduce((s, b) => s + b.insns.length, 0); c.bytes += bytes.length;
     // batching (macho adaptation): a wasm module has a fixed cost in the engine (a code page and its metadata, about 16-20 KiB each), so regions wait in a queue
@@ -1212,7 +1693,7 @@ export class Arm64Tier {
   }
   activate(units) {
     const started = performance.now();
-    const exports = new WebAssembly.Instance(new WebAssembly.Module(moduleBytesMany(LOCALS, units.map(u => u.body), { table: this.chain, host: !!this.host })), this.imports).exports;
+    const exports = new WebAssembly.Instance(new WebAssembly.Module(moduleBytesMany(LOCALS, units.map(u => u.body), { table: this.chain, host: !!this.host, fma: true })), this.imports).exports;
     this.counters.modules = (this.counters.modules ?? 0) + 1;
     units.forEach(({ region, body }, i) => {
       region.fn = exports[`f${i}`]; region.bytes = this.keepBytes ? body : null;   // the body is kept only for a persistent cache (exportCache)
@@ -1241,7 +1722,11 @@ export class Arm64Tier {
       const jl = new DataView(u8.buffer, u8.byteOffset, u8.byteLength).getUint32(0, true); if (4 + jl > u8.length) return reject(`its header (${jl} bytes) runs past the blob (${u8.length} bytes)`);
       let head; try { head = JSON.parse(new TextDecoder().decode(u8.subarray(4, 4 + jl))); } catch (e) { return reject(`its header is not JSON (${e.message})`); }
       if (!head || typeof head !== 'object') return reject('its header is not an object');
-      if (head.key !== this.cacheKey()) return 0;   // another engine version or tuning: not an error, simply not this run's cache
+      if (head.key !== this.cacheKey()) {   // another engine version or tuning: never read as this one's. A blob of another tier version is named (rejected); another tuning or layout is simply not this run's cache
+        let v = null; try { v = JSON.parse(head.key)?.v ?? null; } catch { v = null; }
+        if (v !== TIER_VERSION) return reject(`it was made by translation tier ${typeof v === 'string' ? v : 'of an unknown version'}, and this engine is ${TIER_VERSION}`);
+        return 0;
+      }
       if (!Array.isArray(head.regions)) return reject('its header has no region list');
       const int = v => Number.isInteger(v) && v >= 0;
       let at = 4 + jl; const order = [], index = new Map();
@@ -1284,6 +1769,119 @@ export class Arm64Tier {
     const c = this.counters; c.cacheHits = (c.cacheHits ?? 0) + group.length; c.cacheMs = (c.cacheMs ?? 0) + performance.now() - started;
     return this.entries.get(key);
   }
+  // ---- the system translation cache (macho adaptation; PERFORMANCE-STUDY.md 4.4; off by default: launch's systemTranslationCache): regions of the system
+  // libraries, built when the site is built by running the lab's own apps (tools/build-system-tcache.mjs) and shipped beside each image. Position-independent:
+  // a region is filed under its image's LC_UUID and its instructions' offsets from the image's base; every constant that depends on the load address or on
+  // this process's layout is a relocation (RELOC) written again at import (relocateBody); the rest of what the code depends on (tier version, tuning, the memory
+  // base, the lab functions' base, chaining, the chain cache's shape) is the key, which must be this tier's. Each region's instructions are checked against
+  // the mapped bytes (a checksum of words and offsets, sysSum) when its entry is first reached: a region of another build is never used. Before a region is
+  // written out, its relocation is checked by compiling it again at another address and another layout and comparing the bytes with the relocated ones
+  // (exportSystemCache): a region whose code depends on something the relocations do not name is left out, by reason.
+  systemKey() { const { batch, ...tuning } = tierTuning; void batch; return JSON.stringify({ v: TIER_VERSION, tuning, base: this.baseN, hostBase: this.host?.hostBase ?? 0, host: !!this.host, chain: this.chain, hashWays: this.hashWays, hashSets: this.hashSets }); }
+  /** A position-independent checksum of the instructions of `spans` (absolute) as offsets from `imageBase` (null when one is not mapped). */
+  sysSum(spans, imageBase) { let a = 0x811c9dc5, b = 0x9e3779b9; const mem = this.memory; for (const [start, len] of spans) for (let pc = start; pc < start + 4 * len; pc += 4) { if (!mem.contains(pc, 4)) return null; const w = mem.fetch32(pc) ^ (pc - imageBase); a = Math.imul(a ^ w, 0x01000193) >>> 0; b = (Math.imul(b ^ (w >>> 16 | w << 16), 0x85ebca6b) + a) >>> 0; } return a.toString(16) + b.toString(16); }
+  /**
+   * The regions of this run that lie in the system images `images` ([{ uuid, path, base, textStart, textEnd }], absolute addresses), per image: Map uuid ->
+   * { path, blob, regions, excluded: { reason: count } }. Only with recordRelocs set before the regions were made (a build run). Every region is checked: relocated to
+   * two other load addresses and layouts, its bytes must equal what compileRegion makes there.
+   */
+  exportSystemCache(images) {
+    const out = new Map(), key = this.systemKey(), seen = new Set();
+    const per = img => { let o = out.get(img.uuid); if (!o) out.set(img.uuid, o = { path: img.path, image: img, regions: [], bodies: [], excluded: {} }); return o; };
+    const exclude = (o, why) => { o.excluded[why] = (o.excluded[why] ?? 0) + 1; };
+    const shiftEnd = (end, d) => ({ ...end, ...(end.target !== undefined ? { target: end.target + d } : {}), ...(end.pc !== undefined ? { pc: end.pc + d } : {}) });
+    for (const e of this.entries.values()) {
+      const r = e.region; if (seen.has(r)) continue; seen.add(r);
+      if (!r.alive || !r.fn || !r.spans?.length) continue;
+      const img = images.find(i => r.spans.every(([start, len]) => start >= i.textStart && start + 4 * len <= i.textEnd)); if (!img) continue;
+      const o = per(img);
+      if (!r.relocs || !r.blocks || !r.bytes) { exclude(o, 'made without relocations (not a build run, or loaded from a cache)'); continue; }
+      if (r.precise) { exclude(o, 'made in the precise floating-point mode'); continue; }
+      if (img.base % 4096 !== 0) { exclude(o, 'the image is not page aligned'); continue; }
+      const sum = this.sysSum(r.spans, img.base); if (!sum) { exclude(o, 'an instruction is not mapped'); continue; }
+      let ok = true;
+      try {
+        const same = relocateBody(r.bytes, r.relocs, (kind, v) => v);
+        if (same.length !== r.bytes.length || same.some((b, i) => b !== r.bytes[i])) ok = false;
+        for (const [d, ds, dh] of [[0x40000, 0x20000, 0x10000], [-0x10000 * 3, 0x400000, 0x30000]]) {
+          if (!ok) break;
+          const stubs = this.host?.stubsBase ? this.host.stubsBase + ds : 0;
+          const other = { base: this.base, baseN: this.baseN, fpPrecise: false, chain: this.chain, hashWays: this.hashWays, hashSets: this.hashSets, hashAt: this.hashAt + dh, host: this.host ? { hostBase: this.host.hostBase, stubsBase: stubs } : null };
+          const blocks = r.blocks.map(b => ({ start: b.start + d, insns: b.insns.map(i => ({ pc: i.pc + d, word: i.word })), end: shiftEnd(b.end, d) }));
+          const fresh = compileRegion(other, blocks);
+          const moved = relocateBody(r.bytes, r.relocs, (kind, v) => kind === RELOC.I64 || kind === RELOC.F64 ? v + d : kind === RELOC.STUBS ? stubs : other.hashAt);
+          if (fresh.writeMask !== r.writeMask || fresh.body.length !== moved.length || fresh.body.some((b, i) => b !== moved[i])) ok = false;
+        }
+      } catch { ok = false; }
+      if (!ok) { exclude(o, 'its code depends on something the relocations do not name (the relocation check failed)'); continue; }
+      const origin = r.spans[0][0] - img.base, table = encodeRelocs(r.relocs.map(([pos, kind, v]) => [pos, kind, kind === RELOC.I64 || kind === RELOC.F64 ? v - img.base : 0]), origin), record = new Uint8Array(r.bytes.length + table.length);
+      record.set(r.bytes); record.set(table, r.bytes.length);   // the body, then its relocation table (encodeRelocs)
+      o.regions.push({ spans: r.spans.map(([start, len]) => [start - img.base, len]), sum, writeMask: r.writeMask, length: record.length, code: r.bytes.length }); o.bodies.push(record);
+    }
+    for (const [uuid, o] of out) o.blob = writeTierBlob({ format: 'lab-system-tcache-1', key, uuid, path: o.path, regions: o.regions }, o.bodies);
+    return out;
+  }
+  /**
+   * Offers the shipped cache of the system images mapped in this process: `images` [{ uuid, path, base, textStart, textEnd, blob }] (blob null: nothing shipped).
+   * Returns { images, regions, rejected: [{ path, reason }] }; nothing is compiled here (a region is compiled when its entry is first reached).
+   */
+  importSystemCache(images) {
+    const report = { images: 0, regions: 0, rejected: [] }, key = this.systemKey(), int = v => Number.isInteger(v);
+    if (this.fpPrecise === true) { for (const i of images) if (i.blob) report.rejected.push({ path: i.path, reason: 'the precise floating-point mode is armed' }); return report; }
+    const index = this.sysPersisted ?? new Map(), order = this.sysOrder ?? [];
+    for (const img of images) {
+      if (!img.blob) continue;
+      const reject = reason => { report.rejected.push({ path: img.path, reason }); };
+      const read = readTierBlob(img.blob); if (read.error) { reject(read.error); continue; }
+      const { head, bodies } = read;
+      if (head.format !== 'lab-system-tcache-1') { reject(`not a system translation cache (${typeof head.format === 'string' ? head.format : 'no format'})`); continue; }
+      if (head.key !== key) { let v = null; try { v = JSON.parse(head.key)?.v ?? null; } catch { v = null; } reject(v !== TIER_VERSION ? `made by translation tier ${typeof v === 'string' ? v : 'of an unknown version'}, and this engine is ${TIER_VERSION}` : 'made for another tier configuration (tuning, memory base, lab functions or chaining)'); continue; }
+      if (head.uuid !== img.uuid) { reject(`made for another build of the image (LC_UUID ${head.uuid}, mapped ${img.uuid})`); continue; }
+      if (img.base % 4096 !== 0) { reject('the image is not page aligned'); continue; }
+      const recs = []; let bad = null;
+      for (const [i, r] of head.regions.entries()) {
+        if (!r || typeof r.sum !== 'string' || !int(r.writeMask) || !Array.isArray(r.spans) || !r.spans.length || !r.spans.every(sp => Array.isArray(sp) && sp.length === 2 && int(sp[0]) && sp[0] >= 0 && int(sp[1]) && sp[1] > 0)
+          || !int(r.code) || r.code < 0 || r.code > r.length) { bad = `region ${i} of ${head.regions.length} is not a region record`; break; }
+        const spans = r.spans.map(([off, len]) => [img.base + off, len]);
+        if (!spans.every(([start, len]) => start >= img.textStart && start + 4 * len <= img.textEnd)) { bad = `region ${i} lies outside the image's text`; break; }
+        // the bytes stay as shipped until the region is first reached (fromSystemCache decodes and relocates them then); a copy, so the blob itself is not kept
+        recs.push({ spans, sum: r.sum, writeMask: r.writeMask, record: bodies[i].slice(), code: r.code, imageBase: img.base, order: 0 });
+      }
+      if (bad) { reject(bad); continue; }
+      for (const rec of recs) { rec.order = order.length; order.push(rec); for (const [start] of rec.spans) { const k = start - this.baseN; if (!index.has(k)) index.set(k, rec); } }
+      report.images++; report.regions += recs.length;
+    }
+    if (order.length) { this.sysPersisted = index; this.sysOrder = order; }
+    return report;
+  }
+  fromSystemCache(key) {
+    const rec = this.sysPersisted.get(key); if (!rec) return undefined;
+    const started = performance.now(), take = r => { for (const [start] of r.spans) if (this.sysPersisted.get(start - this.baseN) === r) this.sysPersisted.delete(start - this.baseN); this.sysOrder[r.order] = null; };
+    take(rec);
+    // a record is used when none of its blocks is an entry already (a region of this run, or an overlapping shipped one) and its instructions are the mapped
+    // ones (sysCacheMisses counts the records refused by the checksum: another build of the image, or code changed in memory)
+    const c = this.counters, valid = r => { if (r.spans.some(([start]) => this.entries.has(start - this.baseN))) { c.sysCacheOverlaps = (c.sysCacheOverlaps ?? 0) + 1; return false; } if (this.sysSum(r.spans, r.imageBase) !== r.sum) { c.sysCacheMisses = (c.sysCacheMisses ?? 0) + 1; return false; } return true; };
+    if (!valid(rec)) return undefined;
+    const group = [rec], batch = Math.max(1, tierTuning.batch ?? 1);
+    for (let i = rec.order + 1; i < this.sysOrder.length && group.length < batch; i++) {
+      const r = this.sysOrder[i]; if (!r) continue; take(r);
+      if (valid(r)) group.push(r);
+    }
+    let units = [];
+    try {
+      const value = r => (kind, v) => { if (kind === RELOC.I64 || kind === RELOC.F64) return r.imageBase + v; if (kind === RELOC.STUBS) { if (!this.host?.stubsBase) throw new Error('the lab functions\' stubs are not mapped'); return this.host.stubsBase; } return this.hashAt; };
+      const bodies = group.map(r => relocateBody(r.record.subarray(0, r.code), decodeRelocs(r.record.subarray(r.code), r.spans[0][0] - r.imageBase), value(r)));
+      units = group.map((r, i) => { const region = { alive: true, starts: [], pages: new Set(), fn: null, writeMask: 0 }; this.prepare(region, r.writeMask, r.spans); this.register(region); return { region, body: bodies[i] }; });
+      this.activate(units);
+    } catch (error) {   // a stored body this engine cannot compile or relocate: the whole system cache goes, and these regions are translated again when hot
+      for (const u of units) this.kill(u.region);
+      for (const u of units) for (const pc of u.region.starts) this.entries.delete(pc - this.baseN);
+      this.sysPersisted = undefined; this.sysOrder = []; this.sysCacheRejected = `a shipped region could not be used (${error.message})`; c.sysCacheRejected = (c.sysCacheRejected ?? 0) + 1;
+      return undefined;
+    }
+    c.sysCacheHits = (c.sysCacheHits ?? 0) + group.length; c.sysCacheMs = (c.sysCacheMs ?? 0) + performance.now() - started;
+    return this.entries.get(key);
+  }
   /** The region's entries (queued: fn null and `pending`, run by the interpreter until it is compiled; failed: fn null) and its pages. */
   register(region) {
     const pending = region.bytes === undefined && region.spans !== undefined && region.fn === null;
@@ -1323,6 +1921,7 @@ export class Arm64Tier {
     big[b + (STPIDR >> 3)] = cpu.tpidr; big[b + (STPIDRRO >> 3)] = cpu.tpidrro ?? cpu.tpidr;
     if (cpu.exclusive === null || cpu.exclusive === undefined) i32[w + (SEXCLV >> 2)] = 0; else { i32[w + (SEXCLV >> 2)] = 1; big[b + (SEXCL >> 3)] = BigInt(cpu.exclusive); }
     this.f64[b + (SLAST >> 3)] = -1; i32[w + (SDIRTY >> 2)] = 0;
+    if (this.fpPrecise === true) { i32[w + (SFPCRX >> 2)] = (cpu.fpcr & 0x3c00000n) !== 0n ? 1 : 0; i32[w + (SFPFLAGS >> 2)] = 0; }
   }
   syncOut(cpu, S, mask) {
     const big = this.big, i32 = this.i32, b = S >> 3, w = S >> 2, x = cpu.x;
@@ -1331,5 +1930,6 @@ export class Arm64Tier {
     const tpidr = big[b + (STPIDR >> 3)]; if (tpidr !== cpu.tpidr) cpu.tpidr = tpidr;
     cpu.exclusive = i32[w + (SEXCLV >> 2)] ? Number(big[b + (SEXCL >> 3)]) : null;
     const last = this.f64[b + (SLAST >> 3)]; if (last !== -1) cpu.lastIndirect = last;
+    if (this.fpPrecise === true) { const flags = i32[w + (SFPFLAGS >> 2)]; if (flags) { cpu.fpsr |= BigInt(flags); i32[w + (SFPFLAGS >> 2)] = 0; } }
   }
 }

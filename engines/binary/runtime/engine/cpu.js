@@ -6,16 +6,16 @@
 // entry (a libc or JNI function the lab provides, src/arm64/libc.js, src/arm64/jni.js; code reaches it through the 16-byte stub src/arm64/process.js gives each one): branching there calls the JavaScript body with the AAPCS64 argument
 // registers and returns to X30. An encoding this interpreter does not implement stops the run with an Arm64Unsupported error naming the encoding: nothing is
 // emulated by approximation.
-import { APKError } from './apk-error.js?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
-import { executeNeon } from './neon.js?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
-import { fma, fmaf } from './fma.js?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
-import { halfToNumber, numberToHalf, convertNaN } from './half.js?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
+import { APKError } from './apk-error.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
+import { executeNeon } from './neon.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
+import { fma, fmaf } from './fma.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
+import { halfToNumber, numberToHalf, convertNaN } from './half.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
 const nudgeView = new DataView(new ArrayBuffer(8));
 /** the double next to v towards the sign of `toward` (one ulp: it cannot cross a single-precision boundary, only break a tie the way the exact value would) */
 const nudge = (v, toward) => { nudgeView.setFloat64(0, v); const b = nudgeView.getBigUint64(0); nudgeView.setBigUint64(0, (toward > 0) === (v > 0) ? b + 1n : b - 1n); return nudgeView.getFloat64(0); };
-import { executePrecise } from './fp-precise-exec.js?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
-import { ALL_FLAGS } from './fp-precise.js?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
-import { DecodeCache, decodeTuning } from './decode-cache.js?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
+import { executePrecise } from './fp-precise-exec.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
+import { ALL_FLAGS, FMT, FpState, minmax, fma as fmaBits } from './fp-precise.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
+import { DecodeCache, decodeTuning } from './decode-cache.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
 
 export const M64 = (1n << 64n) - 1n, M32 = 0xffffffffn;
 // Top Byte Ignore (macho adaptation): Darwin arm64 user space runs with TCR_EL1.TBI0 set and, on the PAC hardware every iOS 17/18 device has, TBID0 (TBI for data
@@ -578,8 +578,12 @@ export class Arm64Cpu {
       if (this.cond(field(word, 12, 4))) this.fcompare(this.fget(t, rn), this.fget(t, rm)); else this.setNzcv(word & 15); return;
     }
     if (bits10 === 0b10) {   // 2 source
-      const a = this.fget(t, rn), b = this.fget(t, rm), op = field(word, 12, 4);
-      const r = [a * b, a / b, a + b, a - b, Math.max(a, b), Math.min(a, b), isNaN(a) ? b : isNaN(b) ? a : Math.max(a, b), isNaN(a) ? b : isNaN(b) ? a : Math.min(a, b), -(a * b)][op];
+      const op = field(word, 12, 4);
+      if (op >= 4 && op <= 7) {   // FMAX FMIN FMAXNM FMINNM: Arm's FPMax / FPMin / FPMaxNum / FPMinNum on the registers' bits, as the vector forms (a NaN operand gives its own quieted payload, a quiet NaN against a number gives the number; macho adaptation, 2026-11-30: they computed Math.max / Math.min of the values before)
+        const F = t === 'd' ? FMT.d : t === 'h' ? FMT.h : FMT.s; this.vWriteBig(rd, minmax(this.vReadBig(rn, F.bytes), this.vReadBig(rm, F.bytes), F, new FpState(this.fpcr), !(op & 1), op >= 6), F.bytes); return;
+      }
+      const a = this.fget(t, rn), b = this.fget(t, rm);
+      const r = [a * b, a / b, a + b, a - b, undefined, undefined, undefined, undefined, -(a * b)][op];
       if (r === undefined) return this.unsupported(word, at, 'a floating-point 2-source opcode');
       this.fset(t, rd, r); return;
     }
@@ -623,7 +627,16 @@ export class Arm64Cpu {
       const [x, z, sg] = !o1 && !o0 ? [n, a, 1] : !o1 && o0 ? [-n, a, 1] : o1 && !o0 ? [n, a, -1] : [n, -a, 1], pr = x * m, sum = pr + z, bb = sum - pr, err = (pr - (sum - bb)) + (z - bb);
       this.fset('h', rd, sg * sum, Number.isFinite(err) ? sg * Math.sign(err) : 0); return;
     }
-    this.fset(t, rd, !o1 && !o0 ? f(n, m, a) : !o1 && o0 ? f(-n, m, a) : o1 && !o0 ? -f(n, m, a) : f(n, m, -a));   // FMADD, FMSUB, FNMADD, FNMSUB
+    // Arm's operands: FMSUB negates Rn, FNMADD Ra and Rn, FNMSUB Ra (opa_neg = o1, op1_neg = o0 != o1), so an exact zero takes the sign FPMulAdd gives it (macho
+    // adaptation, 2026-11-30: FNMADD was computed as -(n*m + a), -0 where the hardware gives +0). An infinite or NaN operand: FPMulAdd on the bits (Arm's NaN
+    // choice, Invalid's default NaN), never the host's NaN of a JavaScript operation; the translation tier leaves those operands here.
+    const negA = o1 === 1, negN = o0 !== o1;
+    if (!Number.isFinite(a) || !Number.isFinite(n) || !Number.isFinite(m)) {
+      const F = t === 'd' ? FMT.d : FMT.s, sign = t === 'd' ? 1n << 63n : 1n << 31n; let ab = this.vReadBig(ra, F.bytes), nb = this.vReadBig(rn, F.bytes); const mb = this.vReadBig(rm, F.bytes);
+      if (negA) ab ^= sign; if (negN) nb ^= sign;
+      this.vWriteBig(rd, fmaBits(ab, nb, mb, F, new FpState(this.fpcr)), F.bytes); return;
+    }
+    this.fset(t, rd, f(negN ? -n : n, m, negA ? -a : a));   // FMADD, FMSUB, FNMADD, FNMSUB
   }
   fpIntConvert(word, at) {
     const sf = bit(word, 31), type = field(word, 22, 2), rmode = field(word, 19, 2), opcode = field(word, 16, 3), rd = word & 31, rn = field(word, 5, 5), width = sf ? 64 : 32;

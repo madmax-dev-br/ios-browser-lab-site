@@ -35,9 +35,42 @@ export function functionOf(text) {
  * The profile for the report: { interval, samples, instructions, functions: [{ function, samples, percent }] (top 15), stacks: [{ frames, samples, percent }]
  * (top 5; pc + 3 callers, by function), threads: [{ thread, instructions, samples }] }. Built from the counts only.
  */
+/**
+ * How well an image's addresses can be named: 'full' when its local symbols are there (its own symbol table, or the symbol sidecar the served image keeps them in,
+ * tools/build-served-image.mjs), else 'export' (only the exported names: an address is named by the nearest export before it, which is often an unrelated
+ * function). `retry`: an image whose sidecar is listed but was not read (the page's synchronous fetch of it failed or came too late) has it asked for again now,
+ * at the report, never while the app runs. Returns { quality, why }.
+ */
+const hasLocalSymbols = image => {
+  const st = image.m.symtab; if (!st) return false; const b = image.m.bytes;
+  for (let i = 0; i < st.nsyms; i++) { const type = b[st.symoff + 16 * i + 4]; if ((type & 0x0e) === 0x0e && !(type & 0xe0) && !(type & 0x01)) return true; }   // N_SECT, not N_EXT, not a debugging entry
+  return false;
+};
+function symbolQuality(process, image, retry, cache) {
+  let q = cache.get(image); if (q) return q;
+  const dyld = process.dyld; let listed = false; try { listed = !!dyld.exists(`${image.path}.symbols`); } catch { listed = false; }
+  if (image.symbolSide?.length || hasLocalSymbols(image)) q = { quality: 'full' };
+  else if (listed && retry) {
+    image.symbolSide = undefined; image.sorted = undefined; image.scanned = undefined;   // read it again (dyld.eachSymbol): the first answer was null
+    try { dyld.symbols(image); } catch { /* the sidecar could not be read: stays an export-only naming */ }
+    q = image.symbolSide?.length ? { quality: 'full', fetchedAtReport: true } : { quality: 'export', why: 'its symbol sidecar is listed but could not be read' };
+  } else q = { quality: 'export', why: listed ? 'its symbol sidecar was not read' : 'the image has only its exported symbols and no sidecar' };
+  cache.set(image, q); return q;
+}
 export function profileReport(process, { top = 15, topStacks = 5 } = {}) {
   const prof = process?.profiler; if (!prof) return null;
-  const names = new Map(), name = (address) => { let n = names.get(address); if (n === undefined) { let t; try { t = process.describe(address); } catch { t = `0x${address.toString(16)}`; } names.set(address, n = functionOf(t)); } return n; };
+  const dyld = process.dyld, quality = new Map(), imageOf = a => { try { return dyld?.imageAt(a) ?? null; } catch { return null; } };
+  // the images of the top samples (by the samples of their pcs) get their symbol sidecar read now if it was not; the others are named with what they have
+  const byImage = new Map(); for (const [pc, n] of prof.pcs) { const im = imageOf(pc); if (im) byImage.set(im, (byImage.get(im) ?? 0) + n); }
+  const topImages = new Set([...byImage].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([im]) => im));
+  const names = new Map(), name = (address) => {
+    let n = names.get(address); if (n !== undefined) return n;
+    const im = imageOf(address), q = im ? symbolQuality(process, im, topImages.has(im), quality) : null;   // before naming: the sidecar is read first
+    let t; try { t = process.describe(address); } catch { t = `0x${address.toString(16)}`; }
+    n = functionOf(t);
+    if (q?.quality === 'export' && /\+0x[0-9a-f]+ \(.+\+0x[0-9a-f]+\)$/.test(t) && !/\(a stub in /.test(t)) n += ' (nearest export)';
+    names.set(address, n); return n;
+  };
   const pct = (n) => (prof.samples ? Math.round((n / prof.samples) * 1000) / 10 : 0);
   const fn = new Map(); for (const [pc, n] of prof.pcs) { const f = name(pc); fn.set(f, (fn.get(f) ?? 0) + n); }
   const functions = [...fn].sort((a, b) => b[1] - a[1]).slice(0, top).map(([f, n]) => ({ function: f, samples: n, percent: pct(n) }));
@@ -52,7 +85,8 @@ export function profileReport(process, { top = 15, topStacks = 5 } = {}) {
   const threads = [...(process.threads?.threads?.values() ?? [])].map((t) => ({ thread: t.main ? 'main thread' : `thread ${t.tid}${t.name ? ` "${t.name}"` : ''}`, instructions: t.cpu?.steps ?? 0, samples: prof.byCpu.get(t.cpu) ?? 0, ...(t.state !== 'done' && t.cpu?.tierWanted === true && t.cpu.tier === undefined ? { noTranslationSlot: true } : {}) }))
     .sort((a, b) => b.instructions - a.instructions);
   const instructions = threads.reduce((a, t) => a + t.instructions, 0);
-  return { interval: PROFILE_INTERVAL, samples: prof.samples, instructions, functions, stacks, threads };
+  const naming = [...quality].filter(([, q]) => q.quality === 'export' || q.fetchedAtReport).map(([im, q]) => ({ image: im.shortName, quality: q.quality === 'export' ? 'nearest export' : 'sidecar read at the report', ...(q.why ? { why: q.why } : {}) }));
+  return { interval: PROFILE_INTERVAL, samples: prof.samples, instructions, functions, stacks, threads, naming };
 }
 
 /** The profile as text lines (the diagnostics summary's "Where the time went"; the command line). */
@@ -66,6 +100,7 @@ export function profileLines(p) {
     L.push(`  top call stacks (the sampled function <- its callers):`);
     for (const s of p.stacks) L.push(`    ${String(s.percent.toFixed(1)).padStart(5)}%  ${String(s.samples).padStart(6)}  ${s.frames.join(' <- ')}`);
   }
+  for (const x of p.naming ?? []) if (x.quality === 'nearest export') L.push(`  names in ${x.image} are the nearest export before the address: ${x.why}`);
   L.push(`  instructions per thread: ${p.threads.map((t) => `${t.thread} ${t.instructions}${t.samples ? ` (${t.samples} samples)` : ''}${t.noTranslationSlot ? ' (interpreter only: no translation slot was free)' : ''}`).join('; ')}`);
   const noSlot = p.threads.filter((t) => t.noTranslationSlot).length; if (noSlot) L.push(`  ${noSlot} thread${noSlot > 1 ? 's' : ''} ran on the interpreter only: every register-file slot of the translation tier was taken (engine/translate.js attach)`);
   return L;

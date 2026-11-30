@@ -2,7 +2,7 @@
 // groups, read and written as register bits, their flags ORed into FPSR. Returns false for an encoding that does no floating-point arithmetic (moves,
 // FABS / FNEG / FCSEL bit operations, the integer vector set), which the ordinary interpreter runs; a floating-point form not covered here reaches
 // engine/neon.js, whose float lane access stops it by name while the mode is armed.
-import * as P from './fp-precise.js?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
+import * as P from './fp-precise.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
 
 const bit = (word, n) => (word >>> n) & 1, field = (word, lo, width) => (word >>> lo) & ((1 << width) - 1);
 const ones = n => (1n << BigInt(n)) - 1n;
@@ -81,7 +81,7 @@ function threeSource(cpu, word, st) {
   const f = fmtOf(field(word, 22, 2)); if (!f) return false;
   const rd = word & 31, rn = field(word, 5, 5), rm = field(word, 16, 5), ra = field(word, 10, 5), o1 = bit(word, 21), o0 = bit(word, 15);
   let a = readF(cpu, ra, f), n = readF(cpu, rn, f); const m = readF(cpu, rm, f);
-  if (o0) n = P.negate(n, f); if (o1) a = P.negate(a, f);   // FMSUB: -n; FNMADD: -a, -n; FNMSUB: -a
+  if (o0 !== o1) n = P.negate(n, f); if (o1) a = P.negate(a, f);   // FMSUB: -n; FNMADD: -a, -n; FNMSUB: -a (Arm: op1_neg = o0 != o1, opa_neg = o1; macho adaptation, 2026-11-30: o0 alone negated n, which swapped FNMADD and FNMSUB)
   writeF(cpu, rd, f, P.fma(a, n, m, f, st)); return true;
 }
 function fixedConvert(cpu, word, st) {

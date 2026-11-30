@@ -11,7 +11,8 @@ export const OP = {
   i32_const: 0x41, i64_const: 0x42, f64_const: 0x44,
   i32_eqz: 0x45, i32_eq: 0x46, i32_ne: 0x47, i32_lt_s: 0x48, i32_lt_u: 0x49, i32_gt_s: 0x4a, i32_gt_u: 0x4b, i32_le_s: 0x4c, i32_le_u: 0x4d, i32_ge_s: 0x4e, i32_ge_u: 0x4f,
   i64_eqz: 0x50, i64_eq: 0x51, i64_ne: 0x52, i64_lt_s: 0x53, i64_lt_u: 0x54, i64_gt_s: 0x55, i64_gt_u: 0x56, i64_le_s: 0x57, i64_le_u: 0x58, i64_ge_s: 0x59, i64_ge_u: 0x5a,
-  f64_eq: 0x61, f64_ne: 0x62, f64_lt: 0x63, f64_ge: 0x66, f32_eq: 0x5b, f32_ne: 0x5c, f32_lt: 0x5d, f32_ge: 0x60, f64_copysign: 0xa6, f32_copysign: 0x98,
+  f64_eq: 0x61, f64_ne: 0x62, f64_lt: 0x63, f64_gt: 0x64, f64_le: 0x65, f64_ge: 0x66, f32_eq: 0x5b, f32_ne: 0x5c, f32_lt: 0x5d, f32_gt: 0x5e, f32_le: 0x5f, f32_ge: 0x60,
+  i64_reinterpret_f64: 0xbd, f64_reinterpret_i64: 0xbf, i32_reinterpret_f32: 0xbc, f32_reinterpret_i32: 0xbe, f32_convert_i32_s: 0xb2, f32_convert_i32_u: 0xb3, f32_convert_i64_s: 0xb4, f32_convert_i64_u: 0xb5, f64_copysign: 0xa6, f32_copysign: 0x98,
   f32_load: 0x2a, f32_store: 0x38,
   f32_abs: 0x8b, f32_neg: 0x8c, f32_ceil: 0x8d, f32_floor: 0x8e, f32_trunc: 0x8f, f32_nearest: 0x90, f32_sqrt: 0x91, f32_add: 0x92, f32_sub: 0x93, f32_mul: 0x94, f32_div: 0x95, f32_min: 0x96, f32_max: 0x97,
   f64_abs: 0x99, f64_neg: 0x9a, f64_ceil: 0x9b, f64_floor: 0x9c, f64_trunc: 0x9d, f64_nearest: 0x9e, f64_sqrt: 0x9f, f64_add: 0xa0, f64_sub: 0xa1, f64_mul: 0xa2, f64_div: 0xa3, f64_min: 0xa4, f64_max: 0xa5,
@@ -36,7 +37,14 @@ export const V = {
   swizzle: 14,
 };
 // floating-point SIMD operators by lane size (32, 64 bits)
-export const VF = { eq: [65, 71], ne: [66, 72], gt: [68, 74], ge: [70, 76], abs: [224, 236], add: [228, 240], sub: [229, 241], mul: [230, 242], div: [231, 243] };
+export const VF = { eq: [65, 71], ne: [66, 72], lt: [67, 73], gt: [68, 74], le: [69, 75], ge: [70, 76], abs: [224, 236], add: [228, 240], sub: [229, 241], mul: [230, 242], div: [231, 243], min: [232, 244], max: [233, 245],
+  ceil: [103, 116], floor: [104, 117], trunc: [105, 122], nearest: [106, 148] };
+// integer SIMD operators beyond V (macho adaptation): pairwise widening adds, widening multiplies by lane size of the source (8, 16, 32 bits), int <-> float of 32-bit lanes
+export const VX = {
+  extaddPairwise_s: [124, 126, null], extaddPairwise_u: [125, 127, null],
+  extmul_low_s: [156, 188, 220], extmul_high_s: [157, 189, 221], extmul_low_u: [158, 190, 222], extmul_high_u: [159, 191, 223],
+  trunc_sat_f32_s: 248, trunc_sat_f32_u: 249, convert_i32_s: 250, convert_i32_u: 251,
+};
 
 // The encoders take a Number or a BigInt. Indices, offsets and 32-bit constants (nearly every call while a region compiles) take the Number paths, which emit the same bytes
 // as the BigInt ones without allocating a BigInt per step; anything else (64-bit constants) goes through BigInt.
@@ -97,15 +105,19 @@ export function moduleBytes(locals, body, options = {}) { return modulesOf(local
 /** The same with several functions of the same type and locals in one module (macho adaptation: a wasm module has a fixed cost in the engine, a code page
  *  and its metadata, so the tier batches regions), exported as f0, f1, ... in the order of `bodies`. */
 export function moduleBytesMany(locals, bodies, options = {}) { return modulesOf(locals, bodies, options, true); }
-function modulesOf(locals, bodies, { table = false, host = false } = {}, many) {   // host: also import m.h (i32 i32) -> i32, function 0 (the fast host-call path; macho adaptation)   // table: also import m.t, the tier's function table (region chaining; macho adaptation)
+// fma (macho adaptation): also import m.fm and m.ff (f64 f64 f64) -> f64, functions (host ? 1 : 0) and +1: engine/fma.js's fma and fmaf, which the fused multiply-adds
+// call for the operands their inline path leaves (NaN, infinity, zero, the far ranges), so those answers are the interpreter's own.
+export const importedFunctions = ({ host = false, fma = false } = {}) => (host ? 1 : 0) + (fma ? 2 : 0);
+function modulesOf(locals, bodies, { table = false, host = false, fma = false } = {}, many) {   // host: also import m.h (i32 i32) -> i32, function 0 (the fast host-call path; macho adaptation)   // table: also import m.t, the tier's function table (region chaining; macho adaptation)
   const out = [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
-  section(out, 1, host ? [2, 0x60, 3, T.i32, T.i32, T.i32, 1, T.f64, 0x60, 2, T.i32, T.i32, 1, T.i32] : [1, 0x60, 3, T.i32, T.i32, T.i32, 1, T.f64]);
-  const imports = [(table ? 4 : 3) + (host ? 1 : 0)]; name(imports, 'm'); name(imports, 'g'); imports.push(0x02, 0x04, 0x00); name(imports, 'm'); name(imports, 's'); imports.push(0x02, 0x00, 0x00); name(imports, 'm'); name(imports, 'z'); imports.push(0x03, T.i64, 0x01);
+  section(out, 1, [3, 0x60, 3, T.i32, T.i32, T.i32, 1, T.f64, 0x60, 2, T.i32, T.i32, 1, T.i32, 0x60, 3, T.f64, T.f64, T.f64, 1, T.f64]);
+  const imports = [(table ? 4 : 3) + (host ? 1 : 0) + (fma ? 2 : 0)]; name(imports, 'm'); name(imports, 'g'); imports.push(0x02, 0x04, 0x00); name(imports, 'm'); name(imports, 's'); imports.push(0x02, 0x00, 0x00); name(imports, 'm'); name(imports, 'z'); imports.push(0x03, T.i64, 0x01);
   if (table) { name(imports, 'm'); name(imports, 't'); imports.push(0x01, 0x70, 0x00, 0x00); }   // table funcref, min 0
   if (host) { name(imports, 'm'); name(imports, 'h'); imports.push(0x00, 0x01); }   // function of type 1
+  if (fma) { name(imports, 'm'); name(imports, 'fm'); imports.push(0x00, 0x02); name(imports, 'm'); name(imports, 'ff'); imports.push(0x00, 0x02); }   // functions of type 2
   section(out, 2, imports);
   const funcs = []; uleb(funcs, bodies.length); for (let i = 0; i < bodies.length; i++) funcs.push(0); section(out, 3, funcs);
-  const exports = []; uleb(exports, bodies.length); bodies.forEach((_, i) => { name(exports, many ? `f${i}` : 'f'); exports.push(0x00); uleb(exports, (host ? 1 : 0) + i); }); section(out, 7, exports);
+  const exports = []; uleb(exports, bodies.length); bodies.forEach((_, i) => { name(exports, many ? `f${i}` : 'f'); exports.push(0x00); uleb(exports, importedFunctions({ host, fma }) + i); }); section(out, 7, exports);
   const head = []; uleb(head, locals.length); for (const [count, type] of locals) { uleb(head, count); head.push(type); }
   const code = []; uleb(code, bodies.length);
   for (const body of bodies) {

@@ -96,7 +96,8 @@ export class WorkerEngine extends Emitter {
   }
   #spawn() {
     if (this.worker) return;
-    this.worker = new Worker(`${this.url}${this.urlSearch ?? ''}`, { type: 'module', name: this.id });   // urlSearch: a dev switch such as ?disable=memory64 (page URL ?engine-query=)
+    this.spawnedUrl = `${this.url}${this.urlSearch ?? ''}`; this.kept = null; this.unfit = null;
+    this.worker = new Worker(this.spawnedUrl, { type: 'module', name: this.id });   // urlSearch: a dev switch such as ?disable=memory64 (page URL ?engine-query=)
     this.lastMessageAt = performance.now();   // the page's watchdog: a Worker that sends nothing for a long time while the app starts is reported, not waited for
     this.worker.onmessage = ({ data }) => {
       this.lastMessageAt = performance.now();
@@ -104,9 +105,14 @@ export class WorkerEngine extends Emitter {
         const { resolve, reject } = this.pending.get(data.id); this.pending.delete(data.id);
         if (data.ok) resolve(data.value); else reject(Object.assign(new Error(data.error?.message ?? String(data.error)), { name: data.error?.name ?? 'Error', missing: data.error?.missing, workerStack: data.error?.stack ?? null, step: data.error?.step ?? null, kind: data.error?.kind, phase: data.error?.phase }));
       } else if (data?.event === 'stopflag') this.stopFlag = data.data;   // an Int32Array on a SharedArrayBuffer (the Worker is cross-origin isolated): stop() sets it
-      else if (data?.event) this.emit(data.event, data.data);
+      else if (data?.event) {
+        // keepworker: a run that ended with a crash or an error (the engine's, the app's, the Worker's own) leaves a Worker the next Run does not reuse
+        if (data.event === 'exit' && (data.data?.reason === 'crash' || data.data?.reason === 'error')) this.unfit ??= `the previous run ended with ${data.data.reason === 'crash' ? 'a crash' : 'an error'}`;
+        this.emit(data.event, data.data);
+      }
     };
     this.worker.onerror = (event) => {
+      this.unfit ??= 'the previous Worker threw outside every handler';
       const message = event.message || 'the engine Worker failed to load or threw';
       this.emit('exit', { reason: 'error', kind: 'worker', phase: 'engine', jsStack: event.error?.stack ?? `at ${event.filename ?? '?'}:${event.lineno ?? '?'}:${event.colno ?? '?'}`, step: 'the Worker failed to load or threw outside every handler', message: `engine Worker error: ${message}${event.filename ? ` (${event.filename}:${event.lineno})` : ''}` });
       for (const { reject } of this.pending.values()) reject(new Error(message));
@@ -139,18 +145,47 @@ export class WorkerEngine extends Emitter {
    * Stop: the Worker is asked to stop (a flag on a SharedArrayBuffer when the page is cross-origin isolated, and always a message the Worker answers between slices of instructions).
    * A Worker that does not answer within `graceMs` (a host function that waits for long, a runaway loop of the engine itself) is terminated; `lastStop` says which path ran.
    */
-  async stop({ graceMs = 1500 } = {}) {
+  /**
+   * `keep` (the keepworker flag, off by default): a Worker that answered the stop is asked to release the run (`reset`: guest memory, process, threads, bridge, timers,
+   * transports, prompts, every per-run global) and is kept for the next Run of the same app and build (beginRun). A Worker that does not answer the reset within
+   * `graceMs`, refuses it, or ran a crash or an error is terminated as without the flag; `lastKeep` says why.
+   */
+  async stop({ graceMs = 1500, keep = false } = {}) {
     if (!this.worker) return;
-    const worker = this.worker; let how = 'message';
+    const worker = this.worker; let how = 'message', kept = false;
     try {
       if (this.stopFlag) { try { Atomics.store(this.stopFlag, 0, 1); how = 'atomics'; } catch { /* not writable: the message alone */ } }
       const answered = await Promise.race([this.call('stop').then(() => true, () => true), new Promise((resolve) => setTimeout(() => resolve(false), graceMs))]);
-      if (!answered) how = 'terminate';
+      if (!answered) { how = 'terminate'; this.unfit ??= 'the previous Worker did not answer Stop within the grace period and was terminated'; }
+      else if (keep && !this.unfit && this.keepRun) {   // keepRun: this Worker's run was begun with the flag on (beginRun); one begun without it is not kept
+        const r = await Promise.race([this.call('reset').catch((error) => ({ ok: false, why: error?.message ?? String(error) })), new Promise((resolve) => setTimeout(() => resolve({ ok: false, why: `no answer within ${graceMs} ms` }), graceMs))]);
+        if (r?.ok) { kept = true; this.kept = { url: this.spawnedUrl, appKey: this.appKey ?? null, runs: this.workerRuns ?? 1, released: r.released ?? null }; }
+        else this.unfit ??= `the previous Worker could not release its run (${r?.why ?? 'no answer'})`;
+      }
     } finally {
-      this.lastStop = how; this.stopFlag = null; worker.terminate(); if (this.worker === worker) this.worker = null;
+      this.lastStop = how; this.stopFlag = null;
+      if (!kept) { worker.terminate(); if (this.worker === worker) this.worker = null; this.freshWhy = keep ? (this.unfit ?? (this.keepRun ? 'the previous Worker was not kept' : null)) : null; this.kept = null; this.keepRun = false; }
       for (const { reject } of this.pending.values()) reject(new Error('stopped')); this.pending.clear();
     }
     if (how === 'terminate') this.emit('exit', { reason: 'stopped', message: 'Stopped: the engine Worker did not answer within the grace period and was terminated' });
+  }
+  /**
+   * keepworker: called by the page before each Run of the binary engine with the flag on. Reuses the Worker kept by the last stop() when it is the same app (`appKey`) and the
+   * same Worker URL (lab build ?b= and ?engine-query=) and nothing marked it unfit; otherwise terminates it. Returns { reused, run, why, text } ("reused (run N)" / "fresh (why)").
+   */
+  /** A Worker kept by stop({ keep }) when the flag has since been switched off: terminated, so the Run starts fresh as without the flag. */
+  dropKept() { if (this.worker && this.kept) { this.worker.terminate(); this.worker = null; this.kept = null; } }
+  beginRun({ appKey }) {
+    const url = `${this.url}${this.urlSearch ?? ''}`; let why = null;
+    if (this.worker) {
+      const k = this.kept;
+      why = !k ? 'the previous Run was not released through Stop' : this.unfit ? this.unfit : k.url !== url ? 'the lab build or the engine query changed' : !appKey || k.appKey !== appKey ? 'a different app' : null;
+      if (why) { this.worker.terminate(); this.worker = null; for (const { reject } of this.pending.values()) reject(new Error('stopped')); this.pending.clear(); }
+    } else why = this.freshWhy ?? 'the first Run with keepworker on';
+    this.freshWhy = null; this.kept = null; this.appKey = appKey ?? null; this.keepRun = true;
+    if (why) { this.workerRuns = 1; this.lastMessageAt = performance.now(); return { reused: false, run: 1, why, text: `fresh (${why})` }; }
+    this.workerRuns = (this.workerRuns ?? 1) + 1; this.lastMessageAt = performance.now();   // the watchdog counts from this Run, not from the last message of the previous one
+    return { reused: true, run: this.workerRuns, why: null, text: `reused (run ${this.workerRuns})` };
   }
 }
 

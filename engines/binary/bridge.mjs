@@ -5,17 +5,17 @@
 // as `imagebitmap` events before the frame that names them.
 // Waiting for input needs no SharedArrayBuffer: with an empty queue `events` answers `{ kind: 'wait', ms }`, the guest's main thread idles on a timer (a resumable work item), the sliced launcher
 // returns to the Worker's message loop, and the page's messages fill the queue meanwhile. The frame timer the graph asks for (`nextUpdate` seconds) is a `frame` event once it is due.
-import { swiftuiHost } from './runtime/host/swiftui-host.mjs?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
-import { createHostServices } from './runtime/host/host-services.mjs?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
-import { createCarAssets } from './runtime/host/assets-car.mjs?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
-import { installLibSystemAdditions } from './runtime/host/libsystem-additions.mjs?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
-import { installFoundationHost } from './runtime/host/foundation-host.mjs?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
-import { installNetworkHost } from './runtime/host/network-host.mjs?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
-import { installWebSocketHost } from './runtime/libsystem/websocket.js?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
-import { resolveDocument, toPath } from './web-files.mjs?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
+import { swiftuiHost } from './runtime/host/swiftui-host.mjs?b=b241a5833598dbebcbf859033a1263d95d6d704f';
+import { createHostServices } from './runtime/host/host-services.mjs?b=b241a5833598dbebcbf859033a1263d95d6d704f';
+import { createCarAssets } from './runtime/host/assets-car.mjs?b=b241a5833598dbebcbf859033a1263d95d6d704f';
+import { installLibSystemAdditions } from './runtime/host/libsystem-additions.mjs?b=b241a5833598dbebcbf859033a1263d95d6d704f';
+import { installFoundationHost } from './runtime/host/foundation-host.mjs?b=b241a5833598dbebcbf859033a1263d95d6d704f';
+import { installNetworkHost } from './runtime/host/network-host.mjs?b=b241a5833598dbebcbf859033a1263d95d6d704f';
+import { installWebSocketHost } from './runtime/libsystem/websocket.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
+import { resolveDocument, toPath } from './web-files.mjs?b=b241a5833598dbebcbf859033a1263d95d6d704f';
 // the UIKit host (../uikit/host-additions/uikit-host.mjs, copied by tools/sync-binary-engine.sh when that front has it): a UIKit-lifecycle app's main loop
 // (UIApplicationMain) asks it for events and presents through it; a SwiftUI-lifecycle app asks swiftui-host. Both read the one queue below.
-let uikitHle = null; try { ({ uikitHle } = await import('./runtime/host/uikit-host.mjs?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8')); } catch { /* not in this runtime: a UIKit-lifecycle app stops at its first uikit_host_* call, by name */ }
+let uikitHle = null; try { ({ uikitHle } = await import('./runtime/host/uikit-host.mjs?b=b241a5833598dbebcbf859033a1263d95d6d704f')); } catch { /* not in this runtime: a UIKit-lifecycle app stops at its first uikit_host_* call, by name */ }
 export const UIKIT_HOST_AVAILABLE = () => !!uikitHle;
 
 const IDLE_WAIT_MS = 16;
@@ -24,7 +24,18 @@ const IDLE_WAIT_MS = 16;
  * options: surface { width, height, scale, scheme, safe:[top,leading,bottom,trailing] }, textMetrics, send(event, data, transfer?), trace(line), languages, carBytes (the app's Assets.car or null),
  * onPhase(name, process), steps(process). Returns { hle (an extraHle entry), push(event), close(), stats }.
  */
-export function createBridge({ surface, textMetrics, send, trace, languages = ['en'], carBytes = null, storage: storage0 = undefined, onPhase = () => {}, steps = () => 0, transport = null, wsTransport = null, onWake = () => {} }) {
+// The form of the frames (PERFORMANCE-STUDY.md §4.3): JSON text (the default), or the binary draw list (runtime/host/frame
+// formats: ios-swiftui/web/frame-codec.mjs), written by the guest into a buffer and transferred to the page as an ArrayBuffer,
+// which the page decodes into the same frame (device-view.mjs). Chosen by the Worker's URL (page ?engine-query=binaryframes=1;
+// ?engine-query=textframes=1 keeps text whatever the default) or the `frames` option ('binary' | 'text'). A guest that does not ask
+// (another build) presents text in either case. The trace says which form the frames came in.
+export function frameFormat(frames) {
+  const q = new URLSearchParams(globalThis.location?.search ?? '');
+  if (q.get('textframes') === '1' || frames === 'text') return 'text';
+  return frames === 'binary' || q.get('binaryframes') === '1' ? 'binary' : 'text';
+}
+
+export function createBridge({ surface, textMetrics, send, trace, languages = ['en'], carBytes = null, storage: storage0 = undefined, onPhase = () => {}, steps = () => 0, transport = null, wsTransport = null, onWake = () => {}, frames = undefined }) {
   textMetrics?.resetFonts?.();   // a new run starts with no font registered (the Worker's text metrics outlive a run)
   const queue = [], stats = { fonts: { loaded: 0, refused: 0, notLoaded: 0 }, frames: 0, events: { pointer: 0, wheel: 0, environment: 0, safeArea: 0, frame: 0, textInput: 0, wait: 0 }, surfaceAsked: false, measureCalls: 0, lastFrameBytes: 0, firstFrameMs: null, kvGets: 0, kvSets: 0, kvRemoves: 0, images: 0, assets: carBytes ? 'Assets.car' : 'none' };
   // the host key-value store (@AppStorage): counted, so the report says whether the app used it
@@ -76,14 +87,27 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
     stats.events.wait++;
     return { kind: 'wait', ms: Math.max(1, Math.min(IDLE_WAIT_MS, nextUpdate >= 0 && deadline !== undefined ? deadline - now : IDLE_WAIT_MS)) };
   };
+  const form = frameFormat(frames), formSaid = new Set();
+  const sayForm = (f, what) => { if (formSaid.has(f)) return; formSaid.add(f); if (f === 'binary' || form === 'binary' || frames) trace(`frames: ${f === 'binary' ? 'the binary draw list (written by the guest into a buffer, transferred to the page as bytes, decoded there; no JSON)' : 'JSON text'} from ${what}${f !== form ? ` (this page asked for ${form === 'binary' ? 'the binary draw list: the app\'s UI libraries do not offer it' : 'text'})` : ''}`); };
   const presentFrame = (json, timeMs, p, what) => {
     let frame; try { frame = JSON.parse(json); } catch (error) { throw new Error(`${what}: the op stream is not JSON (${error.message}): ${json.slice(0, 80)}`); }
     if (Array.isArray(frame)) frame = { commands: frame };
     if (!stats.frames) { stats.firstFrameMs = performance.now() - t0; stats.firstFrameSteps = steps(p); onPhase('first frame', p); }
+    sayForm('text', what); stats.frameFormat = 'text';
     stats.frames++; stats.lastFrameBytes = json.length;
     send('frame', { unsupported: [], nextUpdate: null, ...frame, width: surface.width, height: surface.height, frameNumber: stats.frames, renderMs: 0, timeMs });
     return false;
   };
+  // the binary draw list: the bytes (a copy the host made) are transferred as they are; the page decodes them into the frame above
+  const presentBinary = (bytes, timeMs, p, what) => {
+    if (!stats.frames) { stats.firstFrameMs = performance.now() - t0; stats.firstFrameSteps = steps(p); onPhase('first frame', p); }
+    sayForm('binary', what); stats.frameFormat = 'binary';
+    stats.frames++; stats.lastFrameBytes = bytes.byteLength;
+    const buffer = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength ? bytes.buffer : bytes.slice().buffer;
+    send('frame', { binary: buffer, width: surface.width, height: surface.height, frameNumber: stats.frames, renderMs: 0, timeMs }, [buffer]);
+    return false;
+  };
+  const binaryFrames = form === 'binary';
   const lifecycle = (name) => { if (!stats.lifecycle) { stats.lifecycle = name; trace(`app lifecycle: ${name} (its main loop is the first to ask for events)`); } };
   const hle = {
     name: '/lab/swiftui-host',
@@ -106,6 +130,7 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
         surface, textMetrics, services, images,
         events: (a) => { lifecycle('SwiftUI (App.main)'); return pullEvent(a); },
         onFrame: (json, timeMs) => presentFrame(json, timeMs, p, 'swiftui_host_present'),
+        ...(binaryFrames ? { onBinaryFrame: (bytes, timeMs) => presentBinary(bytes, timeMs, p, 'swiftui_host_present_binary') } : {}),
         trace: (name) => { if (name === 'surface' && !stats.surfaceAsked) { stats.surfaceAsked = true; stats.surfaceMs = performance.now() - t0; stats.surfaceSteps = steps(process); onPhase('App.main', process); } if (name === 'measure_text') stats.measureCalls++; },
       });
     },
@@ -133,6 +158,7 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
     } : undefined,
     createCarAssets,   // the catalog reader for the catalogs of embedded frameworks (uikit_host_car_open / _image / _color): given here, never found by a probing import
     onFrame: (json, timeMs, p) => presentFrame(json, timeMs, p, 'uikit_host_present'),
+    ...(binaryFrames ? { onBinaryFrame: (bytes, timeMs, p) => presentBinary(bytes, timeMs, p, 'uikit_host_present_binary') } : {}),
     // the app's own launch screen (Info.plist's launch storyboard or UILaunchScreen), laid out by UIKit before the application delegate exists and handed over on its own channel: shown in place of the page's splash
     // until the app's first frame; it is not one of the app's frames (not counted, no first-frame timing)
     onLaunchScreen: (json) => { let frame; try { frame = JSON.parse(json); } catch (error) { throw new Error(`uikit_host_launch_screen: the op stream is not JSON (${error.message}): ${json.slice(0, 80)}`); } if (Array.isArray(frame)) frame = { commands: frame }; stats.launchScreens = (stats.launchScreens ?? 0) + 1; send('frame', { unsupported: [], nextUpdate: null, ...frame, launchScreen: true, width: surface.width, height: surface.height, frameNumber: 0, renderMs: 0, timeMs: performance.now() - t0 }); },

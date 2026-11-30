@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en">
-<head><meta name="lab-build" content="8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8">
+<head><meta name="lab-build" content="b241a5833598dbebcbf859033a1263d95d6d704f">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="dark light">
@@ -194,6 +194,8 @@
                   <label class="cp-field" for="vm-swiftui"><span>SwiftUI build<small>The optimized (release) image starts faster and gives the same frames; debug is the unoptimized build</small></span><select id="vm-swiftui"><option value="release">Release (optimized)</option><option value="debug">Debug</option></select></label>
                   <label class="cp-field" for="vm-args"><span>Launch arguments<small>Passed to the app after its path (CommandLine.arguments), e.g. --favorites 2,5 or -AppleLanguages "(pt-BR)"</small></span><input id="vm-args" type="text" autocomplete="off" spellcheck="false" placeholder="none"></label>
                   <label class="cp-check" for="vm-tcache"><input id="vm-tcache" type="checkbox" role="switch" checked><span>Persistent translation cache<small>Translated code is kept in this browser (Cache API) and reused by the next run of the same app: warm starts are faster</small></span></label>
+                  <label class="cp-check" for="vm-systcache"><input id="vm-systcache" type="checkbox" role="switch"><span>Shipped translation cache of the system libraries<small>Experimental, off by default. Code of the system libraries translated when the site was built is fetched with each library and used from the first run (checked against the library's instructions before it runs). The trace and the run's report say how many regions were imported and used (also ?engine-query=systcache=1). Applies at the next Run</small></span></label>
+                  <label class="cp-check" for="vm-keepworker"><input id="vm-keepworker" type="checkbox" role="switch"><span>Keep the engine Worker between Runs<small>Experimental, off by default. A Run of the same app reuses the engine already loaded in this tab (faster re-runs); the ended run is released first. A crash, an error, a hang, another app or a new build of the lab gets a fresh engine. The trace and the run's report say which (also ?engine-query=keepworker=1). Applies at the next Run</small></span></label>
                   <label class="cp-field" for="vm-clock"><span>Guest clock<small>Hybrid (default): the app's time follows the work it does while it runs and real time while it waits, so timers never fire ahead of the work before them on a slow computer. Host: the browser's clock throughout (the engine's ?engine-query=clock=host switch)</small></span><select id="vm-clock"><option value="hybrid">Hybrid (device time busy, real time idle)</option><option value="host">Host (the browser's clock)</option></select></label>
                   <div class="cp-item"><button id="clear-caches" class="cp-button" type="button" title="Deletes the downloaded system image and the translation cache from this browser">Clear caches</button><span id="cache-status" class="cp-note" role="status" aria-live="polite"></span></div>
                 </details>
@@ -344,6 +346,6 @@
   </div>
 </div>
   <!-- em-dialog:end -->
-  <script type="module" src="./app.mjs?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8"></script>
+  <script type="module" src="./app.mjs?b=b241a5833598dbebcbf859033a1263d95d6d704f"></script>
 </body>
 </html>

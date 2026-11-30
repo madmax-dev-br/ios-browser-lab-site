@@ -4,9 +4,9 @@
 // lifecycle of OpenUserlandAppHost.swift: surface, next_event, present.
 // Interface of a lab function: (process, cpu) => result, integer arguments in cpu.x[i], double arguments in
 // cpu.getD(i) (separately numbered), { double } for a double result.
-import { APKError } from '../engine/apk-error.js?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
-import { BLOCKED } from '../engine/cpu.js?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
-import { createHostServices, hostServiceImports } from './host-services.mjs?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
+import { APKError } from '../engine/apk-error.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
+import { BLOCKED } from '../engine/cpu.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
+import { createHostServices, hostServiceImports } from './host-services.mjs?b=b241a5833598dbebcbf859033a1263d95d6d704f';
 
 const dec = new TextDecoder();
 // SwiftUI's DynamicTypeSize.allCases, in order (as ios-swiftui/web/swiftui-runtime.mjs)
@@ -22,6 +22,9 @@ export const DYNAMIC_TYPE_SIZES = ['xSmall', 'small', 'medium', 'large', 'xLarge
  *                 { kind: 'scenePhase', phase } | { kind: 'quit' }, the others in swiftui_host_next_event below),
  *                 called each time the guest asks; default: one frame at t=0, then quit
  *   onFrame       (ops: string, timeMs, process) => boolean: true to stop the process after this frame
+ *   onBinaryFrame (bytes: Uint8Array, timeMs, process) => boolean: given, the host says it reads the binary draw list
+ *                 (swiftui_host_frame_formats answers 1; ../../../ios-swiftui/web/frame-codec.mjs) and the guest presents its
+ *                 frames through swiftui_host_present_binary: the bytes are a copy the embedder owns (transferable)
  *   trace         (name, detail) => void
  */
 export function swiftuiHost(process, ctx, libSystem, options = {}) {
@@ -111,6 +114,16 @@ export function swiftuiHost(process, ctx, libSystem, options = {}) {
     trace('present', { timeMs: t, bytes: json.length });
     return options.onFrame?.(json, t, process) ? 1 : 0;
   };
+  // The binary draw list (PERFORMANCE-STUDY.md §4.3): asked once by the guest (looked up with dlsym, so a guest of
+  // another build presents text); offered only to an embedder that reads it (options.onBinaryFrame).
+  lib._swiftui_host_frame_formats = () => (typeof options.onBinaryFrame === 'function' ? 1 | (options.frameCheck ? 2 : 0) : 0);   // bit 1 (options.frameCheck, a test hook): the guest also presents each frame's text from the same display list, first
+  lib._swiftui_host_present_binary = (p, c) => {
+    const n = Number(c.x[1]), t = c.getD(0), bytes = mem().bytes(Number(c.x[0]), n).slice();
+    (ctx.swiftuiFrames ??= []).push({ timeMs: t, binary: true, bytes: n, steps: process.threads ? [...process.threads.threads.values()].reduce((s, th) => s + th.cpu.steps, 0) : 0, wallMs: performance.now() });
+    trace('present', { timeMs: t, bytes: n, binary: true });
+    if (typeof options.onBinaryFrame !== 'function') throw new APKError('swiftui_host_present_binary: this embedder did not offer the binary draw list (swiftui_host_frame_formats answered 0)', { kind: 'host' });
+    return options.onBinaryFrame(bytes, t, process) ? 1 : 0;
+  };
   // Host services (key-value store for AppStorage, open URL, text input, localized strings): the wasm route's
   // implementation (ios-swiftui/web/host-services.mjs) over guest memory. Its functions take wasm linear-memory
   // offsets; guest addresses are translated to offsets in the memory's buffer (checked, faulting by name).
@@ -136,4 +149,4 @@ export function swiftuiHost(process, ctx, libSystem, options = {}) {
 export const HOST_FUNCTIONS = ['_swiftui_host_measure_text', '_swiftui_host_font_metrics', '_swiftui_host_image_info', '_swiftui_host_color_info',
   '_swiftui_host_surface', '_swiftui_host_next_event', '_swiftui_host_present',
   '_swiftui_host_kv_get', '_swiftui_host_kv_set', '_swiftui_host_kv_remove', '_swiftui_host_open_url', '_swiftui_host_text_input_focus',
-  '_swiftui_host_text_input_blur', '_swiftui_host_localized_string', '_swiftui_host_text_input_copy'];
+  '_swiftui_host_text_input_blur', '_swiftui_host_localized_string', '_swiftui_host_text_input_copy', '_swiftui_host_frame_formats', '_swiftui_host_present_binary'];

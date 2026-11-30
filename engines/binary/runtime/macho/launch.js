@@ -5,19 +5,20 @@
 //   launchSliced(options)    async: main runs in slices of instructions with the embedder's turn between them (a browser Worker handles messages there); the
 //                            main thread is suspendable, so its waits (dispatch_main, a mutex, a join) return to the embedder, which runs the other threads
 //                            and sleeps (a timer, not a spin) until the wait can end. Same start-up code, same result record.
-import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
+import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
 export { formatInstructionScan };
-import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
-import { APKError } from '../engine/apk-error.js?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
-import { RETURN_SENTINEL } from '../engine/cpu.js?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
-import { MachProcess } from './process.js?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
-import { VirtualClock } from '../engine/clock.js?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
-import { Dyld, asBytes } from './dyld.js?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
-import { parseMachO } from './macho.js?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
-import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
-import { ProcessExit } from '../libsystem/libc.js?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
-import { provenance, threadsReport, threadsLines } from './provenance.js?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
-import { Profiler, profileReport, profileLines } from './profile.js?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
+import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
+import { APKError } from '../engine/apk-error.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
+import { RETURN_SENTINEL } from '../engine/cpu.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
+import { MachProcess } from './process.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
+import { VirtualClock } from '../engine/clock.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
+import { Dyld, asBytes } from './dyld.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
+import { parseMachO } from './macho.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
+import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
+import { ProcessExit } from '../libsystem/libc.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
+import { provenance, threadsReport, threadsLines } from './provenance.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
+import { Profiler, profileReport, profileLines } from './profile.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
+import { ApiAccounts, apiAccountsReport, apiAccountsLines } from './api-accounts.js?b=b241a5833598dbebcbf859033a1263d95d6d704f';
 export { threadsLines, profileLines };
 
 /** The persistent translation cache provider for runs that do not pass one: { load(executable) -> Uint8Array | null, save(executable, Uint8Array) }. */
@@ -51,7 +52,7 @@ export function metadataVfs(vfs) {
   rec.meta = path => seen.get(path) ?? own?.(path) ?? null; rec.meta.labRecorder = true;
   return rec;
 }
-function prepare({ executable, args = [], env = {}, vfs, exists = null, release = () => {}, identity = null, isDir = () => false, write = () => {}, osLog = () => {}, osSignpost = null, log = () => {}, translate = true, extraHle = [], home = null, stopFlag = null, onLoaded = null, translationCache = defaultTranslationCache, container = null, tolerant = false, network = null, clock = defaultClock, device = null, faultReport = false }, result) {
+function prepare({ executable, args = [], env = {}, vfs, exists = null, release = () => {}, identity = null, isDir = () => false, write = () => {}, osLog = () => {}, osSignpost = null, log = () => {}, translate = true, extraHle = [], home = null, stopFlag = null, onLoaded = null, translationCache = defaultTranslationCache, systemTranslationCache = null, container = null, tolerant = false, network = null, clock = defaultClock, device = null, faultReport = false, apiAccounts = true }, result) {
   // clock: 'virtual' (or { nsPerInstruction, readNs, startEpochMs }): guest time from the instructions run and the waits, not the host's (engine/clock.js);
   // a scripted run (tests, an embedder replaying events) is then the same at any host speed. Default: the host's clocks.
   // clock: 'hybrid': the same while a thread can run, host time 1:1 while every thread waits (engine/clock.js): proposed for a live app, not the default
@@ -60,9 +61,13 @@ function prepare({ executable, args = [], env = {}, vfs, exists = null, release 
   vfs = metadataVfs(vfs);   // stat and exists of a file already read answer from what was seen, without reading it again (the loader releases images)
   const vclock = clock === 'virtual' ? new VirtualClock() : clock === 'hybrid' ? new VirtualClock({ hybrid: true }) : clock && typeof clock === 'object' ? new VirtualClock(clock) : null;
   const process = new MachProcess({ translate, log, clock: vclock }); vclock?.attach(process);
+  // a run that builds the shipped system translation cache (tools/build-system-tcache.mjs: systemTranslationCache { record: true }): every region records its
+  // relocations and keeps its body from the first one on (engine/translate.js exportSystemCache); nothing the guest sees changes
+  if (translate && systemTranslationCache?.record === true) { const tier = process.memory.translationTier?.(); if (tier) { tier.recordRelocs = true; tier.keepBytes = true; } }
   if (faultReport === true) { process.faultReportOn = true; process.heapHistoryOn = true; }   // the full fault report at a crash, and the heap history it shows (a debug setting, off by default: macho/process.js faultReport)
   process.tolerant = tolerant === true;   // missing functions answer zero and missing classes are nil, each named in the report (off by default: strict)
   // the heartbeat (every 2^20 instructions of a thread, engine/cpu.js; created threads copy it): one CPU profile sample (macho/profile.js), then the embedder's stop flag
+  if (apiAccounts !== false) process.apiAccounts = new ApiAccounts(process);   // expensive library calls counted by the lab's own libraries (macho/api-accounts.js); off: apiAccounts: false
   const profiler = process.profiler = new Profiler(process);
   process.cpu.progress = stopFlag ? (cpu) => { profiler.sample(cpu); if (Atomics.load(stopFlag, 0) !== 0) throw new StopRequested('atomics'); } : (cpu) => profiler.sample(cpu);
   const ctx = { env: { ...env }, vfs, isDir, write, osLog, osSignpost, home, container, network, wallMs: () => process.wallMs(), ...(device ? { device } : {}) }; process.ctx = ctx;   // device: fields over libsystem/device.js (an embedder's, the same for every app)   // network: { transport, settings(), report(entry), onChange(fn) } (libsystem/sockets.js, NOTES-FOR-LAB-UI.md)   // container: { load(), save(snapshot) } persists the app's data container (libsystem/container.js)
@@ -89,10 +94,10 @@ function prepare({ executable, args = [], env = {}, vfs, exists = null, release 
   const envp = ctx.environ(process), apple = process.malloc(16); mem.writePtr(apple, process.allocString(`executable_path=${executable}`)); mem.writePtr(apple + 8, 0);
   ctx.argcPtr = process.malloc(8); mem.writeU32(ctx.argcPtr, argv.length); ctx.argvPtr = process.malloc(8); mem.writePtr(ctx.argvPtr, argvArr);
   ctx.prognameStr = process.allocString(executable.slice(executable.lastIndexOf('/') + 1)); ctx.prognamePtr = process.malloc(8); mem.writePtr(ctx.prognamePtr, ctx.prognameStr);
-  return { process, dyld, ctx, libSystem, mem, argv, argvArr, envp, apple, executable, translationCache, onLoaded, log, t0 };
+  return { process, dyld, ctx, libSystem, mem, argv, argvArr, envp, apple, executable, translationCache, systemTranslationCache, onLoaded, log, t0 };
 }
 /** The second half of start(): with the main image and its dependencies loaded (dyld.loadMain, or loadMainStreaming under launchSliced), the rest up to main. */
-function finishStart({ process, dyld, ctx, libSystem, mem, argv, argvArr, envp, apple, executable, translationCache, onLoaded, log, t0 }, main, result) {
+function finishStart({ process, dyld, ctx, libSystem, mem, argv, argvArr, envp, apple, executable, translationCache, systemTranslationCache, onLoaded, log, t0 }, main, result) {
   dyld.at('start', main);   // after the loader: the translation cache, onLoaded, then the initializers
   result.loadMs = performance.now() - t0;
   const envPtr = Number(process.call(libSystem.lookup('__NSGetEnviron'), [])), programVars = process.malloc(40);
@@ -101,6 +106,16 @@ function finishStart({ process, dyld, ctx, libSystem, mem, argv, argvArr, envp, 
   if (main.m.entryoff === undefined) throw new APKError(`${executable} has no LC_MAIN (LC_UNIXTHREAD executables are not supported)`, { kind: 'macho-format' });
   const tier = process.memory.tier;   // the persistent translation cache (engine/translate.js): offered once the images and the lab-function stubs are in place
   if (tier && translationCache) { tier.keepBytes = true; const t1 = performance.now(); let blob = null; try { blob = translationCache.load(executable); } catch (error) { tier.cacheRejected = `the embedder's cache could not be read (${error.message})`; } if (blob) result.translationCacheRegions = tier.importCache(blob); if (tier.cacheRejected) { result.translationCacheRejected = tier.cacheRejected; log(`translation cache rejected: ${tier.cacheRejected}; this run translates without it`); } result.translationCacheLoadMs = performance.now() - t1; result.saveTranslationCache = () => translationCache.save(executable, tier.exportCache()); }
+  if (systemTranslationCache?.load) {   // the shipped translation cache of the system libraries (off by default; engine/translate.js importSystemCache)
+    const t1 = performance.now(), images = systemImagesOf(dyld).map(i => { let blob = null; try { blob = systemTranslationCache.load(i) ?? null; } catch { blob = null; } return { ...i, blob }; });
+    const offered = images.filter(i => i.blob).length;
+    const rep = tier ? tier.importSystemCache(images) : { images: 0, regions: 0, rejected: offered ? [{ path: 'all', reason: 'translation is off' }] : [] };
+    const short = p => p.slice(p.lastIndexOf('/') + 1);
+    result.systemTranslationCache = { mapped: images.length, offered, images: rep.images, regions: rep.regions, rejected: rep.rejected, loadMs: performance.now() - t1,
+      text: `system translation cache: ${rep.regions} regions imported for ${rep.images} images${rep.rejected.length ? ` (${rep.rejected.length} rejected: ${rep.rejected.map(r => `${short(r.path)}: ${r.reason}`).join('; ')})` : ''}; ${offered} of ${images.length} mapped system images had one` };
+    log(result.systemTranslationCache.text);
+  }
+  if (tier && systemTranslationCache?.record === true) result.exportSystemTranslationCache = () => tier.exportSystemCache(systemImagesOf(dyld));
   onLoaded?.({ process, dyld, loadMs: result.loadMs });
   for (const img of dyld.libSystemImages) dyld.runInitializers(img);
   // libSystem's initializer runs before every other image's (dyld forces it); on a device its libdispatch_init calls _objc_init (_os_object_init), which
@@ -112,6 +127,14 @@ function finishStart({ process, dyld, ctx, libSystem, mem, argv, argvArr, envp, 
   const entry = main.base + main.m.entryoff;
   if (dyld.verbose) log(`dyld: calling main at ${process.describe(entry)}`);
   return { entry, mainArgs: [argv.length, argvArr, envp, apple] };
+}
+/** The system images mapped in the process (not the app's own): { uuid, path, base, textStart, textEnd } with the span of their executable segments. */
+export function systemImagesOf(dyld) {
+  const main = dyld.main, bundleDir = main ? main.path.slice(0, main.path.lastIndexOf('/')) : null;
+  return dyld.images.filter(i => !i.main && i.m?.uuid && Array.isArray(i.segments) && !(bundleDir && i.path.startsWith(bundleDir + '/'))).map(i => {
+    const ex = i.segments.filter(s => (s.initprot & 4) !== 0 && s.address !== undefined); if (!ex.length) return null;
+    return { uuid: i.m.uuid, path: i.path, base: i.base, textStart: Math.min(...ex.map(s => s.address)), textEnd: Math.max(...ex.map(s => s.address + s.vmsize)) };
+  }).filter(Boolean);
 }
 /** The diagnostics summary of a run, for a failed or partial run as much as a finished one (the page prints it; NOTES-FOR-LAB-UI.md): the mode, the main
  *  image's platform, minimum OS and SDK, every library by state, the unresolved count per library, the first calls to missing functions in order, the
@@ -206,6 +229,7 @@ function finish(result, error) {
   result.diagnostics = diagnostics(result, process, dyld, error);
   result.diagnostics.provenance = prov;
   try { result.diagnostics.profile = profileReport(process); result.diagnostics.profileLines = profileLines(result.diagnostics.profile); } catch (e) { result.diagnostics.profile = null; result.diagnostics.profileLines = [`CPU profile: not read (${e.message})`]; }   // where the instructions went, at any end (macho/profile.js)
+  try { result.diagnostics.apiCalls = apiAccountsReport(process); result.diagnostics.apiLines = apiAccountsLines(result.diagnostics.apiCalls); } catch (e) { result.diagnostics.apiCalls = null; result.diagnostics.apiLines = [`expensive calls: not read (${e.message})`]; }   // how much work the expensive APIs did (macho/api-accounts.js)
   if (process && (result.stopped || result.error)) { try { result.diagnostics.threads = threadsReport(process, dyld); result.diagnostics.threadLines = threadsLines(result.diagnostics.threads); } catch (e) { result.diagnostics.threads = []; result.diagnostics.threadLines = [`threads at the stop: not read (${e.message})`]; } }   // every thread when the run ended without the app choosing to (macho/provenance.js)
   try { ctx?.saveContainer?.(); } catch (error) { result.containerError = error.message; }
   if (result.saveTranslationCache) { try { result.saveTranslationCache(); } catch (error) { result.translationCacheError = error.message; } delete result.saveTranslationCache; }

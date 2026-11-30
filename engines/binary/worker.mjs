@@ -19,13 +19,13 @@ const BUNDLE_ROOT = '/private/var/containers/Bundle/Application/00000000-0000-40
 const HOME = '/private/var/mobile/Containers/Data/Application/00000000-0000-4000-8000-000000000001';
 const safeOf = (c) => [c.safeArea.top, c.safeArea.leading, c.safeArea.bottom, c.safeArea.trailing];
 const clockOf = (timeStamp, origin) => (origin + timeStamp) - performance.timeOrigin;   // the page's event time on this Worker's clock
-import { loadContainer, saveContainer, persistable, treeOf, loadKV, saveKV, kvNode } from './container-store.mjs?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
-import { createFetchTransport } from './net-transport.mjs?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
-import { createWebSocketTransport } from './ws-transport.mjs?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
-import { webAuthenticationHle } from './web-auth-host.mjs?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
-import { groupByReason } from './import-reasons.mjs?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
-import { loadSystemChecked, saveSystem, emptySystem, loadContainerChecked, FORMAT, storageStatus } from './container-store.mjs?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
-import { ArchiveFiles, BlobFiles } from './archive-files.mjs?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8';
+import { loadContainer, saveContainer, persistable, treeOf, loadKV, saveKV, kvNode } from './container-store.mjs?b=b241a5833598dbebcbf859033a1263d95d6d704f';
+import { createFetchTransport } from './net-transport.mjs?b=b241a5833598dbebcbf859033a1263d95d6d704f';
+import { createWebSocketTransport } from './ws-transport.mjs?b=b241a5833598dbebcbf859033a1263d95d6d704f';
+import { webAuthenticationHle } from './web-auth-host.mjs?b=b241a5833598dbebcbf859033a1263d95d6d704f';
+import { groupByReason } from './import-reasons.mjs?b=b241a5833598dbebcbf859033a1263d95d6d704f';
+import { loadSystemChecked, saveSystem, emptySystem, loadContainerChecked, FORMAT, storageStatus } from './container-store.mjs?b=b241a5833598dbebcbf859033a1263d95d6d704f';
+import { ArchiveFiles, BlobFiles } from './archive-files.mjs?b=b241a5833598dbebcbf859033a1263d95d6d704f';
 let lastStderr = '', ignoredKeys = 0, phase = 'loading images';
 let step = 'idle';   // the last step the Worker reached: every failure report names it
 const at = (name) => { step = name; };
@@ -41,11 +41,13 @@ const swiftuiRun = () => { const l = run?.bridge?.stats.lifecycle; return !!l &&
 // what the device keeps for the app outside its container (services/security HOST-CONTRACT.md): loaded before the launch, written back at each change
 let sys = emptySystem(), sysBundle = null, sysKeep = false, runOnly = {}, promptSeq = 0;
 const prompts = new Map(), notifications = new Map(), webAuths = new Map();
-const persistSystem = () => { if (sysKeep && sysBundle) saveSystem(sysBundle, sys).catch(() => {}); };
+// writes of the stored permissions and keychain still in flight: a kept Worker (keepworker) waits for them before the next run reads them (reset)
+const pendingWrites = new Set();
+const persistSystem = () => { if (sysKeep && sysBundle) { const p = saveSystem(sysBundle, sys).catch(() => {}); pendingWrites.add(p); p.finally(() => pendingWrites.delete(p)); } };
 const sendPermissions = () => send('permissions', { stored: sys.permissions, runOnly });
 let app = null, run = null, device = null, environment = null, ignoredInput = 0, runtime = null, starting = false, abortStart = false, runNumber = 0;
 // the sliced launcher waits on this promise when every guest thread waits for the embedder (a network answer, an input event): any event resolves it
-let wakeResolve = null, notifyNetworkChange = null;   // notifyNetworkChange: the engine's callback for a connectivity change (sockets, reachability, path monitors)
+let wakeResolve = null, notifyNetworkChange = null, uncaught = null;   // uncaught: an error outside every handler since the Worker started (a kept Worker is then not reused)   // notifyNetworkChange: the engine's callback for a connectivity change (sockets, reachability, path monitors)
 const wake = () => { const r = wakeResolve; wakeResolve = null; r?.(); };
 const waitForEmbedder = () => new Promise((resolve) => { wakeResolve = resolve; });
 /** The network settings the transport reads at each request: the device's (Run) updated by setEnvironment. */
@@ -72,11 +74,11 @@ async function hostFn(path, name) { const f = (await import(path))[name]; if (ty
 async function loadRuntime() {
   if (runtime) return runtime;
   try {
-    const [launch, sysimage, translate, bridge, metrics, tcache] = await Promise.all([import('./runtime/macho/launch.js?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8'), import('./sysimage.mjs?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8'), import('./runtime/engine/translate.js?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8'), import('./bridge.mjs?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8'), import('../source-dev/host/text-metrics.mjs?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8'), import('./runtime/macho/tcache-browser.js?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8')]);
-    const { LIBSYSTEM } = await import('./runtime/libsystem/index.js?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8');
+    const [launch, sysimage, translate, bridge, metrics, tcache] = await Promise.all([import('./runtime/macho/launch.js?b=b241a5833598dbebcbf859033a1263d95d6d704f'), import('./sysimage.mjs?b=b241a5833598dbebcbf859033a1263d95d6d704f'), import('./runtime/engine/translate.js?b=b241a5833598dbebcbf859033a1263d95d6d704f'), import('./bridge.mjs?b=b241a5833598dbebcbf859033a1263d95d6d704f'), import('../source-dev/host/text-metrics.mjs?b=b241a5833598dbebcbf859033a1263d95d6d704f'), import('./runtime/macho/tcache-browser.js?b=b241a5833598dbebcbf859033a1263d95d6d704f')]);
+    const { LIBSYSTEM } = await import('./runtime/libsystem/index.js?b=b241a5833598dbebcbf859033a1263d95d6d704f');
     const rt0 = { launchSliced: launch.launchSliced, createBridge: bridge.createBridge, openBrowserTranslationCache: tcache.openBrowserTranslationCache, tierSupported: translate.tierSupported, fetchDependencies: sysimage.fetchDependencies, SystemImage: sysimage.SystemImage };
     for (const [name, v] of Object.entries(rt0)) if (typeof v !== 'function') throw Object.assign(new Error(`the engine modules disagree: ${name} is not exported by the copy of its module this Worker loaded (a module from another build of the lab, probably an older cached copy): reload the page`), { kind: 'skew', phase: 'start' });
-    return (runtime = { launchSliced: launch.launchSliced, analyzeImports: launch.analyzeImports, formatImportAnalysis: launch.formatImportAnalysis, formatInstructionScan: launch.formatInstructionScan, ...sysimage, createBridge: bridge.createBridge, metrics, openBrowserTranslationCache: tcache.openBrowserTranslationCache, memoryStorage: (await import('./runtime/host/host-services.mjs?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8')).memoryStorage, servicesHle: await hostFn('./runtime/host/services-host.mjs?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8', 'servicesHle'), securityHle: await hostFn('./runtime/host/security-host.mjs?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8', 'securityHle'), sysframeworksHle: await hostFn('./runtime/host/sysframeworks-host.mjs?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8', 'sysframeworksHle').catch(() => null), tierSupported: translate.tierSupported, LIBSYSTEM });
+    return (runtime = { launchSliced: launch.launchSliced, analyzeImports: launch.analyzeImports, formatImportAnalysis: launch.formatImportAnalysis, formatInstructionScan: launch.formatInstructionScan, ...sysimage, createBridge: bridge.createBridge, metrics, openBrowserTranslationCache: tcache.openBrowserTranslationCache, memoryStorage: (await import('./runtime/host/host-services.mjs?b=b241a5833598dbebcbf859033a1263d95d6d704f')).memoryStorage, servicesHle: await hostFn('./runtime/host/services-host.mjs?b=b241a5833598dbebcbf859033a1263d95d6d704f', 'servicesHle'), securityHle: await hostFn('./runtime/host/security-host.mjs?b=b241a5833598dbebcbf859033a1263d95d6d704f', 'securityHle'), sysframeworksHle: await hostFn('./runtime/host/sysframeworks-host.mjs?b=b241a5833598dbebcbf859033a1263d95d6d704f', 'sysframeworksHle').catch(() => null), tierSupported: translate.tierSupported, LIBSYSTEM });
   } catch (error) {
     throw Object.assign(new Error(`the engine modules are not in the page (${error.message}): run lab-ui/tools/sync-binary-engine.sh`), { missing: ['page/engines/binary/runtime (tools/sync-binary-engine.sh)'] });
   }
@@ -165,9 +167,15 @@ const ops = {
     const early = (fn) => { const p = Promise.resolve().then(fn); p.catch(() => {}); return p; }, earlyId = app.info?.bundleId ?? null, earlyKeep = deviceConfig?.keepContainer !== false && !!earlyId;
     const kvEarly = early(() => (earlyKeep ? loadKV(earlyId) : {})), sysEarly = early(() => (earlyKeep ? loadSystemChecked(earlyId) : { system: emptySystem(), notes: [] }));
     const containerEarly = early(() => (earlyKeep ? loadContainerChecked(earlyId) : { snapshot: null, notes: [] })), tcacheEarly = early(() => (deviceConfig?.translationCache === false ? null : rt.openBrowserTranslationCache(app.executable)));
+    // the shipped translation cache of the system libraries (off by default: ?engine-query=systcache=1 or Controls › Execution › Advanced): each mapped image's
+    // <path>.tcache is fetched beside the image (sysimage.mjs ensureTcache) and offered to the launch, which checks it against the image (macho/launch.js)
+    const systcacheOn = translate && (options.get('systcache') === '1' || (options.get('systcache') !== '0' && deviceConfig?.systemTranslationCache === true)), systcacheWhy = options.get('systcache') === '1' ? '?engine-query=systcache=1' : 'the setting';
+    if (systcacheOn) image.prefetchTcache = true;
     const tFetch = performance.now();
     at('start: dependencies (system image files the app links)'); const fetched = await rt.fetchDependencies({ image, appFiles: app.files, executable: app.executable, hleNames: [rt.LIBSYSTEM], alwaysLoad: ['/usr/lib/system/libunwind.dylib', '/usr/lib/system/libsystem_blocks.dylib', '/usr/lib/system/libcommonCrypto.dylib'] });
     at('start: files read by earlier runs'); const warmed = await image.warmOnDemand();   // the on-demand files (ICU items) earlier runs read, from the Cache API only
+    const systemTcache = systcacheOn ? { blobs: await image.tcacheReady() } : null;
+    trace(`system translation cache: ${systemTcache ? `on (${systcacheWhy}): ${systemTcache.blobs.size} shipped files for ${fetched.length} libraries (${mib([...systemTcache.blobs.values()].reduce((a, b) => a + b.length, 0))})` : `off${!translate && options.get('systcache') === '1' ? ' (translation is off)' : ''}`}`);
     const fetchMs = performance.now() - tFetch;
     send('download', { ...image.progress, finished: true, transferBytes: image.stats.transferBytes, cacheBytes: image.stats.cacheBytes });
     if (abortStart) { abortStart = false; starting = false; throw new Error('stopped before the program started'); }
@@ -202,23 +210,28 @@ const ops = {
       ...webAuthenticationHle({ request: (url, scheme, ephemeral) => new Promise((resolve) => { const id = ++promptSeq; webAuths.set(id, resolve); send('webauth', { id, url, scheme, ephemeral, app: app.info?.displayName ?? app.info?.bundleId ?? 'The app' }); }), onEvent: (kind, detail) => servicesEvent(`sysframeworks:${kind}`, detail) }),
       ...rt.securityHle({ onEvent: (kind, detail) => servicesEvent(`keychain:${kind}`, detail), keychain: { load: () => (sys.keychain ? new Uint8Array(sys.keychain) : null), save: (bytes) => { sys.keychain = new Uint8Array(bytes); persistSystem(); } } })];
     sendPermissions();    const thisRun = ++runNumber;
+    // what this run starts that outlives a call (timers, requests, sockets): released by `reset` when the Worker is kept for the next Run (keepworker); events of a released run reach nothing
+    const scope = { live: true, timers: new Set(), fetchIds: new Set(), wsIds: new Set() }, live = (fn) => (...a) => { if (scope.live) return fn(...a); };
+    const runWake = live(wake);
     // the SwiftUI host loop renders on `frame` events and does not yet say that work done off input (a request's completion handled on the main queue) needs a
     // frame (abi: NEEDED-FROM-ABI in lab-ui/NOTES.md); until it does, the end of a request asks for two frames, as a display link would after that work ran
     let refreshTimers = [];
-    const refreshAfterNetwork = () => { for (const t of refreshTimers) clearTimeout(t); refreshTimers = [60, 300].map((ms) => setTimeout(() => run?.bridge?.push({ kind: 'frame', timeMs: performance.now() - t0 }), ms)); };
-    const transport = createFetchTransport({ getSettings: networkSettings, log: (entry) => { send('network', { ...entry, run: thisRun }); if (entry.done) refreshAfterNetwork(); } });
+    const refreshAfterNetwork = () => { for (const t of refreshTimers) { clearTimeout(t); scope.timers.delete(t); } refreshTimers = [60, 300].map((ms) => { const t = setTimeout(() => { scope.timers.delete(t); run?.bridge?.push({ kind: 'frame', timeMs: performance.now() - t0 }); }, ms); scope.timers.add(t); return t; }); };
+    const fetchTransport = createFetchTransport({ getSettings: networkSettings, log: live((entry) => { send('network', { ...entry, run: thisRun }); if (entry.done) refreshAfterNetwork(); }) });
+    const transport = { ...fetchTransport, start: (request, emit) => { scope.fetchIds.add(request?.id); return fetchTransport.start(request, live(emit)); } };
     trace(`network: URLSession through this Worker's fetch; connectivity ${networkSettings().connectivity ?? 'online'}${networkSettings().allowAll === false ? `, only the hosts ${networkSettings().hosts || '(none)'}` : ''}${networkSettings().redirects ? `, redirect hosts: ${networkSettings().redirects.replace(/\s*\n\s*/g, '; ')}` : ''}`);
     // BSD sockets over the SAME transport as URLSession (macho/NOTES-FOR-LAB-UI.md, "Sockets: the host contract"): its rules, mocks, redirects and log apply; every emit wakes the
     // pending waitForEmbedder (a thread blocked in read/poll/select on a socket waits for the embedder); cancel(id) aborts the in-flight fetch (the transport ignores what follows).
     // report entries (DNS, refused raw TLS / UDP / non-HTTP bytes, no network) go to the Network panel as socket traffic.
-    const socketTransport = { start: (request, emit) => transport.start(request, (event) => { emit(event); wake(); }), cancel: (id) => { transport.cancel(id); wake(); } };
+    const socketTransport = { start: (request, emit) => transport.start(request, (event) => { emit(event); runWake(); }), cancel: (id) => { transport.cancel(id); runWake(); } };
     const socketReport = (entry) => { const scheme = /^([a-z]+):/.exec(entry.url ?? '')?.[1] ?? 'tcp'; send('network', { ...entry, id: `socket-report-${++socketReports}`, socket: true, method: scheme.toUpperCase(), status: null, done: true, run: thisRun }); };
     let socketReports = 0;
     // WebSocket tasks (NSURLSessionWebSocketTask): the browser's WebSocket from this Worker under the same device rules, its sockets in the same Network panel (ws-transport.mjs, lab_ws_* in ws-host.mjs); every event wakes a waiting guest thread
-    const wsTransport = createWebSocketTransport({ getSettings: networkSettings, log: (entry) => { send('network', { ...entry, run: thisRun }); wake(); } });
-    const wsWake = { open: (request, emit) => wsTransport.open(request, (event) => { emit(event); wake(); }), send: (id, kind, data) => wsTransport.send(id, kind, data), close: (id, code, reason) => { wsTransport.close(id, code, reason); wake(); } };
-    const network = { transport: socketTransport, settings: networkSettings, report: socketReport, onChange: (fn) => { notifyNetworkChange = fn; } };
-    at('start: UI bridge and host modules'); const bridge = rt.createBridge({ transport, wsTransport: wsWake, onWake: wake, carBytes, storage, surface: { width: g.widthPt, height: g.heightPt, scale: g.scale, scheme: g.appearance, safe: safeOf(g) }, textMetrics, send, trace: (l) => trace(l), languages: [g.language ?? 'en'],
+    const wsTransport = createWebSocketTransport({ getSettings: networkSettings, log: live((entry) => { send('network', { ...entry, run: thisRun }); wake(); }) });
+    const wsWake = { open: (request, emit) => { scope.wsIds.add(request?.id); return wsTransport.open(request, live((event) => { emit(event); wake(); })); }, send: (id, kind, data) => wsTransport.send(id, kind, data), close: (id, code, reason) => { wsTransport.close(id, code, reason); runWake(); } };
+    scope.cancelNetwork = () => { for (const id of scope.fetchIds) { try { fetchTransport.cancel(id); } catch { /* already ended */ } } for (const id of scope.wsIds) { try { wsTransport.close(id, 0, ''); } catch { /* already closed */ } } };
+    const network = { transport: socketTransport, settings: networkSettings, report: live(socketReport), onChange: (fn) => { notifyNetworkChange = fn; } };
+    at('start: UI bridge and host modules'); const bridge = rt.createBridge({ transport, wsTransport: wsWake, onWake: runWake, carBytes, storage, surface: { width: g.widthPt, height: g.heightPt, scale: g.scale, scheme: g.appearance, safe: safeOf(g) }, textMetrics, send, trace: (l) => trace(l), languages: [g.language ?? 'en'],
       steps: (p) => [...p.threads.threads.values()].reduce((a, t) => a + t.cpu.steps, 0), onPhase: (name, p) => { phase = name; const steps = [...p.threads.threads.values()].reduce((a, t) => a + t.cpu.steps, 0); trace(`boot: ${name} at ${steps} instructions, ${(performance.now() - t0).toFixed(0)} ms after Run`); send('state', { state: 'running', text: `${name} · ${(steps / 1e6).toFixed(1)} M instructions` }); } });
     // the app's data container (IndexedDB, per bundle id) and the persistent translation cache (Cache API, per executable): both are read before the launch, which is synchronous
     const bundleId = app.info?.bundleId ?? null, keep = deviceConfig?.keepContainer !== false && bundleId;
@@ -233,7 +246,10 @@ const ops = {
     trace(`engine mode: ${tolerant ? 'tolerant (a missing function answers zero/nil, a missing class is nil; each is named and counted in the report)' : 'strict (a missing function or class stops the run by name where it is first used)'}`);
     const faultReport = deviceConfig?.faultReport === true;
     trace(`debug: detailed crash report ${faultReport ? 'on (a segmentation fault, bad free or trap stops the run with the registers, the memory at each pointer register, every thread\'s backtrace and the heap history; every allocation is recorded, so the run is slower)' : 'off'}`);
-    const state = { faultReport, servicesHles, clock: clockMode, network, tolerant, bundleId, keep, snapshot, storage, kv0, translationCache, args, stopRequested: false, finished: false, image, features, translate, fetched, fetchMs, startedAt: t0, stopFlag, bridge: bridge, metricsKind };
+    // keepworker: the page says whether this Worker is fresh or kept from an earlier Run (engine-api.mjs beginRun); named in the trace and the run's report
+    const engineWorker = deviceConfig?.engineWorker && typeof deviceConfig.engineWorker.text === 'string' ? { ...deviceConfig.engineWorker, workerRun: thisRun } : null;
+    if (engineWorker) trace(`engine Worker: ${engineWorker.text}`);
+    const state = { engineWorker, scope, faultReport, servicesHles, clock: clockMode, network, tolerant, bundleId, keep, snapshot, storage, kv0, translationCache, systemTcache, args, stopRequested: false, finished: false, image, features, translate, fetched, fetchMs, startedAt: t0, stopFlag, bridge: bridge, metricsKind, textMetrics };
     at('start: handing over to the run'); run = state; starting = false;
     state.done = execute(state, rt, features, translate, image, stopFlag, stopPath);
     return { fetched: fetched.length, networkBytes: image.stats.networkBytes, cacheBytes: image.stats.cacheBytes };
@@ -306,6 +322,40 @@ const ops = {
   shareAnswer(msg) { run?.bridge?.push({ kind: 'share', ...msg }); },
   webReport(msg) { run?.bridge?.push({ kind: 'web', ...msg }); },
 
+  /**
+   * keepworker (page engine-api.mjs stop({ keep })): after Stop answered, the ended run is released so the next Run of the same app in this Worker sees nothing of it: the guest
+   * process (memory, threads, translation tier, decode cache), the bridge, its timers, requests and sockets (cancelled, their late events dropped), pending prompts, the
+   * stored-data writes still in flight (awaited), and every per-run global of this module. What stays is what is the same for every run: the loaded engine modules (warm code).
+   * Refused (the page then terminates the Worker as without the flag) while a run is starting or running, or after an uncaught error in this Worker.
+   */
+  async reset() {
+    if (starting) return { ok: false, why: 'a run is still starting' };
+    if (run && !run.finished) return { ok: false, why: 'the run has not ended' };
+    if (uncaught) return { ok: false, why: `an uncaught error in the Worker (${uncaught})` };
+    const ended = run, released = { run: runNumber, timers: 0, requests: 0, sockets: 0, prompts: prompts.size + notifications.size + webAuths.size, writes: pendingWrites.size };
+    flushPartial(); flush();   // the ended run's last output goes out before the release
+    if (ended) {
+      const sc = ended.scope; if (sc) { sc.live = false; released.timers = sc.timers.size; for (const t of sc.timers) clearTimeout(t); sc.timers.clear(); released.requests = sc.fetchIds.size; released.sockets = sc.wsIds.size; sc.cancelNetwork?.(); sc.fetchIds.clear(); sc.wsIds.clear(); }
+      clearInterval(ended.memSampler); clearTimeout(ended.memTimer); try { ended.bridge?.close(); } catch { /* already closed */ }
+      try { ended.textMetrics?.resetFonts?.(); } catch { /* no font set */ }   // the fonts the app registered (this Worker's font set and the measuring aliases) are gone for the next run
+      // the ended process is cut from what it holds (guest memory, threads, tier, libSystem context, images): V8 may keep a closure of the ended run alive for a while (measured: the
+      // accessors libsystem/stdio.js makeFile defines per FILE stay in an allocation site's object shape until the next run replaces it, and they reach the process), which kept
+      // a whole previous run (~565 MiB on 10-realistic) alive; an empty process costs nothing
+      const proc = ended.loaded?.process; if (proc) { sever(ended.loaded?.dyld); severProcess(proc, ended.libSystem); released.process = true; }
+      for (const k of ['libSystem', 'textMetrics', 'loaded', 'bridge', 'snapshot', 'saved', 'storage', 'kv0', 'translationCache', 'systemTcache', 'image', 'stopFlag', 'servicesHles', 'network', 'fetched', 'done']) ended[k] = null;
+    }
+    if (pendingWrites.size) await Promise.race([Promise.allSettled([...pendingWrites]), new Promise((r) => setTimeout(r, 1000))]);
+    run = null; app = null; device = null; environment = null; wakeResolve = null; notifyNetworkChange = null;
+    prompts.clear(); notifications.clear(); webAuths.clear();
+    sys = emptySystem(); sysBundle = null; sysKeep = false; runOnly = {};
+    lastStderr = ''; ignoredKeys = 0; ignoredTouches = 0; ignoredInput = 0; phase = 'loading images'; step = 'idle'; firstOutputAt = null; runStartedAt = 0;
+    Object.assign(pageEvents, { background: 0, foreground: 0, memoryWarning: 0, contentSizeCategory: 0, scenePhase: 0, openURL: 0, notDelivered: [], last: null });
+    decoders[1] = new TextDecoder('utf-8'); decoders[2] = new TextDecoder('utf-8'); partial[1] = ''; partial[2] = ''; pendingLogs = []; pendingTrace = []; if (flushTimer !== null) { clearTimeout(flushTimer); flushTimer = null; }
+    try { runtime?.metrics?.clearFontAliases?.(); } catch { /* an older text-metrics module */ }
+    storageStatus.ok = true; storageStatus.error = null;   // read again by the next run (a context where storage failed fails again, by name)
+    return { ok: true, released };
+  },
+
   async stop() {
     if (starting) { abortStart = true; return { stopped: true }; }
     if (!run || run.finished) return { stopped: false };
@@ -314,6 +364,11 @@ const ops = {
   },
 };
 
+/** keepworker: an ended guest process cut from everything it holds (guest memory, libSystem context, threads, heap), so that a reference V8 keeps to it costs nothing. Measured on
+ *  10-realistic: the accessors libsystem/stdio.js makeFile defines per FILE (closures over the process) stay in an allocation site's object shape, which kept the first process that
+ *  opened a FILE (the import analysis's throw-away process) and all it maps alive for the Worker's life, ~565 MiB. Only for a process that has ended. */
+const sever = (o) => { if (!o || typeof o !== 'object') return; for (const key of Reflect.ownKeys(o)) { try { o[key] = null; } catch { /* read-only */ } } };
+function severProcess(proc, libSystem = null) { if (!proc || typeof proc !== 'object') return; for (const part of [proc.memory, proc.ctx, proc.threads, proc.heap, libSystem?.lib, libSystem?.ctx, libSystem]) sever(part); sever(proc); }
 /** Why a stored translation-cache blob cannot be read (null when it can): its layout is u32 header length, a JSON header { key, regions: [{ length, spans }] }, then the regions' bytes (engine/translate.js exportCache). A damaged
  *  blob (a browser that cut a write, another build's bytes) is ignored and removed here, by name, so the run starts cold instead of stopping inside the engine. */
 export function blobProblem(blob) {
@@ -410,11 +465,14 @@ at('execute: virtual file system over the app files'); if (options.get('inject')
         else {
         at('execute: analysing the imports the lab lacks (no guest code)');
         const probe = rt.createBridge({ surface: { width: 402, height: 874, scale: 3, scheme: 'light', safe: { top: 0, left: 0, bottom: 0, right: 0 } }, textMetrics: rt.metrics.fakeTextMetrics, send: () => {}, trace: () => {}, languages: ['en'] });
-        const avfs = Object.assign((...a) => vfs(...a), vfs, { release: () => {} }), a = rt.analyzeImports({ executable: app.executable, vfs: avfs, isDir, env: { HOME }, scanInstructions: !disabled.includes('insnscan'), extraHle: checkedHles([...(probe.hles ?? [probe.hle]), ...state.servicesHles]), network: state.network });
-        const { missingLibSystemSymbol } = await import('./runtime/libsystem/unavailable.js?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8').catch(() => ({}));   // why each missing libSystem function is missing (engine c9b61f7); absent in an older runtime
+        // keepworker: the throw-away process is cut from what it holds once analysed (see severProcess); without the flag the Worker ends with the run and nothing is cut
+        const probeProcs = [], seen = state.engineWorker ? (h) => ({ name: h.name, create: (proc, ctx, lib) => { probeProcs.push([proc, lib]); return h.create(proc, ctx, lib); } }) : (h) => h;
+        const avfs = Object.assign((...a) => vfs(...a), vfs, { release: () => {} }), a = rt.analyzeImports({ executable: app.executable, vfs: avfs, isDir, env: { HOME }, scanInstructions: !disabled.includes('insnscan'), extraHle: checkedHles([...(probe.hles ?? [probe.hle]), ...state.servicesHles]).map(seen), network: state.network });
+        const { missingLibSystemSymbol } = await import('./runtime/libsystem/unavailable.js?b=b241a5833598dbebcbf859033a1263d95d6d704f').catch(() => ({}));   // why each missing libSystem function is missing (engine c9b61f7); absent in an older runtime
         const cap = (l) => (l.length > 80 ? [...l.slice(0, 80), `… +${l.length - 80} more`] : l), ms = Math.round(performance.now() - t0i);
         const analysis = { ms, total: a.total, instructions: a.instructions ? { total: a.instructions.total, distinct: a.instructions.distinct, ms: a.instructions.ms, found: a.instructions.found } : null, instructionLines: a.instructions && rt.formatInstructionScan ? rt.formatInstructionScan(a.instructions) : [], executable: app.executable.slice(app.executable.lastIndexOf('/') + 1), lines: rt.formatImportAnalysis(a, { limit: 12 }), images: a.images.map((i) => ({ image: i.image, inBundle: i.inBundle, total: i.total, libraries: i.libraries.map((l) => ({ library: l.library, ...(missingLibSystemSymbol && /\/libSystem\.B\.dylib$/.test(l.library) && (l.functions.length || l.data.length) ? { reasons: groupByReason([...l.functions, ...l.data], missingLibSystemSymbol) } : {}), functions: cap(l.functions), data: cap(l.data), classes: cap(l.classes), counts: { functions: l.functions.length, data: l.data.length, classes: l.classes.length } })) })) }; send('importAnalysis', analysis); if (memoKey) importsMemoWrite(memoKey, analysis);
         trace(`imports analysed before the run in ${ms} ms: ${a.total} the lab does not provide in the app's own images`);
+        for (const [proc, lib] of probeProcs) severProcess(proc, lib);
         for (const line of analysis.instructionLines.slice(0, 1)) trace(line);
         }
       } catch (error) { trace(`imports not analysed before the run: ${error?.message ?? error}`); send('importAnalysis', { skipped: String(error?.message ?? error).split('\n')[0], ms: Math.round(performance.now() - t0i) }); }
@@ -426,7 +484,7 @@ at('execute: virtual file system over the app files'); if (options.get('inject')
     if (options.get('inject') === 'run') throw new Error('injected internal error (?engine-query=inject=run: a test hook that throws inside the Worker while the app runs)');
     result = await rt.launchSliced({
       clock: state.clock === 'host' ? undefined : state.clock,   // hybrid by default (decided 2026-11-28); Controls › Execution › Guest clock, or ?engine-query=clock=host to go back (macho/NOTES-FOR-LAB-UI.md)
-      executable: app.executable, args: state.args, waitForEmbedder, tolerant: state.tolerant, faultReport: state.faultReport, translationCache: state.translationCache, container: state.keep ? { load: () => state.snapshot, save: (snap) => { state.saved = persistable(snap, HOME); } } : null, env: { HOME, TMPDIR: `${HOME}/tmp/`, CFFIXED_USER_HOME: HOME }, vfs, isDir, translate, stopFlag, extraHle: checkedHles([...(bridge.hles ?? [bridge.hle]), ...state.servicesHles, ...(options.get('inject') === 'hle' ? [undefined] : [])]), network: state.network, /* inject=hle: a test hook that adds an undefined host entry */
+      executable: app.executable, args: state.args, waitForEmbedder, tolerant: state.tolerant, faultReport: state.faultReport, translationCache: state.translationCache, ...(state.systemTcache ? { systemTranslationCache: { load: (i) => { const k = image.canon(i.path), b = state.systemTcache.blobs.get(k); state.systemTcache.blobs.delete(k); return b ?? null; } } } : {}), container: state.keep ? { load: () => state.snapshot, save: (snap) => { state.saved = persistable(snap, HOME); } } : null, env: { HOME, TMPDIR: `${HOME}/tmp/`, CFFIXED_USER_HOME: HOME }, vfs, isDir, translate, stopFlag, extraHle: checkedHles([...(bridge.hles ?? [bridge.hle]), ...state.servicesHles, ...(options.get('inject') === 'hle' ? [undefined] : [])]).map((h) => (state.engineWorker && h ? { name: h.name, create: (proc, ctx, lib) => { state.libSystem = lib; return h.create(proc, ctx, lib); } } : h)), network: state.network, /* inject=hle: a test hook that adds an undefined host entry */
       write: writeFd, osLog: (e) => logLine({ stream: 'oslog', level: e.type, subsystem: e.subsystem, category: e.category, message: e.message }),
       log: (line) => { if (phase === 'initializers' && /^dyld: calling main at/.test(line)) { phase = 'run'; at('execute: the app\'s main is running'); } trace(line); }, shouldStop: () => state.stopRequested,
       onLoaded: ({ process, dyld, loadMs }) => {
@@ -458,8 +516,10 @@ at('execute: virtual file system over the app files'); if (options.get('inject')
   if (state.keep && state.saved !== undefined) { try { if (state.saved) await saveContainer(state.bundleId, state.saved); const kv = state.storage.entries(); if (JSON.stringify(kv) !== JSON.stringify(state.kv0)) await saveKV(state.bundleId, kv); send('container', [...treeOf(state.saved, HOME), ...kvNode(kv)]); extra.push(`container: ${state.saved ? Object.keys(state.saved).length : 0} entries saved for ${state.bundleId}`); } catch (e) { extra.push(`container not saved: ${e.message}`); } }
   await image.recordOnDemand();
   const tcn = result.translationCacheRegions;
+  const sysTc = result.systemTranslationCache ?? null, sysStats = state.systemTcache ? loaded?.process?.memory?.tier?.stats?.() ?? null : null;
+  extra.push(sysTc ? `${sysTc.text}; ${sysStats?.sysCacheHits ?? 0} regions used when first reached (${(sysStats?.sysCacheMs ?? 0).toFixed(0)} ms compiling them), ${sysStats?.sysCacheMisses ?? 0} refused by the instruction check, ${sysStats?.sysCacheOverlaps ?? 0} already translated${loaded?.process?.memory?.tier?.sysCacheRejected ? `; dropped: ${loaded.process.memory.tier.sysCacheRejected}` : ''}` : `system translation cache: ${state.systemTcache ? 'on, but the launch did not reach the images' : 'off'}`);
   extra.push(`translation cache: ${state.translationCache ? (tcn ? `warm (${tcn} regions imported${result.translationCacheLoadMs ? ` in ${result.translationCacheLoadMs.toFixed(0)} ms` : ''})` : 'cold (nothing to import; written back after this run)') : 'off'}`);
-  let deviceIdentity = null; try { const d = (await import('./runtime/libsystem/device.js?b=8fdf4f0f3209363aff9459a70cf7b6b30f8ed4a8')).DEFAULT_DEVICE; deviceIdentity = { osVersion: d.osVersion, osBuild: d.osBuild, machine: d.machine, cpuCount: d.cpuCount, memoryBytes: Number(d.memoryBytes), appMemoryLimitBytes: Number(d.appMemoryLimitBytes), pageSize: d.pageSize, diskBytes: Number(d.diskBytes), diskFreeBytes: Number(d.diskFreeBytes) }; } catch { /* a runtime without device.js */ }   // the ONE device identity (macho/libsystem/device.js), as the app sees it
+  let deviceIdentity = null; try { const d = (await import('./runtime/libsystem/device.js?b=b241a5833598dbebcbf859033a1263d95d6d704f')).DEFAULT_DEVICE; deviceIdentity = { osVersion: d.osVersion, osBuild: d.osBuild, machine: d.machine, cpuCount: d.cpuCount, memoryBytes: Number(d.memoryBytes), appMemoryLimitBytes: Number(d.appMemoryLimitBytes), pageSize: d.pageSize, diskBytes: Number(d.diskBytes), diskFreeBytes: Number(d.diskFreeBytes) }; } catch { /* a runtime without device.js */ }   // the ONE device identity (macho/libsystem/device.js), as the app sees it
   if (deviceIdentity) extra.push(`device identity: iOS ${deviceIdentity.osVersion} (${deviceIdentity.osBuild}), ${deviceIdentity.machine}, ${deviceIdentity.cpuCount} CPUs, memory ${(deviceIdentity.memoryBytes / 1073741824).toFixed(2)} GiB, app memory limit ${(deviceIdentity.appMemoryLimitBytes / 1073741824).toFixed(2)} GiB (appMemoryLimitBytes ${deviceIdentity.appMemoryLimitBytes})`);
   if (releasedBytes) extra.push(`app files released after mapping: ${mib(releasedBytes)} (${released.size} images)${files.stats?.rereads ? `; read again afterwards: ${files.stats.rereads} (${mib(files.stats.bytesReread)})` : ''}`);
   if (files.stats) extra.push(`app files read from the archive on demand: ${files.stats.stored} stored (views, no copy), ${files.stats.inflated} expanded (${mib(files.stats.bytesExpanded)}${files.stats.inflatedNative ? `; ${files.stats.inflatedNative} by the browser's deflate${files.stats.inflated > files.stats.inflatedNative ? `, ${files.stats.inflated - files.stats.inflatedNative} by the page's inflate` : ''}` : files.native === false ? '; by the page\'s inflate (?disable=appinflate)' : ''}) of ${files.size}`);
@@ -474,8 +534,9 @@ at('execute: virtual file system over the app files'); if (options.get('inject')
     if (dg.missingHits?.length) extra.push(`missing functions called (first ${dg.missingHits.length}, in order): ${dg.missingHits.slice(0, 20).map((h) => `${h.symbol} (${h.library}) from ${h.caller}`).join('; ')}`);
     if (dg.tolerantStubs?.length) extra.push(`tolerant stubs that ran (${dg.tolerantStubCalls} answers, zero/nil): ${dg.tolerantStubs.slice(0, 40).map((t) => `${t.symbol} (${t.library}) x${t.count}`).join('; ')}`);
   } }
+  if (state.engineWorker) extra.push(`engine Worker: ${state.engineWorker.text}`);
   const text = summary(result, extra);
-  send('report', { deviceIdentity, pageEvents: { ...pageEvents, notDelivered: [...pageEvents.notDelivered], last: pageEvents.last ? { ...pageEvents.last, msBeforeEnd: Math.round(performance.now() - pageEvents.last.atMs) } : null }, appFiles: { preloaded: files.stats?.preloaded ?? 0, bytesPreloaded: files.stats?.bytesPreloaded ?? 0, releasedBytes, releasedImages: released.size, rereads: files.stats?.rereads ?? 0, bytesReread: files.stats?.bytesReread ?? 0, expanded: files.stats?.inflated ?? 0, bytesExpanded: files.stats?.bytesExpanded ?? 0 }, refused: [...(result.refused ?? [])], sysctlMisses: [...(result.sysctlMisses ?? [])], clock: state.clock, toleratedNotes: [...(result.tolerated ?? [])], diagnostics: result.diagnostics ?? null, mode: state.tolerant ? 'tolerant' : 'strict', network: state.bridge.networkLog?.length ?? 0, inputPath: 'messages', swiftuiConfig: image.config, launchArgs: state.args, tcache: { enabled: !!state.translationCache, regionsImported: tcn ?? 0, warm: !!tcn, loadMs: result.translationCacheLoadMs ?? null, rejected: result.translationCacheRejected ?? null }, container: { kept: !!state.keep, restored: !!state.snapshot }, ui: { ...state.bridge.stats, metrics: state.metricsKind, keysIgnored: ignoredKeys }, tier: report?.tier ?? null, tierReason: report?.reason ?? null, counters: report?.counters ?? null, memory: memoryReport, features, stopPath, timings, stats: { ...s, fetched: s.fetched }, instructions: result.steps, slices: result.slices, maxSliceMs: result.maxSliceMs, waits: result.waits, text });
+  send('report', { engineWorker: state.engineWorker, deviceIdentity, pageEvents: { ...pageEvents, notDelivered: [...pageEvents.notDelivered], last: pageEvents.last ? { ...pageEvents.last, msBeforeEnd: Math.round(performance.now() - pageEvents.last.atMs) } : null }, appFiles: { preloaded: files.stats?.preloaded ?? 0, bytesPreloaded: files.stats?.bytesPreloaded ?? 0, releasedBytes, releasedImages: released.size, rereads: files.stats?.rereads ?? 0, bytesReread: files.stats?.bytesReread ?? 0, expanded: files.stats?.inflated ?? 0, bytesExpanded: files.stats?.bytesExpanded ?? 0 }, refused: [...(result.refused ?? [])], sysctlMisses: [...(result.sysctlMisses ?? [])], clock: state.clock, toleratedNotes: [...(result.tolerated ?? [])], diagnostics: result.diagnostics ?? null, mode: state.tolerant ? 'tolerant' : 'strict', network: state.bridge.networkLog?.length ?? 0, inputPath: 'messages', swiftuiConfig: image.config, launchArgs: state.args, tcache: { enabled: !!state.translationCache, regionsImported: tcn ?? 0, warm: !!tcn, loadMs: result.translationCacheLoadMs ?? null, rejected: result.translationCacheRejected ?? null }, systcache: { enabled: !!state.systemTcache, images: sysTc?.images ?? 0, regions: sysTc?.regions ?? 0, rejected: sysTc?.rejected ?? [], offered: sysTc?.offered ?? 0, mapped: sysTc?.mapped ?? 0, used: sysStats?.sysCacheHits ?? 0, refused: sysStats?.sysCacheMisses ?? 0, compileMs: sysStats?.sysCacheMs ?? 0, text: sysTc?.text ?? null }, container: { kept: !!state.keep, restored: !!state.snapshot }, ui: { ...state.bridge.stats, metrics: state.metricsKind, keysIgnored: ignoredKeys }, tier: report?.tier ?? null, tierReason: report?.reason ?? null, counters: report?.counters ?? null, memory: memoryReport, features, stopPath, timings, stats: { ...s, fetched: s.fetched }, instructions: result.steps, slices: result.slices, maxSliceMs: result.maxSliceMs, waits: result.waits, text });
   // diagnostics: the unresolved imports by library, and the stop itself
   const unsupported = result.unresolved.map((u) => ({ kind: 'symbol', name: `${u.symbols.slice(0, 8).join(' ')}${u.count > 8 ? ' …' : ''}`, symbols: u.symbols.slice(0, 400), library: u.library, count: u.count, where: `imported by ${u.requesters.join(', ')}` }));
   const err = result.error;
@@ -510,5 +571,5 @@ self.onmessage = async ({ data }) => {
 };
 
 // nothing the Worker does goes unreported: an exception or a rejected promise outside a handler ends the run as an 'exit' event with its stack and the last step reached
-self.addEventListener('error', (event) => { reportWorkerFailure(event.error ?? new Error(event.message), `uncaught error at ${event.filename ?? '?'}:${event.lineno ?? '?'}`); });
-self.addEventListener('unhandledrejection', (event) => { reportWorkerFailure(event.reason instanceof Error ? event.reason : new Error(String(event.reason)), 'unhandled promise rejection'); });
+self.addEventListener('error', (event) => { uncaught ??= event.message || 'error'; reportWorkerFailure(event.error ?? new Error(event.message), `uncaught error at ${event.filename ?? '?'}:${event.lineno ?? '?'}`); });
+self.addEventListener('unhandledrejection', (event) => { uncaught ??= String(event.reason?.message ?? event.reason); reportWorkerFailure(event.reason instanceof Error ? event.reason : new Error(String(event.reason)), 'unhandled promise rejection'); });
