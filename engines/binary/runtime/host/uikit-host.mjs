@@ -12,15 +12,15 @@
 //                binary draw list through uikit_host_present_binary (else text through onFrame)
 //   onEvent      (kind, detail) => void: every reported event (pasteboard writes, haptics, symbol placeholders, unsupported
 //                APIs, layout reports); they are also kept in ctx.uikitEvents
-import { fakeTextMetrics } from '../../../source-dev/host/text-metrics.mjs?b=5d033dca81d43b9dbe1326d33625c75b7b299838';
-import { BLOCKED } from '../engine/cpu.js?b=5d033dca81d43b9dbe1326d33625c75b7b299838';
+import { fakeTextMetrics } from '../../../source-dev/host/text-metrics.mjs?b=d5da83cf2cc9e9cd54109e0ab31e8519a3a63f83';
+import { BLOCKED } from '../engine/cpu.js?b=d5da83cf2cc9e9cd54109e0ab31e8519a3a63f83';
 
 const dec = new TextDecoder();
 // The compiled asset catalog reader for the catalogs of bundles other than the main one (an embedded framework's
 // Assets.car, read by UIKit from the app's files and handed over once): options.createCarAssets, else the abi front's
 // assets-car.mjs, found next to this file (the page's runtime/host copy) or in the repository's layout.
 let createCarAssetsShared = null;
-for (const rel of ['./assets-car.mjs?b=5d033dca81d43b9dbe1326d33625c75b7b299838']) {
+for (const rel of ['./assets-car.mjs?b=d5da83cf2cc9e9cd54109e0ab31e8519a3a63f83']) {
   try { ({ createCarAssets: createCarAssetsShared } = await import(new URL(rel, import.meta.url).href)); break; } catch {}
 }
 
@@ -183,10 +183,18 @@ export function uikitHost(process, ctx, options = {}) {
       cars.set(path, { assets, decoded: new Map() }); return 1;
     } catch (e) { report('unsupported', { api: `asset catalog of the bundle at ${path} (${e.message})` }); return 0; }
   };
+  // A JPEG rendition (stored as its encoded file) answers 2 instead, with out[9] = the file's byte length and the file's
+  // bytes at `pixels` (to be decoded by the lab's ImageIO on the app's side), out[0..1] the rendition's pixel size.
   lib._uikit_host_car_image = (p, c) => {
     const car = carOf(c); if (!car) return 0;
     const name = str(c.x[2], c.x[3]), dark = Number(c.x[4]) !== 0;
     const r = car.assets.image(name, c.getD(0), dark); if (!r) return 0;
+    const enc = car.assets.encoded?.(r[0]);
+    if (enc) {
+      out8(c.x[5], [r[1], r[2], ...r.slice(3), enc.bytes.length]);
+      if (Number(c.x[6])) mem().copyIn(Number(c.x[6]), enc.bytes);
+      return 2;
+    }
     let bm = car.decoded.get(r[0]);
     if (bm === undefined) { bm = car.assets.bitmap(r[0]); car.decoded.set(r[0], bm); }
     if (!bm) return 0;
@@ -205,6 +213,20 @@ export function uikitHost(process, ctx, options = {}) {
     const car = carOf(c); if (!car) return 0;
     const r = car.assets.color(str(c.x[2], c.x[3]), Number(c.x[4]) !== 0); if (!r) return 0;
     out8(c.x[5], r); return 1;
+  };
+  // why an image lookup answered nothing (UIKit reports every UIImage/UIColor lookup that returns nil, with this reason):
+  // uikit_host_image_why(path, len, name, len, buf, cap, dark) with the scale in d0 writes the reason (UTF-8, cut to cap)
+  // and answers its full byte length, 0 when there is none to give; a path of length 0 is the main bundle's catalog
+  // (options.images.why), another the catalog opened with uikit_host_car_open
+  lib._uikit_host_image_why = (p, c) => {
+    const pathLen = Number(c.x[1]), name = str(c.x[2], c.x[3]), scale = c.getD(0), dark = Number(c.x[6]) !== 0;
+    let why;
+    if (pathLen === 0) why = options.images ? (options.images.why?.(name, scale, dark) ?? null) : 'the app has no Assets.car (or this embedder gives no catalog for the main bundle)';
+    else { const car = carOf(c); why = car ? car.assets.why?.(name, scale, dark) ?? null : 'its Assets.car could not be opened (reported as unsupported)'; }
+    if (!why) return 0;
+    const bytes = new TextEncoder().encode(why), n = Math.min(bytes.length, Number(c.x[5]));
+    if (Number(c.x[4]) && n > 0) mem().copyIn(Number(c.x[4]), bytes.subarray(0, n));
+    return bytes.length;
   };
   // a data set of the catalog (NSDataAsset): uikit_host_car_data(path, len, name, len, buf, cap, utiBuf, utiCap) answers the
   // data's byte length (-1 when the catalog has no data set of that name), copies min(length, cap) bytes to buf when buf is
@@ -277,4 +299,4 @@ export function uikitHle(options = {}) {
 export const UIKIT_HOST_FUNCTIONS = ['_uikit_host_screen', '_uikit_host_measure_text', '_uikit_host_font_metrics', '_uikit_host_event',
   '_uikit_host_open_url', '_uikit_host_image_info', '_uikit_host_color_info', '_uikit_host_next_event', '_uikit_host_present', '_uikit_host_launch_screen',
   '_uikit_host_text_input_focus', '_uikit_host_text_input_blur', '_uikit_host_text_input_copy', '_uikit_host_webview', '_uikit_host_share', '_uikit_host_bitmap', '_uikit_host_bitmap_release',
-  '_uikit_host_car_open', '_uikit_host_car_image', '_uikit_host_car_color', '_uikit_host_car_data', '_uikit_host_font', '_uikit_host_frame_formats', '_uikit_host_present_binary'];
+  '_uikit_host_car_open', '_uikit_host_car_image', '_uikit_host_car_color', '_uikit_host_car_data', '_uikit_host_image_why', '_uikit_host_font', '_uikit_host_frame_formats', '_uikit_host_present_binary'];

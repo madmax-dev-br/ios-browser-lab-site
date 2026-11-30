@@ -1,8 +1,8 @@
 // The text of Controls › Execution › Diagnostics summary: what the last run did and where it stopped, in one text the visitor copies and sends.
 // It names nothing of the visitor's machine beyond the browser's name and version, and any host path that reaches it is cut (scrubPaths).
 
-import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=5d033dca81d43b9dbe1326d33625c75b7b299838';
-import { stallSentence, stallLines, stallThreadLines } from './engine-api.mjs?b=5d033dca81d43b9dbe1326d33625c75b7b299838';
+import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=d5da83cf2cc9e9cd54109e0ab31e8519a3a63f83';
+import { stallSentence, stallLines, stallThreadLines } from './engine-api.mjs?b=d5da83cf2cc9e9cd54109e0ab31e8519a3a63f83';
 
 /** What an end message adds to the stop it repeats (the last line the app wrote to stderr before abort(), as the Worker appends it):
  *  printed after 'as in "stopped at" above', so the reason of an uncaught exception is never hidden. */
@@ -162,6 +162,7 @@ export function headlineLines({ dg, failure, exit, reports = [], settings, repor
   const whereText = `${pc ? `${/^unresolved|called/.test(what) ? 'called from ' : ''}${pc}` : ''}${pc && phase ? '; ' : ''}${phase ? `phase: ${failure.phase}` : ''}`;
   const cause = likelyCause(dg), rest = [];
   if (cause) rest.push(`  likely cause: ${cause}`);
+  rest.push(...nilLookupLines(report, msg, kindNote));
   if (tolerant) rest.push(`  the mode: ${tolerant}`);
   const next = nextPointer({ reports, sym, importAnalysis }); rest.push(next);
   const room = Math.min(8, RESULT_MAX_LINES - 1 - L.length - 1 - rest.length);   // the title line, the RESULT line(s), the where line, the rest
@@ -172,6 +173,16 @@ export function headlineLines({ dg, failure, exit, reports = [], settings, repor
   } else if (whereText) L.push(`  where: ${whereText}`);
   L.push(...rest);
   return L;
+}
+/** The asset lookups by name that answered nil just before a crash (UIKit's report of every UIImage/UIColor lookup that returned nil, with its reason): a force-unwrapped nil
+ * image is a common cause of a Swift "Unexpectedly found nil". The last few, newest last; empty when the run did not crash or no lookup answered nil. */
+export function nilLookupLines(report, msg = '', kindNote = null) {
+  const a = report?.assetLookups; if (!a?.nil || !a.last?.length) return [];
+  const unwrap = /Unexpectedly found nil/.test(msg);
+  if (!unwrap && kindNote !== 'crash' && !/fatal error|abort|SIGABRT/i.test(msg)) return [];
+  const shown = a.last.slice(unwrap ? -3 : -2);
+  const one = (d) => `${/UIColor/.test(d.api ?? '') ? 'UIColor' : 'UIImage'} named "${d.name}" in ${d.bundle}${d.traits ? ` (traits ${d.traits})` : ''}: ${d.reason}`;
+  return [`  last nil lookups before the ${unwrap ? 'unwrap' : 'crash'} (${a.nil} in the run, newest last): ${shown.map(one).join(' | ')}`];
 }
 /** The expensive API that took most of a run (the engine's accounting, macho/api-accounts.js): at least half of all the instructions, finished and still running. Null otherwise. */
 export function dominantApiCall(apiCalls, minShare = 0.5) {
@@ -395,6 +406,7 @@ export function diagnosticsSummary({ rules = null, installed = null, info, repor
       const unsupported = reports.flatMap((r) => r.unsupported ?? []).filter((u) => !(dg?.stop?.message && u.kind !== 'symbol' && String(u.name ?? '').includes(dg.stop.message.slice(0, 80))));   // an instruction stop is printed once, as the stop
       if (unsupported.length) L.push(`unsupported (${unsupported.length}): ${unsupported.slice(0, 20).map((u) => `[${u.kind}] ${u.name}${u.library ? ` (${u.library})` : ''}`).join('; ')}`);
     }
+    if (report?.assetLookups?.nil) L.push(`asset lookups that answered nil (${report.assetLookups.nil}; as iOS answers when the image or color is not there, each with the reason the lab found): ${report.assetLookups.last.map((d) => `${d.api} "${d.name}" in ${d.bundle} (traits ${d.traits}): ${d.reason}`).join('; ')}`);
     if (report?.refused?.length) L.push(`refused by name (${report.refused.length}): ${report.refused.slice(0, 12).join('; ')}${report.refused.length > 12 ? '; …' : ''}`);
     if (report?.sysctlMisses?.length) L.push(`sysctl keys not answered (ENOENT): ${report.sysctlMisses.slice(0, 12).join(', ')}${report.sysctlMisses.length > 12 ? ', …' : ''}`);
   }

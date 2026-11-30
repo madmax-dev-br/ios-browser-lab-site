@@ -8,10 +8,12 @@
 //   color(name, dark) -> [r, g, b, a] (sRGB, 0...1) | null
 //   data(name) -> { bytes (Uint8Array, byte-identical to the data set's file), uti } | null   (NSDataAsset)
 //   bitmap(id, dpr) -> { width, height, rgba (straight alpha) } | null   (for a painter)
-// Group ids are assigned in the order of first request per (appearance, name), as image-assets.mjs does.
+//   encoded(id) -> { bytes, type: 'jpeg' } | null   (a JPEG rendition's file, for a decoder on the app's side)
+//   why(name, scale, dark) -> the reason image() answers null or the bitmap fails, by name | null
+// Group ids are assigned in the order of first request per (appearance, scale, name), as image-assets.mjs does per (appearance, name).
 // A colour stored in another colour space than sRGB, or a rendition the reader cannot decode, is reported through
 // `report` (never converted silently).
-import { openCar } from '../assetscar/reader/car.mjs?b=5d033dca81d43b9dbe1326d33625c75b7b299838';
+import { openCar } from '../assetscar/reader/car.mjs?b=d5da83cf2cc9e9cd54109e0ab31e8519a3a63f83';
 
 const TEMPLATE = { template: 1, original: 2 };
 
@@ -24,7 +26,7 @@ export function createCarAssets(bytes, { report = () => {}, gamut = 'P3' } = {})
     image(name, scale, dark) {
       const r = select(name, scale, dark);
       if (!r || r.type !== 'image') return null;
-      const key = `${dark ? 1 : 0}:${name}`;
+      const key = `${dark ? 1 : 0}:${Math.round(scale) || 3}:${name}`;   // a rendition per appearance and scale (a trait collection may ask for another scale than the screen's)
       let id = ids.get(key);
       if (id === undefined) { id = groups.length; groups.push({ name, dark, rendition: r }); ids.set(key, id); }
       const s = r.scale || 1, caps = r.slicing?.capInsets;
@@ -44,6 +46,27 @@ export function createCarAssets(bytes, { report = () => {}, gamut = 'P3' } = {})
       const r = select(name, 3, false);
       if (!r || r.type !== 'data') return null;
       return { bytes: car.rawData(r), uti: r.uti ?? '' };
+    },
+    // why image(name, scale, dark) answered null, or why bitmap() of its id did: a sentence naming the cause (for the
+    // run's report of lookups that answered nil); null when the image is there and decodes
+    why(name, scale, dark) {
+      const facet = car.facets.get(name);
+      if (!facet) {
+        const other = [...car.facets.keys()].find((k) => k.toLowerCase() === String(name).toLowerCase());
+        return other ? `no asset named "${name}" in this catalog (it has "${other}": names are case-sensitive)` : `no asset named "${name}" in this catalog`;
+      }
+      const r = select(name, scale, dark);
+      if (!r) return `the asset "${name}" has no rendition for this device (idiom phone, scale ${Math.round(scale) || 3}, ${dark ? 'dark' : 'light'} appearance)`;
+      if (r.type === 'color') return `"${name}" is a color set, not an image`;
+      if (r.type === 'data') return `"${name}" is a data set, not an image`;
+      if (r.type !== 'image') return `"${name}" found, but its rendition kind ${r.type} is not an image the lab reads`;
+      if (r.compression === 'jpeg') return null;   // decoded by the app's side (encoded())
+      try { car.decodeImage(r); return null; } catch (e) { return `"${name}" found, but its rendition could not be decoded (${e.message})`; }
+    },
+    // the encoded file of a JPEG rendition (the lab's ImageIO decodes it on the app's side): { bytes, type } | null
+    encoded(id) {
+      const g = groups[id]; if (!g || g.rendition.compression !== 'jpeg') return null;
+      return { bytes: car.rawData(g.rendition), type: g.rendition.compression };
     },
     bitmap(id) {
       const g = groups[id]; if (!g) return null;
