@@ -7,9 +7,9 @@
 // messages), and output files added to a client receive nothing (measured: an asl_log without a message object then returns -1). ASL_OPT_STDERR
 // still writes the std line to standard error. asl_match of a list (Apple's answer is inconsistent: NULL for a forward match, a crash for others),
 // auxiliary files and ASL store files stop the run by name.
-import { APKError } from '../engine/apk-error.js?b=9e665135b293e4d669026b224c2d979cd3c8ef13';
-import { slots, varargs } from './format.js?b=9e665135b293e4d669026b224c2d979cd3c8ef13';
-import { n, s32, u32 } from './libc.js?b=9e665135b293e4d669026b224c2d979cd3c8ef13';
+import { APKError } from '../engine/apk-error.js?b=c70815121b69b3a52dc2ea1e56e006830eea421a';
+import { slots, varargs } from './format.js?b=c70815121b69b3a52dc2ea1e56e006830eea421a';
+import { n, s32, u32 } from './libc.js?b=c70815121b69b3a52dc2ea1e56e006830eea421a';
 
 const T = { MSG: 0, QUERY: 1, LIST: 2, FILE: 3, STORE: 4, CLIENT: 5 };
 const OP = { EQUAL: 1, GREATER: 2, GREATER_EQUAL: 3, LESS: 4, LESS_EQUAL: 5, NOT_EQUAL: 6, TRUE: 7, CASEFOLD: 0x10, PREFIX: 0x20, SUFFIX: 0x40, NUMERIC: 0x80, REGEX: 0x100 };

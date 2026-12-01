@@ -5,21 +5,21 @@
 //   launchSliced(options)    async: main runs in slices of instructions with the embedder's turn between them (a browser Worker handles messages there); the
 //                            main thread is suspendable, so its waits (dispatch_main, a mutex, a join) return to the embedder, which runs the other threads
 //                            and sleeps (a timer, not a spin) until the wait can end. Same start-up code, same result record.
-import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=9e665135b293e4d669026b224c2d979cd3c8ef13';
+import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=c70815121b69b3a52dc2ea1e56e006830eea421a';
 export { formatInstructionScan };
-import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=9e665135b293e4d669026b224c2d979cd3c8ef13';
-import { APKError } from '../engine/apk-error.js?b=9e665135b293e4d669026b224c2d979cd3c8ef13';
-import { RETURN_SENTINEL } from '../engine/cpu.js?b=9e665135b293e4d669026b224c2d979cd3c8ef13';
-import { MachProcess } from './process.js?b=9e665135b293e4d669026b224c2d979cd3c8ef13';
-import { VirtualClock } from '../engine/clock.js?b=9e665135b293e4d669026b224c2d979cd3c8ef13';
-import { Dyld, asBytes } from './dyld.js?b=9e665135b293e4d669026b224c2d979cd3c8ef13';
-import { parseMachO } from './macho.js?b=9e665135b293e4d669026b224c2d979cd3c8ef13';
-import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=9e665135b293e4d669026b224c2d979cd3c8ef13';
-import { ProcessExit } from '../libsystem/libc.js?b=9e665135b293e4d669026b224c2d979cd3c8ef13';
-import { provenance, threadsReport, threadsLines } from './provenance.js?b=9e665135b293e4d669026b224c2d979cd3c8ef13';
-import { sampleProgress, recentRate, stallReport } from './stall.js?b=9e665135b293e4d669026b224c2d979cd3c8ef13';
-import { Profiler, profileReport, profileLines } from './profile.js?b=9e665135b293e4d669026b224c2d979cd3c8ef13';
-import { ApiAccounts, apiAccountsReport, apiAccountsLines } from './api-accounts.js?b=9e665135b293e4d669026b224c2d979cd3c8ef13';
+import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=c70815121b69b3a52dc2ea1e56e006830eea421a';
+import { APKError } from '../engine/apk-error.js?b=c70815121b69b3a52dc2ea1e56e006830eea421a';
+import { RETURN_SENTINEL } from '../engine/cpu.js?b=c70815121b69b3a52dc2ea1e56e006830eea421a';
+import { MachProcess } from './process.js?b=c70815121b69b3a52dc2ea1e56e006830eea421a';
+import { VirtualClock } from '../engine/clock.js?b=c70815121b69b3a52dc2ea1e56e006830eea421a';
+import { Dyld, asBytes } from './dyld.js?b=c70815121b69b3a52dc2ea1e56e006830eea421a';
+import { parseMachO } from './macho.js?b=c70815121b69b3a52dc2ea1e56e006830eea421a';
+import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=c70815121b69b3a52dc2ea1e56e006830eea421a';
+import { ProcessExit } from '../libsystem/libc.js?b=c70815121b69b3a52dc2ea1e56e006830eea421a';
+import { provenance, threadsReport, threadsLines } from './provenance.js?b=c70815121b69b3a52dc2ea1e56e006830eea421a';
+import { sampleProgress, recentRate, stallReport } from './stall.js?b=c70815121b69b3a52dc2ea1e56e006830eea421a';
+import { Profiler, profileReport, profileLines } from './profile.js?b=c70815121b69b3a52dc2ea1e56e006830eea421a';
+import { ApiAccounts, apiAccountsReport, apiAccountsLines } from './api-accounts.js?b=c70815121b69b3a52dc2ea1e56e006830eea421a';
 export { threadsLines, profileLines };
 
 /** The persistent translation cache provider for runs that do not pass one: { load(executable) -> Uint8Array | null, save(executable, Uint8Array) }. */
@@ -265,9 +265,8 @@ export function analyzeImports(options) {
     if (u.derived) return;
     const kind = kinds.get(i) ?? 'data', name = kind === 'class' ? u.name.replace(/^_OBJC_(META)?CLASS_\$_/, '') : u.name;
     for (const r of u.requesters) {
-      const libs = per.get(r) ?? per.set(r, new Map()).get(r), e = libs.get(u.library) ?? libs.set(u.library, { library: u.library, functions: [], data: [], classes: [], lookups: {} }).get(u.library);
+      const libs = per.get(r) ?? per.set(r, new Map()).get(r), e = libs.get(u.library) ?? libs.set(u.library, { library: u.library, functions: [], data: [], classes: [] }).get(u.library);
       const list = kind === 'function' ? e.functions : kind === 'class' ? e.classes : e.data; if (!list.includes(name)) list.push(name);
-      const how = u.lookups?.get(r); if (how) e.lookups[u.name] = how();   // how the loader looked it up: ordinal kind, library and file chosen, slice, export source, re-exports, symbol tables
     }
   });
   const images = [...per].map(([image, libs]) => { const libraries = [...libs.values()].map(l => ({ ...l, functions: l.functions.sort(), data: l.data.sort(), classes: l.classes.sort() })).sort((a, b) => (b.functions.length + b.data.length + b.classes.length) - (a.functions.length + a.data.length + a.classes.length));
@@ -285,9 +284,6 @@ export function formatImportAnalysis(a, { limit = 12 } = {}) {
     for (const l of img.libraries) {
       const parts = [['functions', l.functions], ['data', l.data], ['classes', l.classes]].filter(([, v]) => v.length).map(([k, v]) => `${v.length} ${k} (${v.slice(0, limit).join(' ')}${v.length > limit ? ' ...' : ''})`);
       L.push(`    ${l.library}: ${parts.join('; ')}`);
-      // how each data symbol (the ones whose first access faults) was looked up, then the others up to the limit
-      const named = Object.entries(l.lookups ?? {}).sort(([a], [b]) => l.data.includes(b) - l.data.includes(a)).slice(0, limit);
-      for (const [sym, how] of named) L.push(`      ${sym}: ${how}`);
     }
   }
   return L;
