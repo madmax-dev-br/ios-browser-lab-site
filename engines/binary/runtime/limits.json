@@ -249,7 +249,7 @@
     },
     {
      "what": "AVFoundation",
-     "answer": "73 implemented, 19 documented unavailable, 2608 fail by name",
+     "answer": "99 implemented, 34 documented unavailable, 2513 fail by name",
      "why": "both modes: an access request without NSCameraUsageDescription / NSMicrophoneUsageDescription terminates the app; a media type other than video or audio raises"
     },
     {
@@ -264,7 +264,7 @@
     },
     {
      "what": "Intents",
-     "answer": "12 implemented, 5 documented unavailable, 1501 fail by name",
+     "answer": "36 implemented, 7 documented unavailable, 1475 fail by name",
      "why": "the common rule"
     },
     {
@@ -448,11 +448,6 @@
      "why": "both modes: an access request without its full-access usage string terminates the app"
     },
     {
-     "what": "MetricKit",
-     "answer": "0 implemented, 0 documented unavailable, 168 fail by name",
-     "why": "the common rule"
-    },
-    {
      "what": "CoreText",
      "answer": "22 implemented, 0 documented unavailable, 165 fail by name",
      "why": "the font manager for fonts the app registers and CTFonts of them (measured on Mac Catalyst, ../uikit/tests/apps/uikit-fonts); text layout and installed fonts fail by name"
@@ -489,7 +484,7 @@
     },
     {
      "what": "CallKit",
-     "answer": "1 implemented, 1 documented unavailable, 121 fail by name",
+     "answer": "4 implemented, 2 documented unavailable, 117 fail by name",
      "why": "the common rule"
     },
     {
@@ -743,11 +738,6 @@
      "why": "the common rule"
     },
     {
-     "what": "OSLog",
-     "answer": "0 implemented, 2 documented unavailable, 22 fail by name",
-     "why": "the common rule"
-    },
-    {
      "what": "QuickLook",
      "answer": "9 implemented, 1 documented unavailable, 22 fail by name",
      "why": "the common rule"
@@ -873,6 +863,11 @@
      "why": "the common rule"
     },
     {
+     "what": "OSLog",
+     "answer": "20 implemented, 0 documented unavailable, 4 fail by name",
+     "why": "the common rule"
+    },
+    {
      "what": "StateReporting",
      "answer": "0 implemented, 0 documented unavailable, 4 fail by name",
      "why": "the common rule"
@@ -910,6 +905,11 @@
     {
      "what": "AdServices",
      "answer": "0 implemented, 1 documented unavailable, 0 fail by name",
+     "why": "the common rule"
+    },
+    {
+     "what": "MetricKit",
+     "answer": "9 implemented, 2 documented unavailable, 0 fail by name",
      "why": "the common rule"
     }
    ]

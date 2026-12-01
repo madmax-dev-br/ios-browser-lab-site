@@ -5,7 +5,7 @@
 // phone, the device scale, light/dark appearance, display gamut P3 as on every current iPhone).
 //   image(name, scale, dark) -> [id, pixel width, pixel height, scale, template (0 none, 1 template, 2 original),
 //                                cap insets top, leading, bottom, trailing (points), resizing (-1 none, 0 stretch, 1 tile)] | null
-//   color(name, dark) -> [r, g, b, a] (sRGB, 0...1) | null
+//   color(name, dark, gamut = the option's) -> [r, g, b, a] (extended sRGB) | null
 //   data(name) -> { bytes (Uint8Array, byte-identical to the data set's file), uti } | null   (NSDataAsset)
 //   bitmap(id, dpr) -> { width, height, rgba (straight alpha) } | null   (for a painter)
 //   encoded(id) -> { bytes, type: 'jpeg' } | null   (a JPEG rendition's file, for a decoder on the app's side)
@@ -13,7 +13,7 @@
 // Group ids are assigned in the order of first request per (appearance, scale, name), as image-assets.mjs does per (appearance, name).
 // A colour stored in another colour space than sRGB, or a rendition the reader cannot decode, is reported through
 // `report` (never converted silently).
-import { openCar } from '../assetscar/reader/car.mjs?b=c70815121b69b3a52dc2ea1e56e006830eea421a';
+import { openCar } from '../assetscar/reader/car.mjs?b=36a4740141da21560f7d37be5ea2500f91f588f1';
 
 const TEMPLATE = { template: 1, original: 2 };
 
@@ -29,6 +29,21 @@ export function renditionDetails(car, r) {
   parts.push(`scale ${r.scale}`, `flags 0x${c.flags.toString(16)}`);
   if (c.name) parts.push(`file "${c.name}"`);
   return parts.join(', ');
+}
+
+// [r, g, b, a] of a color set in extended sRGB (gamma-encoded, sign kept beyond 0...1), or null for a colour space this
+// does not convert. Display P3: its transfer curve (the sRGB one) to linear, the standard linear P3 -> linear sRGB matrix (both
+// D65), encoded again; the same conversion as the lab UIKit's colorWithDisplayP3Red: and SwiftUI's Color.Resolved(displayP3Red:)
+// (measured on the iOS reference for P3 (1, 0, 0): SwiftUI 1.0931 -0.2266 -0.1504, UIKit 1.0931 -0.2268 -0.1501).
+const P3_TO_SRGB = [[1.2249401, -0.2249404, 0], [-0.0420569, 1.0420571, 0], [-0.0196376, -0.0786361, 1.0982735]];
+const decode = (v) => { const a = Math.abs(v); return Math.sign(v) * (a <= 0.04045 ? a / 12.92 : ((a + 0.055) / 1.055) ** 2.4); };
+const encode = (v) => { const a = Math.abs(v); return Math.sign(v) * (a <= 0.0031308 ? a * 12.92 : 1.055 * a ** (1 / 2.4) - 0.055); };
+export function toExtendedSRGB(space, comps) {
+  const [r, g, b, a = 1] = comps;
+  if (space === 'srgb' || space === 'extended srgb') return [r, g, b, a];
+  if (space === 'extended linear srgb') return [encode(r), encode(g), encode(b), a];
+  if (space === 'p3') { const lin = [decode(r), decode(g), decode(b)]; return [...P3_TO_SRGB.map((row) => encode(row[0] * lin[0] + row[1] * lin[1] + row[2] * lin[2])), a]; }
+  return null;
 }
 
 export function createCarAssets(bytes, { report = () => {}, gamut = 'P3' } = {}) {
@@ -48,13 +63,17 @@ export function createCarAssets(bytes, { report = () => {}, gamut = 'P3' } = {})
         ...(caps ? [caps.top / s, caps.left / s, caps.bottom / s, caps.right / s] : [0, 0, 0, 0]),
         r.slicing ? (r.slicing.center === 'tile' ? 1 : 0) : -1];
     },
-    color(name, dark) {
-      const r = select(name, 3, dark);
+    // a color set's components in extended sRGB, for the appearance and a display gamut ('P3', the device's, or 'sRGB': the
+    // variant a SwiftUI environment whose displayGamut is sRGB picks). Display P3 and extended linear sRGB are converted
+    // (toExtendedSRGB); a gray is its white on every channel (measured on the iOS reference: gray gamma 2.2 0.5 -> 0.5)
+    color(name, dark, wanted) {
+      const r = car.select(name, { idiom: 'phone', scale: 3, appearance: dark ? 'dark' : 'light', gamut: (wanted ?? gamut) === 'sRGB' ? 'sRGB' : 'P3' });
       if (!r || r.type !== 'color') return null;
       const c = r.color;
-      if (c.colorSpace !== 'srgb' && c.colorSpace !== 'extended srgb') report(`color "${name}": colour space ${c.colorSpace} is not converted (components used as sRGB)`);
       if (c.components.length === 2) return [c.components[0], c.components[0], c.components[0], c.components[1]];
-      return c.components.slice(0, 4);
+      const conv = toExtendedSRGB(c.colorSpace, c.components);
+      if (!conv) { report(`color "${name}": colour space ${c.colorSpace} is not converted (components used as sRGB)`); return c.components.slice(0, 4); }
+      return conv;
     },
     data(name) {
       const r = select(name, 3, false);

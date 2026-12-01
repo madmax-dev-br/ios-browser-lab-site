@@ -12,15 +12,15 @@
 //                binary draw list through uikit_host_present_binary (else text through onFrame)
 //   onEvent      (kind, detail) => void: every reported event (pasteboard writes, haptics, symbol placeholders, unsupported
 //                APIs, layout reports); they are also kept in ctx.uikitEvents
-import { fakeTextMetrics } from '../../../source-dev/host/text-metrics.mjs?b=c70815121b69b3a52dc2ea1e56e006830eea421a';
-import { BLOCKED } from '../engine/cpu.js?b=c70815121b69b3a52dc2ea1e56e006830eea421a';
+import { fakeTextMetrics } from '../../../source-dev/host/text-metrics.mjs?b=36a4740141da21560f7d37be5ea2500f91f588f1';
+import { BLOCKED } from '../engine/cpu.js?b=36a4740141da21560f7d37be5ea2500f91f588f1';
 
 const dec = new TextDecoder();
 // The compiled asset catalog reader for the catalogs of bundles other than the main one (an embedded framework's
 // Assets.car, read by UIKit from the app's files and handed over once): options.createCarAssets, else the abi front's
 // assets-car.mjs, found next to this file (the page's runtime/host copy) or in the repository's layout.
 let createCarAssetsShared = null;
-for (const rel of ['./assets-car.mjs?b=c70815121b69b3a52dc2ea1e56e006830eea421a']) {
+for (const rel of ['./assets-car.mjs?b=36a4740141da21560f7d37be5ea2500f91f588f1']) {
   try { ({ createCarAssets: createCarAssetsShared } = await import(new URL(rel, import.meta.url).href)); break; } catch {}
 }
 
@@ -171,7 +171,7 @@ export function uikitHost(process, ctx, options = {}) {
   // the scale in d0 answers 1 and out = [pixel width, pixel height, scale, template (0 none, 1 template, 2 original),
   // cap insets top, leading, bottom, trailing (points), resizing (-1 none, 0 stretch, 1 tile)], writing the decoded
   // pixels as premultiplied BGRA rows (width x 4 bytes) at `pixels` when it is not 0; uikit_host_car_color(path, len,
-  // name, len, dark, out[4]) answers 1 with sRGB components. 0 when the catalog has no such image or color.
+  // name, len, dark, out[4], srgbGamut) answers 1 with extended sRGB components. 0 when the catalog has no such image or color.
   const cars = new Map();
   const carOf = (c) => cars.get(str(c.x[0], c.x[1])) ?? null;
   lib._uikit_host_car_open = (p, c) => {
@@ -209,9 +209,9 @@ export function uikitHost(process, ctx, options = {}) {
     }
     return 1;
   };
-  lib._uikit_host_car_color = (p, c) => {
+  lib._uikit_host_car_color = (p, c) => {   // x6: 1 for the sRGB display gamut's variant, 0 for Display P3's (the device's)
     const car = carOf(c); if (!car) return 0;
-    const r = car.assets.color(str(c.x[2], c.x[3]), Number(c.x[4]) !== 0); if (!r) return 0;
+    const r = car.assets.color(str(c.x[2], c.x[3]), Number(c.x[4]) !== 0, Number(c.x[6]) === 1 ? 'sRGB' : 'P3'); if (!r) return 0;
     out8(c.x[5], r); return 1;
   };
   // why an image lookup answered nothing (UIKit reports every UIImage/UIColor lookup that returns nil, with this reason):
