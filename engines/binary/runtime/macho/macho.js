@@ -1,6 +1,6 @@
 // Mach-O reader (arm64): fat/thin headers and the load commands the loader uses (<mach-o/loader.h>, <mach-o/fat.h>, <mach-o/fixup-chains.h>).
 // Pure data: no memory, no process. Everything not understood is recorded, never skipped silently.
-import { APKError } from '../engine/apk-error.js?b=36a4740141da21560f7d37be5ea2500f91f588f1';
+import { APKError } from '../engine/apk-error.js?b=04ca63994d35fefb61e72f2da7de241165b9d0e5';
 
 export const MH_MAGIC_64 = 0xfeedfacf, FAT_MAGIC = 0xcafebabe, FAT_MAGIC_64 = 0xcafebabf;
 export const CPU_TYPE_ARM64 = 0x0100000c, CPU_SUBTYPE_ARM64E = 2;
@@ -22,7 +22,7 @@ export const PLATFORM = { 1: 'macOS', 2: 'iOS', 3: 'tvOS', 4: 'watchOS', 5: 'bri
 export const S = { ZEROFILL: 0x1, MOD_INIT_FUNC_POINTERS: 0x9, MOD_TERM_FUNC_POINTERS: 0xa, GB_ZEROFILL: 0xc, THREAD_LOCAL_REGULAR: 0x11, THREAD_LOCAL_ZEROFILL: 0x12, THREAD_LOCAL_VARIABLES: 0x13, THREAD_LOCAL_VARIABLE_POINTERS: 0x14, THREAD_LOCAL_INIT_FUNCTION_POINTERS: 0x15, INIT_FUNC_OFFSETS: 0x16 };
 export const VM_PROT = { READ: 1, WRITE: 2, EXECUTE: 4 };
 
-import { utf8 as utf8text } from '../engine/text.js?b=36a4740141da21560f7d37be5ea2500f91f588f1';
+import { utf8 as utf8text } from '../engine/text.js?b=04ca63994d35fefb61e72f2da7de241165b9d0e5';
 const utf8 = new TextEncoder();
 // Names are decoded without handing a view to TextDecoder: after fixups __LINKEDIT is read in place from the guest memory, a resizable buffer, and browsers'
 // TextDecoder rejects views of one (engine/text.js). ASCII (every symbol name in practice) is decoded by hand, which measured slightly faster than copying
@@ -50,10 +50,28 @@ export function selectArm64(bytes) {
       throw new APKError(`Mach-O: the fat file has no plain arm64 slice (it has ${names.join(', ')}); arm64e (pointer authentication) slices are not run`, { kind: 'macho-arch' });
     }
     const sliceNames = archs.map(a => a.cputype === CPU_TYPE_ARM64 ? (a.sub === CPU_SUBTYPE_ARM64E ? 'arm64e' : a.sub === 0 ? 'arm64' : `arm64/${a.sub}`) : `cputype 0x${a.cputype.toString(16)}`);
-    return { bytes: bytes.subarray(arm64.offset, arm64.offset + arm64.size), fatOffset: arm64.offset, slices: archs.length, slice: { index: archs.indexOf(arm64), of: sliceNames, subtype: arm64.sub, graded: arm64.sub === 0 || arm64.sub === 1 } };
+    const all = archs.map((a, i) => ({ index: i, arch: sliceNames[i], cputype: a.cputype, subtype: a.sub, offset: a.offset, size: a.size, ...slicePlatform(bytes, a.offset, a.size) }));
+    return { bytes: bytes.subarray(arm64.offset, arm64.offset + arm64.size), fatOffset: arm64.offset, slices: archs.length, slice: { index: archs.indexOf(arm64), of: sliceNames, subtype: arm64.sub, graded: arm64.sub === 0 || arm64.sub === 1, all } };
   }
   return { bytes, fatOffset: 0, slices: 1 };
 }
+/** A slice's platform and minimum OS from its load commands (LC_BUILD_VERSION, else LC_VERSION_MIN_*), for the reports: { platform, minos } (null when absent). */
+function slicePlatform(bytes, offset, size) {
+  try {
+    const dv = new DataView(bytes.buffer, bytes.byteOffset + offset, Math.min(size, bytes.length - offset)), magic = dv.getUint32(0, true);
+    if (magic !== MH_MAGIC_64 && magic !== 0xfeedface) return { platform: null, minos: null };
+    let o = magic === MH_MAGIC_64 ? 32 : 28; const n = dv.getUint32(16, true), legacy = { 0x24: 'macOS', 0x25: 'iOS', 0x2f: 'tvOS', 0x30: 'watchOS' }; let found = null;
+    for (let i = 0; i < n && o + 8 <= dv.byteLength; i++) {
+      const cmd = dv.getUint32(o, true), sz = dv.getUint32(o + 4, true);
+      if (cmd === LC.BUILD_VERSION) return { platform: PLATFORM[dv.getUint32(o + 8, true)] ?? `platform ${dv.getUint32(o + 8, true)}`, minos: version(dv.getUint32(o + 12, true)) };
+      if (legacy[cmd]) found ??= { platform: legacy[cmd], minos: version(dv.getUint32(o + 8, true)) };
+      if (sz < 8) break; o += sz;
+    }
+    return found ?? { platform: null, minos: null };
+  } catch { return { platform: null, minos: null }; }
+}
+/** The slices of a universal file as report text: "1 x86_64 (iOS Simulator 12.0.0), 2 arm64 (...)". */
+export const describeSlices = slice => slice.all.map(s => `${s.index + 1} ${s.arch}${s.cputype === CPU_TYPE_ARM64 ? ` (cpusubtype ${s.subtype})` : ''} at ${s.offset}${s.platform ? `, ${s.platform} ${s.minos}` : ', no platform command'}`).join('; ');
 
 /** Parses a thin arm64 Mach-O image. */
 export function parseMachO(fileBytes, path = '?') {
@@ -155,9 +173,10 @@ export function sleb(bytes, at) { let result = 0n, shift = 0n, b; do { b = bytes
 export const EXPORT = { KIND_MASK: 3, REGULAR: 0, THREAD_LOCAL: 1, ABSOLUTE: 2, WEAK_DEFINITION: 4, REEXPORT: 8, STUB_AND_RESOLVER: 0x10, STATIC_RESOLVER: 0x20, FUNCTION_VARIANT: 0x20 };   // 0x20: STATIC_RESOLVER in old headers, FUNCTION_VARIANT in current dyld
 export function parseExportsTrie(bytes, start, size) {
   const out = new Map(); if (!size) return out;
-  const end = start + size, stack = [[start, '']];
+  const end = start + size, stack = [[start, '']], seen = new Set();
   while (stack.length) {
     const [node, prefix] = stack.pop(); let p = node;
+    if (node >= end || seen.has(node)) continue; seen.add(node);   // a malformed trie (a child out of range, or a cycle) is not walked twice
     let terminal; [terminal, p] = uleb(bytes, p);
     if (terminal) {
       let q = p, flags; [flags, q] = uleb(bytes, q);
@@ -176,29 +195,33 @@ export function parseExportsTrie(bytes, start, size) {
   return out;
 }
 
-/** One name in an export trie, walked from the root without parsing the rest (what dyld does): the same entry shape as parseExportsTrie, or undefined. */
+/** One name in an export trie, walked from the root without parsing the rest, as dyld walks it (MachOFile::trieWalk, dyld-1378): the same entry shape as
+ *  parseExportsTrie, or undefined. A node is the answer only when the name is consumed AND the node has terminal information; a node without it goes on to
+ *  its children, so an empty edge label (older ld64 tries hang a terminal leaf under one when a name is also the prefix of others) is followed as dyld
+ *  follows it. The first edge whose label is a prefix of the rest of the name is taken; a child offset of 0, out of range or seen before ends the walk
+ *  (dyld: malformed trie, not found). */
 export function trieLookup(bytes, start, size, name) {
   if (!size) return undefined;
-  const end = start + size, key = utf8.encode(name); let node = start, i = 0;
-  for (;;) {
+  const end = start + size, key = utf8.encode(name), visited = [0]; let node = start, i = 0;
+  while (node < end) {
     let p = node, terminal; [terminal, p] = uleb(bytes, p);
-    if (i === key.length) {
-      if (!terminal) return undefined;
+    if (i === key.length && terminal) {
       let q = p, flags; [flags, q] = uleb(bytes, q);
       if (flags & EXPORT.REEXPORT) { let ordinal; [ordinal, q] = uleb(bytes, q); const other = cstr(bytes, q, end); return { flags, reexport: { ordinal, name: other || name } }; }
       let offset; [offset, q] = exportValue(bytes, q); const entry = { flags, offset }; if (flags & EXPORT.STUB_AND_RESOLVER) { let r; [r, q] = uleb(bytes, q); entry.resolver = r; } return entry;
     }
-    p += terminal;
+    p += terminal; if (p >= end) return undefined;
     const children = bytes[p++]; let next = -1;
     for (let c = 0; c < children && next < 0; c++) {
-      let k = 0, matched = true;   // the edge label against the name's UTF-8 bytes at i
-      while (bytes[p] !== 0) { if (matched && (i + k >= key.length || key[i + k] !== bytes[p])) matched = false; p++; k++; }
+      let k = 0, matched = true;   // the edge label against the name's UTF-8 bytes at i (a label longer than the rest of the name is a wrong edge)
+      while (p < end && bytes[p] !== 0) { if (matched && (i + k >= key.length || key[i + k] !== bytes[p])) matched = false; p++; k++; }
       p++; let child; [child, p] = uleb(bytes, p);
-      if (matched) { next = start + child; i += k; }
+      if (matched) { if (child === 0 || child > size || visited.includes(child)) return undefined; visited.push(child); next = start + child; i += k; }
     }
     if (next < 0) return undefined;
     node = next;
   }
+  return undefined;
 }
 /** A Map-like view of an export trie that walks it per name and caches the answers. */
 export class LazyExports { constructor(bytes, start, size) { this.bytes = bytes; this.start = start; this.size = size; this.cache = new Map(); } get(name) { if (!this.cache.has(name)) this.cache.set(name, trieLookup(this.bytes, this.start, this.size, name)); return this.cache.get(name); } has(name) { return this.get(name) !== undefined; } }
@@ -211,5 +234,13 @@ export function readSymbols(m) {
     const o = symoff + 16 * i, strx = dv.getUint32(o, true);
     out[i] = { name: strx ? cstr(m.bytes, stroff + strx, stroff + strsize) : '', type: m.bytes[o + 4], sect: m.bytes[o + 5], desc: dv.getUint16(o + 6, true), value: (v => v <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(v) : v)(dv.getBigUint64(o + 8, true)) };   // exact: an N_ABS value may be above 2^53
   }
+  return out;
+}
+/** The exports of an image without any export trie (old linkers), as dyld's "old slow way": the first external N_SECT symbol of each name among the global
+ *  symbols (the dysymtab's external-defined range when there is one); N_ABS is not searched. Offsets are relative to `textVmaddr` (the image's __TEXT). */
+export function symtabExports(m, textVmaddr) {
+  const out = new Map(), d = m.dysymtab, all = readSymbols(m);
+  const globals = d && d.nextdefsym ? all.slice(d.iextdefsym, d.iextdefsym + d.nextdefsym) : all;
+  for (const s of globals) { if (!(s.type & 0x01) || (s.type & 0xe0) || (s.type & 0x0e) !== 0x0e || out.has(s.name)) continue; out.set(s.name, { flags: s.desc & 0x80 ? EXPORT.WEAK_DEFINITION : 0, offset: s.value - textVmaddr }); }
   return out;
 }

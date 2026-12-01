@@ -1,8 +1,9 @@
 // The text of Controls › Execution › Diagnostics summary: what the last run did and where it stopped, in one text the visitor copies and sends.
 // It names nothing of the visitor's machine beyond the browser's name and version, and any host path that reaches it is cut (scrubPaths).
 
-import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=36a4740141da21560f7d37be5ea2500f91f588f1';
-import { stallSentence, stallLines, stallThreadLines } from './engine-api.mjs?b=36a4740141da21560f7d37be5ea2500f91f588f1';
+import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=04ca63994d35fefb61e72f2da7de241165b9d0e5';
+import { stallSentence, stallLines, stallThreadLines } from './engine-api.mjs?b=04ca63994d35fefb61e72f2da7de241165b9d0e5';
+import { shortSymbol, shortSwiftNamesIn } from './swift-names.mjs?b=04ca63994d35fefb61e72f2da7de241165b9d0e5';
 
 /** What an end message adds to the stop it repeats (the last line the app wrote to stderr before abort(), as the Worker appends it):
  *  printed after 'as in "stopped at" above', so the reason of an uncaught exception is never hidden. */
@@ -78,6 +79,7 @@ function cutKeepingCrash(text, cap, boundary) {
 /** The sections of the summary, in their order: each starts with a heading line "== <title> ==" (plain text: the summary is pasted in chats and issues); an empty section is left out.
  *  The Android lab's report starts its block the same way ("== Summary =="). */
 export const SECTIONS = Object.freeze({
+  priority: 'PRIORITY',
   result: 'RESULT',
   stop: 'Stop details',
   time: 'Where the time went',
@@ -316,6 +318,8 @@ export function diagnosticsSummary({ rules = null, installed = null, info, repor
   const mib = (n) => `${((n ?? 0) / 1048576).toFixed(1)} MiB`, dg = report?.diagnostics ?? null, ran = !!(report || exit);
   const mode = dg?.mode ?? report?.mode ?? (settings?.tolerate === 'report' ? 'tolerant' : 'strict');
   const S = Object.fromEntries(Object.keys(SECTIONS).map((k) => [k, []]));
+  // 0. PRIORITY: what is needed to act, on the first screen of one photo (PRIORITY_MAX_LINES lines of at most PRIORITY_WIDTH characters); the sections below say it whole
+  S.priority.push(...priorityLines({ dg, failure, exit, reports, report, importAnalysis, build, info, mode, sysfwEvents }));
   // 1. RESULT
   S.result.push(...headlineLines({ dg, failure, exit, reports, settings, report, importAnalysis }));
   // 2. Stop details: the page's FAILED block, the engine's stop, its cause, the end, the fault or trap report (every thread and the detailed crash report have their own sections, at the end)
@@ -456,6 +460,154 @@ export function diagnosticsSummary({ rules = null, installed = null, info, repor
   const out = [`iOS Browser Lab diagnostics summary · ${new Date().toISOString()}`];
   for (const [k, title] of Object.entries(SECTIONS)) if (S[k].length) out.push('', `== ${title} ==`, ...S[k]);
   return scrubPaths(out.join('\n'));
+}
+/** The PRIORITY section's limits: the first screen of one phone photo of a laptop screen. */
+export const PRIORITY_MAX_LINES = 35, PRIORITY_WIDTH = 150;
+const clip = (line, width = PRIORITY_WIDTH) => (line.length > width ? `${line.slice(0, width - 1)}…` : line);
+/** A text in at most `max` lines of PRIORITY_WIDTH characters: the first after `first`, the others after `next`, cut at "; " or a space; the last line ends with … when text is left. */
+export function wrapLines(text, first, next = '    ', max = 2) {
+  const out = []; let rest = String(text ?? '').replace(/\s+/g, ' ').trim(), prefix = first;
+  while (rest && out.length < max) {
+    const room = PRIORITY_WIDTH - prefix.length;
+    if (rest.length <= room) { out.push(prefix + rest); rest = ''; break; }
+    if (out.length === max - 1) { out.push(`${prefix}${rest.slice(0, room - 1)}…`); rest = ''; break; }
+    const cut = Math.max(rest.lastIndexOf('; ', room - 1) + 1, rest.lastIndexOf(' ', room), Math.floor(room * 0.6));
+    out.push(prefix + rest.slice(0, cut).trimEnd()); rest = rest.slice(cut).trim(); prefix = next;
+  }
+  return out;
+}
+/** A library's short name: the file name of a path (/System/Library/Frameworks/X.framework/X -> X). */
+const libShort = (l) => (l ? String(l).replace(/^.*\//, '') : l);
+/** A long path inside a loader's text cut to its file name. */
+const shortPaths = (t) => String(t ?? '').replace(/(?:\/[^\s/;,()[\]]+)+\/([^\s/;,()[\]]+)/g, '…/$1');
+/** A loader's explanation in at most `max` characters: its first part (the ordinal and the file chosen) and its last (the symbol-table verdict) always, the parts between as they fit. */
+function squeezeLookup(how, max = 2 * (PRIORITY_WIDTH - 12)) {
+  const parts = shortPaths(how).split('; ');
+  { const t = /^symbol tables: (.*)$/.exec(parts.at(-1) ?? '');   // the images that define it (the verdict) named, the ones that only import it counted
+    if (t) { const e = t[1].split(', '), imp = e.filter((x) => /imports it \(undefined\)$/.test(x)), def = e.filter((x) => !imp.includes(x));
+      parts[parts.length - 1] = `symbol tables: ${[...def, ...(imp.length ? [`${imp.length} image${imp.length === 1 ? '' : 's'} only import${imp.length === 1 ? 's' : ''} it`] : [])].join(', ')}`; } }
+  if (parts.join('; ').length <= max || parts.length < 3) return parts.join('; ');
+  const first = parts[0], last = parts.at(-1), mid = []; let len = first.length + last.length + 8;
+  for (const p of parts.slice(1, -1)) { if (len + p.length + 2 > max) break; mid.push(p); len += p.length + 2; }
+  return [first, ...mid, ...(mid.length < parts.length - 2 ? ['…'] : []), last].join('; ');
+}
+/** How many: 1234567 -> 1.23 M. */
+const count = (n) => (typeof n !== 'number' ? '?' : n >= 1e9 ? `${(n / 1e9).toFixed(2)} G` : n >= 1e6 ? `${(n / 1e6).toFixed(2)} M` : n >= 1e4 ? `${(n / 1e3).toFixed(1)} k` : String(n));
+const seconds = (ms) => (ms >= 10000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms)} ms`);
+/** A frame "#3 image+0x400 (symbol+0x30)" with its symbol short (Swift names read, cut to 90 characters); the image and offsets are kept. */
+export function shortFrame(f) {
+  const m = /^(\S+ \S+) \((.+)\+(0x[0-9a-f]+)\)(.*)$/.exec(String(f));
+  return clip(m ? `${m[1]} (${shortSymbol(m[2], 90)}+${m[3]})${m[4]}` : shortSwiftNamesIn(f));
+}
+const frameImage = (f) => /^(?:#\d+|pc|lr) (\S+?)\+0x/.exec(String(f))?.[1] ?? null;
+/** The loader's explanation of a missing import: in the stop's message ("how the loader looked it up for ...: ...") or in the analysis before the run. */
+function lookupOf(msg, sym, importAnalysis) {
+  const m = /how the loader looked it up for [^:]+: ([\s\S]*)$/.exec(String(msg ?? ''));
+  if (m) return m[1].replace(/; last lab functions called: [\s\S]*$/, '');
+  for (const img of importAnalysis?.images ?? []) for (const l of img.libraries ?? []) { const how = l.lookups?.[sym]; if (how) return how; }
+  return null;
+}
+/** The images that are the app's own (its executable and embedded frameworks), by the names frames use. */
+function appImages(info, importAnalysis) {
+  return new Set([info?.executableName, ...bundleImageNames({ importAnalysis, info })].filter(Boolean).map((n) => libShort(n)));
+}
+/**
+ * The PRIORITY section: everything needed to act, most important first, within PRIORITY_MAX_LINES lines of PRIORITY_WIDTH characters: the outcome; what stopped
+ * the run and the one detail that explains it; the app's top frames with short Swift names; the next likely stops; where the time went; what was tolerated;
+ * the warnings that matter. Only what the engine and the page reported; every part is said again, whole, in the sections below.
+ */
+export function priorityLines({ dg, failure, exit, reports = [], report, importAnalysis, build, info, mode, sysfwEvents = [] }) {
+  if (!report && !exit && !failure) return [];
+  const stop = dg?.stop ?? null, stopped = !!(stop || failure || (exit && exit.reason !== 'exit' && exit.reason !== 'stopped'));
+  const { msg, calledAt, dataRead, sym, lib } = stopped ? stopSymbol(dg, failure, exit) : { msg: '' };
+  const whole = exit?.message && msg && exit.message.startsWith(msg) ? exit.message : msg;   // the engine's stop message is capped; the end message carries the rest
+  const crashMsg = /crash message: ([\s\S]*)$/.exec(msg)?.[1] ?? /\(last stderr: ([\s\S]*)\)$/.exec(exit?.message ?? '')?.[1] ?? '';
+  const exc = /uncaught exception '([^']+)', reason: '([\s\S]*?)'?$/.exec(crashMsg) ?? /uncaught exception '([^']+)', reason: '([\s\S]*?)'?$/.exec(msg);
+  const fatal = /(?:^|[\s:])(?:(\S+\.swift:\d+): )?Fatal error: ([\s\S]*?)(?: \(trap BRK[^)]*\))?$/.exec(`${crashMsg || msg}`);
+  const kind = !stopped ? null : dataRead || isDataStop(stop) ? 'data' : calledAt || stop?.kind === 'macho-unresolved' ? 'function' : exc ? 'exception' : fatal ? 'fatal'
+    : /instruction/.test(msg) && /not implemented|not supported|unsupported/.test(msg) ? 'instruction' : /segmentation fault|bad free|trap|abort|signal|BRK/i.test(`${stop?.kind ?? ''} ${msg}`) ? 'crash' : 'other';
+  const L = [];
+  // 1. the outcome, in one line
+  const ui = report?.ui, firstMs = ui?.firstFrameMs, home = report?.pageEvents?.last?.source === 'home' && report.pageEvents.last.phase === 'background';
+  const outcome = stopped ? (['exception', 'fatal', 'crash'].includes(kind) ? 'CRASHED' : 'STOPPED') : exit?.reason === 'exit' ? `ENDED (exit status ${exit.code ?? '?'})`
+    : exit?.reason === 'stopped' ? `${home ? 'STOPPED BY HOME' : 'STOPPED BY USER'}${dg?.stall?.stalled ? ' in a DEADLOCK/STALL' : exit.terminated && !dg ? ' (the engine Worker did not answer: terminated, no report)' : dg?.profile ? (dg.profile.samples ? ' while busy' : ' while idle') : ''}` : 'RUNNING';
+  const frame = ui ? (ui.frames ? `first frame ${firstMs !== null && firstMs !== undefined ? seconds(firstMs) : 'yes'} (${ui.frames} frames)` : 'NO first frame') : 'first frame ?';
+  const runMs = report?.timings?.runMs ?? exit?.wallMs ?? null, steps = report?.instructions ?? dg?.profile?.instructions ?? exit?.steps ?? null;
+  const rev = build?.revision ? String(build.revision).split(/\s/)[0].slice(0, 12) : 'local';
+  L.push(clip(`${outcome} · ${mode} mode · lab ${rev} · run ${runMs !== null ? seconds(runMs) : '?'} · ${frame} · ${count(steps)} instructions`));
+  // 2. the stop: what, from which library, the one detail that explains it (a stall: what no thread can get past)
+  if (dg?.stall?.stalled && !stopped) L.push(...wrapLines(`${dg.stall.reason}; ${dg.stall.chain?.[0] ?? ''}`, 'STALL: ', '    ', 2));
+  if (stopped) {
+    const where = lib ? ` from ${libShort(lib)}` : '', s = sym ? shortSymbol(sym, 160) : null;
+    if (kind === 'data') {
+      L.push(...wrapLines(`missing DATA symbol ${s ?? '?'}${where}; its first read faults in both modes`, 'STOP: ', '    ', 2));
+      const how = lookupOf(whole, sym, importAnalysis); if (how) L.push(...wrapLines(squeezeLookup(how), '  loader: ', '    ', 2));
+    } else if (kind === 'function') {
+      const libMissing = (dg?.libraries ?? []).some((l) => l.library === lib && /^missing/.test(l.state) && !/weak/.test(l.state));
+      L.push(...wrapLines(`missing function ${s ?? '?'}${where}${libMissing ? ' (the library is not in the lab)' : ''}; ${mode === 'tolerant' ? 'tolerant mode did not answer it' : 'tolerant mode would answer zero/nil'}`, 'STOP: ', '    ', 2));
+      const how = lookupOf(whole, sym, importAnalysis); if (how) L.push(...wrapLines(squeezeLookup(how), '  loader: ', '    ', 2));
+    } else if (kind === 'exception') {
+      L.push(clip(`STOP: uncaught exception ${exc[1]}${stop?.cause ? ` (${stop.cause})` : ''}`));
+      L.push(...wrapLines(`'${exc[2].replace(/'$/, '')}'`, '  reason: ', '    ', 2));
+    } else if (kind === 'fatal') {
+      L.push(clip(`STOP: Swift fatal error${fatal[1] ? ` at ${fatal[1]}` : ''}`));
+      L.push(...wrapLines(fatal[2], '  reason: ', '    ', 2));
+    } else {
+      const text = cutKeepingCrash(msg.replace(/^ARM64 (?:native code|interpreter): /, ''), 400, /; (?:the address|the last|last lab functions)/);
+      L.push(...wrapLines(shortSwiftNamesIn(text || failure?.sentence || exit?.reason || 'the run'), kind === 'instruction' ? 'STOP: unsupported instruction: ' : kind === 'crash' ? 'STOP: crash: ' : 'STOP: ', '    ', 2));
+      const addr = /; (the address (?:is|stands)[^;]*)/.exec(msg)?.[1]; if (addr) L.push(...wrapLines(shortSwiftNamesIn(shortPaths(addr)), '  ', '    ', 1));
+    }
+    const cause = likelyCause(dg); if (cause && kind !== 'exception') L.push(...wrapLines(shortSwiftNamesIn(shortPaths(cause)), '  cause: ', '    ', 1));
+  }
+  // 3. where: the app's top frames (the first frame that is not the app's, when the stop is there)
+  const stack = stopped || exit?.reason === 'stopped' ? stoppedStack(dg, msg) : null;
+  if (stack?.frames?.length) {
+    const own = appImages(info, importAnalysis), isApp = (f) => own.has(frameImage(f)), app = own.size ? stack.frames.filter(isApp) : stack.frames;
+    const top = stack.frames[0], shown = app.slice(0, 3);
+    L.push(clip(`WHERE: ${stack.thread}; ${own.size ? `${app.length} of ${stack.frames.length} frames are the app's` : `${stack.frames.length} frames`}${shown.length && !isApp(top) && own.size ? `; at ${shortFrame(top)}` : ''}`));
+    for (const f of shown) L.push(clip(`  ${shortFrame(f)}`));
+  } else if (calledAt?.[3]) L.push(clip(`WHERE: called at ${shortFrame(`at ${calledAt[3]}`).slice(3)}`));
+  // 4. next likely stops
+  if (stopped) {
+    const { libs, total } = nextMissing({ dg, failure, exit, reports });
+    let names = libs.flatMap(([l, e]) => [...e].sort().map((n) => `${shortSymbol(n, 60)} (${libShort(l)})`)), n = total, per = libs.map(([l, e]) => `${libShort(l)} ${e.size}`);
+    if (!n && importAnalysis && !importAnalysis.skipped) {   // the analysis before the run: the app's own images
+      const all = []; for (const img of importAnalysis.images ?? []) if (img.inBundle) for (const l of img.libraries ?? []) for (const x of [...(l.functions ?? []), ...(l.data ?? []), ...(l.classes ?? [])]) if (x !== sym) all.push(`${shortSymbol(x, 60)} (${libShort(l.library)})`);
+      names = all; n = all.length; per = [];
+    }
+    const insns = importAnalysis?.instructions?.found;
+    L.push(clip(`NEXT: ${n ? `${n} more missing import${n === 1 ? '' : 's'}${per.length ? ` (${per.slice(0, 4).join(', ')}${per.length > 4 ? ', …' : ''})` : ''}` : importAnalysis && !importAnalysis.skipped ? 'no other missing import' : 'not known (no import analysis)'}${insns ? `; ${insns} instructions the engine does not execute` : ''}`));
+    if (names.length) L.push(...wrapLines(`${names.slice(0, 5).join(', ')}${names.length > 5 ? ', …' : ''}`, '  ', '  ', 2));
+  }
+  // 5. time: the top functions; the expensive call when it took more than 5%
+  const fns = dg?.profile?.samples ? (dg.profile.functions ?? []).slice(0, 3) : [];
+  if (fns.length) L.push(clip(`TIME: ${fns.map((f) => `${f.percent}% ${shortSwiftNamesIn(f.function)}`).join('; ')}`));
+  { const dom = dominantApiCall(dg?.apiCalls, 0.05); if (dom && dom.percent > 5) L.push(clip(`${fns.length ? '  ' : 'TIME: '}expensive call ${dom.api}: ${dom.percent}% of the instructions (${dom.calls} call${dom.calls === 1 ? '' : 's'}${dom.running ? `, ${dom.running} running` : ''}${dom.detail ? `; ${dom.detail}` : ''})`)); }
+  // 6. tolerated and approximated: counts, the first 3 named
+  let shownTolerated = [];
+  { const stubs = dg?.tolerantStubs ?? [], classes = dg?.tolerantClasses ?? [], notes = report?.toleratedNotes ?? [], un = sysfwEvents.filter((e) => e.kind === 'unavailable');
+    const unsupported = reports.flatMap((r) => r.unsupported ?? []).filter((u) => u.kind !== 'symbol').length;
+    const pl = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+    const parts = [stubs.length && `${pl(stubs.length, 'function', 'functions')} answered zero/nil (${pl(dg.tolerantStubCalls ?? 0, 'call', 'calls')})`, classes.length && `${pl(classes.length, 'class', 'classes')} nil`, notes.length && pl(notes.length, 'framework note', 'framework notes'), un.length && pl(un.length, 'unavailable system API call', 'unavailable system API calls')].filter(Boolean);
+    if (parts.length || unsupported) {
+      L.push(clip(`TOLERATED: ${parts.length ? parts.join(', ') : 'none'}; unsupported: ${unsupported}`));
+      const named = [...stubs.map((t) => `${shortSymbol(t.symbol, 50)} (${libShort(t.library)}) x${t.count}`), ...classes.map((t) => `${shortSymbol(t.symbol, 50)} (${libShort(t.library)})`), ...notes.map((t) => shortSwiftNamesIn(t)), ...un.map((e) => e.text)].slice(0, 3);
+      if (named.length) L.push(...wrapLines(named.join('; '), '  ', '  ', 1));
+      shownTolerated = named;
+    }
+  }
+  // 7. warnings that matter: nil named colors and images, fonts, the app's own warnings, a rejected translation cache, refusals
+  { const W = [];
+    for (const d of report?.assetLookups?.last ?? []) W.push(`missing ${/UIColor|Color/.test(d.api ?? '') ? 'named color' : 'image'} "${d.name}" in ${libShort(d.bundle)}: ${d.reason}`);
+    for (const n of [...(report?.toleratedNotes ?? []), ...(info?.warnings ?? [])]) if (/font/i.test(n) && !shownTolerated.some((x) => x.includes(n))) W.push(n);   // a font note not already on the TOLERATED line
+    for (const n of info?.warnings ?? []) if (!/font/i.test(n)) W.push(n);
+    if (report?.tcache?.rejected) W.push(`translation cache rejected: ${report.tcache.rejected}`);
+    for (const r of report?.refused ?? []) W.push(`refused: ${r}`);
+    if (report?.pageEvents?.notDelivered?.length) W.push(`device events not delivered: ${report.pageEvents.notDelivered.join(', ')}`);
+    const shown = [...new Set(W)].slice(0, 3);
+    if (shown.length) { L.push(`WARNINGS (${new Set(W).size}):`); for (const w of shown) L.push(clip(`  ${shortSwiftNamesIn(w)}`)); }
+  }
+  return L.slice(0, PRIORITY_MAX_LINES).map((l) => clip(l));
 }
 /** The execution log's tail, without the lines that repeat the sections above ("report: ..." lines, the FAILED line, the summary-updated line). */
 function tail(L, traceTail) {

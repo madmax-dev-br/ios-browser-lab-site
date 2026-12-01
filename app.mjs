@@ -1,31 +1,31 @@
 // The iOS Browser Lab page: wires the controls, the device view, the dock panels, input of an .ipa / .app / folder, and the engines (engine-api.mjs).
 // Structure and behaviour follow the Android lab's src/app.js; everything runs in this browser and the page makes no request beyond its own origin.
-import { initCollapsibleSections } from './lib/panel-sections.js?b=36a4740141da21560f7d37be5ea2500f91f588f1';
-import { initHelpTips } from './lib/help-tips.js?b=36a4740141da21560f7d37be5ea2500f91f588f1';
-import { initControlPanelUI } from './lib/control-panel-ui.js?b=36a4740141da21560f7d37be5ea2500f91f588f1';
-import { createToolDock } from './lib/tool-dock.js?b=36a4740141da21560f7d37be5ea2500f91f588f1';
-import { createDeviceZoom } from './lib/device-zoom.js?b=36a4740141da21560f7d37be5ea2500f91f588f1';
-import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=36a4740141da21560f7d37be5ea2500f91f588f1';
-import { createModalHost } from './lib/lab-modal.js?b=36a4740141da21560f7d37be5ea2500f91f588f1';
-import { DEVICES, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=36a4740141da21560f7d37be5ea2500f91f588f1';
-import { createDeviceView } from './device-view.mjs?b=36a4740141da21560f7d37be5ea2500f91f588f1';
-import { createEngines, EngineUnavailable, PROTOCOL, stallSentence, stallLines } from './engine-api.mjs?b=36a4740141da21560f7d37be5ea2500f91f588f1';
-import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=36a4740141da21560f7d37be5ea2500f91f588f1';
-import { createAnalysisClient } from './analysis-client.mjs?b=36a4740141da21560f7d37be5ea2500f91f588f1';
-import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=36a4740141da21560f7d37be5ea2500f91f588f1';
-import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=36a4740141da21560f7d37be5ea2500f91f588f1';
-import { registerFontAlias, unregisterFontAlias, clearFontAliases, perEmMetrics } from './engines/source-dev/host/text-metrics.mjs?b=36a4740141da21560f7d37be5ea2500f91f588f1';
-import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=36a4740141da21560f7d37be5ea2500f91f588f1';
-import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=36a4740141da21560f7d37be5ea2500f91f588f1';
-import { diagnosticsSummary, diagnosticsSections, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=36a4740141da21560f7d37be5ea2500f91f588f1';
-import * as installedApps from './installed-apps.mjs?b=36a4740141da21560f7d37be5ea2500f91f588f1';
-import { createHomeScreen } from './home-screen.mjs?b=36a4740141da21560f7d37be5ea2500f91f588f1';
-import { createNetRulesPanel } from './net-rules-panel.mjs?b=36a4740141da21560f7d37be5ea2500f91f588f1';
-import { createWebViews } from './web-views.mjs?b=36a4740141da21560f7d37be5ea2500f91f588f1';
-import { createShareRequests } from './share-requests.mjs?b=36a4740141da21560f7d37be5ea2500f91f588f1';
-import { createServicesUI } from './services-ui.mjs?b=36a4740141da21560f7d37be5ea2500f91f588f1';
-import { createWebAuthSheet } from './web-auth-sheet.mjs?b=36a4740141da21560f7d37be5ea2500f91f588f1';
-import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=36a4740141da21560f7d37be5ea2500f91f588f1';
+import { initCollapsibleSections } from './lib/panel-sections.js?b=04ca63994d35fefb61e72f2da7de241165b9d0e5';
+import { initHelpTips } from './lib/help-tips.js?b=04ca63994d35fefb61e72f2da7de241165b9d0e5';
+import { initControlPanelUI } from './lib/control-panel-ui.js?b=04ca63994d35fefb61e72f2da7de241165b9d0e5';
+import { createToolDock } from './lib/tool-dock.js?b=04ca63994d35fefb61e72f2da7de241165b9d0e5';
+import { createDeviceZoom } from './lib/device-zoom.js?b=04ca63994d35fefb61e72f2da7de241165b9d0e5';
+import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=04ca63994d35fefb61e72f2da7de241165b9d0e5';
+import { createModalHost } from './lib/lab-modal.js?b=04ca63994d35fefb61e72f2da7de241165b9d0e5';
+import { DEVICES, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=04ca63994d35fefb61e72f2da7de241165b9d0e5';
+import { createDeviceView } from './device-view.mjs?b=04ca63994d35fefb61e72f2da7de241165b9d0e5';
+import { createEngines, EngineUnavailable, PROTOCOL, stallSentence, stallLines } from './engine-api.mjs?b=04ca63994d35fefb61e72f2da7de241165b9d0e5';
+import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=04ca63994d35fefb61e72f2da7de241165b9d0e5';
+import { createAnalysisClient } from './analysis-client.mjs?b=04ca63994d35fefb61e72f2da7de241165b9d0e5';
+import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=04ca63994d35fefb61e72f2da7de241165b9d0e5';
+import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=04ca63994d35fefb61e72f2da7de241165b9d0e5';
+import { registerFontAlias, unregisterFontAlias, clearFontAliases, perEmMetrics } from './engines/source-dev/host/text-metrics.mjs?b=04ca63994d35fefb61e72f2da7de241165b9d0e5';
+import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=04ca63994d35fefb61e72f2da7de241165b9d0e5';
+import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=04ca63994d35fefb61e72f2da7de241165b9d0e5';
+import { diagnosticsSummary, diagnosticsSections, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=04ca63994d35fefb61e72f2da7de241165b9d0e5';
+import * as installedApps from './installed-apps.mjs?b=04ca63994d35fefb61e72f2da7de241165b9d0e5';
+import { createHomeScreen } from './home-screen.mjs?b=04ca63994d35fefb61e72f2da7de241165b9d0e5';
+import { createNetRulesPanel } from './net-rules-panel.mjs?b=04ca63994d35fefb61e72f2da7de241165b9d0e5';
+import { createWebViews } from './web-views.mjs?b=04ca63994d35fefb61e72f2da7de241165b9d0e5';
+import { createShareRequests } from './share-requests.mjs?b=04ca63994d35fefb61e72f2da7de241165b9d0e5';
+import { createServicesUI } from './services-ui.mjs?b=04ca63994d35fefb61e72f2da7de241165b9d0e5';
+import { createWebAuthSheet } from './web-auth-sheet.mjs?b=04ca63994d35fefb61e72f2da7de241165b9d0e5';
+import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=04ca63994d35fefb61e72f2da7de241165b9d0e5';
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = 'iosweb-lab', PERMS_KEY = 'iosweb-permissions';
@@ -111,9 +111,9 @@ function renderDiagSummary() {
   $('diag-summary-badge').textContent = !state.lastReport && !state.lastExit ? 'no run' : state.lastExit ? state.lastExit.reason : 'running';
   const tolerant = state.settings.tolerate === 'report'; $('mode-badge').hidden = !tolerant; $('mode-badge').textContent = tolerant ? `tolerant${state.lastReport ? ` · ${stubs} stub${stubs === 1 ? '' : 's'} ran` : ''}` : 'tolerant';
 }
-/** The summary's sections as collapsible blocks: RESULT, Stop details and the short Next likely stops open, the others closed; a block the visitor opened or closed stays so across updates.
+/** The summary's sections as collapsible blocks: PRIORITY, RESULT, Stop details and the short Next likely stops open, the others closed; a block the visitor opened or closed stays so across updates.
  *  The box's text is the copied text, character for character (the headings' "==" are hidden, not left out), so a selection or a test reads the same text. */
-const diagOpen = new Map(), DIAG_OPEN = new Set(['RESULT', 'Stop details', 'Where the time went', 'Next likely stops']);
+const diagOpen = new Map(), DIAG_OPEN = new Set(['PRIORITY', 'RESULT', 'Stop details', 'Where the time went', 'Next likely stops']);
 function renderDiagSections(box, text) {
   const { head, sections } = diagnosticsSections(text);
   const span = (cls, t) => { const e = document.createElement('span'); e.className = cls; e.textContent = t; return e; };

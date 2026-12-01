@@ -20,10 +20,10 @@
 //  - Invalidation: a page's translations and decoded instructions go when the page is written by the interpreter or a lab function (src/arm64/decode-cache.js), when it is
 //    mprotect'ed or unmapped, and translated stores to such a page leave the translated code before storing, so the interpreter's write drops them first. Code written or
 //    unpacked at run time is decoded again before it runs.
-import { decodeBitMasks } from './cpu.js?b=36a4740141da21560f7d37be5ea2500f91f588f1';
-import { DecodeCache } from './decode-cache.js?b=36a4740141da21560f7d37be5ea2500f91f588f1';
-import { Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF, VX } from './wasm-emit.js?b=36a4740141da21560f7d37be5ea2500f91f588f1';
-import { fma as fmaJs, fmaf as fmafJs } from './fma.js?b=36a4740141da21560f7d37be5ea2500f91f588f1';
+import { decodeBitMasks } from './cpu.js?b=04ca63994d35fefb61e72f2da7de241165b9d0e5';
+import { DecodeCache } from './decode-cache.js?b=04ca63994d35fefb61e72f2da7de241165b9d0e5';
+import { Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF, VX } from './wasm-emit.js?b=04ca63994d35fefb61e72f2da7de241165b9d0e5';
+import { fma as fmaJs, fmaf as fmafJs } from './fma.js?b=04ca63994d35fefb61e72f2da7de241165b9d0e5';
 
 const PAGE = 4096, SLOT = 1024, MAX_SLOTS = 4096, HEAT_ENTRIES = 1 << 20;
 // The constants of a region that depend on where things are in this process (macho adaptation, the system translation cache): a guest address (an i64 or f64

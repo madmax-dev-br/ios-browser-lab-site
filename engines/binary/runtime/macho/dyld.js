@@ -2,11 +2,11 @@
 // @rpath, @executable_path and @loader_path resolved inside the app bundle and the system image), applies chained fixups or the legacy rebase/bind opcodes, binds
 // two-level (flat fallback recorded), runs initializers and terminators, sets up thread-local variables, and answers the dyld API (macho/dyld-api.js).
 // Libraries the lab implements itself (libSystem) are "HLE images": their exports are lab functions and data objects.
-import { APKError } from '../engine/apk-error.js?b=36a4740141da21560f7d37be5ea2500f91f588f1';
-import { parseMachO, LazyExports, readSymbols, cstr, decodeName, MH, S, EXPORT, VM_PROT } from './macho.js?b=36a4740141da21560f7d37be5ea2500f91f588f1';
-import { chainedImports, walkChains, walkRebaseOpcodes, walkBindOpcodes, ORDINAL } from './fixups.js?b=36a4740141da21560f7d37be5ea2500f91f588f1';
-import { PAGE, UNRESOLVED_BASE } from './process.js?b=36a4740141da21560f7d37be5ea2500f91f588f1';
-import { tolerate } from '../libsystem/tolerant.js?b=36a4740141da21560f7d37be5ea2500f91f588f1';
+import { APKError } from '../engine/apk-error.js?b=04ca63994d35fefb61e72f2da7de241165b9d0e5';
+import { parseMachO, LazyExports, symtabExports, cstr, decodeName, describeSlices, MH, S, EXPORT, VM_PROT } from './macho.js?b=04ca63994d35fefb61e72f2da7de241165b9d0e5';
+import { chainedImports, walkChains, walkRebaseOpcodes, walkBindOpcodes, ORDINAL } from './fixups.js?b=04ca63994d35fefb61e72f2da7de241165b9d0e5';
+import { PAGE, UNRESOLVED_BASE } from './process.js?b=04ca63994d35fefb61e72f2da7de241165b9d0e5';
+import { tolerate } from '../libsystem/tolerant.js?b=04ca63994d35fefb61e72f2da7de241165b9d0e5';
 const COMPLEX_NAMES = new Set(['cabs', 'cacos', 'cacosh', 'carg', 'casin', 'casinh', 'catan', 'catanh', 'ccos', 'ccosh', 'cexp', 'cimag', 'clog', 'conj', 'cpow', 'cproj', 'creal', 'csin', 'csinh', 'csqrt', 'ctan', 'ctanh'].flatMap(n => [`_${n}`, `_${n}f`, `_${n}l`]));
 const UNRESOLVED_HI = Math.floor(UNRESOLVED_BASE / 4294967296);
 
@@ -35,6 +35,12 @@ export const ALIASES = new Map([
   ...[['_errno', 1], ['_math', 1], ['_stdio', 2], ['_time', 2], ['sys_time', 2], ['_signal', 3], ['unistd', 3]].map(([m, k]) => [`${SWIFT}libswift${m}.dylib`, { targets: [`${SWIFT}libswiftDarwin.dylib`], why: `the SDK's libswift${m} re-exports libswift_DarwinFoundation${k}, whose names the lab's single libswiftDarwin holds` }]),
   [`${SWIFT}libswiftCoreGraphics.dylib`, { targets: [framework('CoreGraphics'), `${SWIFT}libswiftCoreFoundation.dylib`], why: 'a re-export stub of CoreGraphics.framework; its CGFloat names live in libswiftCoreFoundation since deployment target 16.0' }],
 ]);
+/** Which slice of a universal file dyld takes for an arm64 iOS Simulator process (GradedArchitectures: CPU_SUBTYPE_ARM64_ALL, then ARM64_V8; arm64e and other
+ *  subtypes are not graded) against the lab's, with every slice's architecture, subtype, file offset, platform and minimum OS: the unresolved-import report. */
+export function sliceChoice(slice) {
+  const all = slice.all ?? [], dyld = all.find(s => s.cputype === 0x0100000c && s.subtype === 0) ?? all.find(s => s.cputype === 0x0100000c && s.subtype === 1);
+  return `dyld's grading for an arm64 iOS Simulator process, ARM64_ALL then ARM64_V8, takes ${dyld ? `slice ${dyld.index + 1}` : 'none of them'}${dyld && dyld.index !== slice.index ? `, NOT the lab's slice ${slice.index + 1}` : ''}; slices: ${describeSlices(slice)}`;
+}
 export function overlayAlias(name) {
   const fixed = ALIASES.get(name); if (fixed) return fixed;
   const m = /^\/usr\/lib\/swift\/libswift([A-Za-z]\w*)\.dylib$/.exec(name);
@@ -241,12 +247,7 @@ export class Dyld {
     return image;
   }
   alias(path, image, why) { this.byPath.set(path, image); (image.aliases ??= []).push(path); this.events.push(`${path} is ${why} as ${image.path}: one image`); return image; }
-  exportsFromSymtab(image) {   // images without any export trie (old linkers): as dyld's "old slow way", the first external N_SECT symbol of that name in the
-    const out = new Map(), d = image.m.dysymtab, all = readSymbols(image.m);   // global symbols (the dysymtab's external-defined range when there is one); N_ABS is not searched
-    const globals = d && d.nextdefsym ? all.slice(d.iextdefsym, d.iextdefsym + d.nextdefsym) : all;
-    for (const s of globals) { if (!(s.type & 0x01) || (s.type & 0xe0) || (s.type & 0x0e) !== 0x0e || out.has(s.name)) continue; out.set(s.name, { flags: s.desc & 0x80 ? EXPORT.WEAK_DEFINITION : 0, offset: s.value - (image.base - image.slide) }); }
-    return out;
-  }
+  exportsFromSymtab(image) { return symtabExports(image.m, image.base - image.slide); }   // images without any export trie (macho.js symtabExports)
   /** Loads `root`'s dependents in dyld's order (JustInTimeLoader::loadDependents): all of an image's direct dependents first, then each one's own, depth first
    *  in load-command order. The order decides which file an @rpath install name already loaded stands for, and the order of flat and weak-definition lookups. */
   loadDependencies(root) {
@@ -351,7 +352,7 @@ export class Dyld {
       return image.base + e.offset;
     }
     const reexports = image.deps.filter(d => d.kind === 'reexport');
-    trace?.push(`${image.shortName} (${image.path}${image.m.slice ? `, slice ${image.m.slice.index + 1} of ${image.m.slice.of.join('+')}` : ''}${image.m.build ? `, ${image.m.build.platformName}` : ''}${image.m.uuid ? `, LC_UUID ${image.m.uuid}` : ''}) [${image.exportsFrom}]: not exported${reexports.length ? `; its re-exported libraries: ${reexports.map(d => d.name).join(', ')}` : '; it re-exports no library'}`);
+    trace?.push(`${image.shortName} (${image.path}${image.m.slice ? `, slice ${image.m.slice.index + 1} of ${image.m.slice.of.join('+')} (${sliceChoice(image.m.slice)})` : ''}${image.m.build ? `, ${image.m.build.platformName}` : ''}${image.m.uuid ? `, LC_UUID ${image.m.uuid}` : ''}) [${image.exportsFrom}]: not exported${reexports.length ? `; its re-exported libraries: ${reexports.map(d => d.name).join(', ')}` : '; it re-exports no library'}`);
     for (const d of reexports) { const v = this.lookupIn(d, name, seen, trace); if (v !== null) return v; }
     return null;
   }
