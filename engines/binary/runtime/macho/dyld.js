@@ -2,11 +2,11 @@
 // @rpath, @executable_path and @loader_path resolved inside the app bundle and the system image), applies chained fixups or the legacy rebase/bind opcodes, binds
 // two-level (flat fallback recorded), runs initializers and terminators, sets up thread-local variables, and answers the dyld API (macho/dyld-api.js).
 // Libraries the lab implements itself (libSystem) are "HLE images": their exports are lab functions and data objects.
-import { APKError } from '../engine/apk-error.js?b=52bf78550f65cce020117ae659fa0ec570041537';
-import { parseMachO, LazyExports, symtabExports, cstr, decodeName, describeSlices, MH, S, EXPORT, VM_PROT } from './macho.js?b=52bf78550f65cce020117ae659fa0ec570041537';
-import { chainedImports, walkChains, walkRebaseOpcodes, walkBindOpcodes, ORDINAL } from './fixups.js?b=52bf78550f65cce020117ae659fa0ec570041537';
-import { PAGE, UNRESOLVED_BASE } from './process.js?b=52bf78550f65cce020117ae659fa0ec570041537';
-import { tolerate } from '../libsystem/tolerant.js?b=52bf78550f65cce020117ae659fa0ec570041537';
+import { APKError } from '../engine/apk-error.js?b=efe945e2e272efcd199f147e4f0221310b751705';
+import { parseMachO, LazyExports, symtabExports, cstr, decodeName, describeSlices, MH, S, EXPORT, VM_PROT } from './macho.js?b=efe945e2e272efcd199f147e4f0221310b751705';
+import { chainedImports, walkChains, walkRebaseOpcodes, walkBindOpcodes, ORDINAL } from './fixups.js?b=efe945e2e272efcd199f147e4f0221310b751705';
+import { PAGE, UNRESOLVED_BASE } from './process.js?b=efe945e2e272efcd199f147e4f0221310b751705';
+import { tolerate } from '../libsystem/tolerant.js?b=efe945e2e272efcd199f147e4f0221310b751705';
 const COMPLEX_NAMES = new Set(['cabs', 'cacos', 'cacosh', 'carg', 'casin', 'casinh', 'catan', 'catanh', 'ccos', 'ccosh', 'cexp', 'cimag', 'clog', 'conj', 'cpow', 'cproj', 'creal', 'csin', 'csinh', 'csqrt', 'ctan', 'ctanh'].flatMap(n => [`_${n}`, `_${n}f`, `_${n}l`]));
 const UNRESOLVED_HI = Math.floor(UNRESOLVED_BASE / 4294967296);
 
@@ -459,7 +459,7 @@ export class Dyld {
   /** A slot the fixups bound to 0 (a weak import nobody provides, or a class nil in tolerant mode): kept so a NULL fault can name where its zero came from. */
   noteZeroSlot(at, image, ordinal, name, weak) {
     const lib = ordinal > 0 ? image.deps[ordinal - 1]?.name ?? `ordinal ${ordinal}` : 'flat lookup';
-    (this.zeroSlots ??= new Map()).set(at, { symbol: name, library: lib, image: image.shortName, why: weak ? 'a weak import nobody provides, bound NULL' : 'a missing class, nil in tolerant mode' });
+    (this.zeroSlots ??= new Map()).set(at, { symbol: name, library: lib, image: image.shortName, weak: !!weak, img: image, why: weak ? 'a weak import nobody provides, bound NULL' : 'a missing class, nil in tolerant mode' });
   }
   note(kind, text) { (this.notes ??= { flat: [], weak: [] })[kind].push(text); }
   // ---- fixups
@@ -665,11 +665,10 @@ export class Dyld {
     p.unresolved.forEach((u, i) => { if (u.derived) return; const e = by.get(u.library) ?? by.set(u.library, { library: u.library, data: 0, function: 0, class: 0, dataSymbols: [] }).get(u.library); const k = kinds.get(i) ?? 'data'; e[k]++; if (k === 'data' && e.dataSymbols.length < 50) e.dataSymbols.push(u.name); });
     return [...by.values()].sort((a, b) => b.data - a.data || (b.function + b.class) - (a.function + a.class));
   }
-  /** unresolved index -> 'function' | 'class' | 'data' (see unresolvedByKind) */
-  unresolvedKinds() {
-    const p = this.process, mem = p.memory, kinds = new Map();   // unresolved index -> kind
-    for (const image of this.images) {
-      const stubSlots = new Set();
+  /** The GOT/lazy-pointer slots the image's stubs (__stubs, __auth_stubs) jump through: a slot in this set holds a function. */
+  stubSlotsOf(image) {
+    const mem = this.process.memory;
+    const stubSlots = new Set();
       for (const sect of image.m.sections.filter(x => x.name === '__stubs' || x.name === '__auth_stubs')) {
         const size = sect.name === '__auth_stubs' ? 16 : 12;
         for (let a = sect.addr + image.slide; a + 8 <= sect.addr + image.slide + sect.size; a += size) {
@@ -679,6 +678,24 @@ export class Dyld {
           if (((next & 0xffc00000) >>> 0) === 0xf9400000) stubSlots.add(page + ((next >>> 10) & 0xfff) * 8); else if (((next & 0xff800000) >>> 0) === 0x91000000) stubSlots.add(page + ((next >>> 10) & 0xfff));
         }
       }
+    return stubSlots;
+  }
+  /** The weak imports of the images `want(image)` accepts that nobody provides (dyld binds them to NULL): a Map importing image name -> Map library -> { library, functions, data, classes } (Sets of names). A function is told from data by its stub (as unresolvedKinds does). Reads the slots recorded at bind time, no symbol table. */
+  weakNullImports(want = () => true) {
+    const per = new Map(), stubs = new Map();
+    for (const [at, z] of this.zeroSlots ?? []) {
+      if (!z.weak || !want(z.img)) continue;
+      let st = stubs.get(z.img); if (!st) stubs.set(z.img, st = this.stubSlotsOf(z.img));
+      const libs = per.get(z.image) ?? per.set(z.image, new Map()).get(z.image), e = libs.get(z.library) ?? libs.set(z.library, { library: z.library, functions: new Set(), data: new Set(), classes: new Set() }).get(z.library);
+      if (/^_OBJC_CLASS_\$_/.test(z.symbol)) e.classes.add(z.symbol.replace(/^_OBJC_CLASS_\$_/, '')); else if (st.has(at)) { e.functions.add(z.symbol); e.data.delete(z.symbol); } else if (!e.functions.has(z.symbol)) e.data.add(z.symbol);
+    }
+    return per;
+  }
+  /** unresolved index -> 'function' | 'class' | 'data' (see unresolvedByKind) */
+  unresolvedKinds() {
+    const p = this.process, mem = p.memory, kinds = new Map();   // unresolved index -> kind
+    for (const image of this.images) {
+      const stubSlots = this.stubSlotsOf(image);
       // the slots the fixups bound to an unresolved address (applyFixups records them): only these can hold one, so the report reads them instead of every word
       // of every data section (a 200 MiB __data took 200 ms); the value read now, as before, so a slot the program rewrote since counts as what it holds
       const sects = image.m.sections.filter(x => /^__(got|auth_got|la_symbol_ptr|objc_classrefs|objc_superrefs|data|const|objc_data)$/.test(x.name));

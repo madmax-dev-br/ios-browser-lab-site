@@ -5,21 +5,21 @@
 //   launchSliced(options)    async: main runs in slices of instructions with the embedder's turn between them (a browser Worker handles messages there); the
 //                            main thread is suspendable, so its waits (dispatch_main, a mutex, a join) return to the embedder, which runs the other threads
 //                            and sleeps (a timer, not a spin) until the wait can end. Same start-up code, same result record.
-import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=52bf78550f65cce020117ae659fa0ec570041537';
+import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=efe945e2e272efcd199f147e4f0221310b751705';
 export { formatInstructionScan };
-import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=52bf78550f65cce020117ae659fa0ec570041537';
-import { APKError } from '../engine/apk-error.js?b=52bf78550f65cce020117ae659fa0ec570041537';
-import { RETURN_SENTINEL } from '../engine/cpu.js?b=52bf78550f65cce020117ae659fa0ec570041537';
-import { MachProcess } from './process.js?b=52bf78550f65cce020117ae659fa0ec570041537';
-import { VirtualClock } from '../engine/clock.js?b=52bf78550f65cce020117ae659fa0ec570041537';
-import { Dyld, asBytes } from './dyld.js?b=52bf78550f65cce020117ae659fa0ec570041537';
-import { parseMachO } from './macho.js?b=52bf78550f65cce020117ae659fa0ec570041537';
-import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=52bf78550f65cce020117ae659fa0ec570041537';
-import { ProcessExit } from '../libsystem/libc.js?b=52bf78550f65cce020117ae659fa0ec570041537';
-import { provenance, threadsReport, threadsLines } from './provenance.js?b=52bf78550f65cce020117ae659fa0ec570041537';
-import { sampleProgress, recentRate, stallReport } from './stall.js?b=52bf78550f65cce020117ae659fa0ec570041537';
-import { Profiler, profileReport, profileLines } from './profile.js?b=52bf78550f65cce020117ae659fa0ec570041537';
-import { ApiAccounts, apiAccountsReport, apiAccountsLines } from './api-accounts.js?b=52bf78550f65cce020117ae659fa0ec570041537';
+import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=efe945e2e272efcd199f147e4f0221310b751705';
+import { APKError } from '../engine/apk-error.js?b=efe945e2e272efcd199f147e4f0221310b751705';
+import { RETURN_SENTINEL } from '../engine/cpu.js?b=efe945e2e272efcd199f147e4f0221310b751705';
+import { MachProcess } from './process.js?b=efe945e2e272efcd199f147e4f0221310b751705';
+import { VirtualClock } from '../engine/clock.js?b=efe945e2e272efcd199f147e4f0221310b751705';
+import { Dyld, asBytes } from './dyld.js?b=efe945e2e272efcd199f147e4f0221310b751705';
+import { parseMachO } from './macho.js?b=efe945e2e272efcd199f147e4f0221310b751705';
+import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=efe945e2e272efcd199f147e4f0221310b751705';
+import { ProcessExit } from '../libsystem/libc.js?b=efe945e2e272efcd199f147e4f0221310b751705';
+import { provenance, threadsReport, threadsLines } from './provenance.js?b=efe945e2e272efcd199f147e4f0221310b751705';
+import { sampleProgress, recentRate, stallReport } from './stall.js?b=efe945e2e272efcd199f147e4f0221310b751705';
+import { Profiler, profileReport, profileLines } from './profile.js?b=efe945e2e272efcd199f147e4f0221310b751705';
+import { ApiAccounts, apiAccountsReport, apiAccountsLines } from './api-accounts.js?b=efe945e2e272efcd199f147e4f0221310b751705';
 export { threadsLines, profileLines };
 
 /** The persistent translation cache provider for runs that do not pass one: { load(executable) -> Uint8Array | null, save(executable, Uint8Array) }. */
@@ -273,9 +273,13 @@ export function analyzeImports(options) {
   const images = [...per].map(([image, libs]) => { const libraries = [...libs.values()].map(l => ({ ...l, functions: l.functions.sort(), data: l.data.sort(), classes: l.classes.sort() })).sort((a, b) => (b.functions.length + b.data.length + b.classes.length) - (a.functions.length + a.data.length + a.classes.length));
     return { image, inBundle: inBundle(image), total: libraries.reduce((a, l) => a + l.functions.length + l.data.length + l.classes.length, 0), libraries }; })
     .sort((a, b) => (b.inBundle - a.inBundle) || (a.image === main.shortName ? -1 : b.image === main.shortName ? 1 : b.total - a.total));
+  // the weak imports nobody provides (dyld binds them to NULL; the virtual device's OS version makes the app's availability checks pass, so a call to one crashes): apart from the strong ones
+  const wantBundle = img => img === main || img.path.startsWith(bundle + '/');
+  const weakNull = [...dyld.weakNullImports(wantBundle)].map(([image, libs]) => { const libraries = [...libs.values()].map(l => ({ library: l.library, functions: [...l.functions].sort(), data: [...l.data].sort(), classes: [...l.classes].sort() })).sort((a, b) => (b.functions.length + b.data.length + b.classes.length) - (a.functions.length + a.data.length + a.classes.length));
+    return { image, inBundle: true, total: libraries.reduce((a, l) => a + l.functions.length + l.data.length + l.classes.length, 0), libraries }; }).sort((a, b) => (a.image === main.shortName ? -1 : b.image === main.shortName ? 1 : b.total - a.total));
   // options.scanInstructions: also decode every word of the app's own code sections (macho/insn-scan.js): the instructions the engine does not execute
   const instructions = options.scanInstructions ? scanInstructions(p, dyld.images.filter(i => i === main || i.path.startsWith(bundle + '/'))) : null;
-  return { executable: options.executable, images, total: images.filter(i => i.inBundle).reduce((a, i) => a + i.total, 0), libraries: dyld.libraryStates?.() ?? [], instructions };
+  return { executable: options.executable, images, total: images.filter(i => i.inBundle).reduce((a, i) => a + i.total, 0), weakNull, weakNullTotal: weakNull.reduce((a, i) => a + i.total, 0), libraries: dyld.libraryStates?.() ?? [], instructions };
 }
 /** The analysis as text lines for the diagnostics summary. */
 export function formatImportAnalysis(a, { limit = 12 } = {}) {
@@ -288,6 +292,21 @@ export function formatImportAnalysis(a, { limit = 12 } = {}) {
       // how each data symbol (the ones whose first access faults) was looked up, then the others up to the limit
       const named = Object.entries(l.lookups ?? {}).sort(([a], [b]) => l.data.includes(b) - l.data.includes(a)).slice(0, limit);
       for (const [sym, how] of named) L.push(`      ${sym}: ${how}`);
+    }
+  }
+  if (a.weakNull?.length) {   // weak imports nobody provides: bound NULL, listed apart from the strong ones above
+    L.push(...formatWeakNull(a.weakNull, a.weakNullTotal ?? a.weakNull.reduce((n, i) => n + i.total, 0), { limit }));
+  }
+  return L;
+}
+/** The weak imports bound NULL as text lines (the page formats its own copy, lab-ui/page/diagnostics-summary.mjs importAnalysisLines). */
+function formatWeakNull(weakNull, total, { limit = 12 } = {}) {
+  const L = [`weak imports bound NULL (nobody provides them; dyld leaves a missing weak import NULL, and the device reports iOS 27.2, so the app's availability checks pass: a function is a crash when called, data reads NULL): ${total} in the app's own images`];
+  for (const img of weakNull) {
+    L.push(`  ${img.image}: ${img.total}`);
+    for (const l of img.libraries) {
+      const parts = [['functions (crash if called)', l.functions], ['data (read as NULL)', l.data], ['classes (nil)', l.classes]].filter(([, v]) => v.length).map(([k, v]) => `${v.length} ${k} (${v.slice(0, limit).join(' ')}${v.length > limit ? ' ...' : ''})`);
+      L.push(`    ${l.library}: ${parts.join('; ')}`);
     }
   }
   return L;

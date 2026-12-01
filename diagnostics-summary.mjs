@@ -1,9 +1,9 @@
 // The text of Controls › Execution › Diagnostics summary: what the last run did and where it stopped, in one text the visitor copies and sends.
 // It names nothing of the visitor's machine beyond the browser's name and version, and any host path that reaches it is cut (scrubPaths).
 
-import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=52bf78550f65cce020117ae659fa0ec570041537';
-import { stallSentence, stallLines, stallThreadLines } from './engine-api.mjs?b=52bf78550f65cce020117ae659fa0ec570041537';
-import { shortSymbol, shortSwiftNamesIn } from './swift-names.mjs?b=52bf78550f65cce020117ae659fa0ec570041537';
+import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=efe945e2e272efcd199f147e4f0221310b751705';
+import { stallSentence, stallLines, stallThreadLines } from './engine-api.mjs?b=efe945e2e272efcd199f147e4f0221310b751705';
+import { shortSymbol, shortSwiftNamesIn } from './swift-names.mjs?b=efe945e2e272efcd199f147e4f0221310b751705';
 
 /** What an end message adds to the stop it repeats (the last line the app wrote to stderr before abort(), as the Worker appends it):
  *  printed after 'as in "stopped at" above', so the reason of an uncaught exception is never hidden. */
@@ -65,8 +65,31 @@ export function importAnalysisLines(a, { limit = 12, instructions = true } = {})
       for (const r of l.reasons ?? []) L.push(`      ${r.id}: ${r.count} (${r.names.slice(0, limit).join(' ')}${r.count > limit ? ' ...' : ''}) — ${r.reason}`);   // libSystem: why each function is missing
     }
   }
+  if (a.weakNullTotal) {   // weak imports nobody provides: dyld binds them NULL, so they are not unresolved imports and strict mode never stops at them by name
+    L.push(`weak imports bound NULL (nobody provides them; dyld leaves a missing weak import NULL, and the device reports iOS 27.2, so the app's availability checks pass: a function is a crash when called, data reads NULL): ${a.weakNullTotal} in the app's own images`);
+    for (const img of a.weakNull ?? []) {
+      L.push(`  ${img.image}: ${img.total}`);
+      for (const l of img.libraries ?? []) {
+        const c = l.counts ?? {}, parts = [['functions (crash if called)', l.functions, c.functions], ['data (read as NULL)', l.data, c.data], ['classes (nil)', l.classes, c.classes]].filter(([, v]) => v?.length).map(([k, v, n]) => `${n ?? v.length} ${k} (${v.slice(0, limit).join(' ')}${(n ?? v.length) > limit ? ' ...' : ''})`);
+        L.push(`    ${l.library}: ${parts.join('; ')}`);
+      }
+    }
+  }
   if (instructions) for (const line of a.instructionLines ?? []) L.push(line);   // the instructions of the app's own code the engine does not execute (macho/insn-scan.js), found in the same pass
   return L;
+}
+/** The weak imports bound NULL (importAnalysis.weakNull), flat: { total, per: [{ library, count }], names: [{ name, library, kind }] } with functions first (they crash when called). */
+export function weakNullSummary(importAnalysis) {
+  const per = new Map(), fns = [], rest = [];
+  for (const img of importAnalysis?.weakNull ?? []) for (const l of img.libraries ?? []) {
+    const c = l.counts ?? {}, n = (c.functions ?? l.functions?.length ?? 0) + (c.data ?? l.data?.length ?? 0) + (c.classes ?? l.classes?.length ?? 0);
+    per.set(l.library, (per.get(l.library) ?? 0) + n);
+    for (const x of l.functions ?? []) fns.push({ name: x, library: l.library, kind: 'function' });
+    for (const x of l.data ?? []) rest.push({ name: x, library: l.library, kind: 'data' });
+    for (const x of l.classes ?? []) rest.push({ name: x, library: l.library, kind: 'class' });
+  }
+  const total = importAnalysis?.weakNullTotal ?? [...per.values()].reduce((a, n) => a + n, 0);
+  return { total, per: [...per].map(([library, count]) => ({ library, count })).sort((a, b) => b.count - a.count), names: [...fns, ...rest] };
 }
 /** A message cut at `boundary` and to `cap` characters, except its crash message ("crash message: ..." of an abort: the uncaught exception's name and reason), which is kept whole up to 1000 characters. */
 function cutKeepingCrash(text, cap, boundary) {
@@ -276,8 +299,9 @@ function nextPointer({ reports, sym, importAnalysis }) {
   const by = missingByLibrary(reports); if (sym) for (const e of by.values()) e.delete(sym);
   const total = [...by.values()].reduce((a, e) => a + e.size, 0), parts = [];
   if (total) parts.push(`${total} more symbols the stopped image imports and nobody provides (${[...by.entries()].filter(([, e]) => e.size).sort((a, b) => b[1].size - a[1].size).slice(0, 4).map(([l, e]) => `${l} ${e.size}`).join(', ')}${by.size > 4 ? ', …' : ''})`);
-  else if (importAnalysis && !importAnalysis.skipped) parts.push('none found from the imports');
+  else if (importAnalysis && !importAnalysis.skipped) parts.push(weakNullSummary(importAnalysis).total ? 'no unresolved import' : 'none found from the imports');
   else parts.push('not known from the imports (no import analysis for this run)');
+  { const w = weakNullSummary(importAnalysis); if (w.total) parts.push(`${w.total} weak imports bound NULL (a call to a function crashes: the device's OS passes the availability checks)`); }
   { const lines = importAnalysis?.instructionLines ?? [], real = lines.filter((l) => /^    /.test(l)).length;
     if (real) parts.push(`${importAnalysis?.instructions?.found ?? real} instructions in the app's own code the engine does not execute (they stop the run in both modes where they are reached)`);
     else if (importAnalysis?.instructions && (importAnalysis.instructions.found ?? 0) === 0) parts.push('no instruction the engine does not execute (every instruction of the app\'s own code decodes)'); }
@@ -299,8 +323,15 @@ export function nextStopLines({ dg, failure, exit, reports = [], importAnalysis 
     L.push(`  per library: ${libs.slice(0, 12).map(([l, e]) => `${l} ${e.size}`).join(', ')}${libs.length > 12 ? `, … ${libs.length - 12} more libraries` : ''}`);
     const first = libs.flatMap(([l, e]) => [...e].sort().map((n) => `${n} (${l})`)).slice(0, 10);
     L.push(`  first ${first.length}: ${first.join(' ')}${total > first.length ? ` … all ${total} under "${SECTIONS.imports}"` : ''}`);
-  } else if (importAnalysis && !importAnalysis.skipped) { if (stopped) L.push(`next likely stops: none found from the imports (the analysis before the run found ${importAnalysis.total} unresolved imports in the app's own images${importAnalysis.total ? `, all named under "${SECTIONS.imports}"` : ''}); a stop that is not a missing import cannot be predicted`); }
+  } else if (importAnalysis && !importAnalysis.skipped) { if (stopped) L.push(`next likely stops: ${weakNullSummary(importAnalysis).total ? 'no unresolved import' : 'none found from the imports'} (the analysis before the run found ${importAnalysis.total} unresolved imports in the app's own images${importAnalysis.total ? `, all named under "${SECTIONS.imports}"` : ''}); a stop that is not a missing import cannot be predicted`); }
   else if (stopped) L.push('next likely stops: not known (no import analysis for this run)');
+  { const w = weakNullSummary(importAnalysis);   // weak imports nobody provides: bound NULL, so a call crashes where it is made (not by name as a missing import does)
+    if (w.total) {
+      L.push(`next likely stops: ${w.total} weak imports bound NULL (nobody provides them; the device reports iOS 27.2, so the app's availability checks pass and a call to a function crashes), in ${w.per.length} librar${w.per.length === 1 ? 'y' : 'ies'}`);
+      L.push(`  per library: ${w.per.slice(0, 12).map((e) => `${e.library} ${e.count}`).join(', ')}${w.per.length > 12 ? `, … ${w.per.length - 12} more libraries` : ''}`);
+      const first = w.names.slice(0, 10).map((x) => `${shortSymbol(x.name, 80)}${x.kind === 'function' ? '' : ` [${x.kind}]`} (${libShort(x.library)})`);
+      L.push(`  first ${first.length}: ${first.join(' ')}${w.total > first.length ? ` … all named under "${SECTIONS.imports}"` : ''}`);
+    } }
   { const lines = importAnalysis?.instructionLines ?? [];   // the instructions of the app's own code the engine does not execute (macho/insn-scan.js): they stop the run in both modes
     if (lines.length) L.push(`${lines[0]}${lines.some((l) => /^    /.test(l)) ? ` (they stop the run in both modes where they are reached; each named under "${SECTIONS.imports}")` : ''}`); }
   return L;
@@ -575,8 +606,9 @@ export function priorityLines({ dg, failure, exit, reports = [], report, importA
       const all = []; for (const img of importAnalysis.images ?? []) if (img.inBundle) for (const l of img.libraries ?? []) for (const x of [...(l.functions ?? []), ...(l.data ?? []), ...(l.classes ?? [])]) if (x !== sym) all.push(`${shortSymbol(x, 60)} (${libShort(l.library)})`);
       names = all; n = all.length; per = [];
     }
-    const insns = importAnalysis?.instructions?.found;
-    L.push(clip(`NEXT: ${n ? `${n} more missing import${n === 1 ? '' : 's'}${per.length ? ` (${per.slice(0, 4).join(', ')}${per.length > 4 ? ', …' : ''})` : ''}` : importAnalysis && !importAnalysis.skipped ? 'no other missing import' : 'not known (no import analysis)'}${insns ? `; ${insns} instructions the engine does not execute` : ''}`));
+    const insns = importAnalysis?.instructions?.found, weak = weakNullSummary(importAnalysis);
+    const weakText = weak.total ? `; ${weak.total} weak import${weak.total === 1 ? '' : 's'} bound NULL (${weak.names.slice(0, 3).map((x) => shortSymbol(x.name, 40)).join(', ')}${weak.total > 3 ? ', …' : ''})` : '';
+    L.push(clip(`NEXT: ${n ? `${n} more missing import${n === 1 ? '' : 's'}${per.length ? ` (${per.slice(0, 4).join(', ')}${per.length > 4 ? ', …' : ''})` : ''}` : importAnalysis && !importAnalysis.skipped ? 'no other missing import' : 'not known (no import analysis)'}${weakText}${insns ? `; ${insns} instructions the engine does not execute` : ''}`));
     if (names.length) L.push(...wrapLines(`${names.slice(0, 5).join(', ')}${names.length > 5 ? ', …' : ''}`, '  ', '  ', 2));
   }
   // 5. time: the top functions; the expensive call when it took more than 5%
