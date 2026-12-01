@@ -3,11 +3,11 @@
 // Layout: the window starts 1 MiB below 0x100000000 (so everything below 4 GiB, __PAGEZERO, faults as on a device), images and regions are placed upward from
 // 0x100000000 (the main executable lands at its preferred address), the per-thread TSD block (what TPIDRRO_EL0 points at) sits above each thread's stack.
 // No process.* (Node) here: the module runs in a browser Worker too.
-import { missingLibSystemSymbol } from '../libsystem/unavailable.js?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
-import { APKError } from '../engine/apk-error.js?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
-import { Arm64Cpu, HOST_BASE, BLOCKED } from '../engine/cpu.js?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
-import { Arm64Memory } from '../engine/memory.js?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
-import { NativeThreads } from '../engine/threads.js?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
+import { missingLibSystemSymbol } from '../libsystem/unavailable.js?b=b9623c2c955c1521b5225546eb859822334a84a0';
+import { APKError } from '../engine/apk-error.js?b=b9623c2c955c1521b5225546eb859822334a84a0';
+import { Arm64Cpu, HOST_BASE, BLOCKED } from '../engine/cpu.js?b=b9623c2c955c1521b5225546eb859822334a84a0';
+import { Arm64Memory } from '../engine/memory.js?b=b9623c2c955c1521b5225546eb859822334a84a0';
+import { NativeThreads } from '../engine/threads.js?b=b9623c2c955c1521b5225546eb859822334a84a0';
 
 export const WINDOW_BASE = 0x100000000 - 0x100000;
 export const IMAGE_BASE = 0x100000000;
@@ -222,6 +222,17 @@ export class MachProcess {
     if (this.tolerantStubs.size >= TOLERANT_STUBS) { this.tolerantDropped++; return; }
     this.tolerantStubs.set(key, { symbol, library, count: 1, firstCaller: typeof caller === 'number' ? this.describe(caller) : caller ?? 'unknown', ...extra });
   }
+  recordZeroReturn(record, relevantToDispatch = false) {
+    const thread = this.threads?.current;
+    record.seq = this.hostSeq;
+    record.thread = thread?.tid ?? 0;
+    this.zeroReturns[this.zeroAt++ & 31] = record;
+    if (thread && relevantToDispatch) {
+      const history = (thread.dispatchZeroReturns ??= []);
+      history.push(record);
+      if (history.length > 8) history.shift();
+    }
+  }
   dispatchHost(cpu, index) {
     const familyOf = u => u.library === '/usr/lib/libSystem.B.dylib' ? missingLibSystemSymbol(u.name) : null;   // a family libSystem does not provide by design (libsystem/unavailable.js)
     if (index >= (UNRESOLVED_BASE - HOST_BASE) / 16) {
@@ -230,7 +241,7 @@ export class MachProcess {
       if (this.tolerant) {   // the neutral answer: X0/X1 and the first vector registers zero (an integer, pointer, nil, false or 0.0 result); never a chosen value
         this.recordTolerantAnswer({ symbol: u.name, library: u.library, caller, ...(familyOf(u) ? { unavailable: familyOf(u).id, reason: familyOf(u).reason } : {}) });
         cpu.x[0] = 0n; cpu.x[1] = 0n; for (let v = 0; v < 4; v++) cpu.setD(v, 0);
-        this.hostSeq++; this.zeroReturns[this.zeroAt++ & 31] = { tolerant: u, caller, seq: this.hostSeq, thread: this.threads?.current?.tid ?? 0 };
+        this.hostSeq++; this.recordZeroReturn({ tolerant: u, caller }, true);
         return;
       }
       const fam = familyOf(u);
@@ -241,7 +252,13 @@ export class MachProcess {
     const x = cpu.x, a0 = x[0], a1 = x[1], a2 = x[2], a3 = x[3], a4 = x[4], a5 = x[5], a6 = x[6], a7 = x[7];
     const result = fn(this, cpu);
     this.hostSeq++;
-    if (result === 0 || result === 0n) { const z = this.zeroReturns; z[this.zeroAt++ & 31] = { index, caller: Number(x[30]) - 4, seq: this.hostSeq, thread: this.threads?.current?.tid ?? 0 }; }   // a lab function answered 0 / NULL: kept for a NULL fault's report (macho/provenance.js)
+    if (result === 0 || result === 0n) {
+      const caller = Number(x[30]) - 4;
+      const globalQueue = this.hostNames[index] === 'dispatch_get_global_queue';
+      this.recordZeroReturn(globalQueue ? {
+        index, caller, priority: BigInt.asIntN(64, a0).toString(), flags: `0x${a1.toString(16)}`,
+      } : { index, caller }, globalQueue);
+    }
     if (result === BLOCKED) { x[0] = a0; x[1] = a1; x[2] = a2; x[3] = a3; x[4] = a4; x[5] = a5; x[6] = a6; x[7] = a7; return BLOCKED; }
     if (result === undefined) return;
     // a NaN a lab function answers is the default NaN, as Apple's libm answers an invalid operation (JavaScript's NaN bits vary); { nanBits } keeps a payload

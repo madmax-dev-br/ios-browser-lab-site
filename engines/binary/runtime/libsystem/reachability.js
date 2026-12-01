@@ -1,14 +1,13 @@
 // The device's network state for an app, from the Device panel's network setting (ctx.network.settings().connectivity: 'online' Wi-Fi, 'metered' cellular,
 // 'offline'), through two lab images in place of Apple's frameworks:
-// - SystemConfiguration: SCNetworkReachability (create with a name or an address, GetFlags, SetCallback, scheduling on a dispatch queue or the main run
-//   loop). A reachability target is a real CoreFoundation object of the process's CF, of its own type.
+// - SystemConfiguration: SCNetworkReachability (create with a name or an address, GetFlags, SetCallback, scheduling on a dispatch queue or a CoreFoundation run loop). A reachability target is a real CoreFoundation object of the process's CF, of its own type.
 // - Network, its C API: nw_path_monitor (create, update handler, queue, start, cancel) and nw_path (status, interface types, expensive, constrained).
 //   Path monitors and paths are OS objects, as libdispatch's are.
 // The answers follow the setting, at the time of the call; a change of the setting (ctx.network.onChange) is delivered to every scheduled callback and
 // started monitor, as the system delivers a change of the device's network. Swift's NWPathMonitor (Network's Swift API) is not here: a call into it is
 // an unresolved symbol, named.
-import { APKError } from '../engine/apk-error.js?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
-import { n, s32, u32 } from './libc.js?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
+import { APKError } from '../engine/apk-error.js?b=b9623c2c955c1521b5225546eb859822334a84a0';
+import { n, s32, u32 } from './libc.js?b=b9623c2c955c1521b5225546eb859822334a84a0';
 
 export const SYSTEM_CONFIGURATION = '/System/Library/Frameworks/SystemConfiguration.framework/SystemConfiguration';
 export const NETWORK = '/System/Library/Frameworks/Network.framework/Network';
@@ -26,7 +25,7 @@ function watchers(ctx) {
 const imageOf = (lib, name, process) => { const cache = new Map(); return { name, lib, data: {}, lookup(symbol) { if (cache.has(symbol)) return cache.get(symbol); const k = symbol.startsWith('_') ? symbol.slice(1) : symbol; const v = typeof lib[k] === 'function' ? process.hostEntry(k, lib[k]) : null; cache.set(symbol, v); return v; } }; };
 
 export function createSystemConfiguration(process, ctx) {
-  const lib = Object.create(null), targets = new Map();   // CF object address -> { kind, name?, address?, callout, info, queue, runLoop }
+  const lib = Object.create(null), targets = new Map(), errors = new WeakMap();
   let typeId = 0, cfClass = 0;
   const cf = p => { const img = p.dyld.images.find(i => i.installName === '/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation'); if (!img) throw new APKError('SCNetworkReachability needs CoreFoundation in the process (SystemConfiguration links it on a device)', { kind: 'libsystem-reachability' }); return name => { const a = p.dyld.lookupIn(img, name); if (a === null) throw new APKError(`CoreFoundation does not export ${name}`, { kind: 'libsystem-reachability' }); return a; }; };
   const registerType = p => { if (typeId) return typeId; const sym = cf(p); cfClass = p.malloc(96); p.memory.fill(cfClass, 0, 96); p.memory.writePtr(cfClass + 8, p.allocString('SCNetworkReachability'));
@@ -42,15 +41,104 @@ export function createSystemConfiguration(process, ctx) {
   lib.SCNetworkReachabilityGetFlags = (p, c) => { const t = targetOf(p, n(c, 0)); p.memory.writeU32(n(c, 1), flagsOf(t)); return 1; };
   // SetCallback(target, callout, SCNetworkReachabilityContext *): { version, info, retain, release, copyDescription }; the info pointer is kept (retain not called: the lab never releases it)
   lib.SCNetworkReachabilitySetCallback = (p, c) => { const t = targetOf(p, n(c, 0)), ctxAt = n(c, 2); t.callout = n(c, 1); t.info = ctxAt ? p.memory.readPtr(ctxAt + 8) : 0; return 1; };
-  const deliver = (p, a, t) => { if (!t.callout || (!t.queue && !t.runLoop)) return; ctx.dispatchHooks.async(p, t.queue || ctx.dispatchHooks.mainQueue(p), t.callout, [a, flagsOf(t), t.info]); };
-  const watch = (p, a, t) => { if (t.watcher) return; t.last = flagsOf(t); t.watcher = () => { const f = flagsOf(t); if (f !== t.last) { t.last = f; deliver(p, a, t); } }; watchers(ctx).add(t.watcher); };
-  const unwatch = t => { if (t.watcher) watchers(ctx).delete(t.watcher); t.watcher = null; };
-  lib.SCNetworkReachabilitySetDispatchQueue = (p, c) => { const a = n(c, 0), t = targetOf(p, a); t.queue = n(c, 1); if (t.queue) watch(p, a, t); else if (!t.runLoop) unwatch(t); return 1; };
-  // the main run loop only: its callbacks are delivered on the main queue, which that run loop serves (CoreFoundation's integration with libdispatch)
-  lib.SCNetworkReachabilityScheduleWithRunLoop = (p, c) => { const a = n(c, 0), t = targetOf(p, a), rl = n(c, 1), main = Number(p.call(cf(p)('_CFRunLoopGetMain'), []));
-    if (rl !== main) throw new APKError('SCNetworkReachabilityScheduleWithRunLoop on a run loop other than the main one is not implemented', { kind: 'libsystem-reachability' }); t.runLoop = rl; watch(p, a, t); return 1; };
-  lib.SCNetworkReachabilityUnscheduleFromRunLoop = (p, c) => { const t = targetOf(p, n(c, 0)); t.runLoop = 0; if (!t.queue) unwatch(t); return 1; };
-  lib.SCError = () => 0;
+  const invalid = p => { errors.set(p.threads.current, 1002); return 0; };   // kSCStatusInvalidArgument
+  const deliver = (p, a, t) => {
+    if (!t.callout) return;
+    if (t.source) {
+      const sym = cf(p);
+      p.call(sym('_CFRunLoopSourceSignal'), [t.source]);
+      for (const loop of new Set(t.schedules.map(s => s.loop))) p.call(sym('_CFRunLoopWakeUp'), [loop]);
+    } else if (t.queue) {
+      ctx.dispatchHooks.async(p, t.queue, t.callout, [a, flagsOf(t), t.info]);
+    }
+  };
+  const watch = (p, a, t) => {
+    if (t.watcher) return;
+    t.last = flagsOf(t);
+    t.watcher = () => {
+      const flags = flagsOf(t);
+      if (flags === t.last) return;
+      t.last = flags;
+      deliver(p, a, t);
+    };
+    watchers(ctx).add(t.watcher);
+  };
+  const unwatch = t => {
+    if (t.watcher) watchers(ctx).delete(t.watcher);
+    t.watcher = null;
+  };
+  lib.SCNetworkReachabilitySetDispatchQueue = (p, c) => {
+    const a = n(c, 0), t = targets.get(a), queue = n(c, 1);
+    if (!t || t.source || (queue && t.queue) || (!queue && !t.queue)) return invalid(p);
+    t.queue = queue;
+    if (queue) watch(p, a, t);
+    else unwatch(t);
+    return 1;
+  };
+
+  // One version-0 source per target. CoreFoundation runs its perform callback on the thread and in the
+  // mode that consumes the signal, and coalesces a pending update across all of the source's schedules.
+  const perform = (p, c) => {
+    const t = targets.get(n(c, 0));
+    if (!t?.source || !t.callout) return;
+    c.x[1] = BigInt(flagsOf(t));
+    c.x[2] = BigInt(t.info);
+    c.jumpTo = t.callout;
+  };
+  const createSource = (p, sym, target) => {
+    const context = p.malloc(80);   // arm64 CFRunLoopSourceContext: ten 8-byte fields
+    try {
+      p.memory.fill(context, 0, 80);
+      p.memory.writePtr(context + 8, target);
+      p.memory.writePtr(context + 16, sym('_CFRetain'));
+      p.memory.writePtr(context + 24, sym('_CFRelease'));
+      p.memory.writePtr(context + 72, p.hostEntry('reachability:perform', perform));
+      return Number(p.call(sym('_CFRunLoopSourceCreate'), [0, 0, context]));
+    } finally { p.free(context); }
+  };
+  const matchSchedule = (p, sym, t, loop, mode) => t.schedules.find(
+    s => s.loop === loop && (s.mode === mode || p.call(sym('_CFEqual'), [s.mode, mode])),
+  );
+  lib.SCNetworkReachabilityScheduleWithRunLoop = (p, c) => {
+    const a = n(c, 0), t = targets.get(a), loop = n(c, 1), mode = n(c, 2);
+    if (!t || !loop || !mode || t.queue) return invalid(p);
+    const sym = cf(p), first = !t.source;
+    if (first) {
+      t.source = createSource(p, sym, a);
+      if (!t.source) return 0;
+      t.schedules = [];
+    }
+    const existing = matchSchedule(p, sym, t, loop, mode);
+    if (existing) { existing.count++; return 1; }
+    p.call(sym('_CFRetain'), [loop]);
+    p.call(sym('_CFRetain'), [mode]);
+    p.call(sym('_CFRunLoopAddSource'), [loop, t.source, mode]);
+    t.schedules.push({ loop, mode, count: 1 });
+    if (first) {
+      watch(p, a, t);
+      if (t.name !== undefined) deliver(p, a, t);   // by-name targets receive an initial update
+    }
+    return 1;
+  };
+  lib.SCNetworkReachabilityUnscheduleFromRunLoop = (p, c) => {
+    const t = targets.get(n(c, 0)), loop = n(c, 1), mode = n(c, 2);
+    if (!t?.source || !loop || !mode) return invalid(p);
+    const sym = cf(p), schedule = matchSchedule(p, sym, t, loop, mode);
+    if (!schedule || --schedule.count > 0) return 1;
+    t.schedules.splice(t.schedules.indexOf(schedule), 1);
+    p.call(sym('_CFRunLoopRemoveSource'), [loop, t.source, schedule.mode]);
+    p.call(sym('_CFRelease'), [schedule.mode]);
+    p.call(sym('_CFRelease'), [loop]);
+    if (!t.schedules.length) {
+      const source = t.source;
+      t.source = 0;
+      unwatch(t);
+      p.call(sym('_CFRunLoopSourceInvalidate'), [source]);
+      p.call(sym('_CFRelease'), [source]);
+    }
+    return 1;
+  };
+  lib.SCError = p => errors.get(p.threads.current) ?? 0;
   return imageOf(lib, SYSTEM_CONFIGURATION, process);
 }
 

@@ -1,9 +1,9 @@
 // The text of Controls › Execution › Diagnostics summary: what the last run did and where it stopped, in one text the visitor copies and sends.
 // It names nothing of the visitor's machine beyond the browser's name and version, and any host path that reaches it is cut (scrubPaths).
 
-import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
-import { stallSentence, stallLines, stallThreadLines } from './engine-api.mjs?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
-import { shortSymbol, shortSwiftNamesIn } from './swift-names.mjs?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
+import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=b9623c2c955c1521b5225546eb859822334a84a0';
+import { stallSentence, stallLines, stallThreadLines } from './engine-api.mjs?b=b9623c2c955c1521b5225546eb859822334a84a0';
+import { shortSymbol, shortSwiftNamesIn } from './swift-names.mjs?b=b9623c2c955c1521b5225546eb859822334a84a0';
 
 /** What an end message adds to the stop it repeats (the last line the app wrote to stderr before abort(), as the Worker appends it):
  *  printed after 'as in "stopped at" above', so the reason of an uncaught exception is never hidden. */
@@ -279,8 +279,14 @@ export function stoppedStack(dg, msg = '') {
     const list = dg?.threads ?? [], at = /called from (\S+ \([^)]*\))/.exec(msg)?.[1] ?? /called at (\S+ \([^)]*\))/.exec(msg)?.[1] ?? null;
     const own = (t) => [t.pc, t.lr, ...(t.frames ?? [])].filter(Boolean);
     const busy = list.filter((t) => !/^(waiting|done)$/.test(t.state ?? ''));
-    const t = (at && list.find((x) => own(x).some((f) => f.includes(at)))) ?? (busy.length === 1 ? busy[0] : null) ?? list.find((x) => x.main) ?? null;
-    if (t) { thread = t.main ? 'main thread' : `thread ${t.tid}${t.name ? ` "${t.name}"` : ''}`; frames = [...(t.pc ? [`pc ${t.pc}`] : []), ...(t.lr ? [`lr ${t.lr}`] : []), ...(t.frames ?? [])]; }
+    const tid = dg?.stop?.threadId;
+    const faulting = tid === undefined ? null : list.find(x => x.tid === tid);
+    const t = faulting ?? (at && list.find((x) => own(x).some((f) => f.includes(at)))) ?? (busy.length === 1 ? busy[0] : null) ?? list.find((x) => x.main) ?? null;
+    if (t) {
+      thread = t.main ? 'main thread' : `thread ${t.tid}${t.name ? ` "${t.name}"` : ''}`;
+      const caller = faulting ? dg.stop.caller : null;
+      frames = [...(t.pc ? [`pc ${t.pc}`] : []), ...(caller ? [`at ${caller}`] : t.lr ? [`lr ${t.lr}`] : []), ...(t.frames ?? [])];
+    }
   }
   if (!frames?.length) return null;
   frames = frames.filter((f, i) => !(i > 0 && /^lr /.test(f) && frames[i + 1] && f.slice(3) === frames[i + 1].replace(/^#\d+ /, '')));   // an lr that is the next frame

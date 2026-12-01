@@ -5,21 +5,21 @@
 //   launchSliced(options)    async: main runs in slices of instructions with the embedder's turn between them (a browser Worker handles messages there); the
 //                            main thread is suspendable, so its waits (dispatch_main, a mutex, a join) return to the embedder, which runs the other threads
 //                            and sleeps (a timer, not a spin) until the wait can end. Same start-up code, same result record.
-import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
+import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=b9623c2c955c1521b5225546eb859822334a84a0';
 export { formatInstructionScan };
-import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
-import { APKError } from '../engine/apk-error.js?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
-import { RETURN_SENTINEL } from '../engine/cpu.js?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
-import { MachProcess } from './process.js?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
-import { VirtualClock } from '../engine/clock.js?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
-import { Dyld, asBytes } from './dyld.js?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
-import { parseMachO } from './macho.js?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
-import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
-import { ProcessExit } from '../libsystem/libc.js?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
-import { provenance, threadsReport, threadsLines } from './provenance.js?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
-import { sampleProgress, recentRate, stallReport } from './stall.js?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
-import { Profiler, profileReport, profileLines } from './profile.js?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
-import { ApiAccounts, apiAccountsReport, apiAccountsLines } from './api-accounts.js?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
+import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=b9623c2c955c1521b5225546eb859822334a84a0';
+import { APKError } from '../engine/apk-error.js?b=b9623c2c955c1521b5225546eb859822334a84a0';
+import { RETURN_SENTINEL } from '../engine/cpu.js?b=b9623c2c955c1521b5225546eb859822334a84a0';
+import { MachProcess } from './process.js?b=b9623c2c955c1521b5225546eb859822334a84a0';
+import { VirtualClock } from '../engine/clock.js?b=b9623c2c955c1521b5225546eb859822334a84a0';
+import { Dyld, asBytes } from './dyld.js?b=b9623c2c955c1521b5225546eb859822334a84a0';
+import { parseMachO } from './macho.js?b=b9623c2c955c1521b5225546eb859822334a84a0';
+import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=b9623c2c955c1521b5225546eb859822334a84a0';
+import { ProcessExit } from '../libsystem/libc.js?b=b9623c2c955c1521b5225546eb859822334a84a0';
+import { provenance, threadsReport, threadsLines } from './provenance.js?b=b9623c2c955c1521b5225546eb859822334a84a0';
+import { sampleProgress, recentRate, stallReport } from './stall.js?b=b9623c2c955c1521b5225546eb859822334a84a0';
+import { Profiler, profileReport, profileLines } from './profile.js?b=b9623c2c955c1521b5225546eb859822334a84a0';
+import { ApiAccounts, apiAccountsReport, apiAccountsLines } from './api-accounts.js?b=b9623c2c955c1521b5225546eb859822334a84a0';
 export { threadsLines, profileLines };
 
 /** The persistent translation cache provider for runs that do not pass one: { load(executable) -> Uint8Array | null, save(executable, Uint8Array) }. */
@@ -151,6 +151,10 @@ export function diagnostics(result, process, dyld, error) {
   const libraries = dyld?.main ? dyld.libraryStates() : [];
   const by = state => libraries.filter(l => l.state.startsWith(state)).length;
   const stop = error && !(error instanceof ProcessExit) && !(error instanceof StopRequested) ? { kind: error.details?.kind ?? error.name ?? 'error', symbol: error.details?.symbol ?? null, library: error.details?.library ?? null, message: String(error.message).slice(0, 600), ...(error.details?.kind === 'internal' ? { phase: error.details.phase, image: error.details.image, at: error.details.at, stack: error.details.stack } : {}), ...(error.details?.faultReport ? { faultReport: error.details.faultReport } : {}) } : null;
+  if (stop && error.details?.threadId !== undefined) {
+    stop.threadId = error.details.threadId;
+    stop.caller = error.details.caller ?? null;
+  }
   // Swift's runtime stops with "failed to demangle superclass of X from mangled name 'So<n>NameC'" when an Objective-C superclass cannot be found by
   // name (a generic or resilient class made at run time): when that class is a missing import, say so
   if (stop && process) for (const m of stop.message.matchAll(/'So(\d+)(\w+?)C'/g)) {

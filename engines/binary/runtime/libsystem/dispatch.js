@@ -3,10 +3,10 @@
 // Timers (dispatch_after, timer sources) use the process clocks. What the lab does not run fails by name; vouchers do not exist (voucher_copy is NULL).
 // Swift jobs (dispatch_async_swift_job) run as libdispatch runs them: the job's metadata is a DispatchClassMetadata whose VTableInvoke (metadata + 48 with
 // ObjC interop: Kind, Opaque, OpaqueObjC[3], VTableType, VTableInvoke) is called with (job, NULL, 0).
-import { tolerate } from './tolerant.js?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
-import { APKError } from '../engine/apk-error.js?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
-import { BLOCKED } from '../engine/cpu.js?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
-import { n, s32, u32 } from './libc.js?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
+import { tolerate } from './tolerant.js?b=b9623c2c955c1521b5225546eb859822334a84a0';
+import { APKError } from '../engine/apk-error.js?b=b9623c2c955c1521b5225546eb859822334a84a0';
+import { BLOCKED } from '../engine/cpu.js?b=b9623c2c955c1521b5225546eb859822334a84a0';
+import { n, s32, u32 } from './libc.js?b=b9623c2c955c1521b5225546eb859822334a84a0';
 
 const NOW = 0n, FOREVER = 0xffffffffffffffffn, MONO = 1n << 63n, WALL = 1n << 62n;
 
@@ -29,14 +29,25 @@ export function addDispatch(lib, data, ctx) {
   // the libdispatch function running now and its caller (set by the wrapper at the end of this module), so a bad argument's stop names both
   let entry = null;
   const callSite = (p, e = entry) => e ? `${e.name} called at ${p.describe(e.caller)}` : 'a libdispatch function';
-  // where a NULL queue most likely came from: among the last lab calls that answered 0 on this thread (process.zeroReturns, as a NULL fault's report
-  // lists them), the tolerant stubs (a missing function answered nil) and the lab's functions that answer a queue (an unknown global queue is NULL)
-  const zeroHint = p => { const tid = p.threads?.current?.tid ?? 0, seq = p.hostSeq ?? 0;
-    const z = (p.zeroReturns ?? []).filter(r => r && r.thread === tid && (r.tolerant || /queue/.test(p.hostNames?.[r.index] ?? ''))).sort((a, b) => b.seq - a.seq).slice(0, 4);
-    return z.length ? `; answered NULL on this thread shortly before: ${z.map(r => `${r.tolerant ? `${r.tolerant.name} (missing, tolerant answer)` : p.hostNames[r.index]} from ${p.describe(r.caller)} (${seq - r.seq} lab calls ago)`).join('; ')}` : ''; };
-  const queueOf = (p, q, e = entry) => { const a = Number(q), Q = queues.get(a); if (Q) return Q;
-    if (!a) throw new APKError(`${callSite(p, e)} with a NULL queue: libdispatch dereferences it (EXC_BAD_ACCESS on a device)${zeroHint(p)}`, { kind: 'libsystem-dispatch', function: e?.name ?? null, caller: e ? p.describe(e.caller) : null, nullQueue: true });
-    throw new APKError(`${callSite(p, e)} with 0x${a.toString(16)}, which is not a dispatch queue the lab made (${p.describe(a)})`, { kind: 'libsystem-dispatch', function: e?.name ?? null, caller: e ? p.describe(e.caller) : null }); };
+  // Retain queue and tolerant NULL returns on the calling thread even when other threads make many host calls.
+  const zeroHint = p => {
+    const history = p.threads.current.dispatchZeroReturns ?? [];
+    const candidates = history.slice(-4).reverse().map(r => {
+      const name = r.tolerant ? `${r.tolerant.name} (missing, tolerant answer)` : p.hostNames[r.index];
+      const args = r.priority === undefined ? '' : ` [priority ${r.priority}, flags ${r.flags}]`;
+      return `${name} from ${p.describe(r.caller)} (${p.hostSeq - r.seq} lab calls ago)${args}`;
+    });
+    return candidates.length ? `; answered NULL on this thread shortly before: ${candidates.join('; ')}` : '';
+  };
+  const queueOf = (p, q, e = entry) => {
+    const a = Number(q), Q = queues.get(a); if (Q) return Q;
+    const details = {
+      kind: 'libsystem-dispatch', function: e?.name ?? null,
+      caller: e ? p.describe(e.caller) : null, threadId: p.threads.current.tid,
+    };
+    if (!a) throw new APKError(`${callSite(p, e)} with a NULL queue: libdispatch dereferences it (EXC_BAD_ACCESS on a device)${zeroHint(p)}`, { ...details, nullQueue: true });
+    throw new APKError(`${callSite(p, e)} with 0x${a.toString(16)}, which is not a dispatch queue the lab made (${p.describe(a)})`, details);
+  };
   data._dispatch_main_q = p => { const a = p.malloc(256); p.memory.fill(a, 0, 256); newQueue(p, 'com.apple.main-thread', { main: true, at: a }); ctx.mainQueue = a; return a; };
   data._dispatch_queue_attr_concurrent = p => { const a = p.malloc(64); p.memory.fill(a, 0, 64); ctx.osObject(p, a, 'OS_dispatch_queue_attr'); ctx.concurrentAttr = a; return a; };   // queue attributes are immortal OS objects of class OS_dispatch_queue_attr, as libdispatch's (measured on macOS)
   const mainQueue = p => ctx.mainQueue ?? p.dyld.hle.get('/usr/lib/libSystem.B.dylib').lookup('__dispatch_main_q');
@@ -135,7 +146,8 @@ export function addDispatch(lib, data, ctx) {
   lib.dispatch_walltime = (p, c) => { const ts = n(c, 0), ns = ts ? p.memory.read64(ts) * 1000000000n + p.memory.read64(ts + 8) : BigInt(Math.floor(p.readWall() * 1e6)); return BigInt.asUintN(62, ns + BigInt.asIntN(64, c.x[1])) | MONO | WALL; };
   const deadlineMs = (p, when) => { if (when === FOREVER) return Infinity; if (when === NOW) return p.now(); if ((when & (MONO | WALL)) === (MONO | WALL)) return p.now() + (Number(when & ((1n << 62n) - 1n)) / 1e6 - p.wallMs()); return Number(((when & ~MONO) * 125n) / 3n) / 1e6; };
   // ---- running work
-  const enqueue = (p, q, item) => { const Q = queueOf(p, q);
+  const enqueue = (p, q, item) => enqueueOn(p, queueOf(p, q), item);
+  const enqueueOn = (p, Q, item) => {
     if (Q.workloop && Q.inactive) throw new APKError(`work submitted to the workloop [${Q.label}] before dispatch_activate (BUG IN CLIENT OF LIBDISPATCH)`, { kind: 'process-abort' });
     if (item.barrier && (Q.serial || Q.global)) item = { ...item, barrier: false };   // a barrier on a serial queue is plain work; on a global queue it is plain async (libdispatch's documented behavior)
     Q.items.push(item); if (Q.inactive || Q.suspended) return; announce(p, Q); p.threads.wake(); };
@@ -243,7 +255,7 @@ export function addDispatch(lib, data, ctx) {
   const blockCopy = (p, b) => Number(p.call(p.dyld.lookupIn({ hle: p.dyld.hle.get('/usr/lib/libSystem.B.dylib') }, '__Block_copy'), [b]));
   const blockRun = (p, b) => { const copy = blockCopy(p, b), release = p.dyld.lookupIn({ hle: p.dyld.hle.get('/usr/lib/libSystem.B.dylib') }, '__Block_release'); return { fn: p.memory.readPtr(copy + 16), args: [copy], release: { fn: release, args: [copy] } }; };
   lib.dispatch_async_f = (p, c) => enqueue(p, c.x[0], callFn(p, n(c, 2), n(c, 1)));
-  lib.dispatch_async = (p, c) => enqueue(p, c.x[0], blockRun(p, n(c, 1)));
+  lib.dispatch_async = (p, c) => enqueueOn(p, queueOf(p, c.x[0]), blockRun(p, n(c, 1)));
   lib.dispatch_async_swift_job = (p, c) => { const job = n(c, 1), meta = p.memory.readPtr(job); enqueue(p, c.x[0], { fn: p.memory.readPtr(meta + 48), args: [job, 0, 0] }); };
   // dispatch_after: DISPATCH_TIME_FOREVER returns at once and never runs the work (whatever the queue, NULL included); otherwise the queue is used at the call
   // (a NULL queue crashes there on a device, measured on macOS), so it is checked there, not when the deadline passes on another thread
