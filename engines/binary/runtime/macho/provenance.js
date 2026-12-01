@@ -104,7 +104,10 @@ export function provenance(process, dyld, error, ctx = null) {
   const mem = process.memory, address = d.address, small = address >= 0 && address < SMALL;
   const thread = process.threads?.current, cpu = thread?.cpu ?? process.cpu, fetch = /instruction fetch/.test(error.message) && cpu.pc === address;
   const inLab = !fetch && cpu.pc >= 0x7f0000000000, faultPc = fetch || inLab ? null : cpu.pc - 4, word = at => { try { return mem.readU32(at); } catch { return null; } };
-  const slot = a => dyld?.zeroSlots?.get(a) ?? null, out = { address, small, kind: fetch ? 'branch' : /write/.test(error.message) ? 'write' : 'read' };
+  // a zero slot as data: dyld keeps the image object on its record (img) for its own use; the report carries names only (the image object reaches the
+  // Mach-O bytes and every dependency: posted from the Worker, its structured clone ran out of memory)
+  const plainSlot = z => z ? { symbol: z.symbol, library: z.library, image: z.image, weak: !!z.weak, why: z.why } : null;
+  const slot = a => plainSlot(dyld?.zeroSlots?.get(a)), out = { address, small, kind: fetch ? 'branch' : /write/.test(error.message) ? 'write' : 'read' };
   const causes = [];
   if (inLab) out.inLabFunction = { function: process.describe(cpu.pc), calledFrom: process.describe(Number(cpu.x[30]) - 4) };   // a lab function read through the pointer it was given
   // the code: the faulting instruction and the eight before it, decoded; the base register and its value; ADRP+LDR pairs that loaded a slot bound 0
@@ -133,7 +136,7 @@ export function provenance(process, dyld, error, ctx = null) {
   if (near) causes.push({ certain: false, how: `${near.tolerant ? near.tolerant.name : process.hostNames[near.index]}, called at ${process.describe(near.caller)} just before the fault, returned 0` });
   // weak imports bound NULL and classes nil, of the image that faulted; classes objc ignored
   const img = dyld?.imageAt(faultPc ?? cpu.lastIndirect ?? 0);
-  out.zeroBound = dyld?.zeroSlots ? [...dyld.zeroSlots.values()].filter(z => !img || z.image === img.shortName).slice(0, 12) : [];
+  out.zeroBound = dyld?.zeroSlots ? [...dyld.zeroSlots.values()].filter(z => !img || z.image === img.shortName).slice(0, 12).map(plainSlot) : [];
   out.ignoredClasses = dyld?.deferredClasses ? [...dyld.deferredClasses.values()].slice(0, 12).map(v => `${v.name} of ${v.image} (superclass ${v.missing.symbol})`) : [];
   // where it ran
   Object.assign(out, whereItRan(process, dyld, ctx));

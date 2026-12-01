@@ -2,11 +2,11 @@
 // @rpath, @executable_path and @loader_path resolved inside the app bundle and the system image), applies chained fixups or the legacy rebase/bind opcodes, binds
 // two-level (flat fallback recorded), runs initializers and terminators, sets up thread-local variables, and answers the dyld API (macho/dyld-api.js).
 // Libraries the lab implements itself (libSystem) are "HLE images": their exports are lab functions and data objects.
-import { APKError } from '../engine/apk-error.js?b=efe945e2e272efcd199f147e4f0221310b751705';
-import { parseMachO, LazyExports, symtabExports, cstr, decodeName, describeSlices, MH, S, EXPORT, VM_PROT } from './macho.js?b=efe945e2e272efcd199f147e4f0221310b751705';
-import { chainedImports, walkChains, walkRebaseOpcodes, walkBindOpcodes, ORDINAL } from './fixups.js?b=efe945e2e272efcd199f147e4f0221310b751705';
-import { PAGE, UNRESOLVED_BASE } from './process.js?b=efe945e2e272efcd199f147e4f0221310b751705';
-import { tolerate } from '../libsystem/tolerant.js?b=efe945e2e272efcd199f147e4f0221310b751705';
+import { APKError } from '../engine/apk-error.js?b=ea5f58fcdce80f2ba636dae62650045b3ed6408f';
+import { parseMachO, LazyExports, symtabExports, cstr, decodeName, describeSlices, MH, S, EXPORT, VM_PROT } from './macho.js?b=ea5f58fcdce80f2ba636dae62650045b3ed6408f';
+import { chainedImports, walkChains, walkRebaseOpcodes, walkBindOpcodes, ORDINAL } from './fixups.js?b=ea5f58fcdce80f2ba636dae62650045b3ed6408f';
+import { PAGE, UNRESOLVED_BASE } from './process.js?b=ea5f58fcdce80f2ba636dae62650045b3ed6408f';
+import { tolerate } from '../libsystem/tolerant.js?b=ea5f58fcdce80f2ba636dae62650045b3ed6408f';
 const COMPLEX_NAMES = new Set(['cabs', 'cacos', 'cacosh', 'carg', 'casin', 'casinh', 'catan', 'catanh', 'ccos', 'ccosh', 'cexp', 'cimag', 'clog', 'conj', 'cpow', 'cproj', 'creal', 'csin', 'csinh', 'csqrt', 'ctan', 'ctanh'].flatMap(n => [`_${n}`, `_${n}f`, `_${n}l`]));
 const UNRESOLVED_HI = Math.floor(UNRESOLVED_BASE / 4294967296);
 
@@ -83,6 +83,11 @@ export function scanSymbolTables(images, names) {
   }
   return by;
 }
+/** What an nlist entry's n_type says about a name (an import's report). */
+export function symtabVerdict(type) {
+  const t = type & 0x0e, ext = type & 0x01, pext = type & 0x10;
+  return t === 0x0e ? (ext ? (pext ? 'defines it private-extern (N_PEXT: not exported)' : 'defines it external in its symbol table but its export trie lacks it') : 'defines it as a local symbol (not exported)') : t === 0x02 ? 'has it as N_ABS' : t === 0x0a ? 'has it as an alias (N_INDR)' : t === 0 ? 'imports it (undefined)' : `has it (n_type 0x${type.toString(16)})`;
+}
 export class Dyld {
   static linkeditInPlace = true;   // compact(): read __LINKEDIT from the guest mapping (false: the earlier copy, kept for A/B measurements)
   /**
@@ -134,15 +139,15 @@ export class Dyld {
     const visit = async image => {
       if (image.depsLoaded) return; image.depsLoaded = true; this.at('resolve', image);
       const queue = [];
-      const plan = image.m.dylibs.map(d => ({ d, resolved: this.resolveInstallName(d.name, image, []) }));
+      const plan = image.m.dylibs.map(d => { const tried = []; return { d, tried, resolved: this.resolveInstallName(d.name, image, tried) }; });
       const wanted = plan.flatMap(({ resolved }) => resolved ? [resolved.path, ...(resolved.also ?? []).map(a => a.path)].filter(Boolean) : []);
       if (wanted.length) fetch.prefetch?.(wanted);
-      for (const { d, resolved } of plan) {
+      for (const { d, tried, resolved } of plan) {
         // a path resolved before an earlier sibling was loaded may now be that image
         const r = resolved?.path && this.byPath.has(resolved.path) ? { ...resolved, path: undefined, image: this.byPath.get(resolved.path) } : resolved;
         if (r?.path) await fetch(r.path);
         for (const a of r?.also ?? []) if (a.path && !this.byPath.has(a.path)) await fetch(a.path);
-        this.addDependency(image, d, r, queue);
+        this.addDependency(image, d, r, queue, tried);
       }
       for (const dep of queue) await visit(dep);
     };
@@ -254,18 +259,18 @@ export class Dyld {
     const visit = image => {
       if (image.depsLoaded) return; image.depsLoaded = true; this.at('resolve', image);
       const queue = [];
-      for (const d of image.m.dylibs) this.addDependency(image, d, this.resolveInstallName(d.name, image, []), queue);
+      for (const d of image.m.dylibs) { const tried = []; this.addDependency(image, d, this.resolveInstallName(d.name, image, tried), queue, tried); }
       for (const dep of queue) visit(dep);
     };
     visit(root);
   }
   /** One LC_LOAD_DYLIB of `image`, resolved: recorded as missing, the lab's libSystem, or a loaded image (queued for its own dependencies). */
-  addDependency(image, d, resolved, queue) {
+  addDependency(image, d, resolved, queue, tried = null) {
     if (d.delayInit && !(this.delayInitNoted ??= new Set()).has(d.name)) { this.delayInitNoted.add(d.name); this.events.push(`${d.name} (of ${image.shortName}) is linked for delayed initialization (dylib_use_command): the lab loads it and runs its initializers at launch, as an ordinary dependent`); }
     if (d.synthesized) this.events.push(`${image.shortName} links no library: dyld gives it libSystem as its only dependent (library ordinal 1), and so does the lab`);
     if (!resolved) {
-      if (d.kind === 'weak') { image.deps.push({ kind: d.kind, name: d.name, missing: true }); this.events.push(`weak library ${d.name} (of ${image.shortName}) not found: its imports are NULL`); return; }
-      image.deps.push({ kind: d.kind, name: d.name, missing: true, absent: true });
+      if (d.kind === 'weak') { image.deps.push({ kind: d.kind, name: d.name, missing: true, ...(tried?.length ? { tried } : {}) }); this.events.push(`weak library ${d.name} (of ${image.shortName}) not found: its imports are NULL`); return; }
+      image.deps.push({ kind: d.kind, name: d.name, missing: true, absent: true, ...(tried?.length ? { tried } : {}) });
       this.events.push(`library ${d.name} (of ${image.shortName}) is not in the app or the system image: every import from it is unresolved`);
       return;
     }
@@ -321,14 +326,16 @@ export class Dyld {
   loadChain(image) { const chain = []; for (const img of this.images) if (img !== image && img.deps.some(d => d.image === image)) chain.push(img); if (this.main && this.main !== image) chain.push(this.main); return chain; }
   // ---- symbols
   /** The address `name` has in `lib` (a dependency record or image), following re-exports; null when it does not export it. */
-  // `trace` (optional array): what was searched, in order, for a report that says how a symbol was looked up
-  lookupIn(dep, name, seen = new Set(), trace = null) {
+  // `trace` (optional array): what was searched, in order, for a report that says how a symbol was looked up. `resolve`: a symbol with a resolver
+  // (EXPORT_SYMBOL_FLAGS_STUB_AND_RESOLVER) answers what its resolver returns (dlsym, _dyld_lazy_load); false answers its stub, as dyld binds an import
+  // (measured on the iOS 27 Simulator, tests/build-bind-diff.sh: the slot holds the stub, which calls the resolver on first use)
+  lookupIn(dep, name, seen = new Set(), trace = null, resolve = true) {
     if (!dep || dep.missing) { trace?.push(dep ? `${dep.name}: ${dep.failed ? `not loaded (${dep.failed})` : 'not loaded (missing)'}` : 'no library'); return null; }
     if (dep.hle) {   // libSystem: its sub-libraries that are real Mach-O files of the system image (libunwind, libsystem_blocks) are what it re-exports first, then the lab's functions
-      if (dep.hle.subImages) for (const img of this.libSystemImages ?? []) { const w = this.lookupIn(img, name, seen, trace); if (w !== null) return w; }
+      if (dep.hle.subImages) for (const img of this.libSystemImages ?? []) { const w = this.lookupIn(img, name, seen, trace, resolve); if (w !== null) return w; }
       const v = dep.hle.lookup(name); trace?.push(`${dep.name ?? dep.hle.name ?? 'libSystem'} (the lab's libSystem): ${v === null ? 'not provided' : 'provided'}`); return v;
     }
-    if (dep.also) { for (const target of [dep.image, ...dep.also]) { const v = this.lookupIn(target, name, seen, trace); if (v !== null) return v; } return null; }
+    if (dep.also) { for (const target of [dep.image, ...dep.also]) { const v = this.lookupIn(target, name, seen, trace, resolve); if (v !== null) return v; } return null; }
     const image = dep.image ?? dep;
     if (seen.has(image)) return null; seen.add(image);
     const e = image.exports.get(name);
@@ -339,13 +346,13 @@ export class Dyld {
         const target = image.deps[ordinal - 1];
         trace?.push(`${image.shortName} [${image.exportsFrom}]: re-exports ${name}${other !== name ? ` as ${other}` : ''} from its dependent #${ordinal} ${target.name}`);
         // a renamed re-export starts a fresh search set (dyld: nameChangedAlreadySearched), so an image searched for the old name is searched again for the new one
-        return this.lookupIn(target, other, other !== name ? new Set() : seen, trace);
+        return this.lookupIn(target, other, other !== name ? new Set() : seen, trace, resolve);
       }
       trace?.push(`${image.shortName} [${image.exportsFrom}]: exported`);
       if (e.flags & EXPORT.FUNCTION_VARIANT && !(e.flags & EXPORT.STUB_AND_RESOLVER) && image.m.functionVariants && !(this.variantsNoted ??= new Set()).has(`${image.path}\0${name}`)) { this.variantsNoted.add(`${image.path}\0${name}`); this.events.push(`${image.shortName}: ${name} has function variants (LC_FUNCTION_VARIANTS): the lab binds its default implementation, the one a device without the variants' features runs`); }
       const kind = e.flags & EXPORT.KIND_MASK;
       if (kind === EXPORT.ABSOLUTE) return e.offset;   // the value itself (no slide), exact: a BigInt when above 2^53
-      if (e.flags & EXPORT.STUB_AND_RESOLVER) {
+      if (e.flags & EXPORT.STUB_AND_RESOLVER && resolve) {
         e.resolved ??= Number(this.process.call(image.base + e.resolver, [])); this.events.push(`resolver of ${name} in ${image.shortName} ran`);
         return e.resolved;
       }
@@ -353,11 +360,11 @@ export class Dyld {
     }
     const reexports = image.deps.filter(d => d.kind === 'reexport');
     trace?.push(`${image.shortName} (${image.path}${image.m.slice ? `, slice ${image.m.slice.index + 1} of ${image.m.slice.of.join('+')} (${sliceChoice(image.m.slice)})` : ''}${image.m.build ? `, ${image.m.build.platformName}` : ''}${image.m.uuid ? `, LC_UUID ${image.m.uuid}` : ''}) [${image.exportsFrom}]: not exported${reexports.length ? `; its re-exported libraries: ${reexports.map(d => d.name).join(', ')}` : '; it re-exports no library'}`);
-    for (const d of reexports) { const v = this.lookupIn(d, name, seen, trace); if (v !== null) return v; }
+    for (const d of reexports) { const v = this.lookupIn(d, name, seen, trace, resolve); if (v !== null) return v; }
     return null;
   }
-  flatLookup(name, skip = null) {
-    for (const image of this.images) { if (image === skip) continue; const v = this.lookupIn(image, name); if (v !== null) return { value: v, where: image.shortName }; }
+  flatLookup(name, skip = null, resolve = true) {
+    for (const image of this.images) { if (image === skip) continue; const v = this.lookupIn(image, name, new Set(), null, resolve); if (v !== null) return { value: v, where: image.shortName }; }
     for (const [installName, h] of this.hle) { const v = h.lookup(name); if (v !== null) return { value: v, where: installName }; }
     return null;
   }
@@ -368,15 +375,15 @@ export class Dyld {
     else if (ordinal === ORDINAL.SELF) { dep = image; libName = image.shortName; }
     else if (ordinal === ORDINAL.MAIN_EXECUTABLE) { dep = this.main; libName = 'the main executable'; }
     if (ordinal === ORDINAL.FLAT_LOOKUP || ordinal === ORDINAL.WEAK_LOOKUP) {
-      const hit = this.flatLookup(name);
-      if (hit) { if (ordinal === ORDINAL.FLAT_LOOKUP) this.note('flat', `${image.shortName}: ${name} bound by flat lookup to ${hit.where}`); return hit.value; }
+      const hit = this.flatLookup(name, null, false);
+      if (hit) { if (ordinal === ORDINAL.FLAT_LOOKUP) this.note('flat', `${image.shortName}: ${name} bound by flat lookup to ${hit.where}`); if (hit.value === 0 || hit.value === 0n) (this.zeroFound ??= new Set()).add(`${image.path}\0${ordinal}\0${name}`); return hit.value; }
       if (weak) { this.note('weak', `${image.shortName}: weak import ${name} (flat lookup) not found: NULL`); return 0; }
       return this.process.unresolvedAddress(name, ordinal === ORDINAL.FLAT_LOOKUP ? 'flat namespace' : 'weak-definition lookup', image.shortName, { how: () => `${ordinal === ORDINAL.FLAT_LOOKUP ? 'BIND_SPECIAL_DYLIB_FLAT_LOOKUP (-2)' : 'BIND_SPECIAL_DYLIB_WEAK_LOOKUP (-3)'}: every loaded image searched in load order (${this.images.length} images and the lab's libSystem), none exports it${this.definedElsewhere(name)}` });
     }
-    const v = this.lookupIn(dep, name);   // (no trace: most binds succeed, and a trace is text made per library searched)
-    if (v !== null) return v;
+    const v = this.lookupIn(dep, name, new Set(), null, false);   // (no trace: most binds succeed, and a trace is text made per library searched); a resolver's stub, as dyld binds
+    if (v !== null) { if (v === 0 || v === 0n) (this.zeroFound ??= new Set()).add(`${image.path}\0${ordinal}\0${name}`); return v; }   // an absolute symbol of value 0: found, so not a weak import nobody provides
     if (dep && !dep.missing && !dep.hle) {   // two-level lookup failed: the flat fallback, recorded
-      const hit = this.flatLookup(name, null);
+      const hit = this.flatLookup(name, null, false);
       if (hit) { this.note('flat', `${image.shortName}: ${name} expected in ${libName}, found by flat fallback in ${hit.where}`); return hit.value; }
     }
     if (weak) { this.note('weak', `${image.shortName}: weak import ${name} from ${libName} not found: NULL`); return 0; }
@@ -410,8 +417,7 @@ export class Dyld {
     }
     const found = [];
     for (const { image, s } of this.symtabIndex.by.get(name) ?? []) {
-      const t = s.type & 0x0e, ext = s.type & 0x01, pext = s.type & 0x10;
-      found.push(`${image.shortName} ${t === 0x0e ? (ext ? (pext ? 'defines it private-extern (N_PEXT: not exported)' : 'defines it external in its symbol table but its export trie lacks it') : 'defines it as a local symbol (not exported)') : t === 0x02 ? 'has it as N_ABS' : t === 0x0a ? 'has it as an alias (N_INDR)' : t === 0 ? 'imports it (undefined)' : `has it (n_type 0x${s.type.toString(16)})`}`);
+      found.push(`${image.shortName} ${symtabVerdict(s.type)}`);
     }
     return found.length ? `; symbol tables: ${found.join(', ')}` : '; no loaded image names it in its symbol table';
   }
@@ -458,8 +464,9 @@ export class Dyld {
   sectionPointers(image, name) { const s = image.m.sections.find(x => x.name === name); if (!s) return []; const mem = this.process.memory, out = []; for (let a = s.addr + image.slide; a < s.addr + image.slide + s.size; a += 8) out.push(mem.readPtr(a)); return out; }
   /** A slot the fixups bound to 0 (a weak import nobody provides, or a class nil in tolerant mode): kept so a NULL fault can name where its zero came from. */
   noteZeroSlot(at, image, ordinal, name, weak) {
+    if (this.zeroFound?.has(`${image.path}\0${ordinal}\0${name}`)) return;   // bound to an absolute 0 it exports: dyld binds the same, nothing is missing
     const lib = ordinal > 0 ? image.deps[ordinal - 1]?.name ?? `ordinal ${ordinal}` : 'flat lookup';
-    (this.zeroSlots ??= new Map()).set(at, { symbol: name, library: lib, image: image.shortName, weak: !!weak, img: image, why: weak ? 'a weak import nobody provides, bound NULL' : 'a missing class, nil in tolerant mode' });
+    (this.zeroSlots ??= new Map()).set(at, { symbol: name, library: lib, ordinal, image: image.shortName, weak: !!weak, img: image, why: weak ? 'a weak import nobody provides, bound NULL' : 'a missing class, nil in tolerant mode' });
   }
   note(kind, text) { (this.notes ??= { flat: [], weak: [] })[kind].push(text); }
   // ---- fixups
@@ -489,7 +496,7 @@ export class Dyld {
       const [bo, bs] = m.dyldInfo.bind; walkBindOpcodes(m, bo, bs, doBind);
       const [lo, ls] = m.dyldInfo.lazyBind; walkBindOpcodes(m, lo, ls, doBind, { lazy: true });   // lazy binds are bound at load (the result dyld_stub_binder would reach)
       const [wo, ws] = m.dyldInfo.weakBind;
-      walkBindOpcodes(m, wo, ws, b => { if (b.nonWeakDefinition) return; const hit = this.flatLookup(b.name); if (hit) { mem.write64(at(b.seg, b.offset), BigInt.asUintN(64, BigInt(hit.value) + b.addend)); binds++; } });
+      walkBindOpcodes(m, wo, ws, b => { if (b.nonWeakDefinition) return; const hit = this.flatLookup(b.name, null, false); if (hit) { mem.write64(at(b.seg, b.offset), BigInt.asUintN(64, BigInt(hit.value) + b.addend)); binds++; } });
       image.pointerFormats = ['LC_DYLD_INFO opcodes'];
     }
     this.setupThreadLocals(image);
@@ -681,15 +688,46 @@ export class Dyld {
     return stubSlots;
   }
   /** The weak imports of the images `want(image)` accepts that nobody provides (dyld binds them to NULL): a Map importing image name -> Map library -> { library, functions, data, classes } (Sets of names). A function is told from data by its stub (as unresolvedKinds does). Reads the slots recorded at bind time, no symbol table. */
-  weakNullImports(want = () => true) {
+  weakNullImports(want = () => true, { explain = false } = {}) {
     const per = new Map(), stubs = new Map();
     for (const [at, z] of this.zeroSlots ?? []) {
       if (!z.weak || !want(z.img)) continue;
       let st = stubs.get(z.img); if (!st) stubs.set(z.img, st = this.stubSlotsOf(z.img));
       const libs = per.get(z.image) ?? per.set(z.image, new Map()).get(z.image), e = libs.get(z.library) ?? libs.set(z.library, { library: z.library, functions: new Set(), data: new Set(), classes: new Set() }).get(z.library);
       if (/^_OBJC_CLASS_\$_/.test(z.symbol)) e.classes.add(z.symbol.replace(/^_OBJC_CLASS_\$_/, '')); else if (st.has(at)) { e.functions.add(z.symbol); e.data.delete(z.symbol); } else if (!e.functions.has(z.symbol)) e.data.add(z.symbol);
+      if (!e.first) e.first = z;   // the library's first NULL slot: its lookup is explained (weakLookups)
     }
+    if (explain) this.weakLookups(per);
     return per;
+  }
+  /**
+   * For each library of weakNullImports, how its first weak import was looked up, as the strong unresolved report says it (ordinalText, the traced lookup:
+   * the file, slice, UUID, export source and size, the re-exports followed), whether the library itself was found (the paths tried when it was not), and
+   * what every loaded image's symbol table says about the name: e.how (text) and e.example (the name). One symbol-table scan for all the libraries' names
+   * (scanSymbolTables, nothing per nlist entry); nothing is kept per slot.
+   */
+  weakLookups(per) {
+    const firsts = []; for (const libs of per.values()) for (const e of libs.values()) if (e.first) firsts.push(e);
+    if (!firsts.length) return;
+    const tables = scanSymbolTables(this.images, firsts.map(e => e.first.symbol));
+    for (const e of firsts) {
+      const z = e.first, image = z.img, ordinal = z.ordinal; delete e.first;
+      const trace = [], flat = ordinal === ORDINAL.FLAT_LOOKUP || ordinal === ORDINAL.WEAK_LOOKUP;
+      let head;
+      if (flat) head = `${ordinal === ORDINAL.FLAT_LOOKUP ? 'BIND_SPECIAL_DYLIB_FLAT_LOOKUP (-2)' : 'BIND_SPECIAL_DYLIB_WEAK_LOOKUP (-3)'}: every loaded image searched in load order (${this.images.length} images and the lab's libSystem), none exports it`;
+      else {
+        head = ordinal === undefined ? `library ${z.library}` : this.ordinalText(image, ordinal);
+        const dep = ordinal > 0 ? image.deps[ordinal - 1] : ordinal === ORDINAL.SELF ? image : ordinal === ORDINAL.MAIN_EXECUTABLE ? this.main : null;
+        if (dep?.missing) trace.push(`the library itself was not found${dep.tried?.length ? ` (tried ${dep.tried.join(', ')})` : ''}${dep.failed ? `; found at ${dep.path} but not loaded: ${dep.failed}` : ''}: dyld leaves every import of a missing weak-linked library NULL`);
+        else { this.lookupIn(dep, z.symbol, new Set(), trace); if (dep && !dep.hle) trace.push('the flat fallback over every loaded image found it nowhere either'); }
+      }
+      const found = [], exporters = [];
+      for (const { image: img, s } of tables.get(z.symbol) ?? []) found.push(`${img.shortName} ${symtabVerdict(s.type)}`);
+      // another loaded image that exports the name (its trie): a two-level bind does not search it, so a name found here points at the ordinal or the file chosen
+      for (const img of this.images) if (img.exports?.get?.(z.symbol)) exporters.push(`${img.shortName} (${img.path})`);
+      e.example = z.symbol;
+      e.how = `${head}${trace.length ? `; ${trace.join('; ')}` : ''}${exporters.length ? `; exported by ${exporters.join(', ')}, which this bind does not search` : '; no loaded image exports it'}${found.length ? `; symbol tables: ${found.join(', ')}` : '; no loaded image names it in its symbol table'}`;
+    }
   }
   /** unresolved index -> 'function' | 'class' | 'data' (see unresolvedByKind) */
   unresolvedKinds() {

@@ -4,11 +4,12 @@
 // lifecycle of OpenUserlandAppHost.swift: surface, next_event, present.
 // Interface of a lab function: (process, cpu) => result, integer arguments in cpu.x[i], double arguments in
 // cpu.getD(i) (separately numbered), { double } for a double result.
-import { APKError } from '../engine/apk-error.js?b=efe945e2e272efcd199f147e4f0221310b751705';
-import { BLOCKED } from '../engine/cpu.js?b=efe945e2e272efcd199f147e4f0221310b751705';
-import { createHostServices, hostServiceImports } from './host-services.mjs?b=efe945e2e272efcd199f147e4f0221310b751705';
+import { APKError } from '../engine/apk-error.js?b=ea5f58fcdce80f2ba636dae62650045b3ed6408f';
+import { BLOCKED } from '../engine/cpu.js?b=ea5f58fcdce80f2ba636dae62650045b3ed6408f';
+import { createHostServices, hostServiceImports } from './host-services.mjs?b=ea5f58fcdce80f2ba636dae62650045b3ed6408f';
 
 const dec = new TextDecoder();
+export const FRAMES_KEPT = 16;   // presented frames kept on the process (ctx.swiftuiFrames): the last ones
 // SwiftUI's DynamicTypeSize.allCases, in order (as ios-swiftui/web/swiftui-runtime.mjs)
 export const DYNAMIC_TYPE_SIZES = ['xSmall', 'small', 'medium', 'large', 'xLarge', 'xxLarge', 'xxxLarge', 'accessibility1', 'accessibility2', 'accessibility3', 'accessibility4', 'accessibility5'];
 
@@ -108,9 +109,12 @@ export function swiftuiHost(process, ctx, libSystem, options = {}) {
   };
   let pendingText = new Uint8Array(0);
   lib._swiftui_host_text_input_copy = (p, c) => { const n = Math.min(Number(c.x[1]), pendingText.length); if (n) mem().copyIn(Number(c.x[0]), pendingText.subarray(0, n)); };
+  // the frames kept on the process: the last FRAMES_KEPT (a long run drew thousands; keeping every op stream grew the Worker's heap by each frame's JSON),
+  // ctx.swiftuiFrameCount counts them all
+  const keepFrame = (ctx, f) => { const L = (ctx.swiftuiFrames ??= []); L.push(f); ctx.swiftuiFrameCount = (ctx.swiftuiFrameCount ?? 0) + 1; if (L.length > 2 * FRAMES_KEPT) L.splice(0, L.length - FRAMES_KEPT); };
   lib._swiftui_host_present = (p, c) => {
     const json = str(c.x[0], c.x[1]), t = c.getD(0);
-    (ctx.swiftuiFrames ??= []).push({ timeMs: t, ops: json, steps: process.threads ? [...process.threads.threads.values()].reduce((s, th) => s + th.cpu.steps, 0) : 0, wallMs: performance.now() });
+    keepFrame(ctx, { timeMs: t, ops: json, steps: process.threads ? [...process.threads.threads.values()].reduce((s, th) => s + th.cpu.steps, 0) : 0, wallMs: performance.now() });
     trace('present', { timeMs: t, bytes: json.length });
     return options.onFrame?.(json, t, process) ? 1 : 0;
   };
@@ -119,7 +123,7 @@ export function swiftuiHost(process, ctx, libSystem, options = {}) {
   lib._swiftui_host_frame_formats = () => (typeof options.onBinaryFrame === 'function' ? 1 | (options.frameCheck ? 2 : 0) : 0);   // bit 1 (options.frameCheck, a test hook): the guest also presents each frame's text from the same display list, first
   lib._swiftui_host_present_binary = (p, c) => {
     const n = Number(c.x[1]), t = c.getD(0), bytes = mem().bytes(Number(c.x[0]), n).slice();
-    (ctx.swiftuiFrames ??= []).push({ timeMs: t, binary: true, bytes: n, steps: process.threads ? [...process.threads.threads.values()].reduce((s, th) => s + th.cpu.steps, 0) : 0, wallMs: performance.now() });
+    keepFrame(ctx, { timeMs: t, binary: true, bytes: n, steps: process.threads ? [...process.threads.threads.values()].reduce((s, th) => s + th.cpu.steps, 0) : 0, wallMs: performance.now() });
     trace('present', { timeMs: t, bytes: n, binary: true });
     if (typeof options.onBinaryFrame !== 'function') throw new APKError('swiftui_host_present_binary: this embedder did not offer the binary draw list (swiftui_host_frame_formats answered 0)', { kind: 'host' });
     return options.onBinaryFrame(bytes, t, process) ? 1 : 0;

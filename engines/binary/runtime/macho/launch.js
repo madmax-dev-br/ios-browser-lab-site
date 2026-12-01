@@ -5,21 +5,21 @@
 //   launchSliced(options)    async: main runs in slices of instructions with the embedder's turn between them (a browser Worker handles messages there); the
 //                            main thread is suspendable, so its waits (dispatch_main, a mutex, a join) return to the embedder, which runs the other threads
 //                            and sleeps (a timer, not a spin) until the wait can end. Same start-up code, same result record.
-import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=efe945e2e272efcd199f147e4f0221310b751705';
+import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=ea5f58fcdce80f2ba636dae62650045b3ed6408f';
 export { formatInstructionScan };
-import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=efe945e2e272efcd199f147e4f0221310b751705';
-import { APKError } from '../engine/apk-error.js?b=efe945e2e272efcd199f147e4f0221310b751705';
-import { RETURN_SENTINEL } from '../engine/cpu.js?b=efe945e2e272efcd199f147e4f0221310b751705';
-import { MachProcess } from './process.js?b=efe945e2e272efcd199f147e4f0221310b751705';
-import { VirtualClock } from '../engine/clock.js?b=efe945e2e272efcd199f147e4f0221310b751705';
-import { Dyld, asBytes } from './dyld.js?b=efe945e2e272efcd199f147e4f0221310b751705';
-import { parseMachO } from './macho.js?b=efe945e2e272efcd199f147e4f0221310b751705';
-import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=efe945e2e272efcd199f147e4f0221310b751705';
-import { ProcessExit } from '../libsystem/libc.js?b=efe945e2e272efcd199f147e4f0221310b751705';
-import { provenance, threadsReport, threadsLines } from './provenance.js?b=efe945e2e272efcd199f147e4f0221310b751705';
-import { sampleProgress, recentRate, stallReport } from './stall.js?b=efe945e2e272efcd199f147e4f0221310b751705';
-import { Profiler, profileReport, profileLines } from './profile.js?b=efe945e2e272efcd199f147e4f0221310b751705';
-import { ApiAccounts, apiAccountsReport, apiAccountsLines } from './api-accounts.js?b=efe945e2e272efcd199f147e4f0221310b751705';
+import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=ea5f58fcdce80f2ba636dae62650045b3ed6408f';
+import { APKError } from '../engine/apk-error.js?b=ea5f58fcdce80f2ba636dae62650045b3ed6408f';
+import { RETURN_SENTINEL } from '../engine/cpu.js?b=ea5f58fcdce80f2ba636dae62650045b3ed6408f';
+import { MachProcess } from './process.js?b=ea5f58fcdce80f2ba636dae62650045b3ed6408f';
+import { VirtualClock } from '../engine/clock.js?b=ea5f58fcdce80f2ba636dae62650045b3ed6408f';
+import { Dyld, asBytes } from './dyld.js?b=ea5f58fcdce80f2ba636dae62650045b3ed6408f';
+import { parseMachO } from './macho.js?b=ea5f58fcdce80f2ba636dae62650045b3ed6408f';
+import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=ea5f58fcdce80f2ba636dae62650045b3ed6408f';
+import { ProcessExit } from '../libsystem/libc.js?b=ea5f58fcdce80f2ba636dae62650045b3ed6408f';
+import { provenance, threadsReport, threadsLines } from './provenance.js?b=ea5f58fcdce80f2ba636dae62650045b3ed6408f';
+import { sampleProgress, recentRate, stallReport } from './stall.js?b=ea5f58fcdce80f2ba636dae62650045b3ed6408f';
+import { Profiler, profileReport, profileLines } from './profile.js?b=ea5f58fcdce80f2ba636dae62650045b3ed6408f';
+import { ApiAccounts, apiAccountsReport, apiAccountsLines } from './api-accounts.js?b=ea5f58fcdce80f2ba636dae62650045b3ed6408f';
 export { threadsLines, profileLines };
 
 /** The persistent translation cache provider for runs that do not pass one: { load(executable) -> Uint8Array | null, save(executable, Uint8Array) }. */
@@ -66,7 +66,7 @@ function prepare({ executable, args = [], env = {}, vfs, exists = null, release 
   // relocations and keeps its body from the first one on (engine/translate.js exportSystemCache); nothing the guest sees changes
   if (translate && systemTranslationCache?.record === true) { const tier = process.memory.translationTier?.(); if (tier) { tier.recordRelocs = true; tier.keepBytes = true; } }
   if (faultReport === true) { process.faultReportOn = true; process.heapHistoryOn = true; }   // the full fault report at a crash, and the heap history it shows (a debug setting, off by default: macho/process.js faultReport)
-  process.hostCrypto = hostCrypto !== false;   // PBKDF2's iterations computed by the host (libsystem/host-crypto.js); false: the guest's own loop (the page's ?disable=hostcrypto)
+  process.hostCrypto = hostCrypto !== false;   // PBKDF2's iterations and SecKey's big numbers computed by the host (libsystem/host-crypto.js, host-bignum.js); false: the guest's own code (the page's ?disable=hostcrypto)
   process.tolerant = tolerant === true;   // missing functions answer zero and missing classes are nil, each named in the report (off by default: strict)
   // the heartbeat (every 2^20 instructions of a thread, engine/cpu.js; created threads copy it): one CPU profile sample (macho/profile.js), then the embedder's stop flag
   if (apiAccounts !== false) process.apiAccounts = new ApiAccounts(process);   // expensive library calls counted by the lab's own libraries (macho/api-accounts.js); off: apiAccounts: false
@@ -275,11 +275,11 @@ export function analyzeImports(options) {
     .sort((a, b) => (b.inBundle - a.inBundle) || (a.image === main.shortName ? -1 : b.image === main.shortName ? 1 : b.total - a.total));
   // the weak imports nobody provides (dyld binds them to NULL; the virtual device's OS version makes the app's availability checks pass, so a call to one crashes): apart from the strong ones
   const wantBundle = img => img === main || img.path.startsWith(bundle + '/');
-  const weakNull = [...dyld.weakNullImports(wantBundle)].map(([image, libs]) => { const libraries = [...libs.values()].map(l => ({ library: l.library, functions: [...l.functions].sort(), data: [...l.data].sort(), classes: [...l.classes].sort() })).sort((a, b) => (b.functions.length + b.data.length + b.classes.length) - (a.functions.length + a.data.length + a.classes.length));
+  const weakNull = [...dyld.weakNullImports(wantBundle, { explain: true })].map(([image, libs]) => { const libraries = [...libs.values()].map(l => ({ library: l.library, functions: [...l.functions].sort(), data: [...l.data].sort(), classes: [...l.classes].sort(), ...(l.how ? { example: l.example, how: l.how } : {}) })).sort((a, b) => (b.functions.length + b.data.length + b.classes.length) - (a.functions.length + a.data.length + a.classes.length));
     return { image, inBundle: true, total: libraries.reduce((a, l) => a + l.functions.length + l.data.length + l.classes.length, 0), libraries }; }).sort((a, b) => (a.image === main.shortName ? -1 : b.image === main.shortName ? 1 : b.total - a.total));
   // options.scanInstructions: also decode every word of the app's own code sections (macho/insn-scan.js): the instructions the engine does not execute
   const instructions = options.scanInstructions ? scanInstructions(p, dyld.images.filter(i => i === main || i.path.startsWith(bundle + '/'))) : null;
-  return { executable: options.executable, images, total: images.filter(i => i.inBundle).reduce((a, i) => a + i.total, 0), weakNull, weakNullTotal: weakNull.reduce((a, i) => a + i.total, 0), libraries: dyld.libraryStates?.() ?? [], instructions };
+  return { executable: options.executable, images, total: images.filter(i => i.inBundle).reduce((a, i) => a + i.total, 0), weakNull, weakNullTotal: weakNull.reduce((a, i) => a + i.total, 0), libraries: dyld.libraryStates?.() ?? [], instructions, ...(options.keepLoader ? { dyld, process: p } : {}) };   // keepLoader: the loaded process too (tools/exports-diff.mjs --binds reads the bound slots)
 }
 /** The analysis as text lines for the diagnostics summary. */
 export function formatImportAnalysis(a, { limit = 12 } = {}) {
@@ -307,6 +307,7 @@ function formatWeakNull(weakNull, total, { limit = 12 } = {}) {
     for (const l of img.libraries) {
       const parts = [['functions (crash if called)', l.functions], ['data (read as NULL)', l.data], ['classes (nil)', l.classes]].filter(([, v]) => v.length).map(([k, v]) => `${v.length} ${k} (${v.slice(0, limit).join(' ')}${v.length > limit ? ' ...' : ''})`);
       L.push(`    ${l.library}: ${parts.join('; ')}`);
+      if (l.how) L.push(`      ${l.example}: ${l.how}`);   // how the first one was looked up (as an unresolved import's report)
     }
   }
   return L;

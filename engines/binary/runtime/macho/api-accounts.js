@@ -10,19 +10,21 @@
 const CC_PRF = { 1: 'SHA1', 2: 'SHA224', 3: 'SHA256', 4: 'SHA384', 5: 'SHA512' };   // CCPseudoRandomAlgorithm (kCCPRFHmacAlgSHA1 = 1 ... kCCPRFHmacAlgSHA512 = 5)
 const DIGESTS = { 1: 'MD5', 2: 'SHA1', 3: 'SHA224', 4: 'SHA256', 5: 'SHA384', 6: 'SHA512' };   // the lab's numbering of the one-shot digests (security/src/commoncrypto/cc_internal.h)
 const HMAC_ALGS = { 0: 'SHA1', 1: 'MD5', 2: 'SHA256', 3: 'SHA384', 4: 'SHA512', 5: 'SHA224' };   // CCHmacAlgorithm
+// SecKey calls (security/src/Security/SecKey.c): a = the key's kind (1 RSA, 2 EC; 0 not known), b = its size in bits (the size asked for, for a generation)
+const secKey = (a, b) => a === 1 ? `RSA ${b} bits` : a === 2 ? `EC P-${b}` : '';
 // id -> { name, span (instructions measured between entry and return), describe(a, b, c) -> the key of the group the call is counted in }
 export const APIS = {
   1: { name: 'CCKeyDerivationPBKDF', span: true, key: (a, b, c) => `PRF ${CC_PRF[a] ?? `#${a}`}, rounds ${b}, derived ${c} bytes` },
   2: { name: 'CCCalibratePBKDF', span: true, key: (a, b) => `PRF ${CC_PRF[a] ?? `#${a}`}, target ${b} ms` },
   3: { name: 'CC_<digest> one-shot', span: false, key: a => DIGESTS[a] ?? `#${a}` },
   4: { name: 'CCHmac one-shot', span: false, key: a => HMAC_ALGS[a] ?? `#${a}` },
-  10: { name: 'SecKeyCreateRandomKey', span: true, key: () => '' },
-  11: { name: 'SecKeyGeneratePair', span: true, key: () => '' },
-  12: { name: 'SecKeyCreateSignature', span: true, key: () => '' },
-  13: { name: 'SecKeyVerifySignature', span: true, key: () => '' },
-  14: { name: 'SecKeyCreateEncryptedData', span: true, key: () => '' },
-  15: { name: 'SecKeyCreateDecryptedData', span: true, key: () => '' },
-  16: { name: 'SecKeyCopyKeyExchangeResult', span: true, key: () => '' },
+  10: { name: 'SecKeyCreateRandomKey', span: true, key: secKey },
+  11: { name: 'SecKeyGeneratePair', span: true, key: secKey },
+  12: { name: 'SecKeyCreateSignature', span: true, key: secKey },
+  13: { name: 'SecKeyVerifySignature', span: true, key: secKey },
+  14: { name: 'SecKeyCreateEncryptedData', span: true, key: secKey },
+  15: { name: 'SecKeyCreateDecryptedData', span: true, key: secKey },
+  16: { name: 'SecKeyCopyKeyExchangeResult', span: true, key: secKey },
 };
 const MAX_GROUPS = 40;
 
@@ -51,6 +53,12 @@ export class ApiAccounts {
     const e = stack[i]; stack.length = i; const n = cpu.steps - e.steps, r = this.record(id);
     r.instructions += n; if (e.group) e.group.instructions += n;
     if (!stack.length) this.open.delete(cpu);
+  }
+  /** Big-number functions the host computed for Security (libsystem/host-bignum.js): kind (exptmod, invmod, lucas, trialdiv, ecmul, ec2mul, eccheck) and the modulus's bits; ms the host's
+   *  time (kind null: time only). Their instructions are not in the guest's steps. */
+  hostBignum(kind, bits, ms) {
+    const h = this.hostBig ??= { ms: 0, byKind: new Map() }; h.ms += ms; if (!kind) return;
+    let k = h.byKind.get(kind); if (!k) h.byKind.set(kind, k = new Map()); k.set(bits, (k.get(bits) ?? 0) + 1);
   }
   /** Compressions the host computed for lab_cc_hmac_rounds (libsystem/host-crypto.js): their instructions are not in the guest's steps. */
   host(alg, blocks) { const h = this.hostWork ??= { calls: 0, blocks: 0, byAlg: new Map() }; h.calls++; h.blocks += blocks; h.byAlg.set(alg, (h.byAlg.get(alg) ?? 0) + blocks); }
@@ -82,8 +90,9 @@ export function apiAccountsReport(process) {
     groups: [...r.groups.values()].sort((x, y) => y.instructions - x.instructions || y.calls - x.calls).map(g => ({ detail: g.key, calls: g.calls, instructions: g.instructions, bytes: g.bytes })), inProgress: inProgress.get(r.id) ?? [] }));
   apis.forEach(a => { a.instructionsWithOpen = a.instructions + a.inProgress.reduce((s, x) => s + x.instructions, 0); });
   apis.sort((x, y) => y.instructionsWithOpen - x.instructionsWithOpen || y.calls - x.calls);
-  const hw = acc.hostWork;
-  return { total, apis, host: hw ? { calls: hw.calls, blocks: hw.blocks, byPrf: [...hw.byAlg].map(([a, b]) => `${CC_PRF[a] ?? `#${a}`} ${b}`).join(', ') } : null };
+  const hw = acc.hostWork, hb = acc.hostBig;
+  const big = hb && hb.byKind.size ? { ms: Math.round(hb.ms), kinds: [...hb.byKind].map(([kind, m]) => ({ kind, calls: [...m.values()].reduce((x, y) => x + y, 0), byBits: [...m].sort((x, y) => x[0] - y[0]).map(([b, c]) => `${b} bits x${c}`).join(', ') })) } : null;
+  return { total, apis, host: hw ? { calls: hw.calls, blocks: hw.blocks, byPrf: [...hw.byAlg].map(([a, b]) => `${CC_PRF[a] ?? `#${a}`} ${b}`).join(', ') } : null, hostBignum: big };
 }
 
 /** The report as text lines: "CCKeyDerivationPBKDF x 3 (PRF SHA384, rounds 100000, derived 48 bytes x3; 119.8 M instructions = 99.9% of 119.9 M)". */
@@ -98,6 +107,10 @@ export function apiAccountsLines(rep) {
     for (const p of a.inProgress) L.push(`    running at the end: ${p.detail ? `${p.detail}, ` : ''}${p.thread}, ${fmtN(p.instructions)} instructions so far`);
   }
   if (rep.host) L.push(`  computed by the host, not by guest instructions (libsystem/host-crypto.js; off with hostCrypto: false): ${rep.host.blocks} hash compressions of PBKDF2 rounds in ${rep.host.calls} calls (${rep.host.byPrf})`);
+  if (rep.hostBignum) {
+    const KIND = { exptmod: 'modular exponentiations', lucas: 'strong Lucas tests', invmod: 'modular inverses', ecmul: 'EC scalar multiplications', ec2mul: 'EC double scalar multiplications (verification)', eccheck: 'EC public-key order checks', trialdiv: 'trial divisions by the first 256 primes' };
+    L.push(`  computed by the host, not by guest instructions (libsystem/host-bignum.js; off with hostCrypto: false): Security's big numbers, ${rep.hostBignum.ms} ms of host time: ${rep.hostBignum.kinds.map(k => `${k.calls} ${KIND[k.kind] ?? k.kind} (${k.byBits})`).join('; ')}`);
+  }
   return L;
 }
 

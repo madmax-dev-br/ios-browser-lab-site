@@ -1,9 +1,9 @@
 // The text of Controls › Execution › Diagnostics summary: what the last run did and where it stopped, in one text the visitor copies and sends.
 // It names nothing of the visitor's machine beyond the browser's name and version, and any host path that reaches it is cut (scrubPaths).
 
-import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=efe945e2e272efcd199f147e4f0221310b751705';
-import { stallSentence, stallLines, stallThreadLines } from './engine-api.mjs?b=efe945e2e272efcd199f147e4f0221310b751705';
-import { shortSymbol, shortSwiftNamesIn } from './swift-names.mjs?b=efe945e2e272efcd199f147e4f0221310b751705';
+import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=ea5f58fcdce80f2ba636dae62650045b3ed6408f';
+import { stallSentence, stallLines, stallThreadLines } from './engine-api.mjs?b=ea5f58fcdce80f2ba636dae62650045b3ed6408f';
+import { shortSymbol, shortSwiftNamesIn } from './swift-names.mjs?b=ea5f58fcdce80f2ba636dae62650045b3ed6408f';
 
 /** What an end message adds to the stop it repeats (the last line the app wrote to stderr before abort(), as the Worker appends it):
  *  printed after 'as in "stopped at" above', so the reason of an uncaught exception is never hidden. */
@@ -72,6 +72,7 @@ export function importAnalysisLines(a, { limit = 12, instructions = true } = {})
       for (const l of img.libraries ?? []) {
         const c = l.counts ?? {}, parts = [['functions (crash if called)', l.functions, c.functions], ['data (read as NULL)', l.data, c.data], ['classes (nil)', l.classes, c.classes]].filter(([, v]) => v?.length).map(([k, v, n]) => `${n ?? v.length} ${k} (${v.slice(0, limit).join(' ')}${(n ?? v.length) > limit ? ' ...' : ''})`);
         L.push(`    ${l.library}: ${parts.join('; ')}`);
+        if (l.how) L.push(`      ${l.example}: ${l.how}`);   // how the first one was looked up: ordinal, load command, file, slice, export source, re-exports, symbol tables
       }
     }
   }
@@ -225,7 +226,7 @@ function stoppedLines({ dg, report, exit, stubs }) {
   const total = p?.instructions ?? report?.instructions ?? exit?.steps ?? null;
   const how = home ? `stopped by Home (the app was sent to the background by the Home action itself${last.msBeforeEnd !== undefined ? `, ${last.msBeforeEnd} ms before the run ended` : ''}${last.delivered ? '' : '; not delivered: the app had no main loop taking it'}, then stopped)` : 'stopped by the user';
   // wall time and rate: the run's own time (report timings, else the exit's), the translated share from the tier's executed counter
-  const runMs = report?.timings?.runMs ?? exit?.wallMs ?? null, executed = report?.counters?.executed;
+  const runMs = report?.timings?.runMs ?? exit?.timings?.runMs ?? exit?.wallMs ?? null, executed = report?.counters?.executed;
   // the recent rate (the engine's last seconds, macho/stall.js recentRate) before the run's average, when the engine sent it
   const recent = dg?.recent, now = recent ? `now ${(recent.rate / 1e6).toFixed(1)} M/s over the last ${Math.round(recent.ms / 1000)} s; ` : '', stall = dg?.stall?.stalled ? dg.stall : null;
   const rate = total && runMs > 0 ? ` in ${(runMs / 1000).toFixed(1)} s (${now}${(total / runMs / 1000).toFixed(1)} M/s${now ? ' on average' : ''}; ${typeof executed === 'number' && total ? `${Math.min(100, Math.round((100 * executed) / total))}% translated` : 'translated share unknown'})` : total ? ' (run time unknown)' : '';
@@ -452,6 +453,7 @@ export function diagnosticsSummary({ rules = null, installed = null, info, repor
     if (report) {
       const t = report.timings ?? {}, m = report.memory, s = report.stats ?? {};
       L.push(`timings: dependencies ${Math.round(t.fetchMs ?? 0)} ms, load ${Math.round(t.loadMs ?? 0)} ms, first frame ${report.ui?.firstFrameMs ? `${Math.round(report.ui.firstFrameMs)} ms` : 'none'}, run ${Math.round(t.runMs ?? 0)} ms; ${report.instructions ?? 0} instructions; tier ${report.tier ?? '—'}${report.tierReason ? ` (${report.tierReason})` : ''}; SwiftUI ${report.swiftuiConfig ?? '—'}`);
+      if (report.omitted?.length || report.postError) L.push(`report message bounded by the Worker${report.postError ? ` (posting it as it was failed: ${report.postError})` : ''}: ${report.omitted?.length ?? 0} part(s) left out: ${(report.omitted ?? []).slice(0, 8).map((o) => `${o.path}: ${o.why}`).join('; ')}${(report.omitted?.length ?? 0) > 8 ? '; …' : ''}`);
       L.push(`guest clock: ${report.clock ?? 'host'}${report.clock === 'hybrid' ? ' (device time while the app works, real time while every thread waits)' : ''}`);
       if (steadyMemory) L.push(`memory steady state: guest mapped ${mib(steadyMemory.first.mapped)} / guest heap live ${mib(steadyMemory.first.heapLive)} at the first frame; ${mib(steadyMemory.steady.mapped)} / ${mib(steadyMemory.steady.heapLive)} ${(steadyMemory.afterMs / 1000).toFixed(1)} s later (what the Worker can read; the browser's footprint, with V8 garbage and WebAssembly code, is larger and is measured from outside by tools/chrome-memory.mjs --idle 30; see macho/NOTES-FOR-LAB-UI.md)`);
       if (m) L.push(`memory: ${m.kind}; ${mib(m.sizeBytes)} grown, ${mib(m.mappedBytes)} mapped, guest heap ${mib(m.heapLiveBytes)} live / ${mib(m.heapPeakBytes)} peak${m.jsHeapUsed ? `; JS heap ${mib(m.jsHeapUsed)}` : ''}`);
@@ -559,11 +561,11 @@ export function priorityLines({ dg, failure, exit, reports = [], report, importA
     : /instruction/.test(msg) && /not implemented|not supported|unsupported/.test(msg) ? 'instruction' : /segmentation fault|bad free|trap|abort|signal|BRK/i.test(`${stop?.kind ?? ''} ${msg}`) ? 'crash' : 'other';
   const L = [];
   // 1. the outcome, in one line
-  const ui = report?.ui, firstMs = ui?.firstFrameMs, home = report?.pageEvents?.last?.source === 'home' && report.pageEvents.last.phase === 'background';
+  const ui = report?.ui ?? exit?.ui, firstMs = ui?.firstFrameMs, home = report?.pageEvents?.last?.source === 'home' && report.pageEvents.last.phase === 'background';
   const outcome = stopped ? (['exception', 'fatal', 'crash'].includes(kind) ? 'CRASHED' : 'STOPPED') : exit?.reason === 'exit' ? `ENDED (exit status ${exit.code ?? '?'})`
     : exit?.reason === 'stopped' ? `${home ? 'STOPPED BY HOME' : 'STOPPED BY USER'}${dg?.stall?.stalled ? ' in a DEADLOCK/STALL' : exit.terminated && !dg ? ' (the engine Worker did not answer: terminated, no report)' : dg?.profile ? (dg.profile.samples ? ' while busy' : ' while idle') : ''}` : 'RUNNING';
   const frame = ui ? (ui.frames ? `first frame ${firstMs !== null && firstMs !== undefined ? seconds(firstMs) : 'yes'} (${ui.frames} frames)` : 'NO first frame') : 'first frame ?';
-  const runMs = report?.timings?.runMs ?? exit?.wallMs ?? null, steps = report?.instructions ?? dg?.profile?.instructions ?? exit?.steps ?? null;
+  const runMs = report?.timings?.runMs ?? exit?.timings?.runMs ?? exit?.wallMs ?? null, steps = report?.instructions ?? dg?.profile?.instructions ?? exit?.steps ?? null;
   const rev = build?.revision ? String(build.revision).split(/\s/)[0].slice(0, 12) : 'local';
   L.push(clip(`${outcome} · ${mode} mode · lab ${rev} · run ${runMs !== null ? seconds(runMs) : '?'} · ${frame} · ${count(steps)} instructions`));
   // 2. the stop: what, from which library, the one detail that explains it (a stall: what no thread can get past)

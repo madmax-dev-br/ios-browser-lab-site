@@ -2,11 +2,12 @@
 // bytes } } and calls _os_log_impl(dso, log, type, format, buffer, size). The lab decodes it as the unified log shows it on a device (privacy, masks, value
 // annotations: below) and hands it to the runner's log channel, the way a device sends it to the unified log (not to stdout). Signposts go to the same
 // channel, typed signpost-event / -begin / -end, with their name and id.
-import { formatC, slots, varargs } from './format.js?b=efe945e2e272efcd199f147e4f0221310b751705';
-import { APKError } from '../engine/apk-error.js?b=efe945e2e272efcd199f147e4f0221310b751705';
-import { tolerate } from './tolerant.js?b=efe945e2e272efcd199f147e4f0221310b751705';
-import { n, s32, u32 } from './libc.js?b=efe945e2e272efcd199f147e4f0221310b751705';
+import { formatC, slots, varargs } from './format.js?b=ea5f58fcdce80f2ba636dae62650045b3ed6408f';
+import { APKError } from '../engine/apk-error.js?b=ea5f58fcdce80f2ba636dae62650045b3ed6408f';
+import { tolerate } from './tolerant.js?b=ea5f58fcdce80f2ba636dae62650045b3ed6408f';
+import { n, s32, u32 } from './libc.js?b=ea5f58fcdce80f2ba636dae62650045b3ed6408f';
 
+export const LOG_RECORDS_KEPT = 256;   // log records kept in the process (ctx.logRecords): the last ones, for abort()'s message; all go to ctx.osLog
 const TYPE_NAME = { 0: 'default', 1: 'info', 2: 'debug', 16: 'error', 17: 'fault' };
 
 export function addOsLog(lib, data, ctx) {
@@ -146,19 +147,22 @@ export function addOsLog(lib, data, ctx) {
     let message; try { message = formatC(fmt, args, { ...fmtOpts(p), wide: 'utf8' }); } catch (error) { message = `${new TextDecoder().decode(fmt.slice())} (arguments not formatted: ${error.message})`; }
     return new TextDecoder().decode(Uint8Array.from(message, ch => ch.charCodeAt(0)));
   };
+  // the records kept in the process: the last LOG_RECORDS_KEPT (abort() names the last ones); every record goes to ctx.osLog as it is written, so a long run
+  // that logs a lot does not grow the Worker's heap by every message it ever logged (ctx.logRecordCount counts them all)
+  const record = ctx.logRecord = (r) => { const L = (ctx.logRecords ??= []); L.push(r); ctx.logRecordCount = (ctx.logRecordCount ?? 0) + 1; if (L.length > 2 * LOG_RECORDS_KEPT) L.splice(0, L.length - LOG_RECORDS_KEPT); };
   const post = ctx.logPost = (level, text, source, category = '') => {
-    (ctx.logRecords ??= []).push({ source, level, message: text });
+    record({ source, level, message: text });
     ctx.osLog?.({ type: LEVEL[level & 7] ?? level, subsystem: source, category, message: text });
   };
   const say = (p, level, fmtPtr, args, source) => post(level, logText(p, fmtPtr, args), source);
   // the asl_* family (objects, queries, searches, clients): libsystem/asl.js
-  lib._simple_asl_log = (p, c) => { const t = n(c, 2) ? p.readString(n(c, 2)) : ''; (ctx.logRecords ??= []).push({ source: 'asl', level: s32(c, 0), message: t }); ctx.osLog?.({ type: LEVEL[s32(c, 0) & 7], subsystem: n(c, 1) ? p.readString(n(c, 1)) : 'asl', category: '', message: t }); };
+  lib._simple_asl_log = (p, c) => { const t = n(c, 2) ? p.readString(n(c, 2)) : ''; record({ source: 'asl', level: s32(c, 0), message: t }); ctx.osLog?.({ type: LEVEL[s32(c, 0) & 7], subsystem: n(c, 1) ? p.readString(n(c, 1)) : 'asl', category: '', message: t }); };
   lib.syslog = (p, c) => { say(p, s32(c, 0), n(c, 1), varargs(c), 'syslog'); };
   lib.vsyslog = (p, c) => { say(p, s32(c, 0), n(c, 1), slots(p.memory, c.x[2]), 'syslog'); };
   lib.openlog = lib.closelog = () => {}; lib.setlogmask = (p, c) => 0xff;
   // CrashReporter's message (CRSetCrashLogMessage / the image's __crashreporter_info__): recorded, and named in the report when the process then dies
   data.__crashreporter_info__ = p => { const a = p.malloc(8); p.memory.writePtr(a, 0); return a; };   // libSystem's own message: none (NULL) until an app sets it
-  lib.CRSetCrashLogMessage = lib.CRSetCrashLogMessage2 = (p, c) => { const m = n(c, 0) ? p.readString(n(c, 0)) : null; ctx.crashMessage = m; if (m) (ctx.logRecords ??= []).push({ source: 'crashreporter', level: 2, message: m }); };
+  lib.CRSetCrashLogMessage = lib.CRSetCrashLogMessage2 = (p, c) => { const m = n(c, 0) ? p.readString(n(c, 0)) : null; ctx.crashMessage = m; if (m) record({ source: 'crashreporter', level: 2, message: m }); };
   // signposts: enabled for every log but OS_LOG_DISABLED; each one goes to the log channel as type signpost-event / -begin / -end (the type argument:
   // 0 event, 1 interval begin, 2 interval end), with its name, id and decoded message, so the console shows them as a device's Instruments would record them
   lib.os_signpost_enabled = (p, c) => ctx.signpostsOn(logs.get(n(c, 0))) ? 1 : 0;

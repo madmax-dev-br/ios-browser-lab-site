@@ -12,15 +12,15 @@
 //                binary draw list through uikit_host_present_binary (else text through onFrame)
 //   onEvent      (kind, detail) => void: every reported event (pasteboard writes, haptics, symbol placeholders, unsupported
 //                APIs, layout reports); they are also kept in ctx.uikitEvents
-import { fakeTextMetrics } from '../../../source-dev/host/text-metrics.mjs?b=efe945e2e272efcd199f147e4f0221310b751705';
-import { BLOCKED } from '../engine/cpu.js?b=efe945e2e272efcd199f147e4f0221310b751705';
+import { fakeTextMetrics } from '../../../source-dev/host/text-metrics.mjs?b=ea5f58fcdce80f2ba636dae62650045b3ed6408f';
+import { BLOCKED } from '../engine/cpu.js?b=ea5f58fcdce80f2ba636dae62650045b3ed6408f';
 
 const dec = new TextDecoder();
 // The compiled asset catalog reader for the catalogs of bundles other than the main one (an embedded framework's
 // Assets.car, read by UIKit from the app's files and handed over once): options.createCarAssets, else the abi front's
 // assets-car.mjs, found next to this file (the page's runtime/host copy) or in the repository's layout.
 let createCarAssetsShared = null;
-for (const rel of ['./assets-car.mjs?b=efe945e2e272efcd199f147e4f0221310b751705']) {
+for (const rel of ['./assets-car.mjs?b=ea5f58fcdce80f2ba636dae62650045b3ed6408f']) {
   try { ({ createCarAssets: createCarAssetsShared } = await import(new URL(rel, import.meta.url).href)); break; } catch {}
 }
 
@@ -276,7 +276,7 @@ export function uikitHost(process, ctx, options = {}) {
   lib._uikit_host_launch_screen = (p, c) => { const json = str(c.x[0], c.x[1]); report('launchScreen', {}); options.onLaunchScreen?.(json); return 0; };
   lib._uikit_host_present = (p, c) => {
     const json = str(c.x[0], c.x[1]), t = c.getD(0);
-    (ctx.uikitFrames ??= []).push({ timeMs: t });
+    { const L = (ctx.uikitFrames ??= []); L.push({ timeMs: t }); ctx.uikitFrameCount = (ctx.uikitFrameCount ?? 0) + 1; if (L.length > 64) L.splice(0, L.length - 32); }   // the last frames only: a long run draws thousands
     return options.onFrame?.(json, t, process) ? 1 : 0;
   };
   // the binary draw list (../../../ios-swiftui/web/frame-codec.mjs): offered only to an embedder that reads it
@@ -284,7 +284,7 @@ export function uikitHost(process, ctx, options = {}) {
   lib._uikit_host_frame_formats = () => (typeof options.onBinaryFrame === 'function' ? 1 | (options.frameCheck ? 2 : 0) : 0);   // bit 1 (options.frameCheck, a test hook): the frame's text from the same tree is presented first
   lib._uikit_host_present_binary = (p, c) => {
     const t = c.getD(0), bytes = mem().bytes(Number(c.x[0]), Number(c.x[1])).slice();
-    (ctx.uikitFrames ??= []).push({ timeMs: t, binary: true });
+    { const L = (ctx.uikitFrames ??= []); L.push({ timeMs: t, binary: true }); ctx.uikitFrameCount = (ctx.uikitFrameCount ?? 0) + 1; if (L.length > 64) L.splice(0, L.length - 32); }   // the last frames only: a long run draws thousands
     if (typeof options.onBinaryFrame !== 'function') throw new Error('uikit_host_present_binary: this embedder did not offer the binary draw list (uikit_host_frame_formats answered 0)');
     return options.onBinaryFrame(bytes, t, process) ? 1 : 0;
   };
