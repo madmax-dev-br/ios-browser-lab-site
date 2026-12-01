@@ -1,10 +1,10 @@
 // The dyld API libobjc, the Swift runtime and apps call (libdyld, re-exported by libSystem), answered from the loader's real image list (macho/dyld.js).
 // There is no shared cache: every image is mapped from its own file. What is not answered here fails by name.
-import { APKError } from '../engine/apk-error.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
-import { n, s32, u32 } from '../libsystem/libc.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
+import { APKError } from '../engine/apk-error.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
+import { n, s32, u32 } from '../libsystem/libc.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
 
 const RTLD_NEXT = -1n, RTLD_DEFAULT = -2n, RTLD_SELF = -3n, RTLD_MAIN_ONLY = -5n;
-import { VERSION_SETS } from '../libsystem/version-sets.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';   // dyld's version sets -> iOS versions (AvailabilityVersions DSL, generated)
+import { VERSION_SETS } from '../libsystem/version-sets.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';   // dyld's version sets -> iOS versions (AvailabilityVersions DSL, generated)
 const parseVersion = s => { const [a = 0, b = 0, c = 0] = String(s).split('.').map(Number); return (a << 16) | (b << 8) | c; };
 
 /** The loader's selector table (../objc/README.md): `uniqueSelrefs` false leaves every image's selector references to libobjc's own pass in _read_images
@@ -36,13 +36,12 @@ export function addDyldApi(lib, data, ctx) {
     mem.writePtr(out, img.base); mem.writePtr(out + 8, eh?.address ?? 0); mem.writePtr(out + 16, eh?.size ?? 0); mem.writePtr(out + 24, cu?.address ?? 0); mem.writePtr(out + 32, cu?.size ?? 0);
     return 1;
   };
-  // ---- sections (getsect.h): the section_64 records are in the mapped header (the load commands are part of __TEXT)
+  // ---- sections (getsect.h): the section_64 records are in the mapped header (the load commands are part of __TEXT). getsectiondata and getsegmentdata
+  // answer slid addresses from the loader's tables; the header walks of libmacho (getsectbynamefromheader*, getsegbynamefromheader*, getsectdata*) are
+  // libsystem/libmacho.js
   const sectRecord = (p, mh, seg, sect) => { const img = d(p).imageByHeader(mh); if (!img) return null; const s = img.m.sections.find(x => x.segname === seg && x.name === sect); return s ? { img, s } : null; };
   lib.getsectiondata = (p, c) => { const r = sectRecord(p, n(c, 0), p.readString(n(c, 1)), p.readString(n(c, 2))); if (!r) { p.memory.writePtr(n(c, 3), 0); return 0; } p.memory.writePtr(n(c, 3), r.s.size); return r.s.addr + r.img.slide; };
-  lib.getsectbynamefromheader_64 = lib.getsectbynamefromheaderwithswap_64 = (p, c) => { const r = sectRecord(p, n(c, 0), p.readString(n(c, 1)), p.readString(n(c, 2))); return r ? r.img.base + r.s.headerOffset : 0; };
   lib.getsegmentdata = (p, c) => { const img = d(p).imageByHeader(n(c, 0)), name = p.readString(n(c, 1)), seg = img?.m.segments.find(s => s.name === name); if (!seg) { p.memory.writePtr(n(c, 2), 0); return 0; } p.memory.writePtr(n(c, 2), seg.vmsize); return seg.vmaddr + img.slide; };
-  lib.getsegbynamefromheader_64 = (p, c) => { const img = d(p).imageByHeader(n(c, 0)), name = p.readString(n(c, 1)), seg = img?.m.segments.find(s => s.name === name); return seg ? img.base + seg.headerOffset : 0; };
-  lib.getsectdatafromheader_64 = (p, c) => { const r = sectRecord(p, n(c, 0), p.readString(n(c, 1)), p.readString(n(c, 2))); if (!r) { p.memory.writePtr(n(c, 3), 0); return 0; } p.memory.writePtr(n(c, 3), r.s.size); return r.s.addr; };   // unslid, as the original
   // ---- dyld_all_image_infos (mach-o/dyld_images.h, version 17, 368 bytes; layout measured on macOS 27.2), as task_info(TASK_DYLD_INFO) hands it to crash
   // reporters: infoArray (load address, path, modification date 0) of every image in load order, the main executable first; uuidArray of the images
   // outside the system image (on a device: outside the shared cache); the structure's own address; libSystemInitialized; dyldVersion and dyldPath; no

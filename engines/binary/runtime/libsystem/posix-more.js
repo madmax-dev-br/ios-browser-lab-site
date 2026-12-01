@@ -1,10 +1,10 @@
 // More of libSystem, each one exact for the arguments it accepts (tests/src/posix-more.c against macOS; NEEDED-FROM-LIBSYSTEM.md lists what is still missing):
 // fcntl (descriptor flags, status flags, duplication, POSIX record locks in a process that is alone, Darwin's sync and path commands), getline / getdelim,
 // strncasecmp_l / strcasecmp_l, readdir_r, remquo / remquof, statvfs / fstatvfs, uname, dispatch_apply and MB_CUR_MAX.
-import { APKError } from '../engine/apk-error.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
-import { varargs } from './format.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
-import { refuse } from './tolerant.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
-import { n, s32, u32, setErrno, E } from './libc.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
+import { APKError } from '../engine/apk-error.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
+import { varargs } from './format.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
+import { refuse } from './tolerant.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
+import { n, s32, u32, setErrno, E } from './libc.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
 
 const F = { DUPFD: 0, GETFD: 1, SETFD: 2, GETFL: 3, SETFL: 4, GETOWN: 5, SETOWN: 6, GETLK: 7, SETLK: 8, SETLKW: 9, FLUSH_DATA: 40, CHKCLEAN: 41, PREALLOCATE: 42, SETSIZE: 43,
   RDADVISE: 44, RDAHEAD: 45, NOCACHE: 48, GETPATH: 50, FULLFSYNC: 51, DUPFD_CLOEXEC: 67, BARRIERFSYNC: 85 };
@@ -73,6 +73,9 @@ export function addPosixMore(lib, data, ctx) {
       }
       case F.FULLFSYNC: case F.BARRIERFSYNC: case F.FLUSH_DATA: return d.kind === 'file' ? 0 : setErrno(p, E.INVAL);   // the files are in memory: nothing to flush
       case F.NOCACHE: case F.RDAHEAD: arg(); return 0;   // caching hints
+      // the file's data protection class (libsystem/container.js); the descriptor must be a file's
+      case 63: return d.kind === 'file' ? (d.node?.protectionClass ?? 3) : setErrno(p, E.INVAL);   // F_GETPROTECTIONCLASS
+      case 64: { const cls = Number(BigInt.asIntN(32, arg())); return d.kind === 'file' ? ctx.setProtectionClass(p, d, cls) : setErrno(p, E.INVAL); }   // F_SETPROTECTIONCLASS
       case F.GETPATH: {
         const at = Number(arg()); if (!d.path) return setErrno(p, E.BADF);
         const bytes = new TextEncoder().encode(d.path); if (bytes.length >= MAXPATHLEN) return setErrno(p, 63);

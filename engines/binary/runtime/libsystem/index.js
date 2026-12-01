@@ -1,40 +1,43 @@
 // The lab's libSystem.B.dylib (and the /usr/lib/system/* libraries it re-exports): an HLE image whose exports are lab functions (reached through real-code stubs)
 // and data objects. createLibSystem returns { name, lookup(symbol) }: the address for a Mach-O symbol name (leading underscore), or null when the lab lacks it,
 // so the loader records it as unresolved (it then traps by name when called).
-import { addSignals } from './signals.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
-import { addMemStreams } from './memstreams.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
-import { APKError } from '../engine/apk-error.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
-import { addLibc, n, s32, u32 } from './libc.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
-import { addStdio } from './stdio.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
-import { addPthread } from './pthread.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
-import { addMach } from './mach.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
-import { addMath } from './math.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
-import { addSimd, addHalfMath } from './simd.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
-import { addBlocks } from './blocks.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
-import { addDyldApi } from '../macho/dyld-api.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
-import { addOsLog } from './oslog.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
-import { addLocale } from './locale.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
-import { addDispatch } from './dispatch.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
-import { addMachPorts } from './mach-ports.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
-import { addMachHost } from './mach-host.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
-import { addNotify } from './notify.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
-import { addExtra } from './extra.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
-import { DEFAULT_DEVICE } from './device.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
-import { addOsObjects } from './os-objects.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
-import { addContainer } from './container.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
-import { addPipes } from './pipes.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
-import { addPosixMore } from './posix-more.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
-import { addMallocZones } from './malloc-zones.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
-import { addWorkgroups } from './workgroups.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
-import { addTimeFormat } from './time-format.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
-import { addWide } from './wide.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
-import { addFsTree } from './fs-tree.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
-import { addSystemMisc } from './system-misc.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
-import { addSockets } from './sockets.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
-import { addRandomFamily } from './random-family.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
-import { addPosixGaps } from './posix-gaps.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
-import { addApiAccounts } from '../macho/api-accounts.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
-import { addHostCrypto } from './host-crypto.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
+import { addSignals } from './signals.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
+import { addMemStreams } from './memstreams.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
+import { APKError } from '../engine/apk-error.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
+import { addLibc, n, s32, u32 } from './libc.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
+import { addStdio } from './stdio.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
+import { addPthread } from './pthread.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
+import { addMach } from './mach.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
+import { addMath } from './math.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
+import { addSimd, addHalfMath } from './simd.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
+import { addBlocks } from './blocks.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
+import { addDyldApi } from '../macho/dyld-api.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
+import { addOsLog } from './oslog.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
+import { addLocale } from './locale.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
+import { addDispatch } from './dispatch.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
+import { addMachPorts } from './mach-ports.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
+import { addMachHost } from './mach-host.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
+import { addNotify } from './notify.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
+import { addExtra } from './extra.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
+import { DEFAULT_DEVICE } from './device.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
+import { addOsObjects } from './os-objects.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
+import { addContainer } from './container.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
+import { addPipes } from './pipes.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
+import { addPosixMore } from './posix-more.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
+import { addMallocZones } from './malloc-zones.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
+import { addWorkgroups } from './workgroups.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
+import { addTimeFormat } from './time-format.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
+import { addWide } from './wide.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
+import { addFsTree } from './fs-tree.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
+import { addSystemMisc } from './system-misc.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
+import { addSockets } from './sockets.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
+import { addRandomFamily } from './random-family.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
+import { addPosixGaps } from './posix-gaps.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
+import { addApiAccounts } from '../macho/api-accounts.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
+import { addHostCrypto } from './host-crypto.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
+import { addLibMacho } from './libmacho.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
+import { addAsl } from './asl.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
+import { addStrHash } from './strhash.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
 
 export const LIBSYSTEM = '/usr/lib/libSystem.B.dylib';
 
@@ -44,6 +47,9 @@ export function createLibSystem(process, ctx) {
   ctx.device = Object.freeze({ ...DEFAULT_DEVICE, ...(ctx.device ?? {}) });   // libsystem/device.js: the one device identity
   process.cpu.cntfrq = ctx.device.timebaseHz;   // CNTFRQ_EL0 / CNTVCT_EL0 (engine/cpu.js), the same counter as mach_absolute_time
   addOsObjects(lib, data, ctx); addPosixMore(lib, data, ctx); addLibc(lib, data, ctx); addStdio(lib, data, ctx); addPthread(lib, data, ctx); addMach(lib, data, ctx); addMath(lib, data, ctx); addSimd(lib, data); addHalfMath(lib); addBlocks(lib, data, ctx); addDyldApi(lib, data, ctx); addOsLog(lib, data, ctx); addLocale(lib, data, ctx); addMachPorts(lib, data, ctx); addMachHost(lib, data, ctx); addNotify(lib, data, ctx); addDispatch(lib, data, ctx); addExtra(lib, data, ctx); addTimeFormat(lib, data, ctx); addWide(lib, data, ctx); addFsTree(lib, data, ctx); addMallocZones(lib, data, ctx); addWorkgroups(lib, data, ctx); addContainer(lib, data, ctx); addPipes(lib, data, ctx); addSockets(lib, data, ctx); addRandomFamily(lib, data, ctx); addSystemMisc(lib, data, ctx); addPosixGaps(lib, data, ctx);
+  addLibMacho(lib, data, ctx);   // NXArchInfo table and the getsect header walks (libsystem/libmacho.js)
+  addAsl(lib, data, ctx);   // the asl_* family: messages, queries, lists, searches, clients (libsystem/asl.js)
+  addStrHash(lib, data, ctx);   // hash_create / hash_search ... (libc's strhash) and atexit_b (libsystem/strhash.js)
   // signals: libsystem/signals.js (dispositions, masks, delivery of the signals the process sends itself, SIGPIPE)
   addSignals(lib, data, ctx, process);
   addMemStreams(lib, data, ctx);   // open_memstream, open_wmemstream, fmemopen, funopen (libsystem/memstreams.js)

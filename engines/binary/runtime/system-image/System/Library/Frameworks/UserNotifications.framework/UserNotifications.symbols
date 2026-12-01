@@ -56,518 +56,562 @@
 4fb0 -[UNNotificationCategory encodeWithCoder:]
 501c -[UNNotificationCategory initWithCoder:]
 5128 -[UNNotificationCategory .cxx_destruct]
-517c -[UNNotificationContent init]
-522c -[UNNotificationContent attachments]
-5234 -[UNNotificationContent badge]
-523c -[UNNotificationContent body]
-5244 -[UNNotificationContent categoryIdentifier]
-524c -[UNNotificationContent launchImageName]
-5254 -[UNNotificationContent sound]
-525c -[UNNotificationContent subtitle]
-5264 -[UNNotificationContent threadIdentifier]
-526c -[UNNotificationContent title]
-5274 -[UNNotificationContent userInfo]
-527c -[UNNotificationContent summaryArgument]
-5284 -[UNNotificationContent summaryArgumentCount]
-528c -[UNNotificationContent targetContentIdentifier]
-5294 -[UNNotificationContent interruptionLevel]
-529c -[UNNotificationContent relevanceScore]
-52a4 -[UNNotificationContent filterCriteria]
-52ac -[UNNotificationContent copyWithZone:]
-5318 _copyContent
-5444 -[UNNotificationContent mutableCopyWithZone:]
-547c -[UNNotificationContent contentByUpdatingWithProvider:error:]
-54c8 +[UNNotificationContent supportsSecureCoding]
-54d0 -[UNNotificationContent encodeWithCoder:]
-558c -[UNNotificationContent initWithCoder:]
-57d0 -[UNNotificationContent lab_json]
-5904 -[UNNotificationContent .cxx_destruct]
-59b8 -[UNMutableNotificationContent setAttachments:]
-59e4 -[UNMutableNotificationContent setBadge:]
-5a10 -[UNMutableNotificationContent setBody:]
-5a3c -[UNMutableNotificationContent setCategoryIdentifier:]
-5a68 -[UNMutableNotificationContent setLaunchImageName:]
-5a94 -[UNMutableNotificationContent setSound:]
-5ac0 -[UNMutableNotificationContent setSubtitle:]
-5aec -[UNMutableNotificationContent setThreadIdentifier:]
-5b18 -[UNMutableNotificationContent setTitle:]
-5b44 -[UNMutableNotificationContent setUserInfo:]
-5b70 -[UNMutableNotificationContent setSummaryArgument:]
-5b9c -[UNMutableNotificationContent setSummaryArgumentCount:]
-5ba4 -[UNMutableNotificationContent setTargetContentIdentifier:]
-5bd0 -[UNMutableNotificationContent setInterruptionLevel:]
-5bd8 -[UNMutableNotificationContent setRelevanceScore:]
-5be0 -[UNMutableNotificationContent setFilterCriteria:]
-5c0c -[UNNotificationTrigger repeats]
-5c14 -[UNNotificationTrigger lab_next]
-5c1c +[UNNotificationTrigger supportsSecureCoding]
-5c24 -[UNNotificationTrigger copyWithZone:]
-5c28 -[UNNotificationTrigger encodeWithCoder:]
-5c40 -[UNNotificationTrigger initWithCoder:]
-5cac -[UNNotificationTrigger initLabRepeats:]
-5cf4 +[UNTimeIntervalNotificationTrigger triggerWithTimeInterval:repeats:]
-5d90 -[UNTimeIntervalNotificationTrigger timeInterval]
-5d98 -[UNTimeIntervalNotificationTrigger nextTriggerDate]
-5dc0 -[UNTimeIntervalNotificationTrigger lab_next]
-5dd8 +[UNCalendarNotificationTrigger triggerWithDateMatchingComponents:repeats:]
-5e3c -[UNCalendarNotificationTrigger dateComponents]
-5e44 -[UNCalendarNotificationTrigger nextTriggerDate]
-5f2c -[UNCalendarNotificationTrigger lab_next]
-5f44 -[UNCalendarNotificationTrigger .cxx_destruct]
-5f50 +[UNLocationNotificationTrigger triggerWithRegion:repeats:]
-5fb4 -[UNLocationNotificationTrigger region]
-5fbc -[UNLocationNotificationTrigger .cxx_destruct]
-5fc8 +[UNNotificationRequest requestWithIdentifier:content:trigger:]
-6078 -[UNNotificationRequest identifier]
-6080 -[UNNotificationRequest content]
-6088 -[UNNotificationRequest trigger]
-6090 +[UNNotificationRequest supportsSecureCoding]
-6098 -[UNNotificationRequest copyWithZone:]
-609c -[UNNotificationRequest encodeWithCoder:]
-6108 -[UNNotificationRequest initWithCoder:]
-61f0 -[UNNotificationRequest .cxx_destruct]
-622c -[UNNotification initLab:date:]
-62c0 -[UNNotification date]
-62c8 -[UNNotification request]
-62d0 +[UNNotification supportsSecureCoding]
-62d8 -[UNNotification copyWithZone:]
-62dc -[UNNotification encodeWithCoder:]
-6334 -[UNNotification initWithCoder:]
-63d8 -[UNNotification .cxx_destruct]
-6408 -[UNNotificationResponse initLab:action:]
-649c -[UNNotificationResponse notification]
-64a4 -[UNNotificationResponse actionIdentifier]
-64ac -[UNNotificationResponse lab_self]
-64b0 +[UNNotificationResponse supportsSecureCoding]
-64b8 -[UNNotificationResponse copyWithZone:]
-64bc -[UNNotificationResponse encodeWithCoder:]
-6514 -[UNNotificationResponse initWithCoder:]
-65b8 -[UNNotificationResponse .cxx_destruct]
-65e8 -[UNTextInputNotificationResponse userText]
-65f0 -[UNTextInputNotificationResponse lab_setText:]
-661c -[UNTextInputNotificationResponse .cxx_destruct]
-6628 -[UNNotificationSettings authorizationStatus]
-6630 -[UNNotificationSettings soundSetting]
-6638 -[UNNotificationSettings badgeSetting]
-6640 -[UNNotificationSettings alertSetting]
-6648 -[UNNotificationSettings notificationCenterSetting]
-6650 -[UNNotificationSettings lockScreenSetting]
-6658 -[UNNotificationSettings carPlaySetting]
-6660 -[UNNotificationSettings alertStyle]
-6668 -[UNNotificationSettings showPreviewsSetting]
-6670 -[UNNotificationSettings criticalAlertSetting]
-6678 -[UNNotificationSettings providesAppNotificationSettings]
-6680 -[UNNotificationSettings announcementSetting]
-6688 -[UNNotificationSettings timeSensitiveSetting]
-6690 -[UNNotificationSettings scheduledDeliverySetting]
-6698 -[UNNotificationSettings directMessagesSetting]
-66a0 +[UNNotificationSettings supportsSecureCoding]
-66a8 -[UNNotificationSettings copyWithZone:]
-66ac -[UNNotificationSettings encodeWithCoder:]
-66c4 -[UNNotificationSettings initWithCoder:]
-6730 +[UNUserNotificationCenter currentNotificationCenter]
-679c ___53+[UNUserNotificationCenter currentNotificationCenter]_block_invoke
-67c4 -[UNUserNotificationCenter initLab]
-68f0 ___35-[UNUserNotificationCenter initLab]_block_invoke
-68f8 ___copy_helper_block_e8_32s
-6900 ___destroy_helper_block_e8_32s
-6908 -[UNUserNotificationCenter save]
-6c4c _requestJSON
-737c -[UNUserNotificationCenter restore]
-7924 _requestFrom
-7e54 _report
-7f18 -[UNUserNotificationCenter delegate]
-7f30 -[UNUserNotificationCenter setDelegate:]
-7f3c -[UNUserNotificationCenter supportsContentExtensions]
-7f44 -[UNUserNotificationCenter requestAuthorizationWithOptions:completionHandler:]
-8274 ___78-[UNUserNotificationCenter requestAuthorizationWithOptions:completionHandler:]_block_invoke
-8304 ___78-[UNUserNotificationCenter requestAuthorizationWithOptions:completionHandler:]_block_invoke_2
-8324 ___copy_helper_block_e8_32b
-8334 _optionNames
-8428 ___78-[UNUserNotificationCenter requestAuthorizationWithOptions:completionHandler:]_block_invoke.445
-8454 -[UNUserNotificationCenter getNotificationSettingsWithCompletionHandler:]
-866c _grantedOptions
-8764 ___73-[UNUserNotificationCenter getNotificationSettingsWithCompletionHandler:]_block_invoke
-878c ___73-[UNUserNotificationCenter getNotificationSettingsWithCompletionHandler:]_block_invoke.453
-879c ___copy_helper_block_e8_32s40b
-87d0 ___destroy_helper_block_e8_32s40s
-87f8 -[UNUserNotificationCenter setNotificationCategories:]
-886c ___54-[UNUserNotificationCenter setNotificationCategories:]_block_invoke
-88d8 ___copy_helper_block_e8_32s40s
-8900 -[UNUserNotificationCenter getNotificationCategoriesWithCompletionHandler:]
-8a00 ___Block_byref_object_copy_
-8a10 ___Block_byref_object_dispose_
-8a18 ___75-[UNUserNotificationCenter getNotificationCategoriesWithCompletionHandler:]_block_invoke
-8a2c ___copy_helper_block_e8_32s40r
-8a60 ___destroy_helper_block_e8_32s40r
-8a8c ___75-[UNUserNotificationCenter getNotificationCategoriesWithCompletionHandler:]_block_invoke.454
-8aa4 ___copy_helper_block_e8_32b40r
-8ae0 -[UNUserNotificationCenter addNotificationRequest:withCompletionHandler:]
-8dcc ___73-[UNUserNotificationCenter addNotificationRequest:withCompletionHandler:]_block_invoke
-8e74 ___73-[UNUserNotificationCenter addNotificationRequest:withCompletionHandler:]_block_invoke_2
-8e84 ___73-[UNUserNotificationCenter addNotificationRequest:withCompletionHandler:]_block_invoke.461
-90d4 ___copy_helper_block_e8_32s40s48s
-9104 ___destroy_helper_block_e8_32s40s48s
-9134 -[UNUserNotificationCenter schedule:at:generation:]
-91fc ___51-[UNUserNotificationCenter schedule:at:generation:]_block_invoke
-93b4 -[UNUserNotificationCenter fire:]
-9428 ___33-[UNUserNotificationCenter fire:]_block_invoke
-94ec ___33-[UNUserNotificationCenter fire:]_block_invoke_2
-955c ___33-[UNUserNotificationCenter fire:]_block_invoke_3
-956c -[UNUserNotificationCenter present:options:]
-9a94 -[UNUserNotificationCenter listen]
-9b00 ___34-[UNUserNotificationCenter listen]_block_invoke
-9bcc ___34-[UNUserNotificationCenter listen]_block_invoke_2
-9bd8 -[UNUserNotificationCenter respond:]
-9ff4 ___36-[UNUserNotificationCenter respond:]_block_invoke
-a050 ___36-[UNUserNotificationCenter respond:]_block_invoke_2
-a054 -[UNUserNotificationCenter getPendingNotificationRequestsWithCompletionHandler:]
-a154 ___80-[UNUserNotificationCenter getPendingNotificationRequestsWithCompletionHandler:]_block_invoke
-a18c ___80-[UNUserNotificationCenter getPendingNotificationRequestsWithCompletionHandler:]_block_invoke_2
-a1a4 -[UNUserNotificationCenter removePendingNotificationRequestsWithIdentifiers:]
-a218 ___77-[UNUserNotificationCenter removePendingNotificationRequestsWithIdentifiers:]_block_invoke
-a3e4 ___77-[UNUserNotificationCenter removePendingNotificationRequestsWithIdentifiers:]_block_invoke_2
-a424 -[UNUserNotificationCenter removeAllPendingNotificationRequests]
-a4b0 ___64-[UNUserNotificationCenter removeAllPendingNotificationRequests]_block_invoke
-a5d0 -[UNUserNotificationCenter getDeliveredNotificationsWithCompletionHandler:]
-a6d0 ___75-[UNUserNotificationCenter getDeliveredNotificationsWithCompletionHandler:]_block_invoke
-a708 ___75-[UNUserNotificationCenter getDeliveredNotificationsWithCompletionHandler:]_block_invoke_2
-a720 -[UNUserNotificationCenter removeDeliveredNotificationsWithIdentifiers:]
-a794 ___72-[UNUserNotificationCenter removeDeliveredNotificationsWithIdentifiers:]_block_invoke
-a830 ___72-[UNUserNotificationCenter removeDeliveredNotificationsWithIdentifiers:]_block_invoke_2
-a88c -[UNUserNotificationCenter removeAllDeliveredNotifications]
-a8dc ___59-[UNUserNotificationCenter removeAllDeliveredNotifications]_block_invoke
-a908 -[UNUserNotificationCenter setBadgeCount:withCompletionHandler:]
-aadc ___64-[UNUserNotificationCenter setBadgeCount:withCompletionHandler:]_block_invoke
-ab38 ___64-[UNUserNotificationCenter setBadgeCount:withCompletionHandler:]_block_invoke.497
-ab48 -[UNUserNotificationCenter .cxx_destruct]
-abb0 _LabOSObjectCreate
-acb4 _LabOSObjectState
-ad04 _LabUnsupported
-ad24 _LabAppName
-ade8 _LabRequestPermission
-b094 _LabTerminate
-b0b4 ___LabRequestPermission_block_invoke
-b500 _objc_msgSend$JSONObjectWithData:options:error:
-b520 _objc_msgSend$UTF8String
-b540 _objc_msgSend$actions
-b560 _objc_msgSend$addEntriesFromDictionary:
-b580 _objc_msgSend$addObject:
-b5a0 _objc_msgSend$array
-b5c0 _objc_msgSend$arrayWithObjects:count:
-b5e0 _objc_msgSend$badge
-b600 _objc_msgSend$body
-b620 _objc_msgSend$boolValue
-b640 _objc_msgSend$bytes
-b660 _objc_msgSend$calendar
-b680 _objc_msgSend$categoryIdentifier
-b6a0 _objc_msgSend$compare:
-b6c0 _objc_msgSend$containsObject:
-b6e0 _objc_msgSend$content
-b700 _objc_msgSend$copy
-b720 _objc_msgSend$count
-b740 _objc_msgSend$countByEnumeratingWithState:objects:count:
-b760 _objc_msgSend$currentCalendar
-b780 _objc_msgSend$dataWithBytes:length:
-b7a0 _objc_msgSend$dataWithBytesNoCopy:length:freeWhenDone:
-b7c0 _objc_msgSend$dataWithJSONObject:options:error:
-b7e0 _objc_msgSend$date
-b800 _objc_msgSend$dateComponents
-b820 _objc_msgSend$dateFromComponents:
-b840 _objc_msgSend$dateWithTimeIntervalSince1970:
-b860 _objc_msgSend$dateWithTimeIntervalSinceNow:
-b880 _objc_msgSend$decodeBoolForKey:
-b8a0 _objc_msgSend$decodeFloatForKey:
-b8c0 _objc_msgSend$decodeIntegerForKey:
-b8e0 _objc_msgSend$decodeObjectOfClass:forKey:
-b900 _objc_msgSend$decodeObjectOfClasses:forKey:
-b920 _objc_msgSend$defaultSound
-b940 _objc_msgSend$dictionary
-b960 _objc_msgSend$dictionaryWithDictionary:
-b980 _objc_msgSend$dictionaryWithObjects:forKeys:count:
-b9a0 _objc_msgSend$doubleValue
-b9c0 _objc_msgSend$encodeBool:forKey:
-b9e0 _objc_msgSend$encodeFloat:forKey:
-ba00 _objc_msgSend$encodeInteger:forKey:
-ba20 _objc_msgSend$encodeObject:forKey:
-ba40 _objc_msgSend$errorWithDomain:code:userInfo:
-ba60 _objc_msgSend$filterUsingPredicate:
-ba80 _objc_msgSend$fire:
-baa0 _objc_msgSend$hash
-bac0 _objc_msgSend$identifier
-bae0 _objc_msgSend$init
-bb00 _objc_msgSend$initLab
-bb20 _objc_msgSend$initLab:action:
-bb40 _objc_msgSend$initLab:actions:intents:placeholder:summary:options:
-bb60 _objc_msgSend$initLab:date:
-bb80 _objc_msgSend$initLab:title:options:icon:
-bba0 _objc_msgSend$initLabNamed:critical:volume:
-bbc0 _objc_msgSend$initLabRepeats:
-bbe0 _objc_msgSend$initWithData:encoding:
-bc00 _objc_msgSend$integerValue
-bc20 _objc_msgSend$interruptionLevel
-bc40 _objc_msgSend$isEqualToString:
-bc60 _objc_msgSend$isMemberOfClass:
-bc80 _objc_msgSend$isValidJSONObject:
-bca0 _objc_msgSend$labUNInit
-bcc0 _objc_msgSend$lab_setText:
-bce0 _objc_msgSend$length
-bd00 _objc_msgSend$listen
-bd20 _objc_msgSend$mainBundle
-bd40 _objc_msgSend$mutableCopy
-bd60 _objc_msgSend$nextDateAfterDate:matchingComponents:options:
-bd80 _objc_msgSend$nextTriggerDate
-bda0 _objc_msgSend$numberWithBool:
-bdc0 _objc_msgSend$numberWithDouble:
-bde0 _objc_msgSend$numberWithInt:
-be00 _objc_msgSend$numberWithInteger:
-be20 _objc_msgSend$numberWithUnsignedInteger:
-be40 _objc_msgSend$objectAtIndexedSubscript:
-be60 _objc_msgSend$objectForInfoDictionaryKey:
-be80 _objc_msgSend$objectForKeyedSubscript:
-bea0 _objc_msgSend$options
-bec0 _objc_msgSend$performSelector:
-bee0 _objc_msgSend$predicateWithBlock:
-bf00 _objc_msgSend$present:options:
-bf20 _objc_msgSend$processInfo
-bf40 _objc_msgSend$processName
-bf60 _objc_msgSend$raise:format:
-bf80 _objc_msgSend$removeAllObjects
-bfa0 _objc_msgSend$removeObject:
-bfc0 _objc_msgSend$removeObjectAtIndex:
-bfe0 _objc_msgSend$removeObjectForKey:
-c000 _objc_msgSend$removePendingNotificationRequestsWithIdentifiers:
-c020 _objc_msgSend$repeats
-c040 _objc_msgSend$request
-c060 _objc_msgSend$requestWithIdentifier:content:trigger:
-c080 _objc_msgSend$respond:
-c0a0 _objc_msgSend$restore
-c0c0 _objc_msgSend$save
-c0e0 _objc_msgSend$schedule:at:generation:
-c100 _objc_msgSend$set
-c120 _objc_msgSend$setBadge:
-c140 _objc_msgSend$setBody:
-c160 _objc_msgSend$setCategoryIdentifier:
-c180 _objc_msgSend$setInterruptionLevel:
-c1a0 _objc_msgSend$setObject:forKeyedSubscript:
-c1c0 _objc_msgSend$setSound:
-c1e0 _objc_msgSend$setSubtitle:
-c200 _objc_msgSend$setThreadIdentifier:
-c220 _objc_msgSend$setTitle:
-c240 _objc_msgSend$setUserInfo:
-c260 _objc_msgSend$setValue:forKey:
-c280 _objc_msgSend$setWithObjects:
-c2a0 _objc_msgSend$sound
-c2c0 _objc_msgSend$soundNamed:
-c2e0 _objc_msgSend$stringWithFormat:
-c300 _objc_msgSend$subtitle
-c320 _objc_msgSend$threadIdentifier
-c340 _objc_msgSend$timeInterval
-c360 _objc_msgSend$timeIntervalSince1970
-c380 _objc_msgSend$timeIntervalSinceNow
-c3a0 _objc_msgSend$title
-c3c0 _objc_msgSend$trigger
-c3e0 _objc_msgSend$triggerWithDateMatchingComponents:repeats:
-c400 _objc_msgSend$triggerWithTimeInterval:repeats:
-c420 _objc_msgSend$unsignedIntegerValue
-c440 _objc_msgSend$userInfo
-c460 _objc_msgSend$userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:
-c480 _objc_msgSend$userNotificationCenter:willPresentNotification:withCompletionHandler:
-c4a0 _objc_msgSend$valueForKey:
-c4c0 _objc_msgSend$year
-c4e0 __OBJC_$_CATEGORY_INSTANCE_METHODS_NSObject_$_LabUserNotifications
-c4f8 __OBJC_$_CLASS_METHODS_UNCalendarNotificationTrigger
-c510 __OBJC_$_CLASS_METHODS_UNLocationNotificationTrigger
-c528 __OBJC_$_CLASS_METHODS_UNNotification
-c540 __OBJC_$_CLASS_METHODS_UNNotificationAction
-c570 __OBJC_$_CLASS_METHODS_UNNotificationActionIcon
-c5a0 __OBJC_$_CLASS_METHODS_UNNotificationCategory
-c5d8 __OBJC_$_CLASS_METHODS_UNNotificationContent
-c5f0 __OBJC_$_CLASS_METHODS_UNNotificationRequest
-c610 __OBJC_$_CLASS_METHODS_UNNotificationResponse
-c628 __OBJC_$_CLASS_METHODS_UNNotificationSettings
-c640 __OBJC_$_CLASS_METHODS_UNNotificationSound
-c6b8 __OBJC_$_CLASS_METHODS_UNNotificationTrigger
-c6d0 __OBJC_$_CLASS_METHODS_UNTextInputNotificationAction
-c6f0 __OBJC_$_CLASS_METHODS_UNTimeIntervalNotificationTrigger
-c708 __OBJC_$_CLASS_METHODS_UNUserNotificationCenter
-c720 __OBJC_$_INSTANCE_METHODS_UNCalendarNotificationTrigger
-c758 __OBJC_$_INSTANCE_METHODS_UNLocationNotificationTrigger
-c778 __OBJC_$_INSTANCE_METHODS_UNMutableNotificationContent
-c840 __OBJC_$_INSTANCE_METHODS_UNNotification
-c8a0 __OBJC_$_INSTANCE_METHODS_UNNotificationAction
-c920 __OBJC_$_INSTANCE_METHODS_UNNotificationActionIcon
-c958 __OBJC_$_INSTANCE_METHODS_UNNotificationCategory
-ca00 __OBJC_$_INSTANCE_METHODS_UNNotificationContent
-cb28 __OBJC_$_INSTANCE_METHODS_UNNotificationRequest
-cb88 __OBJC_$_INSTANCE_METHODS_UNNotificationResponse
-cbf0 __OBJC_$_INSTANCE_METHODS_UNNotificationSettings
-ccd0 __OBJC_$_INSTANCE_METHODS_UNNotificationSound
-cd20 __OBJC_$_INSTANCE_METHODS_UNNotificationTrigger
-cd70 __OBJC_$_INSTANCE_METHODS_UNTextInputNotificationAction
-cda0 __OBJC_$_INSTANCE_METHODS_UNTextInputNotificationResponse
-cdd0 __OBJC_$_INSTANCE_METHODS_UNTimeIntervalNotificationTrigger
-ce00 __OBJC_$_INSTANCE_METHODS_UNUserNotificationCenter
-cf28 __OBJC_$_PROTOCOL_CLASS_METHODS_NSSecureCoding
-cf40 __OBJC_$_PROTOCOL_INSTANCE_METHODS_NSCoding
-cf60 __OBJC_$_PROTOCOL_INSTANCE_METHODS_NSCopying
-cf78 __OBJC_$_PROTOCOL_INSTANCE_METHODS_NSMutableCopying
-10018 ___block_descriptor_40_e5_v8?0l
-10038 ___block_descriptor_40_e8_32s_e5_v8?0l
-10068 ___block_descriptor_41_e8_32bs_e5_v8?0l
-10098 ___block_descriptor_40_e8_32bs_e8_v12?0B8l
-100c8 ___block_descriptor_40_e8_32bs_e8_v16?0q8l
-100f8 ___block_descriptor_40_e8_32s_e18_q16?0"NSString"8l
-10128 ___block_descriptor_48_e8_32s40bs_e5_v8?0l
-10158 ___block_descriptor_48_e8_32s40s_e5_v8?0l
-10188 ___block_descriptor_48_e8_32s40r_e5_v8?0l
-101b8 ___block_descriptor_48_e8_32bs40r_e5_v8?0l
-101e8 ___block_descriptor_40_e8_32bs_e17_v16?0"NSError"8l
-10218 ___block_descriptor_57_e8_32s40s48s_e5_v8?0l
-10248 ___block_descriptor_56_e8_32s40s_e5_v8?0l
-10278 ___block_descriptor_48_e8_32s40s_e8_v16?0Q8l
-102a8 ___block_descriptor_32_e5_v8?0l
-102c8 ___block_literal_global
-102e8 ___block_descriptor_40_e8_32s_e48_B24?0"UNNotificationRequest"8"NSDictionary"16l
-10318 ___block_descriptor_40_e8_32s_e41_B24?0"UNNotification"8"NSDictionary"16l
-10348 ___block_descriptor_40_e8_32bs_e5_v8?0l
-10378 ___block_descriptor_56_e8_32bs_e5_v8?0l
-10f00 __OBJC_LABEL_PROTOCOL_$_NSCopying
-10f08 __OBJC_LABEL_PROTOCOL_$_NSCoding
-10f10 __OBJC_LABEL_PROTOCOL_$_NSSecureCoding
-10f18 __OBJC_LABEL_PROTOCOL_$_NSMutableCopying
-14000 __OBJC_$_CATEGORY_NSObject_$_LabUserNotifications
-14040 __OBJC_$_PROTOCOL_METHOD_TYPES_NSCopying
-14048 __OBJC_$_PROTOCOL_METHOD_TYPES_NSCoding
-14058 __OBJC_$_PROTOCOL_REFS_NSSecureCoding
-14070 __OBJC_$_PROTOCOL_METHOD_TYPES_NSSecureCoding
-14078 __OBJC_$_CLASS_PROP_LIST_NSSecureCoding
-14090 __OBJC_CLASS_PROTOCOLS_$_UNNotificationSound
-140b0 __OBJC_$_CLASS_PROP_LIST_UNNotificationSound
-140f8 __OBJC_METACLASS_RO_$_UNNotificationSound
-14140 __OBJC_$_INSTANCE_VARIABLES_UNNotificationSound
-141a8 __OBJC_CLASS_RO_$_UNNotificationSound
-141f0 __OBJC_CLASS_PROTOCOLS_$_UNNotificationActionIcon
-14210 __OBJC_$_CLASS_PROP_LIST_UNNotificationActionIcon
-14228 __OBJC_METACLASS_RO_$_UNNotificationActionIcon
-14270 __OBJC_$_INSTANCE_VARIABLES_UNNotificationActionIcon
-142b8 __OBJC_CLASS_RO_$_UNNotificationActionIcon
-14300 __OBJC_CLASS_PROTOCOLS_$_UNNotificationAction
-14320 __OBJC_$_CLASS_PROP_LIST_UNNotificationAction
-14338 __OBJC_METACLASS_RO_$_UNNotificationAction
-14380 __OBJC_$_INSTANCE_VARIABLES_UNNotificationAction
-14408 __OBJC_$_PROP_LIST_UNNotificationAction
-14450 __OBJC_CLASS_RO_$_UNNotificationAction
-14498 __OBJC_METACLASS_RO_$_UNTextInputNotificationAction
-144e0 __OBJC_$_INSTANCE_VARIABLES_UNTextInputNotificationAction
-14528 __OBJC_$_PROP_LIST_UNTextInputNotificationAction
-14550 __OBJC_CLASS_RO_$_UNTextInputNotificationAction
-14598 __OBJC_CLASS_PROTOCOLS_$_UNNotificationCategory
-145b8 __OBJC_$_CLASS_PROP_LIST_UNNotificationCategory
-145d0 __OBJC_METACLASS_RO_$_UNNotificationCategory
-14618 __OBJC_$_INSTANCE_VARIABLES_UNNotificationCategory
-146e0 __OBJC_$_PROP_LIST_UNNotificationCategory
-14748 __OBJC_CLASS_RO_$_UNNotificationCategory
-14790 __OBJC_$_PROTOCOL_METHOD_TYPES_NSMutableCopying
-14798 __OBJC_CLASS_PROTOCOLS_$_UNNotificationContent
-147c0 __OBJC_$_CLASS_PROP_LIST_UNNotificationContent
-147d8 __OBJC_METACLASS_RO_$_UNNotificationContent
-14820 __OBJC_$_INSTANCE_VARIABLES_UNNotificationContent
-14a28 __OBJC_$_PROP_LIST_UNNotificationContent
-14b30 __OBJC_CLASS_RO_$_UNNotificationContent
-14b78 __OBJC_METACLASS_RO_$_UNMutableNotificationContent
-14bc0 __OBJC_$_PROP_LIST_UNMutableNotificationContent
-14cc8 __OBJC_CLASS_RO_$_UNMutableNotificationContent
-14d10 __OBJC_CLASS_PROTOCOLS_$_UNNotificationTrigger
-14d30 __OBJC_$_CLASS_PROP_LIST_UNNotificationTrigger
-14d48 __OBJC_METACLASS_RO_$_UNNotificationTrigger
-14d90 __OBJC_$_INSTANCE_VARIABLES_UNNotificationTrigger
-14db8 __OBJC_$_PROP_LIST_UNNotificationTrigger
-14dd0 __OBJC_CLASS_RO_$_UNNotificationTrigger
-14e18 __OBJC_METACLASS_RO_$_UNPushNotificationTrigger
-14e60 __OBJC_CLASS_RO_$_UNPushNotificationTrigger
-14ea8 __OBJC_METACLASS_RO_$_UNTimeIntervalNotificationTrigger
-14ef0 __OBJC_$_INSTANCE_VARIABLES_UNTimeIntervalNotificationTrigger
-14f18 __OBJC_$_PROP_LIST_UNTimeIntervalNotificationTrigger
-14f30 __OBJC_CLASS_RO_$_UNTimeIntervalNotificationTrigger
-14f78 __OBJC_METACLASS_RO_$_UNCalendarNotificationTrigger
-14fc0 __OBJC_$_INSTANCE_VARIABLES_UNCalendarNotificationTrigger
-14fe8 __OBJC_$_PROP_LIST_UNCalendarNotificationTrigger
-15000 __OBJC_CLASS_RO_$_UNCalendarNotificationTrigger
-15048 __OBJC_METACLASS_RO_$_UNLocationNotificationTrigger
-15090 __OBJC_$_INSTANCE_VARIABLES_UNLocationNotificationTrigger
-150b8 __OBJC_$_PROP_LIST_UNLocationNotificationTrigger
-150d0 __OBJC_CLASS_RO_$_UNLocationNotificationTrigger
-15118 __OBJC_CLASS_PROTOCOLS_$_UNNotificationRequest
-15138 __OBJC_$_CLASS_PROP_LIST_UNNotificationRequest
-15150 __OBJC_METACLASS_RO_$_UNNotificationRequest
-15198 __OBJC_$_INSTANCE_VARIABLES_UNNotificationRequest
-15200 __OBJC_$_PROP_LIST_UNNotificationRequest
-15238 __OBJC_CLASS_RO_$_UNNotificationRequest
-15280 __OBJC_CLASS_PROTOCOLS_$_UNNotification
-152a0 __OBJC_$_CLASS_PROP_LIST_UNNotification
-152b8 __OBJC_METACLASS_RO_$_UNNotification
-15300 __OBJC_$_INSTANCE_VARIABLES_UNNotification
-15348 __OBJC_$_PROP_LIST_UNNotification
-15370 __OBJC_CLASS_RO_$_UNNotification
-153b8 __OBJC_CLASS_PROTOCOLS_$_UNNotificationResponse
-153d8 __OBJC_$_CLASS_PROP_LIST_UNNotificationResponse
-153f0 __OBJC_METACLASS_RO_$_UNNotificationResponse
-15438 __OBJC_$_INSTANCE_VARIABLES_UNNotificationResponse
-15480 __OBJC_$_PROP_LIST_UNNotificationResponse
-154a8 __OBJC_CLASS_RO_$_UNNotificationResponse
-154f0 __OBJC_METACLASS_RO_$_UNTextInputNotificationResponse
-15538 __OBJC_$_INSTANCE_VARIABLES_UNTextInputNotificationResponse
-15560 __OBJC_$_PROP_LIST_UNTextInputNotificationResponse
-15578 __OBJC_CLASS_RO_$_UNTextInputNotificationResponse
-155c0 __OBJC_CLASS_PROTOCOLS_$_UNNotificationSettings
-155e0 __OBJC_$_CLASS_PROP_LIST_UNNotificationSettings
-155f8 __OBJC_METACLASS_RO_$_UNNotificationSettings
-15640 __OBJC_$_INSTANCE_VARIABLES_UNNotificationSettings
-15808 __OBJC_$_PROP_LIST_UNNotificationSettings
-15900 __OBJC_CLASS_RO_$_UNNotificationSettings
-15948 __OBJC_METACLASS_RO_$_UNUserNotificationCenter
-15990 __OBJC_$_INSTANCE_VARIABLES_UNUserNotificationCenter
-15a98 __OBJC_$_PROP_LIST_UNUserNotificationCenter
-15ac0 __OBJC_CLASS_RO_$_UNUserNotificationCenter
-162e8 _OBJC_IVAR_$_UNNotificationSound._name
-162ec _OBJC_IVAR_$_UNNotificationSound._critical
-162f0 _OBJC_IVAR_$_UNNotificationSound._volume
-162f4 _OBJC_IVAR_$_UNNotificationActionIcon._name
-162f8 _OBJC_IVAR_$_UNNotificationActionIcon._system
-162fc _OBJC_IVAR_$_UNNotificationAction._identifier
-16300 _OBJC_IVAR_$_UNNotificationAction._title
-16304 _OBJC_IVAR_$_UNNotificationAction._options
-16308 _OBJC_IVAR_$_UNNotificationAction._icon
-1630c _OBJC_IVAR_$_UNTextInputNotificationAction._button
-16310 _OBJC_IVAR_$_UNTextInputNotificationAction._placeholder
-16314 _OBJC_IVAR_$_UNNotificationCategory._identifier
-16318 _OBJC_IVAR_$_UNNotificationCategory._placeholder
-1631c _OBJC_IVAR_$_UNNotificationCategory._summary
-16320 _OBJC_IVAR_$_UNNotificationCategory._actions
-16324 _OBJC_IVAR_$_UNNotificationCategory._intents
-16328 _OBJC_IVAR_$_UNNotificationCategory._options
-16370 _OBJC_IVAR_$_UNTimeIntervalNotificationTrigger._interval
-16374 _OBJC_IVAR_$_UNCalendarNotificationTrigger._components
-16378 _OBJC_IVAR_$_UNLocationNotificationTrigger._region
-1637c _OBJC_IVAR_$_UNNotificationRequest._identifier
-16380 _OBJC_IVAR_$_UNNotificationRequest._content
-16384 _OBJC_IVAR_$_UNNotificationRequest._trigger
-16388 _OBJC_IVAR_$_UNNotification._date
-1638c _OBJC_IVAR_$_UNNotification._request
-16398 _OBJC_IVAR_$_UNTextInputNotificationResponse._text
-163d4 _OBJC_IVAR_$_UNUserNotificationCenter._delegate
-163d8 _OBJC_IVAR_$_UNUserNotificationCenter._pending
-163dc _OBJC_IVAR_$_UNUserNotificationCenter._delivered
-163e0 _OBJC_IVAR_$_UNUserNotificationCenter._categories
-163e4 _OBJC_IVAR_$_UNUserNotificationCenter._generation
-163e8 _OBJC_IVAR_$_UNUserNotificationCenter._next
-163ec _OBJC_IVAR_$_UNUserNotificationCenter._q
-163f0 _OBJC_IVAR_$_UNUserNotificationCenter._listening
-16998 __OBJC_PROTOCOL_$_NSCopying
-169f8 __OBJC_PROTOCOL_$_NSCoding
-16a58 __OBJC_PROTOCOL_$_NSSecureCoding
-16ab8 __OBJC_PROTOCOL_$_NSMutableCopying
-16b18 _lock
-16b58 _currentNotificationCenter.c
-16b60 _currentNotificationCenter.once
+517c -[UNNotificationAttachment initLab:URL:type:options:]
+53cc +[UNNotificationAttachment attachmentWithIdentifier:URL:options:error:]
+56a4 -[UNNotificationAttachment identifier]
+56ac -[UNNotificationAttachment URL]
+56b4 -[UNNotificationAttachment type]
+56bc -[UNNotificationAttachment copyWithZone:]
+56c0 -[UNNotificationAttachment isEqual:]
+577c -[UNNotificationAttachment hash]
+57bc -[UNNotificationAttachment description]
+5814 +[UNNotificationAttachment supportsSecureCoding]
+581c -[UNNotificationAttachment encodeWithCoder:]
+589c -[UNNotificationAttachment initWithCoder:]
+5a10 -[UNNotificationAttachment .cxx_destruct]
+5a58 -[UNNotificationContent init]
+5b08 -[UNNotificationContent attachments]
+5b10 -[UNNotificationContent badge]
+5b18 -[UNNotificationContent body]
+5b20 -[UNNotificationContent categoryIdentifier]
+5b28 -[UNNotificationContent launchImageName]
+5b30 -[UNNotificationContent sound]
+5b38 -[UNNotificationContent subtitle]
+5b40 -[UNNotificationContent threadIdentifier]
+5b48 -[UNNotificationContent title]
+5b50 -[UNNotificationContent userInfo]
+5b58 -[UNNotificationContent summaryArgument]
+5b60 -[UNNotificationContent summaryArgumentCount]
+5b68 -[UNNotificationContent targetContentIdentifier]
+5b70 -[UNNotificationContent interruptionLevel]
+5b78 -[UNNotificationContent relevanceScore]
+5b80 -[UNNotificationContent filterCriteria]
+5b88 -[UNNotificationContent copyWithZone:]
+5bf4 _copyContent
+5d20 -[UNNotificationContent mutableCopyWithZone:]
+5d58 -[UNNotificationContent contentByUpdatingWithProvider:error:]
+5da4 +[UNNotificationContent supportsSecureCoding]
+5dac -[UNNotificationContent encodeWithCoder:]
+5e68 -[UNNotificationContent initWithCoder:]
+60ac -[UNNotificationContent lab_json]
+61e0 -[UNNotificationContent .cxx_destruct]
+6294 -[UNMutableNotificationContent setAttachments:]
+62c0 -[UNMutableNotificationContent setBadge:]
+62ec -[UNMutableNotificationContent setBody:]
+6318 -[UNMutableNotificationContent setCategoryIdentifier:]
+6344 -[UNMutableNotificationContent setLaunchImageName:]
+6370 -[UNMutableNotificationContent setSound:]
+639c -[UNMutableNotificationContent setSubtitle:]
+63c8 -[UNMutableNotificationContent setThreadIdentifier:]
+63f4 -[UNMutableNotificationContent setTitle:]
+6420 -[UNMutableNotificationContent setUserInfo:]
+644c -[UNMutableNotificationContent setSummaryArgument:]
+6478 -[UNMutableNotificationContent setSummaryArgumentCount:]
+6480 -[UNMutableNotificationContent setTargetContentIdentifier:]
+64ac -[UNMutableNotificationContent setInterruptionLevel:]
+64b4 -[UNMutableNotificationContent setRelevanceScore:]
+64bc -[UNMutableNotificationContent setFilterCriteria:]
+64e8 -[UNNotificationTrigger repeats]
+64f0 -[UNNotificationTrigger lab_next]
+64f8 +[UNNotificationTrigger supportsSecureCoding]
+6500 -[UNNotificationTrigger copyWithZone:]
+6504 -[UNNotificationTrigger encodeWithCoder:]
+651c -[UNNotificationTrigger initWithCoder:]
+6588 -[UNNotificationTrigger initLabRepeats:]
+65d0 +[UNTimeIntervalNotificationTrigger triggerWithTimeInterval:repeats:]
+666c -[UNTimeIntervalNotificationTrigger timeInterval]
+6674 -[UNTimeIntervalNotificationTrigger nextTriggerDate]
+669c -[UNTimeIntervalNotificationTrigger lab_next]
+66b4 +[UNCalendarNotificationTrigger triggerWithDateMatchingComponents:repeats:]
+6718 -[UNCalendarNotificationTrigger dateComponents]
+6720 -[UNCalendarNotificationTrigger nextTriggerDate]
+6808 -[UNCalendarNotificationTrigger lab_next]
+6820 -[UNCalendarNotificationTrigger .cxx_destruct]
+682c +[UNLocationNotificationTrigger triggerWithRegion:repeats:]
+6890 -[UNLocationNotificationTrigger region]
+6898 -[UNLocationNotificationTrigger .cxx_destruct]
+68a4 +[UNNotificationRequest requestWithIdentifier:content:trigger:]
+6954 -[UNNotificationRequest identifier]
+695c -[UNNotificationRequest content]
+6964 -[UNNotificationRequest trigger]
+696c +[UNNotificationRequest supportsSecureCoding]
+6974 -[UNNotificationRequest copyWithZone:]
+6978 -[UNNotificationRequest encodeWithCoder:]
+69e4 -[UNNotificationRequest initWithCoder:]
+6acc -[UNNotificationRequest .cxx_destruct]
+6b08 -[UNNotification initLab:date:]
+6b9c -[UNNotification date]
+6ba4 -[UNNotification request]
+6bac +[UNNotification supportsSecureCoding]
+6bb4 -[UNNotification copyWithZone:]
+6bb8 -[UNNotification encodeWithCoder:]
+6c10 -[UNNotification initWithCoder:]
+6cb4 -[UNNotification .cxx_destruct]
+6ce4 -[UNNotificationResponse initLab:action:]
+6d78 -[UNNotificationResponse notification]
+6d80 -[UNNotificationResponse actionIdentifier]
+6d88 -[UNNotificationResponse lab_self]
+6d8c +[UNNotificationResponse supportsSecureCoding]
+6d94 -[UNNotificationResponse copyWithZone:]
+6d98 -[UNNotificationResponse encodeWithCoder:]
+6df0 -[UNNotificationResponse initWithCoder:]
+6e94 -[UNNotificationResponse .cxx_destruct]
+6ec4 -[UNTextInputNotificationResponse userText]
+6ecc -[UNTextInputNotificationResponse lab_setText:]
+6ef8 -[UNTextInputNotificationResponse .cxx_destruct]
+6f04 -[UNNotificationSettings authorizationStatus]
+6f0c -[UNNotificationSettings soundSetting]
+6f14 -[UNNotificationSettings badgeSetting]
+6f1c -[UNNotificationSettings alertSetting]
+6f24 -[UNNotificationSettings notificationCenterSetting]
+6f2c -[UNNotificationSettings lockScreenSetting]
+6f34 -[UNNotificationSettings carPlaySetting]
+6f3c -[UNNotificationSettings alertStyle]
+6f44 -[UNNotificationSettings showPreviewsSetting]
+6f4c -[UNNotificationSettings criticalAlertSetting]
+6f54 -[UNNotificationSettings providesAppNotificationSettings]
+6f5c -[UNNotificationSettings announcementSetting]
+6f64 -[UNNotificationSettings timeSensitiveSetting]
+6f6c -[UNNotificationSettings scheduledDeliverySetting]
+6f74 -[UNNotificationSettings directMessagesSetting]
+6f7c +[UNNotificationSettings supportsSecureCoding]
+6f84 -[UNNotificationSettings copyWithZone:]
+6f88 -[UNNotificationSettings encodeWithCoder:]
+6fa0 -[UNNotificationSettings initWithCoder:]
+700c +[UNUserNotificationCenter currentNotificationCenter]
+7078 ___53+[UNUserNotificationCenter currentNotificationCenter]_block_invoke
+70a0 -[UNUserNotificationCenter initLab]
+71cc ___35-[UNUserNotificationCenter initLab]_block_invoke
+71d4 ___copy_helper_block_e8_32s
+71dc ___destroy_helper_block_e8_32s
+71e4 -[UNUserNotificationCenter save]
+7528 _requestJSON
+7c58 -[UNUserNotificationCenter restore]
+8200 _requestFrom
+8730 _report
+87f4 -[UNUserNotificationCenter delegate]
+880c -[UNUserNotificationCenter setDelegate:]
+8818 -[UNUserNotificationCenter supportsContentExtensions]
+8820 -[UNUserNotificationCenter requestAuthorizationWithOptions:completionHandler:]
+8b50 ___78-[UNUserNotificationCenter requestAuthorizationWithOptions:completionHandler:]_block_invoke
+8be0 ___78-[UNUserNotificationCenter requestAuthorizationWithOptions:completionHandler:]_block_invoke_2
+8c00 ___copy_helper_block_e8_32b
+8c10 _optionNames
+8d04 ___78-[UNUserNotificationCenter requestAuthorizationWithOptions:completionHandler:]_block_invoke.481
+8d30 -[UNUserNotificationCenter getNotificationSettingsWithCompletionHandler:]
+8f48 _grantedOptions
+9040 ___73-[UNUserNotificationCenter getNotificationSettingsWithCompletionHandler:]_block_invoke
+9068 ___73-[UNUserNotificationCenter getNotificationSettingsWithCompletionHandler:]_block_invoke.489
+9078 ___copy_helper_block_e8_32s40b
+90ac ___destroy_helper_block_e8_32s40s
+90d4 -[UNUserNotificationCenter setNotificationCategories:]
+9148 ___54-[UNUserNotificationCenter setNotificationCategories:]_block_invoke
+91b4 ___copy_helper_block_e8_32s40s
+91dc -[UNUserNotificationCenter getNotificationCategoriesWithCompletionHandler:]
+92dc ___Block_byref_object_copy_
+92ec ___Block_byref_object_dispose_
+92f4 ___75-[UNUserNotificationCenter getNotificationCategoriesWithCompletionHandler:]_block_invoke
+9308 ___copy_helper_block_e8_32s40r
+933c ___destroy_helper_block_e8_32s40r
+9368 ___75-[UNUserNotificationCenter getNotificationCategoriesWithCompletionHandler:]_block_invoke.490
+9380 ___copy_helper_block_e8_32b40r
+93bc -[UNUserNotificationCenter addNotificationRequest:withCompletionHandler:]
+9790 ___73-[UNUserNotificationCenter addNotificationRequest:withCompletionHandler:]_block_invoke
+9838 ___73-[UNUserNotificationCenter addNotificationRequest:withCompletionHandler:]_block_invoke_2
+9848 ___73-[UNUserNotificationCenter addNotificationRequest:withCompletionHandler:]_block_invoke.499
+9a98 ___copy_helper_block_e8_32s40s48s
+9ac8 ___destroy_helper_block_e8_32s40s48s
+9af8 -[UNUserNotificationCenter schedule:at:generation:]
+9bc0 ___51-[UNUserNotificationCenter schedule:at:generation:]_block_invoke
+9d78 -[UNUserNotificationCenter fire:]
+9dec ___33-[UNUserNotificationCenter fire:]_block_invoke
+9eb0 ___33-[UNUserNotificationCenter fire:]_block_invoke_2
+9f20 ___33-[UNUserNotificationCenter fire:]_block_invoke_3
+9f30 -[UNUserNotificationCenter present:options:]
+a458 -[UNUserNotificationCenter listen]
+a4c4 ___34-[UNUserNotificationCenter listen]_block_invoke
+a590 ___34-[UNUserNotificationCenter listen]_block_invoke_2
+a59c -[UNUserNotificationCenter respond:]
+a9b8 ___36-[UNUserNotificationCenter respond:]_block_invoke
+aa14 ___36-[UNUserNotificationCenter respond:]_block_invoke_2
+aa18 -[UNUserNotificationCenter getPendingNotificationRequestsWithCompletionHandler:]
+ab18 ___80-[UNUserNotificationCenter getPendingNotificationRequestsWithCompletionHandler:]_block_invoke
+ab50 ___80-[UNUserNotificationCenter getPendingNotificationRequestsWithCompletionHandler:]_block_invoke_2
+ab68 -[UNUserNotificationCenter removePendingNotificationRequestsWithIdentifiers:]
+abdc ___77-[UNUserNotificationCenter removePendingNotificationRequestsWithIdentifiers:]_block_invoke
+ada8 ___77-[UNUserNotificationCenter removePendingNotificationRequestsWithIdentifiers:]_block_invoke_2
+ade8 -[UNUserNotificationCenter removeAllPendingNotificationRequests]
+ae74 ___64-[UNUserNotificationCenter removeAllPendingNotificationRequests]_block_invoke
+af94 -[UNUserNotificationCenter getDeliveredNotificationsWithCompletionHandler:]
+b094 ___75-[UNUserNotificationCenter getDeliveredNotificationsWithCompletionHandler:]_block_invoke
+b0cc ___75-[UNUserNotificationCenter getDeliveredNotificationsWithCompletionHandler:]_block_invoke_2
+b0e4 -[UNUserNotificationCenter removeDeliveredNotificationsWithIdentifiers:]
+b158 ___72-[UNUserNotificationCenter removeDeliveredNotificationsWithIdentifiers:]_block_invoke
+b1f4 ___72-[UNUserNotificationCenter removeDeliveredNotificationsWithIdentifiers:]_block_invoke_2
+b250 -[UNUserNotificationCenter removeAllDeliveredNotifications]
+b2a0 ___59-[UNUserNotificationCenter removeAllDeliveredNotifications]_block_invoke
+b2cc -[UNUserNotificationCenter setBadgeCount:withCompletionHandler:]
+b4a0 ___64-[UNUserNotificationCenter setBadgeCount:withCompletionHandler:]_block_invoke
+b4fc ___64-[UNUserNotificationCenter setBadgeCount:withCompletionHandler:]_block_invoke.535
+b50c -[UNUserNotificationCenter .cxx_destruct]
+b574 ___attachmentTypeOfExtension_block_invoke
+b58c ___attachmentTypes_block_invoke
+b5c0 _LabOSObjectCreate
+b6c4 _LabOSObjectState
+b714 _LabUnsupported
+b734 _LabAppName
+b7f8 _LabRequestPermission
+baa4 _LabTerminate
+bac4 ___LabRequestPermission_block_invoke
+bb4c +[UNNotificationAttachment attachmentWithIdentifier:URL:options:error:].cold.1
+bb60 +[UNNotificationAttachment attachmentWithIdentifier:URL:options:error:].cold.2
+bf40 _objc_msgSend$JSONObjectWithData:options:error:
+bf60 _objc_msgSend$UTF8String
+bf80 _objc_msgSend$UUID
+bfa0 _objc_msgSend$UUIDString
+bfc0 _objc_msgSend$actions
+bfe0 _objc_msgSend$addEntriesFromDictionary:
+c000 _objc_msgSend$addObject:
+c020 _objc_msgSend$array
+c040 _objc_msgSend$arrayWithObjects:count:
+c060 _objc_msgSend$attachments
+c080 _objc_msgSend$badge
+c0a0 _objc_msgSend$body
+c0c0 _objc_msgSend$boolValue
+c0e0 _objc_msgSend$bytes
+c100 _objc_msgSend$calendar
+c120 _objc_msgSend$categoryIdentifier
+c140 _objc_msgSend$compare:
+c160 _objc_msgSend$containsObject:
+c180 _objc_msgSend$content
+c1a0 _objc_msgSend$copy
+c1c0 _objc_msgSend$count
+c1e0 _objc_msgSend$countByEnumeratingWithState:objects:count:
+c200 _objc_msgSend$currentCalendar
+c220 _objc_msgSend$dataWithBytes:length:
+c240 _objc_msgSend$dataWithBytesNoCopy:length:freeWhenDone:
+c260 _objc_msgSend$dataWithJSONObject:options:error:
+c280 _objc_msgSend$date
+c2a0 _objc_msgSend$dateComponents
+c2c0 _objc_msgSend$dateFromComponents:
+c2e0 _objc_msgSend$dateWithTimeIntervalSince1970:
+c300 _objc_msgSend$dateWithTimeIntervalSinceNow:
+c320 _objc_msgSend$decodeBoolForKey:
+c340 _objc_msgSend$decodeFloatForKey:
+c360 _objc_msgSend$decodeIntegerForKey:
+c380 _objc_msgSend$decodeObjectOfClass:forKey:
+c3a0 _objc_msgSend$decodeObjectOfClasses:forKey:
+c3c0 _objc_msgSend$defaultSound
+c3e0 _objc_msgSend$dictionary
+c400 _objc_msgSend$dictionaryWithDictionary:
+c420 _objc_msgSend$dictionaryWithObjects:forKeys:count:
+c440 _objc_msgSend$doubleValue
+c460 _objc_msgSend$encodeBool:forKey:
+c480 _objc_msgSend$encodeFloat:forKey:
+c4a0 _objc_msgSend$encodeInteger:forKey:
+c4c0 _objc_msgSend$encodeObject:forKey:
+c4e0 _objc_msgSend$errorWithDomain:code:userInfo:
+c500 _objc_msgSend$filterUsingPredicate:
+c520 _objc_msgSend$fire:
+c540 _objc_msgSend$hash
+c560 _objc_msgSend$identifier
+c580 _objc_msgSend$init
+c5a0 _objc_msgSend$initLab
+c5c0 _objc_msgSend$initLab:URL:type:options:
+c5e0 _objc_msgSend$initLab:action:
+c600 _objc_msgSend$initLab:actions:intents:placeholder:summary:options:
+c620 _objc_msgSend$initLab:date:
+c640 _objc_msgSend$initLab:title:options:icon:
+c660 _objc_msgSend$initLabNamed:critical:volume:
+c680 _objc_msgSend$initLabRepeats:
+c6a0 _objc_msgSend$initWithData:encoding:
+c6c0 _objc_msgSend$integerValue
+c6e0 _objc_msgSend$interruptionLevel
+c700 _objc_msgSend$isEqual:
+c720 _objc_msgSend$isEqualToDictionary:
+c740 _objc_msgSend$isEqualToString:
+c760 _objc_msgSend$isMemberOfClass:
+c780 _objc_msgSend$isValidJSONObject:
+c7a0 _objc_msgSend$labUNInit
+c7c0 _objc_msgSend$lab_setText:
+c7e0 _objc_msgSend$length
+c800 _objc_msgSend$listen
+c820 _objc_msgSend$lowercaseString
+c840 _objc_msgSend$mainBundle
+c860 _objc_msgSend$mutableCopy
+c880 _objc_msgSend$nextDateAfterDate:matchingComponents:options:
+c8a0 _objc_msgSend$nextTriggerDate
+c8c0 _objc_msgSend$numberWithBool:
+c8e0 _objc_msgSend$numberWithDouble:
+c900 _objc_msgSend$numberWithInt:
+c920 _objc_msgSend$numberWithInteger:
+c940 _objc_msgSend$numberWithUnsignedInteger:
+c960 _objc_msgSend$objectAtIndexedSubscript:
+c980 _objc_msgSend$objectForInfoDictionaryKey:
+c9a0 _objc_msgSend$objectForKeyedSubscript:
+c9c0 _objc_msgSend$options
+c9e0 _objc_msgSend$pathExtension
+ca00 _objc_msgSend$performSelector:
+ca20 _objc_msgSend$predicateWithBlock:
+ca40 _objc_msgSend$present:options:
+ca60 _objc_msgSend$processInfo
+ca80 _objc_msgSend$processName
+caa0 _objc_msgSend$raise:format:
+cac0 _objc_msgSend$removeAllObjects
+cae0 _objc_msgSend$removeObject:
+cb00 _objc_msgSend$removeObjectAtIndex:
+cb20 _objc_msgSend$removeObjectForKey:
+cb40 _objc_msgSend$removePendingNotificationRequestsWithIdentifiers:
+cb60 _objc_msgSend$repeats
+cb80 _objc_msgSend$request
+cba0 _objc_msgSend$requestWithIdentifier:content:trigger:
+cbc0 _objc_msgSend$respond:
+cbe0 _objc_msgSend$restore
+cc00 _objc_msgSend$save
+cc20 _objc_msgSend$schedule:at:generation:
+cc40 _objc_msgSend$set
+cc60 _objc_msgSend$setBadge:
+cc80 _objc_msgSend$setBody:
+cca0 _objc_msgSend$setCategoryIdentifier:
+ccc0 _objc_msgSend$setInterruptionLevel:
+cce0 _objc_msgSend$setObject:forKeyedSubscript:
+cd00 _objc_msgSend$setSound:
+cd20 _objc_msgSend$setSubtitle:
+cd40 _objc_msgSend$setThreadIdentifier:
+cd60 _objc_msgSend$setTitle:
+cd80 _objc_msgSend$setUserInfo:
+cda0 _objc_msgSend$setValue:forKey:
+cdc0 _objc_msgSend$setWithArray:
+cde0 _objc_msgSend$setWithObjects:
+ce00 _objc_msgSend$sound
+ce20 _objc_msgSend$soundNamed:
+ce40 _objc_msgSend$stringWithFormat:
+ce60 _objc_msgSend$subtitle
+ce80 _objc_msgSend$threadIdentifier
+cea0 _objc_msgSend$timeInterval
+cec0 _objc_msgSend$timeIntervalSince1970
+cee0 _objc_msgSend$timeIntervalSinceNow
+cf00 _objc_msgSend$title
+cf20 _objc_msgSend$trigger
+cf40 _objc_msgSend$triggerWithDateMatchingComponents:repeats:
+cf60 _objc_msgSend$triggerWithTimeInterval:repeats:
+cf80 _objc_msgSend$unsignedIntegerValue
+cfa0 _objc_msgSend$userInfo
+cfc0 _objc_msgSend$userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:
+cfe0 _objc_msgSend$userNotificationCenter:willPresentNotification:withCompletionHandler:
+d000 _objc_msgSend$valueForKey:
+d020 _objc_msgSend$year
+d040 __OBJC_$_CATEGORY_INSTANCE_METHODS_NSObject_$_LabUserNotifications
+d058 __OBJC_$_CLASS_METHODS_UNCalendarNotificationTrigger
+d070 __OBJC_$_CLASS_METHODS_UNLocationNotificationTrigger
+d088 __OBJC_$_CLASS_METHODS_UNNotification
+d0a0 __OBJC_$_CLASS_METHODS_UNNotificationAction
+d0d0 __OBJC_$_CLASS_METHODS_UNNotificationActionIcon
+d100 __OBJC_$_CLASS_METHODS_UNNotificationAttachment
+d120 __OBJC_$_CLASS_METHODS_UNNotificationCategory
+d158 __OBJC_$_CLASS_METHODS_UNNotificationContent
+d170 __OBJC_$_CLASS_METHODS_UNNotificationRequest
+d190 __OBJC_$_CLASS_METHODS_UNNotificationResponse
+d1a8 __OBJC_$_CLASS_METHODS_UNNotificationSettings
+d1c0 __OBJC_$_CLASS_METHODS_UNNotificationSound
+d238 __OBJC_$_CLASS_METHODS_UNNotificationTrigger
+d250 __OBJC_$_CLASS_METHODS_UNTextInputNotificationAction
+d270 __OBJC_$_CLASS_METHODS_UNTimeIntervalNotificationTrigger
+d288 __OBJC_$_CLASS_METHODS_UNUserNotificationCenter
+d2a0 __OBJC_$_INSTANCE_METHODS_UNCalendarNotificationTrigger
+d2d8 __OBJC_$_INSTANCE_METHODS_UNLocationNotificationTrigger
+d2f8 __OBJC_$_INSTANCE_METHODS_UNMutableNotificationContent
+d3c0 __OBJC_$_INSTANCE_METHODS_UNNotification
+d420 __OBJC_$_INSTANCE_METHODS_UNNotificationAction
+d4a0 __OBJC_$_INSTANCE_METHODS_UNNotificationActionIcon
+d4d8 __OBJC_$_INSTANCE_METHODS_UNNotificationAttachment
+d568 __OBJC_$_INSTANCE_METHODS_UNNotificationCategory
+d610 __OBJC_$_INSTANCE_METHODS_UNNotificationContent
+d738 __OBJC_$_INSTANCE_METHODS_UNNotificationRequest
+d798 __OBJC_$_INSTANCE_METHODS_UNNotificationResponse
+d800 __OBJC_$_INSTANCE_METHODS_UNNotificationSettings
+d8e0 __OBJC_$_INSTANCE_METHODS_UNNotificationSound
+d930 __OBJC_$_INSTANCE_METHODS_UNNotificationTrigger
+d980 __OBJC_$_INSTANCE_METHODS_UNTextInputNotificationAction
+d9b0 __OBJC_$_INSTANCE_METHODS_UNTextInputNotificationResponse
+d9e0 __OBJC_$_INSTANCE_METHODS_UNTimeIntervalNotificationTrigger
+da10 __OBJC_$_INSTANCE_METHODS_UNUserNotificationCenter
+db38 __OBJC_$_PROTOCOL_CLASS_METHODS_NSSecureCoding
+db50 __OBJC_$_PROTOCOL_INSTANCE_METHODS_NSCoding
+db70 __OBJC_$_PROTOCOL_INSTANCE_METHODS_NSCopying
+db88 __OBJC_$_PROTOCOL_INSTANCE_METHODS_NSMutableCopying
+14038 ___block_descriptor_40_e5_v8?0l
+14058 ___block_descriptor_40_e8_32s_e5_v8?0l
+14088 ___block_descriptor_41_e8_32bs_e5_v8?0l
+140b8 ___block_descriptor_40_e8_32bs_e8_v12?0B8l
+140e8 ___block_descriptor_40_e8_32bs_e8_v16?0q8l
+14118 ___block_descriptor_40_e8_32s_e18_q16?0"NSString"8l
+14148 ___block_descriptor_48_e8_32s40bs_e5_v8?0l
+14178 ___block_descriptor_48_e8_32s40s_e5_v8?0l
+141a8 ___block_descriptor_48_e8_32s40r_e5_v8?0l
+141d8 ___block_descriptor_48_e8_32bs40r_e5_v8?0l
+14208 ___block_descriptor_40_e8_32bs_e17_v16?0"NSError"8l
+14238 ___block_descriptor_57_e8_32s40s48s_e5_v8?0l
+14268 ___block_descriptor_56_e8_32s40s_e5_v8?0l
+14298 ___block_descriptor_48_e8_32s40s_e8_v16?0Q8l
+142c8 ___block_descriptor_32_e5_v8?0l
+142e8 ___block_literal_global
+14308 ___block_descriptor_40_e8_32s_e48_B24?0"UNNotificationRequest"8"NSDictionary"16l
+14338 ___block_descriptor_40_e8_32s_e41_B24?0"UNNotification"8"NSDictionary"16l
+14368 ___block_descriptor_40_e8_32bs_e5_v8?0l
+14398 ___block_literal_global.585
+143b8 ___block_literal_global.702
+143d8 ___block_descriptor_56_e8_32bs_e5_v8?0l
+157c8 __OBJC_LABEL_PROTOCOL_$_NSCopying
+157d0 __OBJC_LABEL_PROTOCOL_$_NSCoding
+157d8 __OBJC_LABEL_PROTOCOL_$_NSSecureCoding
+157e0 __OBJC_LABEL_PROTOCOL_$_NSMutableCopying
+18000 __OBJC_$_CATEGORY_NSObject_$_LabUserNotifications
+18040 __OBJC_$_PROTOCOL_METHOD_TYPES_NSCopying
+18048 __OBJC_$_PROTOCOL_METHOD_TYPES_NSCoding
+18058 __OBJC_$_PROTOCOL_REFS_NSSecureCoding
+18070 __OBJC_$_PROTOCOL_METHOD_TYPES_NSSecureCoding
+18078 __OBJC_$_CLASS_PROP_LIST_NSSecureCoding
+18090 __OBJC_CLASS_PROTOCOLS_$_UNNotificationSound
+180b0 __OBJC_$_CLASS_PROP_LIST_UNNotificationSound
+180f8 __OBJC_METACLASS_RO_$_UNNotificationSound
+18140 __OBJC_$_INSTANCE_VARIABLES_UNNotificationSound
+181a8 __OBJC_CLASS_RO_$_UNNotificationSound
+181f0 __OBJC_CLASS_PROTOCOLS_$_UNNotificationActionIcon
+18210 __OBJC_$_CLASS_PROP_LIST_UNNotificationActionIcon
+18228 __OBJC_METACLASS_RO_$_UNNotificationActionIcon
+18270 __OBJC_$_INSTANCE_VARIABLES_UNNotificationActionIcon
+182b8 __OBJC_CLASS_RO_$_UNNotificationActionIcon
+18300 __OBJC_CLASS_PROTOCOLS_$_UNNotificationAction
+18320 __OBJC_$_CLASS_PROP_LIST_UNNotificationAction
+18338 __OBJC_METACLASS_RO_$_UNNotificationAction
+18380 __OBJC_$_INSTANCE_VARIABLES_UNNotificationAction
+18408 __OBJC_$_PROP_LIST_UNNotificationAction
+18450 __OBJC_CLASS_RO_$_UNNotificationAction
+18498 __OBJC_METACLASS_RO_$_UNTextInputNotificationAction
+184e0 __OBJC_$_INSTANCE_VARIABLES_UNTextInputNotificationAction
+18528 __OBJC_$_PROP_LIST_UNTextInputNotificationAction
+18550 __OBJC_CLASS_RO_$_UNTextInputNotificationAction
+18598 __OBJC_CLASS_PROTOCOLS_$_UNNotificationCategory
+185b8 __OBJC_$_CLASS_PROP_LIST_UNNotificationCategory
+185d0 __OBJC_METACLASS_RO_$_UNNotificationCategory
+18618 __OBJC_$_INSTANCE_VARIABLES_UNNotificationCategory
+186e0 __OBJC_$_PROP_LIST_UNNotificationCategory
+18748 __OBJC_CLASS_RO_$_UNNotificationCategory
+18790 __OBJC_CLASS_PROTOCOLS_$_UNNotificationAttachment
+187b0 __OBJC_$_CLASS_PROP_LIST_UNNotificationAttachment
+187c8 __OBJC_METACLASS_RO_$_UNNotificationAttachment
+18810 __OBJC_$_INSTANCE_VARIABLES_UNNotificationAttachment
+18898 __OBJC_$_PROP_LIST_UNNotificationAttachment
+188d0 __OBJC_CLASS_RO_$_UNNotificationAttachment
+18918 __OBJC_$_PROTOCOL_METHOD_TYPES_NSMutableCopying
+18920 __OBJC_CLASS_PROTOCOLS_$_UNNotificationContent
+18948 __OBJC_$_CLASS_PROP_LIST_UNNotificationContent
+18960 __OBJC_METACLASS_RO_$_UNNotificationContent
+189a8 __OBJC_$_INSTANCE_VARIABLES_UNNotificationContent
+18bb0 __OBJC_$_PROP_LIST_UNNotificationContent
+18cb8 __OBJC_CLASS_RO_$_UNNotificationContent
+18d00 __OBJC_METACLASS_RO_$_UNMutableNotificationContent
+18d48 __OBJC_$_PROP_LIST_UNMutableNotificationContent
+18e50 __OBJC_CLASS_RO_$_UNMutableNotificationContent
+18e98 __OBJC_CLASS_PROTOCOLS_$_UNNotificationTrigger
+18eb8 __OBJC_$_CLASS_PROP_LIST_UNNotificationTrigger
+18ed0 __OBJC_METACLASS_RO_$_UNNotificationTrigger
+18f18 __OBJC_$_INSTANCE_VARIABLES_UNNotificationTrigger
+18f40 __OBJC_$_PROP_LIST_UNNotificationTrigger
+18f58 __OBJC_CLASS_RO_$_UNNotificationTrigger
+18fa0 __OBJC_METACLASS_RO_$_UNPushNotificationTrigger
+18fe8 __OBJC_CLASS_RO_$_UNPushNotificationTrigger
+19030 __OBJC_METACLASS_RO_$_UNTimeIntervalNotificationTrigger
+19078 __OBJC_$_INSTANCE_VARIABLES_UNTimeIntervalNotificationTrigger
+190a0 __OBJC_$_PROP_LIST_UNTimeIntervalNotificationTrigger
+190b8 __OBJC_CLASS_RO_$_UNTimeIntervalNotificationTrigger
+19100 __OBJC_METACLASS_RO_$_UNCalendarNotificationTrigger
+19148 __OBJC_$_INSTANCE_VARIABLES_UNCalendarNotificationTrigger
+19170 __OBJC_$_PROP_LIST_UNCalendarNotificationTrigger
+19188 __OBJC_CLASS_RO_$_UNCalendarNotificationTrigger
+191d0 __OBJC_METACLASS_RO_$_UNLocationNotificationTrigger
+19218 __OBJC_$_INSTANCE_VARIABLES_UNLocationNotificationTrigger
+19240 __OBJC_$_PROP_LIST_UNLocationNotificationTrigger
+19258 __OBJC_CLASS_RO_$_UNLocationNotificationTrigger
+192a0 __OBJC_CLASS_PROTOCOLS_$_UNNotificationRequest
+192c0 __OBJC_$_CLASS_PROP_LIST_UNNotificationRequest
+192d8 __OBJC_METACLASS_RO_$_UNNotificationRequest
+19320 __OBJC_$_INSTANCE_VARIABLES_UNNotificationRequest
+19388 __OBJC_$_PROP_LIST_UNNotificationRequest
+193c0 __OBJC_CLASS_RO_$_UNNotificationRequest
+19408 __OBJC_CLASS_PROTOCOLS_$_UNNotification
+19428 __OBJC_$_CLASS_PROP_LIST_UNNotification
+19440 __OBJC_METACLASS_RO_$_UNNotification
+19488 __OBJC_$_INSTANCE_VARIABLES_UNNotification
+194d0 __OBJC_$_PROP_LIST_UNNotification
+194f8 __OBJC_CLASS_RO_$_UNNotification
+19540 __OBJC_CLASS_PROTOCOLS_$_UNNotificationResponse
+19560 __OBJC_$_CLASS_PROP_LIST_UNNotificationResponse
+19578 __OBJC_METACLASS_RO_$_UNNotificationResponse
+195c0 __OBJC_$_INSTANCE_VARIABLES_UNNotificationResponse
+19608 __OBJC_$_PROP_LIST_UNNotificationResponse
+19630 __OBJC_CLASS_RO_$_UNNotificationResponse
+19678 __OBJC_METACLASS_RO_$_UNTextInputNotificationResponse
+196c0 __OBJC_$_INSTANCE_VARIABLES_UNTextInputNotificationResponse
+196e8 __OBJC_$_PROP_LIST_UNTextInputNotificationResponse
+19700 __OBJC_CLASS_RO_$_UNTextInputNotificationResponse
+19748 __OBJC_CLASS_PROTOCOLS_$_UNNotificationSettings
+19768 __OBJC_$_CLASS_PROP_LIST_UNNotificationSettings
+19780 __OBJC_METACLASS_RO_$_UNNotificationSettings
+197c8 __OBJC_$_INSTANCE_VARIABLES_UNNotificationSettings
+19990 __OBJC_$_PROP_LIST_UNNotificationSettings
+19a88 __OBJC_CLASS_RO_$_UNNotificationSettings
+19ad0 __OBJC_METACLASS_RO_$_UNUserNotificationCenter
+19b18 __OBJC_$_INSTANCE_VARIABLES_UNUserNotificationCenter
+19c20 __OBJC_$_PROP_LIST_UNUserNotificationCenter
+19c48 __OBJC_CLASS_RO_$_UNUserNotificationCenter
+1a4e8 _OBJC_IVAR_$_UNNotificationSound._name
+1a4ec _OBJC_IVAR_$_UNNotificationSound._critical
+1a4f0 _OBJC_IVAR_$_UNNotificationSound._volume
+1a4f4 _OBJC_IVAR_$_UNNotificationActionIcon._name
+1a4f8 _OBJC_IVAR_$_UNNotificationActionIcon._system
+1a4fc _OBJC_IVAR_$_UNNotificationAction._identifier
+1a500 _OBJC_IVAR_$_UNNotificationAction._title
+1a504 _OBJC_IVAR_$_UNNotificationAction._options
+1a508 _OBJC_IVAR_$_UNNotificationAction._icon
+1a50c _OBJC_IVAR_$_UNTextInputNotificationAction._button
+1a510 _OBJC_IVAR_$_UNTextInputNotificationAction._placeholder
+1a514 _OBJC_IVAR_$_UNNotificationCategory._identifier
+1a518 _OBJC_IVAR_$_UNNotificationCategory._placeholder
+1a51c _OBJC_IVAR_$_UNNotificationCategory._summary
+1a520 _OBJC_IVAR_$_UNNotificationCategory._actions
+1a524 _OBJC_IVAR_$_UNNotificationCategory._intents
+1a528 _OBJC_IVAR_$_UNNotificationCategory._options
+1a52c _OBJC_IVAR_$_UNNotificationAttachment._identifier
+1a530 _OBJC_IVAR_$_UNNotificationAttachment._type
+1a534 _OBJC_IVAR_$_UNNotificationAttachment._URL
+1a538 _OBJC_IVAR_$_UNNotificationAttachment._options
+1a580 _OBJC_IVAR_$_UNTimeIntervalNotificationTrigger._interval
+1a584 _OBJC_IVAR_$_UNCalendarNotificationTrigger._components
+1a588 _OBJC_IVAR_$_UNLocationNotificationTrigger._region
+1a58c _OBJC_IVAR_$_UNNotificationRequest._identifier
+1a590 _OBJC_IVAR_$_UNNotificationRequest._content
+1a594 _OBJC_IVAR_$_UNNotificationRequest._trigger
+1a598 _OBJC_IVAR_$_UNNotification._date
+1a59c _OBJC_IVAR_$_UNNotification._request
+1a5a8 _OBJC_IVAR_$_UNTextInputNotificationResponse._text
+1a5e4 _OBJC_IVAR_$_UNUserNotificationCenter._delegate
+1a5e8 _OBJC_IVAR_$_UNUserNotificationCenter._pending
+1a5ec _OBJC_IVAR_$_UNUserNotificationCenter._delivered
+1a5f0 _OBJC_IVAR_$_UNUserNotificationCenter._categories
+1a5f4 _OBJC_IVAR_$_UNUserNotificationCenter._generation
+1a5f8 _OBJC_IVAR_$_UNUserNotificationCenter._next
+1a5fc _OBJC_IVAR_$_UNUserNotificationCenter._q
+1a600 _OBJC_IVAR_$_UNUserNotificationCenter._listening
+1abf8 __OBJC_PROTOCOL_$_NSCopying
+1ac58 __OBJC_PROTOCOL_$_NSCoding
+1acb8 __OBJC_PROTOCOL_$_NSSecureCoding
+1ad18 __OBJC_PROTOCOL_$_NSMutableCopying
+1ad78 _lock
+1adb8 _currentNotificationCenter.c
+1adc0 _currentNotificationCenter.once
+1adc8 _attachmentTypeOfExtension.m
+1add0 _attachmentTypeOfExtension.once
+1add8 _attachmentTypes.s
+1ade0 _attachmentTypes.once

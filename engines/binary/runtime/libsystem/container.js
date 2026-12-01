@@ -5,11 +5,11 @@
 // Symbolic links (symlink, readlink, lstat) and hard links (link: two names of one node) live in the writable part; every path-taking call resolves the links
 // of its path as namei does (the last component too, except for the calls that act on a link itself: lstat, readlink, unlink, rename, remove, lchown).
 // The read-only part (the bundle, the system image) has no links of its own: the embedder mounts it with links already followed.
-import { APKError } from '../engine/apk-error.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
-import { n, s32, u32, setErrno, E } from './libc.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
-import { tolerate } from './tolerant.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
-import { systemVersionPlist, SYSTEM_VERSION_PLIST, frameworkInfoPlist } from './device.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
-import { FRAMEWORK_BUNDLES } from './framework-bundles.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
+import { APKError } from '../engine/apk-error.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
+import { n, s32, u32, setErrno, E } from './libc.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
+import { tolerate } from './tolerant.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
+import { systemVersionPlist, SYSTEM_VERSION_PLIST, frameworkInfoPlist } from './device.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
+import { FRAMEWORK_BUNDLES } from './framework-bundles.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
 
 const O = { ACCMODE: 3, APPEND: 8, CREAT: 0x200, TRUNC: 0x400, EXCL: 0x800, DIRECTORY: 0x100000 };
 const ENOTEMPTY = 66, EPERM = 1, ELOOP = 62, EXDEV = 18;
@@ -102,8 +102,8 @@ export function addContainer(lib, data, ctx) {
   const exists = path => nodes.has(path) || !!ctx.vfs.meta?.(path) || (listed ? !!ctx.vfs.exists(path) : !!ctx.vfs(path)) || !!ctx.isDir?.(path);
   ctx.fsIsDir = isDir; ctx.fsExists = exists;
   ctx.fsList = path => { const out = new Map(); for (const e of ctx.vfs.list?.(path) ?? []) out.set(e.name, e.kind); const prefix = path === '/' ? '/' : path + '/'; for (const [k, v] of nodes) if (k.startsWith(prefix) && k.length > prefix.length && !k.slice(prefix.length).includes('/')) out.set(k.slice(prefix.length), v.dir ? 'dir' : v.link !== undefined ? 'link' : 'file'); return isDir(path) ? [...out].map(([name, kind]) => ({ name, kind })) : null; };
-  if (ctx.container?.load) { const snap = ctx.container.load(); if (snap) for (const [k0, v] of Object.entries(snap)) { const k = k0 === '/tmp' || k0.startsWith('/tmp/') ? '/private' + k0 : k0; if (writable(k)) { nodes.set(k, v.dir ? { dir: true, mode: v.mode, mtime: v.mtime, mtimeNs: v.mtimeNs ?? 0 } : v.link !== undefined ? { link: v.link, mode: v.mode, mtime: v.mtime, mtimeNs: v.mtimeNs ?? 0 } : { data: new Uint8Array(v.data), mode: v.mode, mtime: v.mtime, mtimeNs: v.mtimeNs ?? 0 }); if (v.xattrs) nodes.get(k).xattrs = Object.fromEntries(Object.entries(v.xattrs).map(([a, b]) => [a, new Uint8Array(b)])); } } }
-  ctx.saveContainer = () => { if (!ctx.container?.save) return; const snap = {}; for (const [k, v] of nodes) if (writable(k)) snap[k] = v.dir ? { dir: true, mode: v.mode, mtime: v.mtime, mtimeNs: v.mtimeNs ?? 0 } : v.link !== undefined ? { link: v.link, mode: v.mode, mtime: v.mtime, mtimeNs: v.mtimeNs ?? 0 } : { data: v.data, mode: v.mode ?? 0o100644, mtime: v.mtime ?? 0, mtimeNs: v.mtimeNs ?? 0 }; for (const [k, v] of nodes) if (writable(k) && v.xattrs && snap[k]) snap[k].xattrs = v.xattrs; ctx.container.save(snap); };
+  if (ctx.container?.load) { const snap = ctx.container.load(); if (snap) for (const [k0, v] of Object.entries(snap)) { const k = k0 === '/tmp' || k0.startsWith('/tmp/') ? '/private' + k0 : k0; if (writable(k)) { nodes.set(k, v.dir ? { dir: true, mode: v.mode, mtime: v.mtime, mtimeNs: v.mtimeNs ?? 0 } : v.link !== undefined ? { link: v.link, mode: v.mode, mtime: v.mtime, mtimeNs: v.mtimeNs ?? 0 } : { data: new Uint8Array(v.data), mode: v.mode, mtime: v.mtime, mtimeNs: v.mtimeNs ?? 0 }); if (v.xattrs) nodes.get(k).xattrs = Object.fromEntries(Object.entries(v.xattrs).map(([a, b]) => [a, new Uint8Array(b)])); if (v.protectionClass) nodes.get(k).protectionClass = v.protectionClass; } } }
+  ctx.saveContainer = () => { if (!ctx.container?.save) return; const snap = {}; for (const [k, v] of nodes) if (writable(k)) snap[k] = v.dir ? { dir: true, mode: v.mode, mtime: v.mtime, mtimeNs: v.mtimeNs ?? 0 } : v.link !== undefined ? { link: v.link, mode: v.mode, mtime: v.mtime, mtimeNs: v.mtimeNs ?? 0 } : { data: v.data, mode: v.mode ?? 0o100644, mtime: v.mtime ?? 0, mtimeNs: v.mtimeNs ?? 0 }; for (const [k, v] of nodes) if (writable(k) && snap[k]) { if (v.xattrs) snap[k].xattrs = v.xattrs; if (v.protectionClass) snap[k].protectionClass = v.protectionClass; } ctx.container.save(snap); };
   // open(path, flags, mode): mode is a variadic argument (Apple arm64: on the stack)
   ctx.openPathImpl = (p, path, flags, mode) => {
     path = abs(path); if (path === LOOP) return setErrno(p, ELOOP); const acc = flags & O.ACCMODE, node = nodes.get(path);
@@ -242,8 +242,45 @@ export function addContainer(lib, data, ctx) {
     const put = (off, str) => mem.copyIn(at + off, new TextEncoder().encode(str + '\0'));
     put(72, 'apfs'); put(88, '/private/var'); put(1112, '/dev/disk1s2');
   };
-  lib.statfs = lib['statfs$INODE64'] = (p, c) => { const path = abs(p.readString(n(c, 0))); if (path === LOOP) return setErrno(p, ELOOP); if (!exists(path)) return setErrno(p, E.NOENT); writeStatfs(p, n(c, 1)); return 0; };
+  lib.statfs = lib['statfs$INODE64'] = (p, c) => { const path = abs(p.readString(n(c, 0))); if (path === LOOP) return setErrno(p, ELOOP); if (path !== '/' && !exists(path)) return setErrno(p, E.NOENT);   // the root always exists (the vfs need not list it)
+  writeStatfs(p, n(c, 1)); return 0; };
   lib.fstatfs = lib['fstatfs$INODE64'] = (p, c) => { if (!ctx.fds.has(s32(c, 0))) return setErrno(p, E.BADF); writeStatfs(p, n(c, 1)); return 0; };
+  // ---- the mounted file systems (getfsstat, getmntinfo, getmntinfo_r_np): the device has the one data volume statfs describes, so each answers that one
+  // struct statfs. getfsstat fills as many as fit (none in a buffer shorter than one) and with a NULL buffer counts them; the flags (MNT_WAIT, MNT_NOWAIT,
+  // ...) change nothing here, as an unknown value changes nothing on macOS. getmntinfo keeps its buffer for the process (the same pointer each call);
+  // getmntinfo_r_np gives one the caller frees.
+  const MOUNTS = 1, STATFS = 2168;
+  lib.getfsstat = lib.getfsstat64 = lib['getfsstat$INODE64'] = (p, c) => {
+    const buf = n(c, 0), size = s32(c, 1); if (!buf) return MOUNTS;
+    const k = Math.min(MOUNTS, Math.max(0, Math.floor(size / STATFS))); for (let i = 0; i < k; i++) writeStatfs(p, buf + STATFS * i); return k;
+  };
+  let mntBuf = 0;
+  lib.getmntinfo = lib['getmntinfo$INODE64'] = (p, c) => { if (!mntBuf) mntBuf = p.malloc(STATFS * MOUNTS); for (let i = 0; i < MOUNTS; i++) writeStatfs(p, mntBuf + STATFS * i); p.memory.writePtr(n(c, 0), mntBuf); return MOUNTS; };
+  lib.getmntinfo_r_np = (p, c) => { const at = p.malloc(STATFS * MOUNTS); for (let i = 0; i < MOUNTS; i++) writeStatfs(p, at + STATFS * i); p.memory.writePtr(n(c, 0), at); return MOUNTS; };
+  // ---- data protection classes (the class of a file the app creates; nothing is encrypted by the lab): open_dprotected_np / openat_dprotected_np
+  // create a file with the class asked (PROTECTION_CLASS_DEFAULT -1 gives the default, C = 3), F_GETPROTECTIONCLASS / F_SETPROTECTIONCLASS (fcntl,
+  // libsystem/posix-more.js) and getattrlist's ATTR_CMN_DATA_PROTECT_FLAGS read and change it. Valid classes 1, 2, 3, 4 and 6; 7 is EPERM, any other
+  // EINVAL (measured on macOS 27.2 and the iOS 27 Simulator; a class only applies to a file the call creates). Reading the raw (encrypted) bytes
+  // (O_DP_GETRAWENCRYPTED / O_DP_GETRAWUNENCRYPTED) is EINVAL for a descriptor open for writing, as measured, and otherwise refused by name: the lab
+  // keeps no ciphertext and does not hand out a file's protected contents in another form.
+  const CLASS_DEFAULT = 3;
+  const classError = cls => cls === 7 ? EPERM : [1, 2, 3, 4, 6].includes(cls) ? 0 : E.INVAL;
+  ctx.protectionClassOf = path => nodes.get(path)?.protectionClass ?? CLASS_DEFAULT;
+  ctx.setProtectionClass = (p, d, cls) => { const node = d.node ?? (d.path ? nodes.get(d.path) : null); if (!node) return setErrno(p, EPERM); const bad = classError(cls); if (bad) return setErrno(p, bad); node.protectionClass = cls; return 0; };
+  const openProtected = (p, path, flags, cls, dpflags, mode) => {
+    if (dpflags & 3) {
+      if ((flags & O.ACCMODE) !== 0) return setErrno(p, E.INVAL);
+      throw new APKError(`open_dprotected_np('${path}', O_DP_GETRAW${dpflags & 1 ? 'ENCRYPTED' : 'UNENCRYPTED'}): reading a protected file's raw bytes is not provided by the lab`, { kind: 'libsystem-refused' });
+    }
+    if (dpflags & ~3) throw new APKError(`open_dprotected_np: dpflags 0x${(dpflags >>> 0).toString(16)} are not provided by the lab`, { kind: 'libsystem-refused' });
+    const at = abs(path), creating = (flags & O.CREAT) && at !== LOOP && !nodes.has(at) && !exists(at);
+    if (creating && cls !== -1) { const bad = classError(cls); if (bad) return setErrno(p, bad); }
+    const fd = ctx.openPathImpl(p, path, flags, mode);
+    if (fd >= 0 && creating && cls !== -1) { const node = nodes.get(at); if (node) node.protectionClass = cls; }
+    return fd;
+  };
+  lib.open_dprotected_np = (p, c) => openProtected(p, p.readString(n(c, 0)), s32(c, 1), s32(c, 2), s32(c, 3), p.memory.readU32(Number(c.x[31])));
+  lib.openat_dprotected_np = (p, c) => { const path = rel(p, s32(c, 0), n(c, 1)); return path === null ? -1 : openProtected(p, path, s32(c, 2), s32(c, 3), s32(c, 4), p.memory.readU32(Number(c.x[31]))); };
   // ---- mkdtemp / mkstemp / mkostemp: the template's trailing X's become random letters and digits (libc's _gettemp), retried while the name exists
   const fillTemplate = (p, tpl, suffix = 0) => {
     const s = p.readString(tpl), end = s.length - suffix; let x = end; while (x > 0 && s[x - 1] === 'X') x--;

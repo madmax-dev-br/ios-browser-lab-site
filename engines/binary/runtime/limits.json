@@ -122,8 +122,8 @@
      "why": "a device calls it only when a sysdiagnose or a crash report asks the process for its state; neither happens in the lab"
     },
     {
-     "what": "task_set_exception_ports (read back by task_get_exception_ports)",
-     "answer": "the handler, behavior and flavor are recorded and read back; no exception message is ever sent to the port: a fault stops the run by name instead",
+     "what": "task_set_exception_ports / thread_set_exception_ports / task_swap_exception_ports / thread_swap_exception_ports (read back by the get and swap calls)",
+     "answer": "the handler, behavior and flavor are recorded per task and per thread and read back as xnu answers them; no exception message is ever sent to the port: a fault stops the run by name instead",
      "why": "the lab stops a faulting program with a named report where a device would hand the fault to the exception port first; a handler that would have recovered from the fault (rare outside debuggers and crash reporters, which only record it) is not given the chance"
     },
     {

@@ -1,10 +1,10 @@
 // Smaller parts of the lab's libSystem that the lab's libraries bind: the account database (getpw*_r, getgr*), getattrlist for the common attributes the
 // libraries ask for, quotactl, vm_copy, vm_purgable_control, the message catalogs (catopen / catgets / catclose), named POSIX semaphores, ioctl on the
-// lab's descriptors, sysdir's search paths, the NXArchInfo calls, _dyld_is_objc_constant and backtrace_image_offsets. What is not modelled fails by name.
-import { APKError } from '../engine/apk-error.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
-import { BLOCKED } from '../engine/cpu.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
-import { n, s32, u32, setErrno, E } from './libc.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
-import { SYSDIR_PATHS } from './sysdir-table.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
+// lab's descriptors, sysdir's search paths, NXFindBestFatArch, _dyld_is_objc_constant and backtrace_image_offsets. What is not modelled fails by name.
+import { APKError } from '../engine/apk-error.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
+import { BLOCKED } from '../engine/cpu.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
+import { n, s32, u32, setErrno, E } from './libc.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
+import { SYSDIR_PATHS } from './sysdir-table.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
 
 const ERANGE = 34, ENAMETOOLONG = 63, KERN_SUCCESS = 0, KERN_INVALID_ADDRESS = 1, KERN_INVALID_ARGUMENT = 4;
 
@@ -52,7 +52,8 @@ export function addSystemMisc(lib, data, ctx) {
   lib.getlogin_r = (p, c) => { const b = enc(U.name), len = Number(n(c, 1)); if (b.length + 1 > len) return ERANGE; p.memory.copyIn(n(c, 0), b); p.memory.setByte(n(c, 0) + b.length, 0); return 0; };
 
   // ---- getattrlist / fgetattrlist: the common attributes NAME, OBJTYPE, MODTIME, FILEID, FULLPATH, DATA_PROTECT_FLAGS and RETURNED_ATTRS; any other
-  // attribute (or a volume, directory, file or fork attribute) fails by name. The data protection class of every file is C (3, "until first user
+  // attribute (or a volume, directory, file or fork attribute) fails by name. The data protection class of a file is the one it was created with
+  // (open_dprotected_np) or given (F_SETPROTECTIONCLASS), else C (3, "until first user
   // authentication"), the class iOS gives an app's files by default; the lab encrypts nothing.
   const CMN = { NAME: 0x1, OBJTYPE: 0x8, MODTIME: 0x400, FILEID: 0x2000000, FULLPATH: 0x8000000, DATA_PROTECT_FLAGS: 0x40000000, RETURNED_ATTRS: 0x80000000 };
   const SUPPORTED = Object.values(CMN).reduce((a, b) => (a | b) >>> 0, 0);
@@ -74,7 +75,7 @@ export function addSystemMisc(lib, data, ctx) {
     if (common & CMN.MODTIME) { const a = new Uint8Array(16); a.set(u64b(mtime), 0); a.set(u64b(mtimeNs), 8); fixedParts.push({ bytes: a }); }
     if (common & CMN.FILEID) fixedParts.push({ bytes: u64b(ino) });
     if (common & CMN.FULLPATH) { variable.push(enc(canonical + '\0')); fixedParts.push({ bytes: new Uint8Array(8), ref: variable.length - 1 }); }
-    if (common & CMN.DATA_PROTECT_FLAGS) fixedParts.push({ bytes: u32b(3) });
+    if (common & CMN.DATA_PROTECT_FLAGS) fixedParts.push({ bytes: u32b(ctx.protectionClassOf?.(canonical) ?? 3) });   // the file's class (libsystem/container.js)
     const pad4 = k => (k + 3) & ~3;
     let off = 4; const placed = fixedParts.map(f => { const at = off; off += pad4(f.bytes.length); return at; });
     const varAt = []; for (const v of variable) { varAt.push(off); off += pad4(v.length); }
@@ -150,10 +151,9 @@ export function addSystemMisc(lib, data, ctx) {
     const state = u32(c, 0), base = state & ~0xff, i = state & 0xff, list = enums.get(base); if (!list || i >= list.length) return 0;
     const b = enc(list[i]); p.memory.copyIn(n(c, 1), b); p.memory.setByte(n(c, 1) + b.length, 0); return base | (i + 1); };
 
-  // ---- the NXArchInfo calls (mach-o/arch.h): the device is arm64 (CPU_TYPE_ARM64, CPU_SUBTYPE_ARM64_ALL, sysctl hw.cputype / hw.cpusubtype)
+  // ---- NXFindBestFatArch (mach-o/arch.h; the table and the other NXArchInfo calls are libsystem/libmacho.js): the device is arm64 (CPU_TYPE_ARM64,
+  // CPU_SUBTYPE_ARM64_ALL, sysctl hw.cputype / hw.cpusubtype)
   const ARM64 = 0x0100000c;
-  let localArch = 0;
-  lib.NXGetLocalArchInfo = p => { if (!localArch) { localArch = p.malloc(32); const m = p.memory; m.fill(localArch, 0, 32); m.writePtr(localArch, p.allocString('arm64')); m.writeU32(localArch + 8, ARM64); m.writeU32(localArch + 12, 0); m.writeU32(localArch + 16, 1); m.writePtr(localArch + 24, p.allocString('ARM64')); } return localArch; };   // NX_LittleEndian 1
   // NXFindBestFatArch(cputype, cpusubtype, struct fat_arch *, count): as Apple's (macho_best_slice), the best slice the LOCAL machine runs, whatever was
   // asked: on this arm64 (ARM64_ALL) device an arm64 entry of subtype ALL or V8; arm64e needs pointer authentication the device does not report
   lib.NXFindBestFatArch = (p, c) => {

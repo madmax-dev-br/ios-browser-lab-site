@@ -2,10 +2,10 @@
 // bytes } } and calls _os_log_impl(dso, log, type, format, buffer, size). The lab decodes it as the unified log shows it on a device (privacy, masks, value
 // annotations: below) and hands it to the runner's log channel, the way a device sends it to the unified log (not to stdout). Signposts go to the same
 // channel, typed signpost-event / -begin / -end, with their name and id.
-import { formatC, slots, varargs } from './format.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
-import { APKError } from '../engine/apk-error.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
-import { tolerate } from './tolerant.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
-import { n, s32, u32 } from './libc.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
+import { formatC, slots, varargs } from './format.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
+import { APKError } from '../engine/apk-error.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
+import { tolerate } from './tolerant.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
+import { n, s32, u32 } from './libc.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
 
 const TYPE_NAME = { 0: 'default', 1: 'info', 2: 'debug', 16: 'error', 17: 'fault' };
 
@@ -59,7 +59,8 @@ export function addOsLog(lib, data, ctx) {
     if (ann.has('bitrate')) { let x = Number(v), i = 0; const names = ['bps', 'kbps', 'Mbps', 'Gbps']; while (Math.abs(x) >= 1000 && i < 3) { x /= 1000; i++; } return `${x.toFixed(1).replace(/\.0$/, '')} ${names[i]}`; }
     return value;
   };
-  const decode = (p, fmtPtr, buf, size) => {
+  // own: the message as the process's own log store shows it (OSLogStore of .currentProcessIdentifier on the iOS 27 Simulator: no value is redacted)
+  const decode = (p, fmtPtr, buf, size, own = false) => {
     const mem = p.memory, format = mem.cString(fmtPtr).slice(), list = items(mem, buf, size); let k = 0, out = '';
     const take = () => list[k++] ?? { kind: 0, flags: 0, bytes: new Uint8Array(8) };
     for (let i = 0; i < format.length; i++) {
@@ -74,13 +75,13 @@ export function addOsLog(lib, data, ctx) {
       const stars = (body.match(/\*/g) ?? []).length, counts = []; for (let s = 0; s < stars; s++) counts.push(take());
       let mask = null; if (list[k]?.kind === 7) mask = take();
       const item = take(), flags = item.flags || ([...ann].includes('private') ? 1 : [...ann].includes('sensitive') ? 4 : [...ann].includes('public') ? 2 : 0);
-      if (mask) { out += `<mask.hash: '${maskHash(item.bytes)}'>`; continue; }
-      if (flags & 1 || flags & 4) { out += '<private>'; continue; }
+      if (mask && !own) { out += `<mask.hash: '${maskHash(item.bytes)}'>`; continue; }
+      if ((flags & 1 || flags & 4) && !own) { out += '<private>'; continue; }
       let shown, value;
-      if (conv === '@' || item.kind === 4) { const obj = Number(le(item.bytes)); shown = flags & 2 || isNumber(p, obj); value = shown ? describeObject(p, obj) : null; }
-      else if (conv === 's' || item.kind === 2) { shown = !!(flags & 2); if (shown) { const ptr = Number(le(item.bytes)); const prec = counts.length ? Number(le(counts.at(-1).bytes)) : /\.(\d+)/.exec(body)?.[1]; const all = ptr ? mem.cString(ptr) : null; value = all ? new TextDecoder().decode((prec !== undefined ? all.subarray(0, Number(prec)) : all).slice()) : '(null)'; } }
+      if (conv === '@' || item.kind === 4) { const obj = Number(le(item.bytes)); shown = own || flags & 2 || isNumber(p, obj); value = shown ? describeObject(p, obj) : null; }
+      else if (conv === 's' || item.kind === 2) { shown = own || !!(flags & 2); if (shown) { const ptr = Number(le(item.bytes)); const prec = counts.length ? Number(le(counts.at(-1).bytes)) : /\.(\d+)/.exec(body)?.[1]; const all = ptr ? mem.cString(ptr) : null; value = all ? new TextDecoder().decode((prec !== undefined ? all.subarray(0, Number(prec)) : all).slice()) : '(null)'; } }
       else if (conv === 'P' || item.kind === 3) {
-        shown = !!(flags & 2) || ann.has('uuid_t') || ann.has('timeval') || ann.has('timespec') || ann.has('network:in6_addr') || ann.has('network:sockaddr');
+        shown = own || !!(flags & 2) || ann.has('uuid_t') || ann.has('timeval') || ann.has('timespec') || ann.has('network:in6_addr') || ann.has('network:sockaddr');
         const len = counts.length ? Number(le(counts.at(-1).bytes)) : 0, ptr = Number(le(item.bytes)), bytes = ptr && len ? mem.bytes(ptr, len).slice() : new Uint8Array(0);
         if (ann.has('uuid_t') && bytes.length === 16) { const h = [...bytes].map(b => b.toString(16).padStart(2, '0').toUpperCase()).join(''); value = `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`; }
         else value = [...bytes].map(b => b.toString(16).padStart(2, '0')).join('');
@@ -99,6 +100,22 @@ export function addOsLog(lib, data, ctx) {
     if (log?.disabled || config(log)?.levels === false) return;   // not recorded: OS_LOG_DISABLED, or a subsystem the device's configuration turns off
     let message; try { message = decode(p, n(c, 3), n(c, 4), u32(c, 5)); } catch (error) { message = `${p.readString(n(c, 3))} (arguments not decoded: ${error.message})`; }
     ctx.osLog?.({ type: TYPE_NAME[type] ?? type, subsystem: log?.subsystem ?? '?', category: log?.category ?? '?', message });
+    // the process's own log store (what OSLogStore(scope: .currentProcessIdentifier) reads on a device): every entry but debug ones (measured on the
+    // iOS 27 Simulator: debug lines are not in the store), unredacted, with its time, level (OSLogEntryLog.Level: info 2, default 3, error 4,
+    // fault 5), subsystem, category, format and thread; the last 10000 are kept
+    if (type !== 2) {
+      let own; try { own = decode(p, n(c, 3), n(c, 4), u32(c, 5), true); } catch { own = message; }
+      const store = ctx.osLogStore ??= [];
+      store.push({ date: p.readWall() / 1000, level: { 0: 3, 1: 2, 16: 4, 17: 5 }[type] ?? 3, subsystem: log?.subsystem ?? '', category: log?.category ?? '', composedMessage: own, formatString: p.readString(n(c, 3)), threadIdentifier: p.threads?.current?.tid ?? 0 });
+      if (store.length > 10000) store.shift();
+    }
+  };
+  // size_t lab_oslog_store_copy(char *buffer, size_t size): the process's own log store as JSON (an array of the entries above, oldest first), for the
+  // lab's OSLogStore (ios-binary/sysframeworks); answers the length the JSON needs, and writes it (NUL-terminated) when it fits
+  lib.lab_oslog_store_copy = (p, c) => {
+    const json = new TextEncoder().encode(JSON.stringify(ctx.osLogStore ?? [])), at = n(c, 0), size = n(c, 1);
+    if (at && size > json.length) { p.memory.copyIn(at, json); p.memory.setByte(at + json.length, 0); }
+    return json.length;
   };
   lib._os_log_impl = lib._os_log_error_impl = lib._os_log_fault_impl = lib._os_log_debug_impl = impl;
   // ---- ASL and syslog (the Swift runtime's swift_reportError and fatal errors use asl_log; libSystem's _simple_asl_log): the message goes to the log channel, as a
@@ -106,22 +123,20 @@ export function addOsLog(lib, data, ctx) {
   const LEVEL = ['emergency', 'alert', 'critical', 'error', 'warning', 'notice', 'info', 'debug'];
   const fmtOpts = p => ({ readString: (ptr, max) => { const all = p.memory.cString(ptr); return max !== undefined ? all.subarray(0, max) : all; }, readWide: () => [], storeCount: () => {} });
   const strerror = p => { const e = p.memory.readU32(p.errnoAddress); const t = p.memory.cString(Number(p.call(p.dyld.hle.get('/usr/lib/libSystem.B.dylib').lookup('_strerror'), [e]))); return new TextDecoder().decode(t.slice()); };
-  const say = (p, level, fmtPtr, args, source) => {
+  // the text of a printf-style log call (%m is strerror(errno), as in syslog(3)), and its record on the log channel (ctx.logText / ctx.logPost are
+  // also how libsystem/asl.js logs)
+  const logText = ctx.logText = (p, fmtPtr, args) => {
     let fmt = p.memory.cString(fmtPtr).slice();
     if (fmt.includes(37)) { const t = new TextDecoder('latin1').decode(fmt.slice()); if (t.includes('%m')) fmt = new TextEncoder().encode(t.replace(/%m/g, strerror(p).replace(/%/g, '%%'))); }
     let message; try { message = formatC(fmt, args, { ...fmtOpts(p), wide: 'utf8' }); } catch (error) { message = `${new TextDecoder().decode(fmt.slice())} (arguments not formatted: ${error.message})`; }
-    const text = new TextDecoder().decode(Uint8Array.from(message, ch => ch.charCodeAt(0)));
-    (ctx.logRecords ??= []).push({ source, level, message: text });
-    ctx.osLog?.({ type: LEVEL[level & 7] ?? level, subsystem: source, category: '', message: text });
+    return new TextDecoder().decode(Uint8Array.from(message, ch => ch.charCodeAt(0)));
   };
-  lib.asl_open = (p, c) => { const h = p.malloc(16); p.memory.fill(h, 0, 16); return h; };
-  lib.asl_open_from_file = lib.asl_open;
-  lib.asl_close = lib.asl_release = lib.asl_free = () => {};
-  lib.asl_new = (p, c) => { const h = p.malloc(16); p.memory.fill(h, 0, 16); return h; };
-  lib.asl_set = () => 0;
-  lib.asl_log = (p, c) => { say(p, s32(c, 2), n(c, 3), varargs(c), 'asl'); return 0; };
-  lib.asl_vlog = (p, c) => { say(p, s32(c, 2), n(c, 3), slots(p.memory, c.x[4]), 'asl'); return 0; };
-  lib.asl_log_message = (p, c) => { say(p, s32(c, 0), n(c, 1), varargs(c), 'asl'); return 0; };
+  const post = ctx.logPost = (level, text, source, category = '') => {
+    (ctx.logRecords ??= []).push({ source, level, message: text });
+    ctx.osLog?.({ type: LEVEL[level & 7] ?? level, subsystem: source, category, message: text });
+  };
+  const say = (p, level, fmtPtr, args, source) => post(level, logText(p, fmtPtr, args), source);
+  // the asl_* family (objects, queries, searches, clients): libsystem/asl.js
   lib._simple_asl_log = (p, c) => { const t = n(c, 2) ? p.readString(n(c, 2)) : ''; (ctx.logRecords ??= []).push({ source: 'asl', level: s32(c, 0), message: t }); ctx.osLog?.({ type: LEVEL[s32(c, 0) & 7], subsystem: n(c, 1) ? p.readString(n(c, 1)) : 'asl', category: '', message: t }); };
   lib.syslog = (p, c) => { say(p, s32(c, 0), n(c, 1), varargs(c), 'syslog'); };
   lib.vsyslog = (p, c) => { say(p, s32(c, 0), n(c, 1), slots(p.memory, c.x[2]), 'syslog'); };

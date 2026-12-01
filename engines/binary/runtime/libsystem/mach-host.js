@@ -4,9 +4,9 @@
 // codes and counts as macOS answers them (tests/src/task-threads.c against macOS). Values about the machine come from the device identity (device.js);
 // CPU times follow the rule of task_info (the monotonic clock, recorded as 'cpu clock': the lab does not measure CPU time per thread). Other flavors stop
 // the run by name.
-import { APKError } from '../engine/apk-error.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
-import { n, s32, u32, setErrno } from './libc.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
-import { tolerate } from './tolerant.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
+import { APKError } from '../engine/apk-error.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
+import { n, s32, u32, setErrno } from './libc.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
+import { tolerate } from './tolerant.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
 
 const KERN_SUCCESS = 0, KERN_INVALID_ARGUMENT = 4, KERN_FAILURE = 5, MACH_SEND_INVALID_DEST = 0x10000003;
 const TASK_SELF = 0x103, HOST_SELF = 0x107, PSET_DEFAULT = 0x10b;   // names below the ones mach-ports.js hands out (from 0x203)
@@ -14,6 +14,7 @@ const TH_STATE_RUNNING = 1, TH_STATE_WAITING = 3, TH_FLAGS_SWAPPED = 1, POLICY_T
 const HOST_VM_INFO64_COUNT = 104, HOST_VM_INFO64_REV0_COUNT = 38;   // measured (sizeof vm_statistics64 / 4; offsetof decompressions / 4 is REV0)
 
 export function addMachHost(lib, data, ctx) {
+  ctx.hostCpu = { type: CPU_TYPE_ARM64, subtype: CPU_SUBTYPE_ARM64_ALL };   // what HOST_BASIC_INFO answers; NXGetLocalArchInfo (libsystem/libmacho.js) looks the same pair up
   const dev = () => ctx.device;
   const threadOfPort = (p, port) => { const tid = p.tidOfThreadPort(port); const t = p.threads?.threads.get(tid); return t && t.state !== 'done' ? t : null; };
   const live = p => [...p.threads.threads.values()].filter(t => t.state !== 'done').sort((a, b) => a.tid - b.tid);
@@ -171,22 +172,83 @@ export function addMachHost(lib, data, ctx) {
     return KERN_SUCCESS;
   };
   lib.thread_switch = () => KERN_SUCCESS;   // a hint to run another thread: every thread gets its slices anyway
-  // exception ports of the task: recorded and read back as set; the lab sends no exception message (a fault stops the run by name: tolerant.js 'exception ports')
-  const excPorts = new Map();   // exception type (1..) -> { port, behavior, flavor }
-  lib.task_set_exception_ports = (p, c) => {
-    if (u32(c, 0) !== TASK_SELF) return MACH_SEND_INVALID_DEST;
-    const mask = u32(c, 1), port = u32(c, 2), behavior = u32(c, 3), flavor = s32(c, 4); tolerate(p, 'exception ports');
-    for (let e = 1; e < 32; e++) if (mask & (1 << e)) { if (port) excPorts.set(e, { port, behavior, flavor }); else excPorts.delete(e); }
+  // ---- exception ports (xnu ipc_tt.c semantics; return codes measured on macOS 27.2 and the iOS 27 Simulator: tests/src/mach-exc.c). The task and each
+  // thread keep one action { port, behavior, flavor } per exception type; set, get and swap read and write them as xnu does. The lab never sends an
+  // exception message to a handler (a fault stops the run by name: tolerant.js 'exception ports'). A thread has no actions until one is set: its get
+  // answers no entries, as xnu's does for a thread whose exc_actions were never allocated.
+  const EXC_TYPES = 14, EXC_MASK_VALID = 0x3ffe, MACH_EXCEPTION_MASK = 0xe0000000, MACH_SEND_INVALID_RIGHT = 0x1000000a;
+  const FLAVORS = new Set([0, 1, 2, 3, 4, 5, 6, 7, 9, 14, 15, 16, 17, 27]);   // 0, then xnu's VALID_THREAD_STATE_FLAVOR for arm64 (ARM_THREAD_STATE .. ARM_PAGEIN_STATE)
+  const taskActions = new Map();   // exception type -> { port, behavior, flavor }
+  const NONE = { port: 0, behavior: 0, flavor: 0 };
+  const actionsOf = (p, who, create) => { if (who === TASK_SELF) return taskActions; const t = threadOfPort(p, who); if (!t) return null; if (!t.excActions && create) t.excActions = new Map(); return t.excActions ?? false; };
+  // a handler must be a send right of the task (or MACH_PORT_NULL); anything else fails as the MIG copyin of the right does
+  const sendRight = (p, name) => { if (!name || name === TASK_SELF || name === HOST_SELF || threadOfPort(p, name)) return true; const e = ctx.machPorts.entry(name); return e?.kind === 'port' && e.sends > 0; };
+  const checkSet = (p, mask, port, behavior, flavor) => {
+    if (!sendRight(p, port)) return MACH_SEND_INVALID_RIGHT;
+    if (mask & ~EXC_MASK_VALID) return KERN_INVALID_ARGUMENT;
+    const b = (behavior & ~MACH_EXCEPTION_MASK) >>> 0; if (b < 1 || b > 5) return KERN_INVALID_ARGUMENT;
+    if (!FLAVORS.has(flavor)) return KERN_INVALID_ARGUMENT;
     return KERN_SUCCESS;
   };
-  // task_get_exception_ports(task, mask, masks[], count*, handlers[], behaviors[], flavors[]): one entry per distinct handler among the asked types
-  lib.task_get_exception_ports = (p, c) => {
-    if (u32(c, 0) !== TASK_SELF) return MACH_SEND_INVALID_DEST;
-    const mask = u32(c, 1), masks = n(c, 2), countPtr = n(c, 3), handlers = n(c, 4), behaviors = n(c, 5), flavors = n(c, 6), mem = p.memory, max = mem.readU32(countPtr), entries = [];
-    for (let e = 1; e < 32; e++) if (mask & (1 << e)) { const h = excPorts.get(e) ?? { port: 0, behavior: 0, flavor: 0 }; const same = entries.find(x => x.port === h.port && x.behavior === h.behavior && x.flavor === h.flavor); if (same) same.mask |= 1 << e; else entries.push({ ...h, mask: 1 << e }); }
-    const k = Math.min(max, entries.length);
-    for (let i = 0; i < k; i++) { const x = entries[i]; mem.writeU32(masks + 4 * i, x.mask >>> 0); mem.writeU32(handlers + 4 * i, x.port); mem.writeU32(behaviors + 4 * i, x.behavior >>> 0); mem.writeU32(flavors + 4 * i, x.flavor); }
-    mem.writeU32(countPtr, k); return KERN_SUCCESS;
+  // the entries of a get or swap: one per distinct { port, behavior, flavor } among the asked types, all of them written (xnu does not stop at the
+  // caller's count: measured with a count of 1 and of 0), at most EXC_TYPES_COUNT
+  const entriesOf = (actions, mask) => {
+    const out = []; if (!actions) return out;
+    for (let e = 1; e < EXC_TYPES; e++) if (mask & (1 << e)) { const h = actions.get(e) ?? NONE; const same = out.find(x => x.port === h.port && x.behavior === h.behavior && x.flavor === h.flavor); if (same) same.mask |= 1 << e; else out.push({ ...h, mask: 1 << e }); }
+    return out;
+  };
+  // each handler written out is a send right copied into the task's name space (one more user reference on its name, as measured)
+  const writeEntries = (p, entries, masks, countPtr, handlers, behaviors, flavors) => {
+    const mem = p.memory;
+    for (const x of entries) { const e = x.port ? ctx.machPorts.entry(x.port) : null; if (e?.kind === 'port') e.sends = (e.sends ?? 0) + 1; }
+    entries.forEach((x, i) => { mem.writeU32(masks + 4 * i, x.mask >>> 0); mem.writeU32(handlers + 4 * i, x.port); mem.writeU32(behaviors + 4 * i, x.behavior >>> 0); mem.writeU32(flavors + 4 * i, x.flavor >>> 0); });
+    mem.writeU32(countPtr, entries.length);
+  };
+  const setActions = (actions, mask, port, behavior, flavor) => { for (let e = 1; e < EXC_TYPES; e++) if (mask & (1 << e)) actions.set(e, { port, behavior: behavior >>> 0, flavor }); };
+  const exceptionSet = (p, c) => {
+    const who = u32(c, 0), mask = u32(c, 1), port = u32(c, 2), behavior = u32(c, 3), flavor = s32(c, 4), actions = actionsOf(p, who, true);
+    if (actions === null) return MACH_SEND_INVALID_DEST;
+    const bad = checkSet(p, mask, port, behavior, flavor); if (bad) return bad;
+    tolerate(p, 'exception ports'); setActions(actions, mask, port, behavior, flavor); return KERN_SUCCESS;
+  };
+  // task_get_exception_ports / thread_get_exception_ports(who, mask, masks[], count*, handlers[], behaviors[], flavors[])
+  const exceptionGet = (p, c) => {
+    const who = u32(c, 0), mask = u32(c, 1), actions = actionsOf(p, who, false);
+    if (actions === null) return MACH_SEND_INVALID_DEST;
+    if (mask & ~EXC_MASK_VALID) return KERN_INVALID_ARGUMENT;
+    writeEntries(p, entriesOf(actions, mask), n(c, 2), n(c, 3), n(c, 4), n(c, 5), n(c, 6)); return KERN_SUCCESS;
+  };
+  // task_swap_exception_ports / thread_swap_exception_ports(who, mask, new_port, new_behavior, new_flavor, masks[], count*, old_handlers[],
+  // old_behaviors[], old_flavors[]): the old actions of the asked types, then the new ones set (arguments 9 and 10 are on the stack)
+  const exceptionSwap = (p, c) => {
+    const who = u32(c, 0), mask = u32(c, 1), port = u32(c, 2), behavior = u32(c, 3), flavor = s32(c, 4), actions = actionsOf(p, who, true), mem = p.memory, sp = Number(c.x[31]);
+    if (actions === null) return MACH_SEND_INVALID_DEST;
+    const bad = checkSet(p, mask, port, behavior, flavor); if (bad) return bad;
+    tolerate(p, 'exception ports');
+    writeEntries(p, entriesOf(actions, mask), n(c, 5), n(c, 6), n(c, 7), mem.readPtr(sp), mem.readPtr(sp + 8));
+    setActions(actions, mask, port, behavior, flavor); return KERN_SUCCESS;
+  };
+  lib.task_set_exception_ports = lib.thread_set_exception_ports = exceptionSet;
+  lib.task_get_exception_ports = lib.thread_get_exception_ports = exceptionGet;
+  lib.task_swap_exception_ports = lib.thread_swap_exception_ports = exceptionSwap;
+  // exception_raise / exception_raise_state / exception_raise_state_identity (MIG client calls, mach/exc.h): a request to an exception port, waiting for
+  // its reply. To a name that is not a send right of the task (MACH_PORT_NULL, a dead name, a receive right only, an unknown name) the send fails with
+  // MACH_SEND_INVALID_DEST, as measured. To a live port the request would carry the thread and task as port descriptors and wait for a handler's reply:
+  // complex messages are not provided (libsystem/mach-ports.js), so that call stops the run by name.
+  const raise = what => (p, c) => {
+    const port = u32(c, 0); if (!port || !sendRight(p, port)) return MACH_SEND_INVALID_DEST;
+    throw new APKError(`${what} to port 0x${port.toString(16)}: the request (with the thread and task as port descriptors) and the wait for an exception handler's reply are not provided by the lab (complex Mach messages)`, { kind: 'libsystem-mach-port' });
+  };
+  lib.exception_raise = raise('exception_raise'); lib.exception_raise_state = raise('exception_raise_state'); lib.exception_raise_state_identity = raise('exception_raise_state_identity');
+  // task identity tokens (mach/task.h): a token names the task; its control port is mach_task_self. The read, inspect and name ports are kernel objects
+  // of their own that the lab does not have (the calls that take them check for the control port), so asking for them stops the run by name.
+  lib.task_create_identity_token = (p, c) => { if (u32(c, 0) !== TASK_SELF) return MACH_SEND_INVALID_DEST; p.memory.writeU32(n(c, 1), ctx.machPorts.named({ kind: 'token', task: TASK_SELF })); return KERN_SUCCESS; };
+  lib.task_identity_token_get_task_port = (p, c) => {
+    const tok = u32(c, 0), flavor = u32(c, 1), out = n(c, 2), e = tok ? ctx.machPorts.entry(tok) : null;
+    if (e?.kind !== 'token') return MACH_SEND_INVALID_DEST;
+    if (flavor > 3) return KERN_INVALID_ARGUMENT;
+    if (flavor === 0) { p.memory.writeU32(out, TASK_SELF); return KERN_SUCCESS; }   // TASK_FLAVOR_CONTROL
+    throw new APKError(`task_identity_token_get_task_port(${['', 'TASK_FLAVOR_READ', 'TASK_FLAVOR_INSPECT', 'TASK_FLAVOR_NAME'][flavor]}): the task's read, inspect and name ports are not provided by the lab (only its control port, mach_task_self)`, { kind: 'libsystem-mach' });
   };
   // mstats(): struct mstats { bytes_total, chunks_used, bytes_used, chunks_free, bytes_free } returned in memory (x8), from the lab's heap accounting
   lib.mstats = (p, c) => { const at = n(c, 8), h = p.heap ?? { live: 0, blocks: 0 }, live = h.live ?? 0, total = Math.max(live, h.peak ?? live); for (const [o, v] of [[0, total], [8, h.blocks ?? 0], [16, live], [24, 0], [32, total - live]]) p.memory.write64(at + o, BigInt(v)); };
@@ -218,5 +280,5 @@ export function addMachHost(lib, data, ctx) {
   lib.proc_listpids = lib.proc_listallpids = () => { throw new APKError('proc_listpids: the list of processes an iOS app\'s sandbox shows is not measured; the lab refuses it by name rather than answer only itself', { kind: 'libsystem-refused' }); };
   // the thread, host and processor-set names are rights the task holds: deallocating one is KERN_SUCCESS, as on macOS (mach-ports.js has the ports it made)
   const deallocate = lib.mach_port_deallocate;
-  lib.mach_port_deallocate = (p, c) => { const name = u32(c, 1); if (name === HOST_SELF || name === PSET_DEFAULT || name === CLOCK_PORTS[0] || name === CLOCK_PORTS[1] || threadOfPort(p, name)) return KERN_SUCCESS; return deallocate(p, c); };
+  lib.mach_port_deallocate = (p, c) => { const name = u32(c, 1); if (ctx.machPorts.entry(name)?.kind === 'token') { ctx.machPorts.drop(name); return KERN_SUCCESS; } if (name === HOST_SELF || name === PSET_DEFAULT || name === CLOCK_PORTS[0] || name === CLOCK_PORTS[1] || threadOfPort(p, name)) return KERN_SUCCESS; return deallocate(p, c); };
 }

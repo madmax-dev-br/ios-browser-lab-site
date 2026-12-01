@@ -2,10 +2,10 @@
 // rights and port sets; mach_msg send and receive of simple messages (header + inline bytes, a trailer appended on receive), queue limits, timeouts; mk_timer
 // (a port that receives one message when its deadline passes). Complex messages (port or out-of-line descriptors) fail by name. Another process's ports do
 // not exist: there is one task (mach_task_self_ 0x103).
-import { refuse, tolerate } from './tolerant.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
-import { APKError } from '../engine/apk-error.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
-import { BLOCKED } from '../engine/cpu.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
-import { n, s32, u32 } from './libc.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
+import { refuse, tolerate } from './tolerant.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
+import { APKError } from '../engine/apk-error.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
+import { BLOCKED } from '../engine/cpu.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
+import { n, s32, u32 } from './libc.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
 
 const KERN = { SUCCESS: 0, INVALID_ADDRESS: 1, INVALID_ARGUMENT: 4, INVALID_NAME: 15, INVALID_RIGHT: 17, INVALID_VALUE: 18 };
 const MSG = { SUCCESS: 0, SEND_INVALID_DEST: 0x10000003, SEND_TIMED_OUT: 0x10000004, SEND_INVALID_HEADER: 0x10000010, RCV_INVALID_NAME: 0x10004002, RCV_TIMED_OUT: 0x10004003, RCV_TOO_LARGE: 0x10004004, RCV_PORT_DIED: 0x10004009 };
@@ -41,18 +41,21 @@ export function addMachPorts(lib, data, ctx) {
   lib.mach_port_construct = (p, c) => {
     const opts = n(c, 1), out = n(c, 3), flags = opts ? p.memory.readU32(opts) : 0, name = ports.allocate(), e = names.get(name);
     if (flags & 0x2) e.qlimit = p.memory.readU32(opts + 4) || QLIMIT_DEFAULT;
-    if (flags & 0x10) e.sends = 1;
-    if (flags & 0x1) e.guard = c.x[2];
+    if (flags & 0x10) { e.sends = 1; e.mscount = 1; }
+    if (flags & 0x1) { e.guard = BigInt.asUintN(64, c.x[2]); if (flags & 0x20) e.strictGuard = true; }   // MPO_CONTEXT_AS_GUARD, MPO_STRICT
     if (flags & ~0x33) tolerate(p, 'mach_port_construct flags', `flags 0x${flags.toString(16)}`);
     p.memory.writeU32(out, name); return KERN.SUCCESS;
   };
   const destroy = (name, p) => { const e = names.get(name); if (!e) return; if (e.notify?.length) { refuse(p, 'port notifications', `port 0x${name.toString(16)} destroyed with notification request${e.notify.length > 1 ? 's' : ''} ${e.notify.join(', ')}`); throw new APKError(`mach port 0x${name.toString(16)} was destroyed while notification ${e.notify.join(', ')} was requested on it: the lab does not send Mach notifications (libsystem/tolerant.js)`, { kind: 'libsystem-mach-port' }); } for (const s of e.sets ?? []) names.get(s)?.members.delete(name); if (e.kind === 'set') for (const m of e.members) names.get(m)?.sets?.delete(name); names.delete(name); };
-  lib.mach_port_destruct = (p, c) => { const name = u32(c, 1); if (!names.has(name)) return KERN.INVALID_NAME; destroy(name, p); return KERN.SUCCESS; };
-  lib.mach_port_destroy = (p, c) => { const name = u32(c, 1); if (!names.has(name)) return KERN.INVALID_NAME; destroy(name, p); return KERN.SUCCESS; };
-  lib.mach_port_insert_right = (p, c) => { const e = names.get(u32(c, 1)); if (!e) return KERN.INVALID_NAME; if (u32(c, 1) !== u32(c, 2)) throw new APKError('mach_port_insert_right under another name is not supported', { kind: 'libsystem-mach-port' }); e.sends++; return KERN.SUCCESS; };   // MACH_MSG_TYPE_MAKE_SEND under the receive right's name
+  // a guarded receive right (mach_port_guard, or mach_port_construct with MPO_CONTEXT_AS_GUARD) may only be destroyed with its guard: anything else raises
+  // a fatal EXC_GUARD on a device (measured on macOS and the iOS Simulator: the process is killed), so the lab stops the run by name
+  const guardViolation = (name, what) => { throw new APKError(`${what} of mach port 0x${name.toString(16)}, whose receive right is guarded: a guard exception (EXC_GUARD, kGUARD_EXC_DESTROY / kGUARD_EXC_INVALID_ARGUMENT) kills the process on iOS`, { kind: 'libsystem-mach-guard' }); };
+  lib.mach_port_destruct = (p, c) => { const name = u32(c, 1), e = names.get(name); if (!e) return KERN.INVALID_NAME; if (e.guard !== undefined && BigInt.asUintN(64, c.x[3]) !== e.guard) guardViolation(name, 'mach_port_destruct with another guard'); destroy(name, p); return KERN.SUCCESS; };
+  lib.mach_port_destroy = (p, c) => { const name = u32(c, 1), e = names.get(name); if (!e) return KERN.INVALID_NAME; if (e.guard !== undefined) guardViolation(name, 'mach_port_destroy'); destroy(name, p); return KERN.SUCCESS; };
+  lib.mach_port_insert_right = (p, c) => { const e = names.get(u32(c, 1)); if (!e) return KERN.INVALID_NAME; if (u32(c, 1) !== u32(c, 2)) throw new APKError('mach_port_insert_right under another name is not supported', { kind: 'libsystem-mach-port' }); e.sends++; if (u32(c, 3) === 20) e.mscount = (e.mscount ?? 0) + 1; return KERN.SUCCESS; };   // MACH_MSG_TYPE_MAKE_SEND (20, counted in the make-send count) or COPY_SEND under the receive right's name
   lib.mach_port_mod_refs = (p, c) => {
     const name = u32(c, 1), right = u32(c, 2), delta = s32(c, 3), e = names.get(name); if (!e) return KERN.INVALID_NAME;
-    if (right === RIGHT.RECEIVE || right === RIGHT.PORT_SET) { if (delta < 0) destroy(name, p); return KERN.SUCCESS; }
+    if (right === RIGHT.RECEIVE || right === RIGHT.PORT_SET) { if (delta < 0) { if (e.guard !== undefined) guardViolation(name, 'mach_port_mod_refs(MACH_PORT_RIGHT_RECEIVE, -1)'); destroy(name, p); } return KERN.SUCCESS; }
     if (right === RIGHT.SEND) { e.sends = Math.max(0, (e.sends ?? 0) + delta); if (!e.receive && !e.sends && e.kind === 'port') names.delete(name); return KERN.SUCCESS; }
     if (right === RIGHT.DEAD_NAME) { if (e.kind === 'dead' && delta < 0) names.delete(name); return KERN.SUCCESS; }
     return KERN.INVALID_RIGHT;
@@ -113,7 +116,7 @@ export function addMachPorts(lib, data, ctx) {
       if (!hit) return MSG.RCV_TIMED_OUT;
       const bytes = hit.port.queue[0];
       if (bytes.length + TRAILER > rcvSize) { if (rcvSize >= 24) mem.copyIn(msg, bytes.subarray(0, 24)); mem.writeU32(msg + 4, bytes.length + TRAILER);   /* the header of the message that did not fit (measured on macOS: its local port is the receiving port) */ if (!(option & OPT.RCV_LARGE)) hit.port.queue.shift(); return MSG.RCV_TOO_LARGE; }
-      hit.port.queue.shift(); mem.copyIn(msg, bytes); mem.writeU32(msg + 4, bytes.length); mem.writeU32(msg + bytes.length, 0); mem.writeU32(msg + bytes.length + 4, TRAILER);   // mach_msg_trailer_t { type 0, size 8 }
+      hit.port.queue.shift(); hit.port.seqno = (hit.port.seqno ?? 0) + 1; mem.copyIn(msg, bytes); mem.writeU32(msg + 4, bytes.length); mem.writeU32(msg + bytes.length, 0); mem.writeU32(msg + bytes.length + 4, TRAILER);   // mach_msg_trailer_t { type 0, size 8 }
     }
     return MSG.SUCCESS;
   };
@@ -128,6 +131,95 @@ export function addMachPorts(lib, data, ctx) {
     mem.writePtr(addrPtr, r.start); mem.writePtr(sizePtr, r.end - r.start); mem.fill(info, 0, 36);
     mem.writeU32(info, r.prot ?? 3); mem.writeU32(info + 4, 7); mem.writeU32(info + 8, 1);   // protection, max_protection, inheritance VM_INHERIT_COPY
     mem.writeU32(countPtr, 9); if (n(c, 6)) mem.writeU32(n(c, 6), 0); return KERN.SUCCESS;
+  };
+  // ---- more of mach/mach_port.h (xnu ipc semantics, return codes measured on macOS 27.2 and the iOS 27 Simulator: tests/src/mach-exc.c)
+  const isReceive = e => e?.kind === 'port' && e.receive;
+  // the names of kernel objects the task holds send rights to (its task port, the host, processor-set and clock ports of mach-host.js, thread ports):
+  // they are not receive rights, so the calls below answer KERN_INVALID_RIGHT for them, as for any send right
+  const kernelName = (p, name) => name === 0x103 || name === 0x107 || name === 0x10b || name === 0x10f || name === 0x113 || (p.tidOfThreadPort?.(name) ?? -1) >= 0;
+  const lookup = (p, name) => names.get(name) ?? (kernelName(p, name) ? { kind: 'kernel' } : undefined);
+  // mach_port_get_refs(task, name, right, *refs): the user references of one right under the name
+  lib.mach_port_get_refs = (p, c) => {
+    const e = lookup(p, u32(c, 1)), right = u32(c, 2), out = n(c, 3); if (!e) return KERN.INVALID_NAME;
+    const refs = right === RIGHT.SEND ? (e.kind === 'port' ? e.sends ?? 0 : e.kind === 'kernel' ? 1 : 0) : right === RIGHT.RECEIVE ? (isReceive(e) ? 1 : 0) : right === RIGHT.PORT_SET ? (e.kind === 'set' ? 1 : 0) : right === RIGHT.SEND_ONCE ? (e.kind === 'once' ? 1 : 0) : right === RIGHT.DEAD_NAME ? (e.kind === 'dead' ? 1 : 0) : -1;
+    if (refs < 0) return KERN.INVALID_VALUE; p.memory.writeU32(out, refs); return KERN.SUCCESS;
+  };
+  // mach_port_get_set_status(task, set, *members, *count): the names of the set's members, in a vm_allocate'd array the caller deallocates
+  lib.mach_port_get_set_status = (p, c) => {
+    const s = names.get(u32(c, 1)); if (!s) return KERN.INVALID_NAME; if (s.kind !== 'set') return KERN.INVALID_RIGHT;
+    const list = [...s.members].sort((a, b) => a - b), a = p.malloc(Math.max(1, list.length) * 4);
+    list.forEach((m, i) => p.memory.writeU32(a + 4 * i, m)); p.memory.writePtr(n(c, 2), a); p.memory.writeU32(n(c, 3), list.length); return KERN.SUCCESS;
+  };
+  // mach_port_move_member(task, member, after): the receive right leaves every port set it is in, and joins `after` unless that is MACH_PORT_NULL
+  lib.mach_port_move_member = (p, c) => {
+    const name = u32(c, 1), to = u32(c, 2), e = lookup(p, name); if (!e) return KERN.INVALID_NAME; if (!isReceive(e)) return KERN.INVALID_RIGHT;
+    let s = null; if (to) { s = names.get(to); if (!s) return KERN.INVALID_NAME; if (s.kind !== 'set') return KERN.INVALID_RIGHT; }
+    if (!to && !e.sets?.size) return 12;   // KERN_NOT_IN_SET
+    for (const old of e.sets ?? []) names.get(old)?.members.delete(name); e.sets?.clear();
+    if (s) { (e.sets ??= new Set()).add(to); s.members.add(name); }
+    return KERN.SUCCESS;
+  };
+  // mach_port_extract_right(task, name, msgt_name, *poly, *polyPoly): the right taken out of the task's own name space comes back into it, as the
+  // reply carrying it would place it (make-send / copy-send / move-send under the same name, a send-once right under a new one, a receive right under
+  // the same name when the name also holds send rights, else a new name)
+  lib.mach_port_extract_right = (p, c) => {
+    const name = u32(c, 1), type = u32(c, 2), out = n(c, 3), outType = n(c, 4), mem = p.memory, e = lookup(p, name);
+    if (!e) return KERN.INVALID_NAME; if (type < 16 || type > 21) return KERN.INVALID_VALUE;
+    const give = (nm, t) => { mem.writeU32(out, nm); mem.writeU32(outType, t); return KERN.SUCCESS; };
+    switch (type) {
+      case 20: if (!isReceive(e)) return KERN.INVALID_RIGHT; e.sends = (e.sends ?? 0) + 1; e.mscount = (e.mscount ?? 0) + 1; return give(name, 17);   // MAKE_SEND
+      case 19: if (e.kind !== 'port' || !e.sends) return KERN.INVALID_RIGHT; e.sends++; return give(name, 17);   // COPY_SEND
+      case 17: if (e.kind !== 'port' || !e.sends) return KERN.INVALID_RIGHT; return give(name, 17);   // MOVE_SEND: out and back in
+      case 21: if (!isReceive(e)) return KERN.INVALID_RIGHT; return give(fresh({ kind: 'once', port: name }), 18);   // MAKE_SEND_ONCE
+      case 18: if (e.kind !== 'once') return KERN.INVALID_RIGHT; return give(name, 18);   // MOVE_SEND_ONCE
+      default: {   // MOVE_RECEIVE
+        if (!isReceive(e)) return KERN.INVALID_RIGHT; if (e.guard !== undefined) guardViolation(name, 'mach_port_extract_right(MACH_MSG_TYPE_MOVE_RECEIVE)');
+        if (e.sends) return give(name, 16);
+        const moved = fresh(e); names.delete(name);
+        for (const sName of e.sets ?? []) { const st = names.get(sName); st?.members.delete(name); st?.members.add(moved); }
+        return give(moved, 16);
+      }
+    }
+  };
+  // mach_port_get_attributes(task, name, flavor, info, *count) of a receive right: MACH_PORT_LIMITS_INFO (1), MACH_PORT_RECEIVE_STATUS (2),
+  // MACH_PORT_DNREQUESTS_SIZE (3), MACH_PORT_INFO_EXT (7); MACH_PORT_SERVICE_THROTTLED (9) of a port that is not a service port is
+  // KERN_INVALID_CAPABILITY; every other flavor KERN_INVALID_ARGUMENT, as measured
+  const statusWords = e => [e.sets?.size ? 1 : 0, e.seqno ?? 0, e.mscount ?? 0, e.qlimit, e.queue.length, 0, e.sends ? 1 : 0, 0, e.notify?.includes(0x46) ? 1 : 0, (e.guard !== undefined ? 0x2 : 0) | (e.strictGuard ? 0x4 : 0)];
+  lib.mach_port_get_attributes = (p, c) => {
+    const e = lookup(p, u32(c, 1)), flavor = s32(c, 2), info = n(c, 3), countPtr = n(c, 4), mem = p.memory;
+    if (!e) return KERN.INVALID_NAME; if (!isReceive(e)) return KERN.INVALID_RIGHT;
+    const words = flavor === 1 ? [e.qlimit] : flavor === 2 ? statusWords(e) : flavor === 3 ? [0] : flavor === 7 ? [...statusWords(e), 0, 0, 0, 0, 0, 0, 0] : null;
+    if (flavor === 9) return 20;   // KERN_INVALID_CAPABILITY
+    if (!words) return KERN.INVALID_ARGUMENT;
+    if (mem.readU32(countPtr) < words.length) return 5;   // KERN_FAILURE
+    words.forEach((w, i) => mem.writeU32(info + 4 * i, w >>> 0)); mem.writeU32(countPtr, words.length); return KERN.SUCCESS;
+  };
+  // mach_port_set_mscount(task, name, mscount): the receive right's make-send count
+  lib.mach_port_set_mscount = (p, c) => { const e = lookup(p, u32(c, 1)); if (!e) return KERN.INVALID_NAME; if (!isReceive(e)) return KERN.INVALID_RIGHT; e.mscount = u32(c, 2); return KERN.SUCCESS; };
+  // mach_port_guard(task, name, guard, strict) / mach_port_unguard(task, name, guard): a receive right is guarded once; unguarding with another guard
+  // (or a port that is not guarded) raises the fatal guard exception
+  lib.mach_port_guard = (p, c) => { const e = lookup(p, u32(c, 1)); if (!e) return KERN.INVALID_NAME; if (!isReceive(e)) return KERN.INVALID_RIGHT; if (e.guard !== undefined) return KERN.INVALID_ARGUMENT; e.guard = BigInt.asUintN(64, c.x[2]); e.strictGuard = u32(c, 3) !== 0; return KERN.SUCCESS; };
+  lib.mach_port_unguard = (p, c) => {
+    const name = u32(c, 1), e = lookup(p, name); if (!e) return KERN.INVALID_NAME; if (!isReceive(e)) return KERN.INVALID_RIGHT;
+    if (e.guard === undefined || e.guard !== BigInt.asUintN(64, c.x[2])) guardViolation(name, e.guard === undefined ? 'mach_port_unguard of a port that is not guarded' : 'mach_port_unguard with another guard');
+    e.guard = undefined; e.strictGuard = false; return KERN.SUCCESS;
+  };
+  // mach_make_memory_entry_64(task, *size, offset, permission, *handle, parent): a named entry (a send right) for the pages of [offset, offset + size)
+  // of a mapped range whose protection allows `permission`; the size comes back rounded to whole pages and cut at the end of the mapping. Mapping it
+  // (mach_vm_map / vm_map of a memory object) is refused by name (libsystem/tolerant.js 'mach_vm_map object').
+  lib.mach_make_memory_entry_64 = lib.mach_make_memory_entry = (p, c) => {
+    if (u32(c, 0) !== 0x103) return MSG.SEND_INVALID_DEST;
+    const mem = p.memory, sizePtr = n(c, 1), size = Number(mem.read64(sizePtr)), offset = n(c, 2), perm = s32(c, 3) & 7, handle = n(c, 4), parent = u32(c, 5);
+    if (parent) throw new APKError('mach_make_memory_entry_64 with a parent entry (a sub-range of another named entry) is not provided by the lab', { kind: 'libsystem-vm' });
+    if (!size) return KERN.INVALID_ARGUMENT;
+    const page = ctx.device?.pageSize ?? 16384, start = Math.floor(offset / page) * page;
+    const r = p.regionAt?.(offset) ?? null, img = r ? null : p.dyld?.imageAt?.(offset), seg = img?.segments.find(sg => offset >= sg.address && offset < sg.address + sg.vmsize);
+    if (!r && !seg) return KERN.INVALID_ADDRESS;
+    let prot = r ? (r.prot ?? 3) : seg.initprot; for (const x of ctx.protections ?? []) if (offset >= x.start && offset < x.end) prot = x.prot;
+    if (perm & ~prot) return 2;   // KERN_PROTECTION_FAILURE
+    const end = r ? r.end : seg.address + seg.vmsize, got = Math.min(Math.ceil((offset - start + size) / page) * page, end - start);
+    const name = fresh({ kind: 'port', receive: false, sends: 1, queue: [], qlimit: QLIMIT_DEFAULT, sets: null, memoryEntry: { start, size: got, perm } });
+    mem.write64(sizePtr, BigInt(got)); mem.writeU32(handle, name); return KERN.SUCCESS;
   };
   // mach_msg_server(demux, max_size, rcv_name, options): a server thread waiting for requests on a port, as exception handlers of crash reporters run one.
   // The thread waits (an external wait: a message can come from another thread). When a message does arrive, running the server's demultiplexer on it
