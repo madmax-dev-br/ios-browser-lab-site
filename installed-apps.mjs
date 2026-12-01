@@ -29,6 +29,7 @@ export async function install(info, source, icon = null) {
   let was = null; try { was = await get(bundleId, { meta: true }); } catch { /* first install */ }
   const now = new Date().toISOString();
   const record = { bundleId, name: info.displayName ?? info.bundleDir ?? info.executableName ?? bundleId, version: info.shortVersion ?? null, build: info.buildVersion ?? null, size, installedAt: was?.installedAt ?? now, updatedAt: now, kind: folder ? 'folder' : 'file', fileName: folder ? (source[0]?.path.split('/')[0] ?? 'App.app') : source.name ?? `${bundleId}.ipa`, icon };
+  record.urlSchemes = (info.urlSchemes ?? []).filter((scheme) => typeof scheme === 'string');
   if (folder) record.files = source.map((f) => ({ path: f.path, blob: f.file })); else record.blob = source;
   try {
     try { await tx('readwrite', (s) => s.put(record)); }
@@ -60,7 +61,7 @@ export function normalizeRecord(r) {
     kind, fileName: typeof r.fileName === 'string' && r.fileName ? r.fileName : `${id}.ipa`, files: files ?? undefined, icon: blobLike(r.icon) ? r.icon : null, broken: broken ? `the stored copy of ${id} has no readable bundle (a record from an older build): open the .ipa again to reinstall it; its data is kept` : null };
 }
 const asBlob = (v) => (v instanceof ArrayBuffer ? new Blob([v]) : v);
-const meta = (r) => ({ bundleId: r.bundleId, name: r.name, version: r.version, build: r.build, size: r.size, installedAt: r.installedAt, updatedAt: r.updatedAt, kind: r.kind, fileName: r.fileName, broken: r.broken ?? null, icon: r.icon ? asBlob(r.icon) : null, storedAs: r.storedAs ?? 'Blob' });
+const meta = (r) => ({ bundleId: r.bundleId, name: r.name, version: r.version, build: r.build, size: r.size, installedAt: r.installedAt, updatedAt: r.updatedAt, kind: r.kind, fileName: r.fileName, broken: r.broken ?? null, icon: r.icon ? asBlob(r.icon) : null, urlSchemes: Array.isArray(r.urlSchemes) ? r.urlSchemes : undefined, storedAs: r.storedAs ?? 'Blob' });
 /** Every installed app (without bytes), by name. */
 export async function list() { const all = await tx('readonly', (s) => req(s.getAll())); return (all ?? []).map(normalizeRecord).filter(Boolean).map(meta).sort((a, b) => a.name.localeCompare(b.name)); }
 /** One installed app: { ...meta, input } where input is what openApp takes (a File, or [{ path, file }] for a folder). */

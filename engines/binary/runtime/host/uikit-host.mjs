@@ -12,15 +12,15 @@
 //                binary draw list through uikit_host_present_binary (else text through onFrame)
 //   onEvent      (kind, detail) => void: every reported event (pasteboard writes, haptics, symbol placeholders, unsupported
 //                APIs, layout reports); they are also kept in ctx.uikitEvents
-import { fakeTextMetrics } from '../../../source-dev/host/text-metrics.mjs?b=0ae95707740444841d5a776cfdb75c278369c981';
-import { BLOCKED } from '../engine/cpu.js?b=0ae95707740444841d5a776cfdb75c278369c981';
+import { fakeTextMetrics } from '../../../source-dev/host/text-metrics.mjs?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
+import { BLOCKED } from '../engine/cpu.js?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
 
 const dec = new TextDecoder();
 // The compiled asset catalog reader for the catalogs of bundles other than the main one (an embedded framework's
 // Assets.car, read by UIKit from the app's files and handed over once): options.createCarAssets, else the abi front's
 // assets-car.mjs, found next to this file (the page's runtime/host copy) or in the repository's layout.
 let createCarAssetsShared = null;
-for (const rel of ['./assets-car.mjs?b=0ae95707740444841d5a776cfdb75c278369c981']) {
+for (const rel of ['./assets-car.mjs?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2']) {
   try { ({ createCarAssets: createCarAssetsShared } = await import(new URL(rel, import.meta.url).href)); break; } catch {}
 }
 
@@ -80,6 +80,7 @@ export function uikitHost(process, ctx, options = {}) {
     }
     case 'lifecycle': out8(c.x[0], [{ background: 0, foreground: 1 }[e.phase] ?? -1]); return 10;   // the page's Home: { phase: 'background'|'foreground' }
     case 'memoryWarning': return 11;
+    case 'openURL': pendingText = new TextEncoder().encode(e.url); out8(c.x[0], [pendingText.length]); return 12;
     case 'safeArea': out8(c.x[0], e.safe); return 4;
     case 'wait': out8(c.x[0], [e.ms ?? 16]); return 6;
     case 'textInput': {   // as swiftui-host.mjs: { id, input: 'text'|'submit'|'blur' (or 0/1/2), text, selectionStart, selectionEnd }
@@ -99,6 +100,10 @@ export function uikitHost(process, ctx, options = {}) {
   };
   // text input through the embedder's input element: the same services as SwiftUI's (host-services.mjs textInput)
   let pendingText = new Uint8Array(0);
+  lib._uikit_host_launch_url = () => {
+    pendingText = new TextEncoder().encode(options.launchURL ?? '');
+    return pendingText.length;
+  };
   const services = options.services ?? (ctx.swiftuiServices ??= null) ?? null;
   const textInput = options.textInput ?? services?.textInput ?? null;
   lib._uikit_host_text_input_focus = (p, c) => {

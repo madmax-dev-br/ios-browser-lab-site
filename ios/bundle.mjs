@@ -8,8 +8,9 @@
 //   bundle.paths()     every file path, sorted
 //   bundle.has(path), bundle.size(path), await bundle.read(path) -> Uint8Array
 //   bundle.warnings    notes (a second .app in the archive, ...)
-import { ZipArchive } from '../lib/zip-archive.js?b=0ae95707740444841d5a776cfdb75c278369c981';
-import { FileZipArchive, rangeReadingAvailable } from '../lib/zip-file.js?b=0ae95707740444841d5a776cfdb75c278369c981';
+import { parsePlist, urlSchemesFromPlist } from './plist.mjs?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
+import { ZipArchive } from '../lib/zip-archive.js?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
+import { FileZipArchive, rangeReadingAvailable } from '../lib/zip-file.js?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
 
 export class BundleError extends Error { constructor(message, code = 'bad-input') { super(message); this.name = 'BundleError'; this.code = code; } }
 
@@ -173,6 +174,12 @@ export async function openInput(input, { onProgress = null } = {}) {
     return bundleFromZip(bytes, { name: input.name ?? 'app.ipa', size: bytes.length }, input);
   }
   throw new BundleError('Nothing to open: drop an .ipa, a zipped .app or an .app folder', 'bad-input');
+}
+
+/** Read scheme metadata without taking over the analysis helper's active bundle. */
+export async function readBundleURLSchemes(input) {
+  const bundle = !Array.isArray(input) && rangeReadingAvailable() ? bundleFromZipFile(input) : await openInput(input);
+  return urlSchemesFromPlist(parsePlist(await bundle.read('Info.plist')));
 }
 
 /** Reads a dropped directory entry recursively (DataTransferItem.webkitGetAsEntry): returns [{ path, file }]. */

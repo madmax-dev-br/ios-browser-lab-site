@@ -1,8 +1,8 @@
 // Describes an iOS app bundle without running it: Info.plist, the main executable's Mach-O, embedded frameworks and what the page shows in its "App" summary.
 // analyzeBundle(bundle) -> appInfo (plain data, structured-clone safe except for bigint addresses, which are kept as bigint).
 // Refusals are named: each is { code, title, message } and `canRun` is false while any is present.
-import { parsePlist, PlistError } from './plist.mjs?b=0ae95707740444841d5a776cfdb75c278369c981';
-import { readContainer, parseMachO, readImports, importsByLibrary, readCodeSignature, sectionBytes, MachOError, CPU, PLATFORMS, libraryShortName } from './macho.mjs?b=0ae95707740444841d5a776cfdb75c278369c981';
+import { parsePlist, PlistError, urlSchemesFromPlist } from './plist.mjs?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
+import { readContainer, parseMachO, readImports, importsByLibrary, readCodeSignature, sectionBytes, MachOError, CPU, PLATFORMS, libraryShortName } from './macho.mjs?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
 
 export const REFUSALS = {
   'no-info-plist': (d) => ({ title: 'No Info.plist', message: `${d.bundle} has no Info.plist at its top: an iOS app bundle always has one, so this is not an app bundle the lab can open.` }),
@@ -165,7 +165,7 @@ export async function analyzeBundle(bundle) {
     statusBarHidden: plist?.UIStatusBarHidden === true, statusBarStyle: text('UIStatusBarStyle'), interfaceStyle: text('UIUserInterfaceStyle'),
     fileSharing: plist?.UIFileSharingEnabled === true, appTransportSecurity: plist?.NSAppTransportSecurity ? Object.keys(plist.NSAppTransportSecurity) : [],
     privacyUsage: plist ? Object.keys(plist).filter((k) => /^NS.*UsageDescription$/.test(k)).sort() : [],
-    urlSchemes: Array.isArray(plist?.CFBundleURLTypes) ? plist.CFBundleURLTypes.flatMap((t) => t.CFBundleURLSchemes ?? []) : [],
+    urlSchemes: urlSchemesFromPlist(plist),
   });
   if (command) { info.commandLine = true; info.executableName = [...bundle.entries.keys()][0]; info.displayName = info.executableName; info.container = 'command'; }
   const family = Array.isArray(plist?.UIDeviceFamily) ? plist.UIDeviceFamily.map(Number) : [];

@@ -206,3 +206,11 @@ export function plistToJSON(value) {
   if (value && typeof value === 'object') { const out = {}; for (const [k, v] of Object.entries(value)) out[k] = plistToJSON(v); return out; }
   return value;
 }
+
+/** Custom schemes an installed app can open, as declared in its Info.plist. */
+export function urlSchemesFromPlist(plist) {
+  const types = plist?.CFBundleURLTypes;
+  if (!Array.isArray(types)) return [];
+  return types.flatMap((type) => Array.isArray(type?.CFBundleURLSchemes) ? type.CFBundleURLSchemes : [])
+    .filter((scheme) => typeof scheme === 'string');
+}

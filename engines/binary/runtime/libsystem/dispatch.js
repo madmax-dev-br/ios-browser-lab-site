@@ -3,15 +3,16 @@
 // Timers (dispatch_after, timer sources) use the process clocks. What the lab does not run fails by name; vouchers do not exist (voucher_copy is NULL).
 // Swift jobs (dispatch_async_swift_job) run as libdispatch runs them: the job's metadata is a DispatchClassMetadata whose VTableInvoke (metadata + 48 with
 // ObjC interop: Kind, Opaque, OpaqueObjC[3], VTableType, VTableInvoke) is called with (job, NULL, 0).
-import { tolerate } from './tolerant.js?b=0ae95707740444841d5a776cfdb75c278369c981';
-import { APKError } from '../engine/apk-error.js?b=0ae95707740444841d5a776cfdb75c278369c981';
-import { BLOCKED } from '../engine/cpu.js?b=0ae95707740444841d5a776cfdb75c278369c981';
-import { n, s32, u32 } from './libc.js?b=0ae95707740444841d5a776cfdb75c278369c981';
+import { tolerate } from './tolerant.js?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
+import { APKError } from '../engine/apk-error.js?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
+import { BLOCKED } from '../engine/cpu.js?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
+import { n, s32, u32 } from './libc.js?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
 
 const NOW = 0n, FOREVER = 0xffffffffffffffffn, MONO = 1n << 63n, WALL = 1n << 62n;
 
 const KERN_OPERATION_TIMED_OUT = 49;   // what libdispatch's waits answer on a timeout (_DSEMA4_TIMEOUT), measured on macOS
 export function addDispatch(lib, data, ctx) {
+  const before = new Set(Object.keys(lib));   // the functions this module adds are wrapped at the end (`entry`: which one runs, for the stop messages)
   const queues = new Map();   // guest address -> { label, serial, main, items: [], busy, context, specific }
   const timers = [];          // { at (ms on p.now), queue, run }
   let workers = 0;
@@ -25,23 +26,41 @@ export function addDispatch(lib, data, ctx) {
   const ancestors = Q => { const out = []; for (let T = Q.target; T; T = T.target) out.push(T); return out; };
   const mainBound = Q => { for (let T = Q; T; T = T.target) if (T.main) return true; return false; };
   const chainHeld = Q => { for (let T = Q.target; T; T = T.target) { if (T.inactive || T.suspended || T.barrierActive) return true; if (T.serial && !T.global && (T.running > 0 || T.inner > 0)) return true; } return false; };
-  const queueOf = (p, q) => { const Q = queues.get(Number(q)); if (!Q) throw new APKError(`dispatch: 0x${Number(q).toString(16)} is not a dispatch queue the lab made (${p.describe(Number(q))})`, { kind: 'libsystem-dispatch' }); return Q; };
+  // the libdispatch function running now and its caller (set by the wrapper at the end of this module), so a bad argument's stop names both
+  let entry = null;
+  const callSite = (p, e = entry) => e ? `${e.name} called at ${p.describe(e.caller)}` : 'a libdispatch function';
+  // where a NULL queue most likely came from: among the last lab calls that answered 0 on this thread (process.zeroReturns, as a NULL fault's report
+  // lists them), the tolerant stubs (a missing function answered nil) and the lab's functions that answer a queue (an unknown global queue is NULL)
+  const zeroHint = p => { const tid = p.threads?.current?.tid ?? 0, seq = p.hostSeq ?? 0;
+    const z = (p.zeroReturns ?? []).filter(r => r && r.thread === tid && (r.tolerant || /queue/.test(p.hostNames?.[r.index] ?? ''))).sort((a, b) => b.seq - a.seq).slice(0, 4);
+    return z.length ? `; answered NULL on this thread shortly before: ${z.map(r => `${r.tolerant ? `${r.tolerant.name} (missing, tolerant answer)` : p.hostNames[r.index]} from ${p.describe(r.caller)} (${seq - r.seq} lab calls ago)`).join('; ')}` : ''; };
+  const queueOf = (p, q, e = entry) => { const a = Number(q), Q = queues.get(a); if (Q) return Q;
+    if (!a) throw new APKError(`${callSite(p, e)} with a NULL queue: libdispatch dereferences it (EXC_BAD_ACCESS on a device)${zeroHint(p)}`, { kind: 'libsystem-dispatch', function: e?.name ?? null, caller: e ? p.describe(e.caller) : null, nullQueue: true });
+    throw new APKError(`${callSite(p, e)} with 0x${a.toString(16)}, which is not a dispatch queue the lab made (${p.describe(a)})`, { kind: 'libsystem-dispatch', function: e?.name ?? null, caller: e ? p.describe(e.caller) : null }); };
   data._dispatch_main_q = p => { const a = p.malloc(256); p.memory.fill(a, 0, 256); newQueue(p, 'com.apple.main-thread', { main: true, at: a }); ctx.mainQueue = a; return a; };
   data._dispatch_queue_attr_concurrent = p => { const a = p.malloc(64); p.memory.fill(a, 0, 64); ctx.osObject(p, a, 'OS_dispatch_queue_attr'); ctx.concurrentAttr = a; return a; };   // queue attributes are immortal OS objects of class OS_dispatch_queue_attr, as libdispatch's (measured on macOS)
   const mainQueue = p => ctx.mainQueue ?? p.dyld.hle.get('/usr/lib/libSystem.B.dylib').lookup('__dispatch_main_q');
   // the global (root) queues, one per QoS class; the old priorities name the same queues. The default one reports QOS_CLASS_UNSPECIFIED, as libdispatch's does.
-  const ROOTS = { 0x21: 'user-interactive', 0x19: 'user-initiated', 0x15: 'default', 0x11: 'utility', 0x09: 'background' }, PRIORITIES = { 2: 0x19, 0: 0x15, [-2]: 0x11, [-32768]: 0x09 };
+  // Each class has three root queues: the plain one, the overcommit one (DISPATCH_QUEUE_OVERCOMMIT 0x2: a thread whenever it has work, the default target of
+  // serial queues and sources) and the cooperative one (DISPATCH_QUEUE_COOPERATIVE 0x4, Swift concurrency's); any other flag, both together, or an unknown
+  // priority answer NULL, as libdispatch's DISPATCH_BAD_INPUT (measured on macOS: tests/src/dispatch-null.c)
+  const ROOTS = { 0x21: 'user-interactive', 0x19: 'user-initiated', 0x15: 'default', 0x11: 'utility', 0x09: 'background', 0x05: 'maintenance' }, PRIORITIES = { 2: 0x19, 0: 0x15, [-2]: 0x11, [-32768]: 0x09 };
+  const OVERCOMMIT = 2, COOPERATIVE = 4;
   const globals = new Map();
-  const globalQueue = (p, id) => { const qos = Object.prototype.hasOwnProperty.call(ROOTS, id) ? id : PRIORITIES[id]; if (qos === undefined) return 0;
-    if (!globals.has(qos)) globals.set(qos, newQueue(p, `com.apple.root.${ROOTS[qos]}-qos`, { serial: false, global: true, qos: qos === 0x15 ? 0 : qos })); return globals.get(qos); };
-  lib.dispatch_get_global_queue = (p, c) => globalQueue(p, Number(BigInt.asIntN(64, c.x[0])));
+  const globalQueue = (p, id, flags = 0) => { const qos = Object.prototype.hasOwnProperty.call(ROOTS, id) ? id : PRIORITIES[id]; if (qos === undefined) return 0;
+    if ((flags & ~(OVERCOMMIT | COOPERATIVE)) || flags === (OVERCOMMIT | COOPERATIVE)) return 0;
+    const key = `${qos}/${flags}`, suffix = flags === OVERCOMMIT ? '.overcommit' : flags === COOPERATIVE ? '.cooperative' : '';
+    if (!globals.has(key)) { const a = newQueue(p, `com.apple.root.${ROOTS[qos]}-qos${suffix}`, { serial: false, global: true, qos: qos === 0x15 ? 0 : qos }); queues.get(a).overcommitRoot = flags === OVERCOMMIT; globals.set(key, a); }
+    return globals.get(key); };
+  const defaultTarget = p => globalQueue(p, 0, OVERCOMMIT);   // what a source made with a NULL queue, or retargeted to NULL, runs on (_dispatch_get_default_queue(true))
+  lib.dispatch_get_global_queue = (p, c) => { const flags = c.x[1]; return flags > 0xffn ? 0 : globalQueue(p, Number(BigInt.asIntN(64, c.x[0])), Number(flags)); };
   // queue attributes: NULL (serial), DISPATCH_QUEUE_CONCURRENT and the derived ones (QoS class, initially inactive, autorelease frequency), interned as libdispatch's are
   const attrs = new Map(), attrKeys = new Map();
   const attrOf = (p, a) => { if (!a) return { concurrent: false, qos: 0, rel: 0, inactive: false, freq: 0 }; if (a === ctx.concurrentAttr) return { concurrent: true, qos: 0, rel: 0, inactive: false, freq: 0 };
     const r = attrs.get(a); if (!r) throw new APKError(`dispatch: 0x${a.toString(16)} is not a queue attribute (${p.describe(a)})`, { kind: 'libsystem-dispatch' }); return r; };
   const internAttr = (p, info) => { const key = `${info.concurrent}/${info.qos}/${info.rel}/${info.inactive}/${info.freq}`; if (key === 'false/0/0/false/0') return 0; if (key === 'true/0/0/false/0' && ctx.concurrentAttr) return ctx.concurrentAttr;
     if (!attrKeys.has(key)) { const a = p.malloc(64); p.memory.fill(a, 0, 64); ctx.osObject(p, a, 'OS_dispatch_queue_attr'); attrs.set(a, info); attrKeys.set(key, a); } return attrKeys.get(key); };
-  const QOS_CLASSES = new Set([0, 0x21, 0x19, 0x15, 0x11, 0x09]);
+  const QOS_CLASSES = new Set([0, 0x21, 0x19, 0x15, 0x11, 0x09, 0x05]);   // QOS_CLASS_MAINTENANCE included, as libdispatch's _dispatch_qos_class_valid
   lib.dispatch_queue_attr_make_with_qos_class = (p, c) => { const qos = u32(c, 1), rel = s32(c, 2); if (!QOS_CLASSES.has(qos) || rel > 0 || rel < -15) return 0; return internAttr(p, { ...attrOf(p, n(c, 0)), qos, rel }); };
   lib.dispatch_queue_attr_make_initially_inactive = (p, c) => internAttr(p, { ...attrOf(p, n(c, 0)), inactive: true });
   lib.dispatch_queue_attr_make_with_autorelease_frequency = (p, c) => internAttr(p, { ...attrOf(p, n(c, 0)), freq: u32(c, 1) });
@@ -53,10 +72,11 @@ export function addDispatch(lib, data, ctx) {
   // QoS attribute of its own reports that queue's class (measured on macOS: tests/src/dispatch-targets.c); onto a custom queue, none.
   lib.dispatch_set_target_queue = (p, c) => {
     const obj = n(c, 0), tq = n(c, 1), s = sources.get(obj);
-    if (s) { s.queue = tq || globalQueue(p, 0); return; }
-    if (!queues.has(obj)) throw new APKError(`dispatch_set_target_queue of ${p.describe(obj)}, which is not a queue or a source the lab made (the lab has no target for other dispatch objects)`, { kind: 'libsystem-dispatch' });
-    const Q = queueOf(p, obj), T = tq ? queueOf(p, tq) : null;
-    if (Q.main || Q.global) throw new APKError(`dispatch_set_target_queue of [${Q.label}]: the target of a root or the main queue cannot be changed (BUG IN CLIENT OF LIBDISPATCH)`, { kind: 'process-abort' });
+    if (s) { if (tq) queueOf(p, tq); s.queue = tq || defaultTarget(p); return; }
+    if (!queues.has(obj)) throw new APKError(`dispatch_set_target_queue of ${obj ? p.describe(obj) : 'NULL'}, which is not a queue or a source the lab made (the lab has no target for other dispatch objects), called at ${p.describe(entry.caller)}`, { kind: 'libsystem-dispatch' });
+    const Q = queueOf(p, obj);
+    if (Q.main || Q.global) return;   // a root queue or the main queue keeps its target: libdispatch returns without a change (global objects; measured on macOS)
+    const T = tq ? queueOf(p, tq) : null;
     if (T?.runloop) throw new APKError(`dispatch_set_target_queue of [${Q.label}] onto a run loop queue [${T.label}]: the lab does not drain subqueues through a run loop queue`, { kind: 'libsystem-dispatch' });
     for (let X = T; X; X = X.target) if (X === Q) throw new APKError(`dispatch_set_target_queue of [${Q.label}] onto [${T.label}]: a cycle in the target hierarchy (BUG IN CLIENT OF LIBDISPATCH)`, { kind: 'process-abort' });
     Q.target = T && !T.global ? T : null;
@@ -73,18 +93,24 @@ export function addDispatch(lib, data, ctx) {
   lib.dispatch_workloop_set_os_workgroup = workloopAttr('dispatch_workloop_set_os_workgroup');
   // never NULL (the header: a queue made without a label answers ""). The NULL argument (DISPATCH_CURRENT_QUEUE_LABEL) is the current queue's label; outside any queue
   // the main thread answers the main queue's and any other thread the default overcommit root queue's, as libdispatch (measured on macOS: tests/src/queue-labels.c).
-  lib.dispatch_queue_get_label = (p, c) => { if (c.x[0]) { const Q = queueOf(p, c.x[0]); Q.labelPtr ??= p.allocString(Q.label); return Q.labelPtr; }
-    const Q = current(p) ?? (p.threads.current.main ? queues.get(mainQueue(p)) : null);
-    if (Q) { Q.labelPtr ??= p.allocString(Q.label); return Q.labelPtr; }
-    return (ctx.overcommitLabelPtr ??= p.allocString('com.apple.root.default-qos.overcommit')); };
+  lib.dispatch_queue_get_label = (p, c) => {
+    const Q = queueOf(p, c.x[0] || currentOrDefault(p));
+    Q.labelPtr ??= p.allocString(Q.label);
+    return Q.labelPtr;
+  };
   const current = p => p.threads.current.dispatchQueue ?? (p.threads.current.main && p.threads.current.inMainQueue ? queues.get(mainQueue(p)) : null);
+  const currentOrDefault = p => current(p)?.addr ?? (p.threads.current.main ? mainQueue(p) : defaultTarget(p));
   ctx.currentQueueLabel = p => current(p)?.label ?? null;   // a fault report names the queue a dispatch block ran on (macho/provenance.js)
-  lib.dispatch_get_current_queue = p => current(p)?.addr ?? lib.dispatch_get_global_queue(p, { x: [0n] });
+  lib.dispatch_get_current_queue = currentOrDefault;
   const onQueue = (p, want) => { const cur = current(p); return (!!cur && (cur === want || ancestors(cur).includes(want))) || (want.main && p.threads.current.main); };   // the current item runs on `want` or on a queue under it
   lib['dispatch_assert_queue$V2'] = lib.dispatch_assert_queue = (p, c) => { const want = queueOf(p, c.x[0]), cur = current(p); if (!onQueue(p, want)) throw new APKError(`dispatch_assert_queue: BUG IN CLIENT OF LIBDISPATCH: Block was expected to execute on queue [${want.label}] (it runs on ${cur ? `[${cur.label}]` : 'no queue'}), from ${p.describe(Number(c.x[30]) - 4)}`, { kind: 'process-abort' }); };
   lib['dispatch_assert_queue_not$V2'] = lib.dispatch_assert_queue_not = (p, c) => { const want = queueOf(p, c.x[0]), cur = current(p); if (cur && (cur === want || ancestors(cur).includes(want))) throw new APKError('dispatch_assert_queue_not: BUG IN CLIENT OF LIBDISPATCH: Block was expected not to execute on this queue', { kind: 'process-abort' }); };
-  lib.dispatch_set_context = (p, c) => { const Q = queues.get(n(c, 0)) ?? sources.get(n(c, 0)); if (!Q) throw new APKError('dispatch_set_context on an unknown object', { kind: 'libsystem-dispatch' }); Q.context = n(c, 1); };
-  lib.dispatch_get_context = (p, c) => (queues.get(n(c, 0)) ?? sources.get(n(c, 0)))?.context ?? 0;
+  // every dispatch object has a context (queues, sources, groups, semaphores, data, I/O channels: measured on macOS); NULL or another address is a crash on a device
+  const contextOf = (p, a) => { const Q = queues.get(a) ?? sources.get(a) ?? (groups.has(a) || sems.has(a) || datas.has(a) || channels.has(a) ? (otherContexts.get(a) ?? otherContexts.set(a, { context: 0 }).get(a)) : null);
+    if (!Q) throw new APKError(`${callSite(p)} on ${a ? `0x${a.toString(16)}, which is not a dispatch object the lab made (${p.describe(a)})` : 'NULL: libdispatch dereferences it (EXC_BAD_ACCESS on a device)'}${a ? '' : zeroHint(p)}`, { kind: 'libsystem-dispatch', function: entry?.name ?? null }); return Q; };
+  const otherContexts = new Map();
+  lib.dispatch_set_context = (p, c) => { contextOf(p, n(c, 0)).context = n(c, 1); };
+  lib.dispatch_get_context = (p, c) => contextOf(p, n(c, 0)).context;
   lib.dispatch_queue_set_specific = (p, c) => { queueOf(p, c.x[0]).specific.set(n(c, 1), n(c, 2)); };
   lib.dispatch_queue_get_specific = (p, c) => queueOf(p, c.x[0]).specific.get(n(c, 1)) ?? 0;
   lib.dispatch_get_specific = (p, c) => { const k = n(c, 0); for (let Q = current(p); Q; Q = Q.target) if (Q.specific.has(k)) return Q.specific.get(k); return 0; };   // the current queue, then up its target hierarchy
@@ -142,7 +168,7 @@ export function addDispatch(lib, data, ctx) {
   // the timers due now, in deadline order (equal deadlines in the order they were set): two dispatch_after items onto one queue run as their deadlines fall,
   // also when both fell due before this look (a slow slice), as libdispatch's timer heap gives them
   const dueTimers = p => { const now = p.now(), due = []; for (let i = 0; i < timers.length;) { if (timers[i].at <= now) due.push(timers.splice(i, 1)[0]); else i++; }
-    due.sort((x, y) => x.at - y.at); for (const t of due) { const Q = queueOf(p, t.queue); Q.items.push(t.item); announce(p, Q); } };
+    due.sort((x, y) => x.at - y.at); for (const t of due) { const Q = queueOf(p, t.queue, t.from); Q.items.push(t.item); announce(p, Q); } };
   const nextTimer = () => timers.reduce((m, t) => Math.min(m, t.at), Infinity);
   const pick = (p, main) => { dueTimers(p); dueLevel(p); for (const Q of queues.values()) if (!Q.runloop && (Q.target ? mainBound(Q) : Q.main) === main && ready(Q)) return Q; return null; };
   // The worker pool, as libdispatch's on the kernel's workqueue: up to cpuCount workers are made as work arrives (the lab's first ones, as before). Past that, a
@@ -152,7 +178,7 @@ export function addDispatch(lib, data, ctx) {
   // fewer than 64 (xnu's wq_max_constrained_threads). Without it, cpuCount workers blocked (on a semaphore, a lock, a dispatch_sync onto the main queue)
   // left a serial queue's work unrun, and a dispatch_sync onto that queue waited forever where a device runs it (tests/src/dispatch-pool.c).
   const OVERCOMMIT_MAX = 512, CONSTRAINED_MAX = 64;
-  const overcommit = Q => Q.serial && !Q.global;
+  const overcommit = Q => (Q.serial && !Q.global) || !!Q.overcommitRoot;   // a private serial queue, or an overcommit root queue (DISPATCH_QUEUE_OVERCOMMIT)
   const ensureWorkers = p => {
     const all = [...p.threads.threads.values()].filter(t => t.dispatchWorker && t.state !== 'done');
     if (workers < ctx.device.cpuCount && all.length < ctx.device.cpuCount) return addWorker(p, false);
@@ -219,8 +245,11 @@ export function addDispatch(lib, data, ctx) {
   lib.dispatch_async_f = (p, c) => enqueue(p, c.x[0], callFn(p, n(c, 2), n(c, 1)));
   lib.dispatch_async = (p, c) => enqueue(p, c.x[0], blockRun(p, n(c, 1)));
   lib.dispatch_async_swift_job = (p, c) => { const job = n(c, 1), meta = p.memory.readPtr(job); enqueue(p, c.x[0], { fn: p.memory.readPtr(meta + 48), args: [job, 0, 0] }); };
-  lib.dispatch_after_f = (p, c) => { timers.push({ at: deadlineMs(p, c.x[0]), queue: n(c, 1), item: callFn(p, n(c, 3), n(c, 2)) }); p.threads.wake(); ensureWorkers(p); };
-  lib.dispatch_after = (p, c) => { timers.push({ at: deadlineMs(p, c.x[0]), queue: n(c, 1), item: blockRun(p, n(c, 2)) }); p.threads.wake(); ensureWorkers(p); };
+  // dispatch_after: DISPATCH_TIME_FOREVER returns at once and never runs the work (whatever the queue, NULL included); otherwise the queue is used at the call
+  // (a NULL queue crashes there on a device, measured on macOS), so it is checked there, not when the deadline passes on another thread
+  const after = (p, c, item) => { if (c.x[0] === FOREVER) return; const q = n(c, 1); queueOf(p, q); timers.push({ at: deadlineMs(p, c.x[0]), queue: q, from: entry, item: item() }); p.threads.wake(); ensureWorkers(p); };
+  lib.dispatch_after_f = (p, c) => after(p, c, () => callFn(p, n(c, 3), n(c, 2)));
+  lib.dispatch_after = (p, c) => after(p, c, () => blockRun(p, n(c, 2)));
   // what a dispatch_sync waits for, for a stall report (macho/stall.js): the threads running a block on the queue or on a serial queue up its target chain,
   // and the queue's own state (kind, items queued, suspension, activation, target, the worker pool when its items wait for a thread)
   const queueWait = (p, Q, t) => {
@@ -281,7 +310,7 @@ export function addDispatch(lib, data, ctx) {
   lib.dispatch_block_perform = (p, c) => { const b = n(c, 1); p.call(p.memory.readPtr(b + 16), [b]); };
   lib.dispatch_block_cancel = (p, c) => { dblock(p, n(c, 0)).canceled = true; };
   lib.dispatch_block_testcancel = (p, c) => dblock(p, n(c, 0)).canceled ? 1 : 0;
-  lib.dispatch_block_notify = (p, c) => { const b = dblock(p, n(c, 0)); if (b.done) enqueue(p, c.x[1], blockRun(p, n(c, 2))); else b.notify.push([c.x[1], n(c, 2)]); };
+  lib.dispatch_block_notify = (p, c) => { queueOf(p, n(c, 1)); const b = dblock(p, n(c, 0)); if (b.done) enqueue(p, c.x[1], blockRun(p, n(c, 2))); else b.notify.push([c.x[1], n(c, 2)]); };
   // dispatch_block_wait(block, timeout): 0 once it has run (or was cancelled and its turn came), non-zero at the deadline
   lib.dispatch_block_wait = (p, c) => {
     const b = dblock(p, n(c, 0)), t = p.threads.current, dl = t.blockDeadline ??= deadlineMs(p, c.x[1]);
@@ -310,7 +339,7 @@ export function addDispatch(lib, data, ctx) {
     const kind = typeKind.get(n(c, 0)); if (!kind) throw new APKError(`dispatch_source_create of type ${p.describe(n(c, 0))}, which is not a DISPATCH_SOURCE_TYPE_* object`, { kind: 'libsystem-dispatch' });
     if (kind === 'vnode' || kind === 'mach_send') throw new APKError(`dispatch_source_create(DISPATCH_SOURCE_TYPE_${kind.toUpperCase()}): the lab does not deliver ${kind === 'vnode' ? 'file-system change' : 'dead-name (send right)'} events`, { kind: 'libsystem-dispatch' });
     const a = p.malloc(64); p.memory.fill(a, 0, 64); ctx.osObject(p, a, 'OS_dispatch_source');
-    sources.set(a, { addr: a, kind, handle: c.x[1], mask: c.x[2], queue: n(c, 3) || globalQueue(p, 0), context: 0, data: 0n, pending: 0n, scheduled: false, active: false, suspended: 0, start: FOREVER, interval: FOREVER, handler: null, regHandler: null, cancelled: false });
+    sources.set(a, { addr: a, kind, handle: c.x[1], mask: c.x[2], queue: n(c, 3) ? queueOf(p, n(c, 3)) && n(c, 3) : defaultTarget(p), context: 0, data: 0n, pending: 0n, scheduled: false, active: false, suspended: 0, start: FOREVER, interval: FOREVER, handler: null, regHandler: null, cancelled: false });
     return a; };
   lib.dispatch_source_get_data = (p, c) => sourceOf(p, n(c, 0)).data;
   lib.dispatch_source_get_handle = (p, c) => sourceOf(p, n(c, 0)).handle;
@@ -359,19 +388,22 @@ export function addDispatch(lib, data, ctx) {
   // ---- semaphores and groups (state in the lab; the guest object is a handle)
   const sems = new Map();
   lib.dispatch_semaphore_create = (p, c) => { const a = p.malloc(32); p.memory.fill(a, 0, 32); ctx.osObject(p, a, 'OS_dispatch_semaphore'); sems.set(a, { value: Number(BigInt.asIntN(64, c.x[0])) }); return a; };
-  lib.dispatch_semaphore_signal = (p, c) => { const s = sems.get(n(c, 0)); s.value++; p.threads.wake(); return 0; };
-  lib.dispatch_semaphore_wait = (p, c) => { const s = sems.get(n(c, 0)), t = p.threads.current, dl = t.semDeadline ??= deadlineMs(p, c.x[1]); const got = p.threads.wait(c, () => s.value > 0 || p.now() >= dl, { what: () => `dispatch_semaphore_wait at ${p.describe(n(c, 0))}`, deadline: dl, wakeAt: nextTimer, external: true, on: () => ({ holders: [], note: `a semaphore (value ${s.value}): any thread may signal it, none holds it` }) }); if (got === BLOCKED) return BLOCKED; t.semDeadline = undefined; if (s.value > 0) { s.value--; return 0; } return KERN_OPERATION_TIMED_OUT; };
+  lib.dispatch_semaphore_signal = (p, c) => { const s = semOf(p, n(c, 0)); s.value++; p.threads.wake(); return 0; };
+  lib.dispatch_semaphore_wait = (p, c) => { const s = semOf(p, n(c, 0)), t = p.threads.current, dl = t.semDeadline ??= deadlineMs(p, c.x[1]); const got = p.threads.wait(c, () => s.value > 0 || p.now() >= dl, { what: () => `dispatch_semaphore_wait at ${p.describe(n(c, 0))}`, deadline: dl, wakeAt: nextTimer, external: true, on: () => ({ holders: [], note: `a semaphore (value ${s.value}): any thread may signal it, none holds it` }) }); if (got === BLOCKED) return BLOCKED; t.semDeadline = undefined; if (s.value > 0) { s.value--; return 0; } return KERN_OPERATION_TIMED_OUT; };
   const groups = new Map();
+  // a semaphore or group argument that is not one: NULL or another address crashes in libdispatch on a device; the lab stops at the call by name
+  const objOf = (map, what) => (p, a) => { const o = map.get(a); if (o) return o; throw new APKError(`${callSite(p)} on ${a ? `0x${a.toString(16)}, which is not a dispatch ${what} the lab made (${p.describe(a)})` : `a NULL ${what}: libdispatch dereferences it (EXC_BAD_ACCESS on a device)`}`, { kind: 'libsystem-dispatch', function: entry?.name ?? null }); };
+  const semOf = objOf(sems, 'semaphore'), groupOf = objOf(groups, 'group');
   lib.dispatch_group_create = p => { const a = p.malloc(32); p.memory.fill(a, 0, 32); ctx.osObject(p, a, 'OS_dispatch_group'); groups.set(a, { count: 0, notify: [] }); return a; };
   const leave = (p, g) => { g.count--; if (!g.count) { for (const nfy of g.notify.splice(0)) enqueue(p, nfy.queue, nfy.item); p.threads.wake(); } };
-  lib.dispatch_group_enter = (p, c) => { groups.get(n(c, 0)).count++; };
-  lib.dispatch_group_leave = (p, c) => leave(p, groups.get(n(c, 0)));
-  lib.dispatch_group_async_f = (p, c) => { const g = groups.get(n(c, 0)), item = callFn(p, n(c, 3), n(c, 2)); g.count++; enqueue(p, c.x[1], { ...item, after: () => leave(p, g) }); };
-  lib.dispatch_group_async = (p, c) => { const g = groups.get(n(c, 0)), q = c.x[1], item = blockRun(p, n(c, 2)); g.count++; enqueue(p, q, { ...item, after: () => leave(p, g) }); };
-  lib.dispatch_group_notify_f = (p, c) => { const g = groups.get(n(c, 0)), nfy = { queue: n(c, 1), item: callFn(p, n(c, 3), n(c, 2)) }; if (!g.count) enqueue(p, nfy.queue, nfy.item); else g.notify.push(nfy); };
-  lib.dispatch_group_notify = (p, c) => { const g = groups.get(n(c, 0)), nfy = { queue: n(c, 1), item: blockRun(p, n(c, 2)) }; if (!g.count) enqueue(p, nfy.queue, nfy.item); else g.notify.push(nfy); };
+  lib.dispatch_group_enter = (p, c) => { groupOf(p, n(c, 0)).count++; };
+  lib.dispatch_group_leave = (p, c) => leave(p, groupOf(p, n(c, 0)));
+  lib.dispatch_group_async_f = (p, c) => { queueOf(p, n(c, 1)); const g = groupOf(p, n(c, 0)), item = callFn(p, n(c, 3), n(c, 2)); g.count++; enqueue(p, c.x[1], { ...item, after: () => leave(p, g) }); };
+  lib.dispatch_group_async = (p, c) => { queueOf(p, n(c, 1)); const g = groupOf(p, n(c, 0)), q = c.x[1], item = blockRun(p, n(c, 2)); g.count++; enqueue(p, q, { ...item, after: () => leave(p, g) }); };
+  lib.dispatch_group_notify_f = (p, c) => { queueOf(p, n(c, 1)); const g = groupOf(p, n(c, 0)), nfy = { queue: n(c, 1), item: callFn(p, n(c, 3), n(c, 2)) }; if (!g.count) enqueue(p, nfy.queue, nfy.item); else g.notify.push(nfy); };
+  lib.dispatch_group_notify = (p, c) => { queueOf(p, n(c, 1)); const g = groupOf(p, n(c, 0)), nfy = { queue: n(c, 1), item: blockRun(p, n(c, 2)) }; if (!g.count) enqueue(p, nfy.queue, nfy.item); else g.notify.push(nfy); };
   // the deadline is fixed at the first entry: a retried wait keeps it
-  lib.dispatch_group_wait = (p, c) => { const g = groups.get(n(c, 0)), t = p.threads.current, dl = t.groupDeadline ??= deadlineMs(p, c.x[1]); const got = p.threads.wait(c, () => g.count === 0 || p.now() >= dl, { what: 'dispatch_group_wait', deadline: dl, wakeAt: nextTimer, external: true, on: () => ({ holders: [], note: `a group with ${g.count} entries not left` }) }); if (got === BLOCKED) return BLOCKED; t.groupDeadline = undefined; return g.count === 0 ? 0 : KERN_OPERATION_TIMED_OUT; };
+  lib.dispatch_group_wait = (p, c) => { const g = groupOf(p, n(c, 0)), t = p.threads.current, dl = t.groupDeadline ??= deadlineMs(p, c.x[1]); const got = p.threads.wait(c, () => g.count === 0 || p.now() >= dl, { what: 'dispatch_group_wait', deadline: dl, wakeAt: nextTimer, external: true, on: () => ({ holders: [], note: `a group with ${g.count} entries not left` }) }); if (got === BLOCKED) return BLOCKED; t.groupDeadline = undefined; return g.count === 0 ? 0 : KERN_OPERATION_TIMED_OUT; };
   lib.dispatch_apply_f = (p, c) => { const count = n(c, 0), fn = n(c, 3), arg = n(c, 2); for (let i = 0; i < count; i++) p.call(fn, [arg, i]); };   // the iterations run in order on the caller (a valid schedule of a concurrent apply)
 
   // ---- dispatch data: an immutable list of leaves, each a contiguous region of guest memory (a leaf is itself a data object, the "region" apply hands out).
@@ -466,12 +498,12 @@ export function addDispatch(lib, data, ctx) {
   const submitIo = (p, run, after, q = globalQueue(p, 0)) => { const id = ioSeq++; ioOps.set(id, { run }); enqueue(p, q, { fn: p.hostEntry('dispatch:io', ioBody), args: [id], after }); };
   const remaining = (p, op) => op.pos >= op.bytes.length ? 0 : ctx.dispatchData.make(p, op.bytes.subarray(op.pos));
   lib.dispatch_read = (p, c) => {
-    const fd = s32(c, 0), length = Number(c.x[1]), q = n(c, 2), blk = keepBlock(p, n(c, 3));
+    const fd = s32(c, 0), length = Number(c.x[1]), q = n(c, 2); queueOf(p, q); const blk = keepBlock(p, n(c, 3));
     const op = { fd, left: c.x[1] === 0xffffffffffffffffn ? Infinity : length, offset: null, chunks: [] };
     submitIo(p, (pp, cc) => { const r = ioRead(op, pp, cc); if (r === BLOCKED) return BLOCKED; callBlock(pp, q, blk, [joined(pp, op.chunks), r.error ?? 0]); });
   };
   lib.dispatch_write = (p, c) => {
-    const fd = s32(c, 0), bytes = ctx.dispatchData.bytes(p, n(c, 1)), q = n(c, 2), blk = keepBlock(p, n(c, 3)), op = { fd, bytes, pos: 0, offset: null };
+    const fd = s32(c, 0), bytes = ctx.dispatchData.bytes(p, n(c, 1)), q = n(c, 2); queueOf(p, q); const blk = keepBlock(p, n(c, 3)), op = { fd, bytes, pos: 0, offset: null };
     submitIo(p, pp => { const r = ioWrite(op, pp); callBlock(pp, q, blk, [r.error ? remaining(pp, op) : 0, r.error]); });
   };
   const channels = new Map();   // address -> { type, fd, ownFd, error, base, pending, closed, cleanup, queue, cleaned }
@@ -507,4 +539,11 @@ export function addDispatch(lib, data, ctx) {
   };
   lib.dispatch_io_close = (p, c) => { const ch = channelOf(p, n(c, 0)); if (ch.closed) return; ch.closed = true; cleanupIfDone(p, ch); };   // DISPATCH_IO_STOP: the lab's operations finish quickly; they are not interrupted
   lib.dispatch_io_barrier = (p, c) => { const ch = channelOf(p, n(c, 0)), blk = keepBlock(p, n(c, 1)); ch.pending++; submitIo(p, pp => { pp.call(blk.fn, [blk.copy]); }, () => { ch.pending--; cleanupIfDone(p, ch); }, ch.ioq); };
+  // every function of this module records which one runs and its caller (the guest's x30 at entry), so a stop on a bad argument names the libdispatch
+  // function and the code that called it, not only the module (the work it runs is started as top-level guest calls, after the function returned)
+  for (const name of Object.keys(lib)) {
+    if (before.has(name) || typeof lib[name] !== 'function' || !name.includes('dispatch')) continue;
+    const fn = lib[name], label = name.replace(/\$V2$/, '');
+    lib[name] = (p, c) => { const prev = entry; entry = { name: label, caller: Number(c?.x?.[30] ?? 0) - 4 }; try { return fn(p, c); } finally { entry = prev; } };
+  }
 }

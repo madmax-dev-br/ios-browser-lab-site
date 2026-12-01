@@ -152,3 +152,11 @@
 #boot-overlay .ios-boot-download-text,#boot-overlay .ios-boot-caption{font-weight:500}
 #boot-overlay .ios-boot-track{background:rgba(60,60,67,.28)}
 #boot-overlay.dark .ios-boot-track{background:rgba(235,235,245,.32)}
+
+/* Terminal follows the dock's height and keeps the prompt at the end of its scrollback. */
+.simctl-terminal[open] { display: flex; flex-direction: column; }
+.simctl-screen { flex: 1; min-height: 0; overflow: auto; padding: 10px 14px; font: 12px/1.6 var(--mono); }
+.simctl-terminal .simctl-screen pre { margin: 0; padding: 0; max-height: none; background: transparent; white-space: pre-wrap; overflow-wrap: anywhere; }
+.simctl-screen form { display: flex; align-items: center; gap: 8px; }
+.simctl-screen input[type=text] { flex: 1; min-width: 0; box-sizing: border-box; color: inherit; background: transparent; font: inherit; border: 1px solid transparent; border-radius: 3px; padding: 2px 4px; }
+.simctl-screen input[type=text]:focus-visible { outline: none; border-color: currentColor; }

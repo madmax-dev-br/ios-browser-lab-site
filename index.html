@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en">
-<head><meta name="lab-build" content="0ae95707740444841d5a776cfdb75c278369c981">
+<head><meta name="lab-build" content="6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="dark light">
@@ -138,7 +138,7 @@
               <section class="cp-sub" id="cp-sub-events" aria-labelledby="cp-sub-events-title" data-keywords="device events memory warning low memory didReceiveMemoryWarning deep link url scheme open url onOpenURL"><h4 class="cp-subtitle" id="cp-sub-events-title">Device events</h4>
                 <button id="device-memory" class="cp-button" type="button" title="Sends the running app the low-memory warning iOS gives when the device is short of memory (UIKit: applicationDidReceiveMemoryWarning:, didReceiveMemoryWarning)" aria-describedby="device-memory-note" disabled>Send a memory warning</button>
                 <p id="device-memory-note" class="cp-note">Memory warning: what iOS sends an app when the device runs short of memory, so the app can free caches. A UIKit app gets applicationDidReceiveMemoryWarning:, its view controllers' didReceiveMemoryWarning and UIApplicationDidReceiveMemoryWarningNotification. Only the event is sent: the lab frees nothing and the app's memory limit does not change. A SwiftUI-lifecycle app has no such event, and the execution log says it was not delivered. Available while an app runs.</p>
-                <form id="device-link-form" class="cp-item cp-stack" autocomplete="off"><label for="device-link">Open a link in the app</label><span class="cp-select-row"><input id="device-link" type="text" inputmode="url" spellcheck="false" placeholder="myapp://path" title="A deep link for the running app (a SwiftUI app gets it in onOpenURL)" disabled><button id="device-open-link" class="cp-button" type="submit" title="Open this link in the running app (a SwiftUI app: onOpenURL; a UIKit app has no such event in the UIKit host yet)" disabled>Open link</button></span></form>
+                <form id="device-link-form" class="cp-item cp-stack" autocomplete="off"><label for="device-link">Open a link in the app</label><span class="cp-select-row"><input id="device-link" type="text" inputmode="url" spellcheck="false" placeholder="myapp://path" title="A URL to send to the running app" disabled><button id="device-open-link" class="cp-button" type="submit" title="Send this URL to the running app" disabled>Open link</button></span></form>
                 <p class="cp-note">The link reaches the running app as a URL opened by the system would (a SwiftUI app: onOpenURL). Where the app's main loop takes no such event, the status line and the execution log say so by name.</p>
               </section>
               <section class="cp-sub" id="cp-sub-camera" aria-labelledby="cp-camera-title" data-keywords="camera webcam photo video avfoundation"><h4 class="cp-subtitle" id="cp-camera-title">Camera<span id="cam-summary" class="cp-badge">test pattern</span></h4>
@@ -269,6 +269,16 @@
       <div class="tool-dock-handle" role="separator" aria-orientation="horizontal" aria-label="Tools panel height (arrow keys to adjust)" aria-valuemin="140" tabindex="0"></div>
       <button class="tool-dock-hide" type="button" aria-label="Hide the panel" title="Hide (Esc)">▾</button>
       <div class="tool-dock-slot">
+        <details id="simctl-terminal" class="trace simctl-terminal">
+          <summary><span>Terminal</span><span class="trace-chevron">⌄</span></summary>
+          <div class="simctl-screen">
+            <pre role="log" aria-live="polite">simctl help · ↑ ↓ history · clear
+Try: xcrun simctl openurl booted 'labprobe://item/42'
+</pre>
+            <form autocomplete="off"><span aria-hidden="true">$</span><input type="text" aria-label="simctl command" spellcheck="false" autocapitalize="off" placeholder="simctl help"></form>
+            <input type="file" hidden><button class="cp-button simctl-pick" type="button" hidden></button>
+          </div>
+        </details>
         <details id="trace" class="trace"><summary><span>Execution log</span><span id="trace-count">0 events</span><span class="trace-actions"><button id="trace-summary" type="button" title="Shows the diagnostics summary of the last run (what it did and where it stopped), with Copy and Download">Summary</button><button id="trace-copy" type="button" title="Copies the log">Copy</button><button id="trace-clear" type="button" title="Clears the log">Clear</button></span><span class="trace-chevron">⌄</span></summary><pre id="trace-output">The log of the lab (what it read from the app, what the engine reported) appears here.</pre></details>
         <details id="logcat" class="trace logcat"><summary><span>Console</span><span class="logcat-count">0 lines</span><span class="trace-chevron">⌄</span></summary>
           <div class="logcat-bar"><input class="logcat-filter" type="search" placeholder="Filter by subsystem or text" aria-label="Filter the console by subsystem or text"><select class="logcat-level" aria-label="Minimum level"><option value="V">All output</option><option value="D">Debug</option><option value="I">Info</option><option value="N">Default</option><option value="E">Error</option><option value="A">Fault</option></select><label class="logcat-auto"><input class="logcat-autoscroll" type="checkbox" checked> Scroll</label><button class="logcat-clear" type="button">Clear</button><button class="logcat-save" type="button">Save</button></div>
@@ -346,6 +356,6 @@
   </div>
 </div>
   <!-- em-dialog:end -->
-  <script type="module" src="./app.mjs?b=0ae95707740444841d5a776cfdb75c278369c981"></script>
+  <script type="module" src="./app.mjs?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2"></script>
 </body>
 </html>

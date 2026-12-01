@@ -1,31 +1,33 @@
 // The iOS Browser Lab page: wires the controls, the device view, the dock panels, input of an .ipa / .app / folder, and the engines (engine-api.mjs).
 // Structure and behaviour follow the Android lab's src/app.js; everything runs in this browser and the page makes no request beyond its own origin.
-import { initCollapsibleSections } from './lib/panel-sections.js?b=0ae95707740444841d5a776cfdb75c278369c981';
-import { initHelpTips } from './lib/help-tips.js?b=0ae95707740444841d5a776cfdb75c278369c981';
-import { initControlPanelUI } from './lib/control-panel-ui.js?b=0ae95707740444841d5a776cfdb75c278369c981';
-import { createToolDock } from './lib/tool-dock.js?b=0ae95707740444841d5a776cfdb75c278369c981';
-import { createDeviceZoom } from './lib/device-zoom.js?b=0ae95707740444841d5a776cfdb75c278369c981';
-import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=0ae95707740444841d5a776cfdb75c278369c981';
-import { createModalHost } from './lib/lab-modal.js?b=0ae95707740444841d5a776cfdb75c278369c981';
-import { DEVICES, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=0ae95707740444841d5a776cfdb75c278369c981';
-import { createDeviceView } from './device-view.mjs?b=0ae95707740444841d5a776cfdb75c278369c981';
-import { createEngines, EngineUnavailable, PROTOCOL, stallSentence, stallLines } from './engine-api.mjs?b=0ae95707740444841d5a776cfdb75c278369c981';
-import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=0ae95707740444841d5a776cfdb75c278369c981';
-import { createAnalysisClient } from './analysis-client.mjs?b=0ae95707740444841d5a776cfdb75c278369c981';
-import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=0ae95707740444841d5a776cfdb75c278369c981';
-import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=0ae95707740444841d5a776cfdb75c278369c981';
-import { registerFontAlias, unregisterFontAlias, clearFontAliases, perEmMetrics } from './engines/source-dev/host/text-metrics.mjs?b=0ae95707740444841d5a776cfdb75c278369c981';
-import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=0ae95707740444841d5a776cfdb75c278369c981';
-import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=0ae95707740444841d5a776cfdb75c278369c981';
-import { diagnosticsSummary, diagnosticsSections, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=0ae95707740444841d5a776cfdb75c278369c981';
-import * as installedApps from './installed-apps.mjs?b=0ae95707740444841d5a776cfdb75c278369c981';
-import { createHomeScreen } from './home-screen.mjs?b=0ae95707740444841d5a776cfdb75c278369c981';
-import { createNetRulesPanel } from './net-rules-panel.mjs?b=0ae95707740444841d5a776cfdb75c278369c981';
-import { createWebViews } from './web-views.mjs?b=0ae95707740444841d5a776cfdb75c278369c981';
-import { createShareRequests } from './share-requests.mjs?b=0ae95707740444841d5a776cfdb75c278369c981';
-import { createServicesUI } from './services-ui.mjs?b=0ae95707740444841d5a776cfdb75c278369c981';
-import { createWebAuthSheet } from './web-auth-sheet.mjs?b=0ae95707740444841d5a776cfdb75c278369c981';
-import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=0ae95707740444841d5a776cfdb75c278369c981';
+import { initCollapsibleSections } from './lib/panel-sections.js?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
+import { initHelpTips } from './lib/help-tips.js?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
+import { initControlPanelUI } from './lib/control-panel-ui.js?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
+import { createToolDock } from './lib/tool-dock.js?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
+import { createDeviceZoom } from './lib/device-zoom.js?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
+import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
+import { createModalHost } from './lib/lab-modal.js?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
+import { DEVICES, deviceById, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
+import { createDeviceView } from './device-view.mjs?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
+import { createEngines, EngineUnavailable, PROTOCOL, stallSentence, stallLines } from './engine-api.mjs?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
+import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
+import { runSimctl } from './simctl.mjs?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
+import { createTerminal } from './terminal.mjs?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
+import { createAnalysisClient } from './analysis-client.mjs?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
+import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
+import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
+import { registerFontAlias, unregisterFontAlias, clearFontAliases, perEmMetrics } from './engines/source-dev/host/text-metrics.mjs?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
+import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
+import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
+import { diagnosticsSummary, diagnosticsSections, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
+import * as installedApps from './installed-apps.mjs?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
+import { createHomeScreen } from './home-screen.mjs?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
+import { createNetRulesPanel } from './net-rules-panel.mjs?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
+import { createWebViews } from './web-views.mjs?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
+import { createShareRequests } from './share-requests.mjs?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
+import { createServicesUI } from './services-ui.mjs?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
+import { createWebAuthSheet } from './web-auth-sheet.mjs?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
+import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=6c470e31ec556a2e6f3cb63ca31a62a9d3163fe2';
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = 'iosweb-lab', PERMS_KEY = 'iosweb-permissions';
@@ -155,6 +157,7 @@ const codePanel = createCodePanel({ root: $('code-browser'), getBundle: () => st
 const OPTIONAL_TABS = { examples: 'scenario-catalog', diagnostics: 'diagnostics' };
 for (const id of Object.values(OPTIONAL_TABS)) $(id).hidden = true;
 const toolDock = createToolDock({ root: $('tool-dock'), tools: [
+  { id: 'terminal', label: 'Terminal', icon: '>_', details: $('simctl-terminal') },
   { id: 'trace', label: 'Execution log', icon: '☰', details: $('trace'), count: $('trace-count') },
   { id: 'logcat', label: 'Console', icon: '▤', details: $('logcat'), count: $('logcat').querySelector('.logcat-count') },
   { id: 'netlog', label: 'Network', icon: '⇅', details: $('netlog'), count: $('netlog').querySelector('.netlog-count') },
@@ -427,7 +430,7 @@ async function openApp(input, options = {}) {
   const info = await openAppOnly(input, options);
   if (info?.canRun && !info.notAnApp && options.autoRun !== false) {
     if (state.settings.engine !== 'binary') { state.settings.engine = 'binary'; applySettings({ pushToEngine: false }); }
-    state.launch = run(); state.launchFresh = true;   // a test's first launch() waits for this run instead of starting another
+    state.launch = run(options.launchURL); state.launchFresh = true;   // a test's first launch() waits for this run instead of starting another
   }
   return info;
 }
@@ -466,13 +469,13 @@ async function openAppOnly(input, { label = null, ref = null, fromInstalled = nu
 const homeScreen = createHomeScreen({ $, onLaunch: (id) => launchInstalled(id), onRemove: (id, withData) => removeInstalled(id, withData), onForceStop: (id) => { if (state.running && installedApps.installKey(state.info) === id) goHome(); else $('installed-status').textContent = `${id} is not running.`; } });
 async function refreshInstalled() { try { homeScreen.set(await installedApps.list()); } catch (error) { $('installed-status').textContent = `Installed apps could not be read (${error.message})`; } }
 /** A click on an installed app: its bundle is read back from this browser and run. */
-async function launchInstalled(bundleId) {
+async function launchInstalled(bundleId, launchURL) {
   if (state.busy) return;
   let rec; try { rec = await installedApps.get(bundleId); } catch (error) { fail({ message: error.message, phase: 'start', sentence: error.code === 'broken' ? `The stored copy of this app cannot be read: ${error.message}` : `The stored copy of this app could not be opened: ${error.message}` }); return; }
   if (!rec) { await refreshInstalled(); return; }
   if (state.running) await stopEngine();
   state.settings.engine = 'binary'; applySettings({ pushToEngine: false });
-  await openApp(rec.input, { fromInstalled: rec });   // it launches at once
+  return openApp(rec.input, { fromInstalled: rec, launchURL });   // it launches at once
 }
 async function removeInstalled(bundleId, withData) {
   if (withData && !confirm(`Remove ${homeScreen.apps.find((a) => a.bundleId === bundleId)?.name ?? bundleId} and its data? Its container (files, UserDefaults, AppStorage) is deleted from this browser and cannot be recovered.`)) return;
@@ -722,7 +725,7 @@ $('device-memory').addEventListener('click', async () => { if (!state.running) r
 async function openLink(url) {
   if (!state.running || !String(url ?? '').trim()) return { delivered: false, reason: 'no app is running or no link' };
   const r = await state.engine?.openURL?.(String(url).trim()).catch((e) => ({ delivered: false, reason: e.message })) ?? { delivered: false, reason: 'this engine takes no links' };
-  $('status-text').textContent = r.delivered ? `Opened ${String(url).trim()} in the app` : `Link not delivered: ${r.reason ?? 'the app does not take links'} (see the trace)`; return r;
+  $('status-text').textContent = r.delivered ? `Sent ${String(url).trim()} to the app` : `Link not delivered: ${r.reason ?? 'the app does not take links'} (see the trace)`; return r;
 }
 $('device-link-form').addEventListener('submit', (event) => { event.preventDefault(); openLink($('device-link').value); });
 // the tab's visibility is the app's foreground/background (a tab behind another, a minimised window): sent once per change, only while an app runs
@@ -769,7 +772,7 @@ async function stopEngine() {
 }
 
 /** Run: starts the selected engine. The binary engine says what is missing instead of pretending; the development engine is marked everywhere as not being the app. */
-async function run() {
+async function run(launchURL) {
   if (state.running || state.busy) return;
   hideError(); state.failure = null; state.watchdogFired = false; imageBitmaps.clear(); state.reports = []; state.sysfwEvents = []; state.importAnalysis = null; renderImports(); webAuth.reset(); state.launchFrames = 0; state.onLaunchScreen = false; state.realFrames = 0; state.swiftLoaded = null; state.steadyMemory = null; servicesUI.clear(); webViews.clear(); shares.reset(); freeBitmaps(); freeFonts(); state.sbNoted = false; view.resetStatus(); state.exited = false; state.lastReport = null; state.lastExit = null; trace.append(`Run: engine mode ${state.settings.tolerate === 'report' ? 'tolerant' : 'strict'}`); trace.append(rendererLine(view.renderer)); diagnostics.setApp(state.info); consolePanel.clear(); clearStop(); codePanel.setLoaded(null);
   $('engine-report').textContent = 'Which tier ran, how the stop works and what the browser committed are reported here after Run.';
@@ -785,7 +788,7 @@ async function run() {
     state.engine = engine; bindEngine(engine); if (choice === 'binary') watchStall(engine);
     // a Worker that sends nothing for a long time while the app starts is reported, not waited for (the page's own clock; state.watchdogMs, 45 s)
     clearTimeout(state.watchdog); const guard = () => { if (!state.busy || view.hasFrame) return; const quiet = performance.now() - (engine.lastMessageAt ?? performance.now()); if (quiet > (state.watchdogMs ?? 45000)) { state.watchdogFired = true; trace.append(`the engine sent nothing for ${(quiet / 1000).toFixed(0)} s while starting`); engine.stop().catch(() => {}); fail({ message: `The engine Worker sent nothing for ${(quiet / 1000).toFixed(0)} s while the app was starting (it died or never answered).`, phase: 'engine' }); state.busy = false; updateRunButton(); } else state.watchdog = setTimeout(guard, 1000); }; state.watchdog = setTimeout(guard, 1000);
-    if (choice === 'source-dev') await runSourceDev(engine); else await runBinary(engine);
+    if (choice === 'source-dev') await runSourceDev(engine); else await runBinary(engine, launchURL);
     state.running = !state.exited;   // a short program may already have ended while start() was answering
   } catch (error) {
     state.engine = null; for (const off of offEvents) off(); offEvents = [];
@@ -818,7 +821,7 @@ function keptInflated() {
   const k = state.inflatedKept;
   return { key, list: () => [...k.files.entries()].map(([path, f]) => ({ path, ...f })), add(file) { if (k.files.has(file.path)) return; if (k.bytes + file.bytes.length > KEEP_INFLATED_MAX) { k.skipped++; return; } k.files.set(file.path, { crc: file.crc, size: file.size, bytes: file.bytes }); k.bytes += file.bytes.length; } };
 }
-async function runBinary(engine) {
+async function runBinary(engine, launchURL) {
   await verifyBuild(engine);
   state.runGeom = geometryFor(state.settings);
   if (state.bundle.handOver) {
@@ -829,7 +832,7 @@ async function runBinary(engine) {
     const rel0 = state.bundle.paths()[0], first = state.openInput.find((f) => f.path === rel0 || f.path.endsWith(`/${rel0}`)), prefix = first ? first.path.slice(0, first.path.length - rel0.length) : '', byPath = new Map(state.openInput.map((f) => [f.path, f.file]));
     await engine.loadApp({ info: state.info, blobs: state.bundle.paths().map((path) => ({ path, blob: byPath.get(`${prefix}${path}`) })).filter((b) => b.blob) });
   } else { const files = []; for (const path of state.bundle.paths()) files.push({ path, bytes: await state.bundle.read(path) }); await engine.loadApp({ info: state.info, files }, files.map((f) => f.bytes.buffer)); }   // a bare program: one small file   // read() hands a fresh copy: transferred
-  showLaunchScreen(); state.lastDeviceSent = JSON.stringify(deviceConfigFor(state.settings)); await engine.start({ ...deviceConfigFor(state.settings), network: environment().network, ...(state.engineWorker ? { engineWorker: state.engineWorker } : {}) }); engine.setEnvironment(environment());
+  showLaunchScreen(); state.lastDeviceSent = JSON.stringify(deviceConfigFor(state.settings)); await engine.start({ ...deviceConfigFor(state.settings), launchURL, network: environment().network, ...(state.engineWorker ? { engineWorker: state.engineWorker } : {}) }); engine.setEnvironment(environment());
 }
 async function runSourceDev(engine) {
   const s = state.settings, args = s.devSample ? ['--sample', String(s.devSample)] : [];
@@ -903,4 +906,88 @@ refreshInstalled();
 // the development engine's control exists only where that engine is served (never on the public site): removed otherwise, label and all
 engines['source-dev'].available({ delays: [0, 800] }).then((a) => { const row = $('demo-row'); if (a.ok) row.hidden = false; else row.remove(); if (!a.ok && state.settings.engine === 'source-dev') { state.settings.engine = 'binary'; applySettings({ pushToEngine: false }); } });
 { const query = new URLSearchParams(location.search).get('engine-query'); if (query) engines.binary.urlSearch = `?${query}`; }   // dev switch for the binary Worker, e.g. ?engine-query=disable=memory64
+// simctl and the device controls use the same installation, engine and settings paths.
+async function openSimctlURL(value) {
+  let url;
+  try { url = new URL(value); } catch { throw new Error('expected an absolute URL'); }
+  const scheme = url.protocol.slice(0, -1);
+  if (['http', 'https', 'file', 'data', 'javascript', 'blob', 'about'].includes(scheme)) {
+    throw new Error(`${scheme}: openurl currently supports custom URL schemes registered in CFBundleURLTypes`);
+  }
+  const declaresScheme = (schemes) => schemes?.some((candidate) => typeof candidate === 'string' && candidate.toLowerCase() === scheme);
+  if (state.running && state.engine === engines.binary && declaresScheme(state.info?.urlSchemes)) {
+    const result = await openLink(url.href);
+    if (!result.delivered) throw new Error(result.reason ?? 'the running app could not receive the link');
+    return `Queued ${url.href} for ${state.info.bundleId}`;
+  }
+  const handlers = [];
+  for (const app of await installedApps.list()) {
+    if (app.broken || app.bundleId.startsWith('command:')) continue;
+    let schemes = app.urlSchemes;
+    // Records from earlier builds have no scheme index. Read only the installed bundle's Info.plist.
+    if (!schemes) {
+      try {
+        const record = await installedApps.get(app.bundleId);
+        if (!record) continue;
+        schemes = await analysis.readURLSchemes(record.input);
+      } catch { continue; }
+    }
+    if (declaresScheme(schemes)) handlers.push(app.bundleId);
+  }
+  if (!handlers.length) throw new Error(`no installed app registers ${scheme}:`);
+  if (handlers.length > 1) throw new Error(`${scheme}: is registered by ${handlers.join(', ')}. Launch the app you want first.`);
+  const id = handlers[0];
+  if (!(await launchInstalled(id, url.href))?.canRun) throw new Error(`could not load ${id}`);
+  await state.launch;
+  if (!state.running) throw new Error(`${id} did not start. See the execution log.`);
+  return `Started ${id} with ${url.href}. See the execution log for delivery.`;
+}
+
+createTerminal($('simctl-terminal'), (line, choose) => runSimctl(line, {
+  identity: { name: state.settings.device === 'custom' ? 'Custom device' : deviceById(state.settings.device).name, runtime: `iOS ${SYSTEM_VERSION}` },
+  apps: installedApps.list,
+  async openURL(url) {
+    if (state.busy) throw new Error('the device is busy opening an app');
+    return openSimctlURL(url);
+  },
+  async install(path) {
+    if (state.busy) throw new Error('the device is busy opening an app');
+    if (!/\.(app\/?|ipa|zip)$/i.test(path)) throw new Error('choose a .app folder, .ipa or .zip');
+    const input = await choose(path);
+    if (state.busy) throw new Error('the device is busy opening an app');
+    // The file is installed through normal bundle analysis; opening it for analysis also returns the device to Home.
+    const info = await openApp(input, { autoRun: false });
+    if (!info?.canRun || !state.installed) throw new Error('installation failed. See the execution log.');
+    return `Installed ${state.installed.bundleId}`;
+  },
+  async launch(id) {
+    if (state.busy) throw new Error('the device is busy opening an app');
+    if (state.running && installedApps.installKey(state.info) === id) return `${id} is already running`;
+    if (!(await launchInstalled(id))?.canRun) throw new Error(`could not load ${id}`);
+    await state.launch;
+    if (!state.running && (state.failure || !state.exited)) throw new Error(`${id} did not start. See the execution log.`);
+    return `Started ${id}`;
+  },
+  async terminate(id) {
+    if (state.busy || !state.running || installedApps.installKey(state.info) !== id) throw new Error(`${id} is not available to terminate`);
+    await goHome();
+    return `Terminated ${id}`;
+  },
+  async uninstall(id) {
+    if (state.busy) throw new Error('the device is busy opening an app');
+    if (!await installedApps.get(id, { meta: true })) throw new Error(`${id} is not installed`);
+    await removeInstalled(id, false);
+    return `Uninstalled ${id}; container data kept`;
+  },
+  screenshot: () => new Promise((resolve, reject) => view.compositeCanvas().toBlob((blob) => {
+    if (blob) resolve(blob);
+    else reject(new Error('the device screen could not be captured'));
+  }, 'image/png')),
+  appearance(value) {
+    if (value) { state.settings.dark = value === 'dark'; applySettings(); }
+    return state.settings.dark ? 'dark' : 'light';
+  },
+  logs: () => consolePanel.entries.map((entry) => `${entry.stream}: ${entry.message}`).join('\n'),
+}));
+
 window.iosLab = { netRules, openLink, webViews, state, engines, view, toolDock, run, openApp, launch, goHome, relaunch, geometryFor, SYSTEM_VERSION, consolePanel, trace, diagnostics, codePanel, network, installedApps, refreshInstalled, launchInstalled, removeInstalled };
