@@ -70,7 +70,6 @@
 .ios-boot-track i{display:block;height:100%;width:0;border-radius:3px;background:#409CFF;transition:width .15s linear}
 .ios-boot-download-text{margin:0;color:#D1D1D6;font-size:13px;text-align:center;font-variant-numeric:tabular-nums}
 /* Network panel: where a request went, and why it failed */
-.netlog-note{padding:0 10px 6px 10px;color:var(--muted);font-size:12px;overflow-wrap:anywhere}
 .netlog-error{color:var(--warn)}
 .ios-boot-download[hidden]{display:none}
 /* the diagnostics summary (its modal) */

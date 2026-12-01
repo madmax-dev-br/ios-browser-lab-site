@@ -1,33 +1,34 @@
 // The iOS Browser Lab page: wires the controls, the device view, the dock panels, input of an .ipa / .app / folder, and the engines (engine-api.mjs).
 // Structure and behaviour follow the Android lab's src/app.js; everything runs in this browser and the page makes no request beyond its own origin.
-import { initCollapsibleSections } from './lib/panel-sections.js?b=b9623c2c955c1521b5225546eb859822334a84a0';
-import { initHelpTips } from './lib/help-tips.js?b=b9623c2c955c1521b5225546eb859822334a84a0';
-import { initControlPanelUI } from './lib/control-panel-ui.js?b=b9623c2c955c1521b5225546eb859822334a84a0';
-import { createToolDock } from './lib/tool-dock.js?b=b9623c2c955c1521b5225546eb859822334a84a0';
-import { createDeviceZoom } from './lib/device-zoom.js?b=b9623c2c955c1521b5225546eb859822334a84a0';
-import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=b9623c2c955c1521b5225546eb859822334a84a0';
-import { createModalHost } from './lib/lab-modal.js?b=b9623c2c955c1521b5225546eb859822334a84a0';
-import { DEVICES, deviceById, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=b9623c2c955c1521b5225546eb859822334a84a0';
-import { createDeviceView } from './device-view.mjs?b=b9623c2c955c1521b5225546eb859822334a84a0';
-import { createEngines, EngineUnavailable, PROTOCOL, stallSentence, stallLines } from './engine-api.mjs?b=b9623c2c955c1521b5225546eb859822334a84a0';
-import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=b9623c2c955c1521b5225546eb859822334a84a0';
-import { runSimctl } from './simctl.mjs?b=b9623c2c955c1521b5225546eb859822334a84a0';
-import { createTerminal } from './terminal.mjs?b=b9623c2c955c1521b5225546eb859822334a84a0';
-import { createAnalysisClient } from './analysis-client.mjs?b=b9623c2c955c1521b5225546eb859822334a84a0';
-import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=b9623c2c955c1521b5225546eb859822334a84a0';
-import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=b9623c2c955c1521b5225546eb859822334a84a0';
-import { registerFontAlias, unregisterFontAlias, clearFontAliases, perEmMetrics } from './engines/source-dev/host/text-metrics.mjs?b=b9623c2c955c1521b5225546eb859822334a84a0';
-import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=b9623c2c955c1521b5225546eb859822334a84a0';
-import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=b9623c2c955c1521b5225546eb859822334a84a0';
-import { diagnosticsSummary, diagnosticsSections, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=b9623c2c955c1521b5225546eb859822334a84a0';
-import * as installedApps from './installed-apps.mjs?b=b9623c2c955c1521b5225546eb859822334a84a0';
-import { createHomeScreen } from './home-screen.mjs?b=b9623c2c955c1521b5225546eb859822334a84a0';
-import { createNetRulesPanel } from './net-rules-panel.mjs?b=b9623c2c955c1521b5225546eb859822334a84a0';
-import { createWebViews } from './web-views.mjs?b=b9623c2c955c1521b5225546eb859822334a84a0';
-import { createShareRequests } from './share-requests.mjs?b=b9623c2c955c1521b5225546eb859822334a84a0';
-import { createServicesUI } from './services-ui.mjs?b=b9623c2c955c1521b5225546eb859822334a84a0';
-import { createWebAuthSheet } from './web-auth-sheet.mjs?b=b9623c2c955c1521b5225546eb859822334a84a0';
-import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=b9623c2c955c1521b5225546eb859822334a84a0';
+import { initCollapsibleSections } from './lib/panel-sections.js?b=4a7a230b8dec20c4d75b2ec5569ae80b174e8ff2';
+import { initHelpTips } from './lib/help-tips.js?b=4a7a230b8dec20c4d75b2ec5569ae80b174e8ff2';
+import { initControlPanelUI } from './lib/control-panel-ui.js?b=4a7a230b8dec20c4d75b2ec5569ae80b174e8ff2';
+import { DEFAULT_RELAY_ORIGIN, loopbackOrigin, probeLocalRelay } from './local-relay.mjs?b=4a7a230b8dec20c4d75b2ec5569ae80b174e8ff2';
+import { createToolDock } from './lib/tool-dock.js?b=4a7a230b8dec20c4d75b2ec5569ae80b174e8ff2';
+import { createDeviceZoom } from './lib/device-zoom.js?b=4a7a230b8dec20c4d75b2ec5569ae80b174e8ff2';
+import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=4a7a230b8dec20c4d75b2ec5569ae80b174e8ff2';
+import { createModalHost } from './lib/lab-modal.js?b=4a7a230b8dec20c4d75b2ec5569ae80b174e8ff2';
+import { DEVICES, deviceById, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=4a7a230b8dec20c4d75b2ec5569ae80b174e8ff2';
+import { createDeviceView } from './device-view.mjs?b=4a7a230b8dec20c4d75b2ec5569ae80b174e8ff2';
+import { createEngines, EngineUnavailable, PROTOCOL, stallSentence, stallLines } from './engine-api.mjs?b=4a7a230b8dec20c4d75b2ec5569ae80b174e8ff2';
+import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=4a7a230b8dec20c4d75b2ec5569ae80b174e8ff2';
+import { runSimctl } from './simctl.mjs?b=4a7a230b8dec20c4d75b2ec5569ae80b174e8ff2';
+import { createTerminal } from './terminal.mjs?b=4a7a230b8dec20c4d75b2ec5569ae80b174e8ff2';
+import { createAnalysisClient } from './analysis-client.mjs?b=4a7a230b8dec20c4d75b2ec5569ae80b174e8ff2';
+import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=4a7a230b8dec20c4d75b2ec5569ae80b174e8ff2';
+import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=4a7a230b8dec20c4d75b2ec5569ae80b174e8ff2';
+import { registerFontAlias, unregisterFontAlias, clearFontAliases, perEmMetrics } from './engines/source-dev/host/text-metrics.mjs?b=4a7a230b8dec20c4d75b2ec5569ae80b174e8ff2';
+import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=4a7a230b8dec20c4d75b2ec5569ae80b174e8ff2';
+import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=4a7a230b8dec20c4d75b2ec5569ae80b174e8ff2';
+import { diagnosticsSummary, diagnosticsSections, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=4a7a230b8dec20c4d75b2ec5569ae80b174e8ff2';
+import * as installedApps from './installed-apps.mjs?b=4a7a230b8dec20c4d75b2ec5569ae80b174e8ff2';
+import { createHomeScreen } from './home-screen.mjs?b=4a7a230b8dec20c4d75b2ec5569ae80b174e8ff2';
+import { createNetRulesPanel } from './net-rules-panel.mjs?b=4a7a230b8dec20c4d75b2ec5569ae80b174e8ff2';
+import { createWebViews } from './web-views.mjs?b=4a7a230b8dec20c4d75b2ec5569ae80b174e8ff2';
+import { createShareRequests } from './share-requests.mjs?b=4a7a230b8dec20c4d75b2ec5569ae80b174e8ff2';
+import { createServicesUI } from './services-ui.mjs?b=4a7a230b8dec20c4d75b2ec5569ae80b174e8ff2';
+import { createWebAuthSheet } from './web-auth-sheet.mjs?b=4a7a230b8dec20c4d75b2ec5569ae80b174e8ff2';
+import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=4a7a230b8dec20c4d75b2ec5569ae80b174e8ff2';
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = 'iosweb-lab', PERMS_KEY = 'iosweb-permissions';
@@ -143,7 +144,7 @@ function openDiagnostics() {
 }
 $('diag-open').addEventListener('click', () => openDiagnostics());
 $('trace-summary').addEventListener('click', (event) => { event.preventDefault(); event.stopPropagation(); openDiagnostics(); });
-$('diag-copy-anon').addEventListener('click', async () => { try { await navigator.clipboard.writeText(withoutIdentity(state.diagText, state.info, bundleImageNames({ importAnalysis: state.importAnalysis, info: state.info }))); $('diag-copy-status').textContent = 'Copied without the app\'s identity.'; } catch { $('diag-copy-status').textContent = 'The browser refused the clipboard.'; } });
+$('diag-copy-anon').addEventListener('click', async () => { try { await navigator.clipboard.writeText(withoutIdentity(state.diagText, state.info, bundleImageNames({ report: state.lastReport, importAnalysis: state.importAnalysis, info: state.info }))); $('diag-copy-status').textContent = 'Copied without the app\'s identity.'; } catch { $('diag-copy-status').textContent = 'The browser refused the clipboard.'; } });
 $('diag-copy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(state.diagText); $('diag-copy-status').textContent = 'Copied.'; } catch { selectDiagText(); $('diag-copy-status').textContent = 'The browser refused the clipboard: the text is selected, copy it with the keyboard.'; } });
 $('diag-download').addEventListener('click', () => { renderDiagSummary(); download(`ios-lab-diagnostics-${(state.info?.bundleId ?? 'run').replace(/[^A-Za-z0-9._-]+/g, '_')}.txt`, `${state.diagText}\n`); });
 const HOME = '/private/var/mobile/Containers/Data/Application/00000000-0000-4000-8000-000000000001';
@@ -350,9 +351,38 @@ function renderPermissions() {
 const permsKey = () => `${PERMS_KEY}:${state.info?.bundleId ?? ''}`;
 const savePerms = () => { if (state.info?.bundleId) store.set(permsKey(), state.perms); };
 $('perms-reset').addEventListener('click', () => { state.perms = {}; savePerms(); renderPermissions(); pushEnvironment(); });
+let relayOrigin = null;
+$('dev-proxy-toggle').addEventListener('click', async (event) => {
+  const button = event.currentTarget, input = $('dev-proxy'), note = $('dev-proxy-note');
+  if (relayOrigin) {
+    relayOrigin = null;
+    input.disabled = false;
+    button.textContent = 'Connect relay';
+    delete note.dataset.state;
+    note.textContent = 'Relay disconnected.';
+    pushEnvironment();
+    return;
+  }
+  const origin = loopbackOrigin(input.value.trim() || DEFAULT_RELAY_ORIGIN);
+  if (!origin) { note.textContent = 'Enter a loopback address for the local relay.'; return; }
+  button.disabled = true;
+  input.disabled = true;
+  note.textContent = 'Checking the local relay…';
+  try {
+    const version = await probeLocalRelay(origin);
+    relayOrigin = origin;
+    note.dataset.state = 'ok';
+    note.textContent = `APK Lab Relay ${version ?? ''} connected. URLSession uses it for local Redirect hosts targets.`;
+    button.textContent = 'Disconnect relay';
+    pushEnvironment();
+  } catch (error) {
+    input.disabled = false;
+    note.textContent = `Local relay unavailable: ${error.message}`;
+  } finally { button.disabled = false; }
+});
 function environment() {
   const c = deviceConfigFor(state.settings);
-  return { appearance: c.appearance, dynamicType: c.dynamicType, locale: c.locale, region: c.region, timeZone: c.timeZone, hour24: c.hour24, reduceMotion: c.reduceMotion, battery: c.battery, network: { ...c.network, mocks: netRules.rules.mocks, blocks: netRules.rules.blocks }, permissions: state.perms, location: state.settings.location.enabled ? state.settings.location : null };
+  return { appearance: c.appearance, dynamicType: c.dynamicType, locale: c.locale, region: c.region, timeZone: c.timeZone, hour24: c.hour24, reduceMotion: c.reduceMotion, battery: c.battery, network: { ...c.network, relayOrigin, mocks: netRules.rules.mocks, blocks: netRules.rules.blocks }, permissions: state.perms, location: state.settings.location.enabled ? state.settings.location : null };
 }
 function pushEnvironment() { if (state.running) state.engine.setEnvironment(environment()); }
 for (const id of ['dev-dark', 'dev-reduce-motion', 'dev-font', 'dev-locale', 'dev-region', 'dev-tz', 'dev-hour24', 'dev-battery', 'dev-charging', 'dev-network', 'dev-hosts-all', 'dev-hosts', 'loc-enabled', 'loc-lat', 'loc-lon', 'loc-acc']) $(id).addEventListener('change', pushEnvironment);
@@ -735,7 +765,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') { hiddenSent = true; state.engine.lifecycle('background', 0, 'visibility').catch(() => {}); }
   else if (hiddenSent) { hiddenSent = false; state.engine.lifecycle('foreground', 0, 'visibility').catch(() => {}); }
 });
-$('stop-copy-anon').addEventListener('click', async (event) => { const button = event.currentTarget; renderDiagSummary(); try { await navigator.clipboard.writeText(withoutIdentity(state.diagText ?? '', state.info, bundleImageNames({ importAnalysis: state.importAnalysis, info: state.info }))); button.textContent = 'Copied without the identity'; } catch { openDiagnostics(); button.textContent = 'Use Copy without the app\'s identity in the summary'; } setTimeout(() => { button.textContent = 'Copy without the app\'s identity'; }, 2500); });
+$('stop-copy-anon').addEventListener('click', async (event) => { const button = event.currentTarget; renderDiagSummary(); try { await navigator.clipboard.writeText(withoutIdentity(state.diagText ?? '', state.info, bundleImageNames({ report: state.lastReport, importAnalysis: state.importAnalysis, info: state.info }))); button.textContent = 'Copied without the identity'; } catch { openDiagnostics(); button.textContent = 'Use Copy without the app\'s identity in the summary'; } setTimeout(() => { button.textContent = 'Copy without the app\'s identity'; }, 2500); });
 /** The error screen over the preview (the Android lab's error window): a headline, one sentence, the technical details (collapsed for a failure), and the ways on.
  *  An exit that is not a failure uses the same screen with a neutral mark and its details open. The device behind shows the home screen with the app's icon. */
 function showStop(title, detail, { message = '', failure = false } = {}) {

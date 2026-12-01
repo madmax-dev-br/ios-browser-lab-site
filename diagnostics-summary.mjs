@@ -1,9 +1,9 @@
 // The text of Controls › Execution › Diagnostics summary: what the last run did and where it stopped, in one text the visitor copies and sends.
 // It names nothing of the visitor's machine beyond the browser's name and version, and any host path that reaches it is cut (scrubPaths).
 
-import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=b9623c2c955c1521b5225546eb859822334a84a0';
-import { stallSentence, stallLines, stallThreadLines } from './engine-api.mjs?b=b9623c2c955c1521b5225546eb859822334a84a0';
-import { shortSymbol, shortSwiftNamesIn } from './swift-names.mjs?b=b9623c2c955c1521b5225546eb859822334a84a0';
+import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=4a7a230b8dec20c4d75b2ec5569ae80b174e8ff2';
+import { stallSentence, stallLines, stallThreadLines } from './engine-api.mjs?b=4a7a230b8dec20c4d75b2ec5569ae80b174e8ff2';
+import { shortSymbol, shortSwiftNamesIn } from './swift-names.mjs?b=4a7a230b8dec20c4d75b2ec5569ae80b174e8ff2';
 
 /** What an end message adds to the stop it repeats (the last line the app wrote to stderr before abort(), as the Worker appends it):
  *  printed after 'as in "stopped at" above', so the reason of an uncaught exception is never hidden. */
@@ -48,9 +48,13 @@ export function browserName(nav = globalThis.navigator) {
 }
 
 /** { info (the App summary's analysis), report (the engine's last report), exit, reports (the 'diagnostics' events), settings, build (build-info.json or null), network (entries) } */
-/** Names of the app's own images (embedded frameworks, its executable) that the identity-free copy must not show: from the import analysis and the libraries the bundle links. */
-export function bundleImageNames({ importAnalysis = null, info = null } = {}) {
-  return [...(importAnalysis?.images ?? []).filter((i) => i.inBundle).map((i) => i.image), ...(info?.linkedLibraries ?? []).filter((l) => l.origin === 'in the app bundle').map((l) => l.short ?? l.name)].filter(Boolean);
+/** Names of the app's own images, including images first mapped after launch. */
+export function bundleImageNames({ report = null, importAnalysis = null, info = null } = {}) {
+  return [...new Set([
+    ...(report?.appImageNames ?? []),
+    ...(importAnalysis?.images ?? []).filter((i) => i.inBundle).map((i) => i.image),
+    ...(info?.linkedLibraries ?? []).filter((l) => l.origin === 'in the app bundle').map((l) => l.short ?? l.name),
+  ].filter(Boolean).map(libShort))];
 }
 /** The "what this app imports that the lab does not provide" section, from the Worker's analysis made before the run (macho launch.js analyzeImports): totals per library, the first names per kind. */
 export function importAnalysisLines(a, { limit = 12, instructions = true } = {}) {
@@ -357,7 +361,9 @@ export function diagnosticsSummary({ rules = null, installed = null, info, repor
   const mode = dg?.mode ?? report?.mode ?? (settings?.tolerate === 'report' ? 'tolerant' : 'strict');
   const S = Object.fromEntries(Object.keys(SECTIONS).map((k) => [k, []]));
   // 0. PRIORITY: what is needed to act, on the first screen of one photo (PRIORITY_MAX_LINES lines of at most PRIORITY_WIDTH characters); the sections below say it whole
-  S.priority.push(...priorityLines({ dg, failure, exit, reports, report, importAnalysis, build, info, mode, sysfwEvents }));
+  const httpErrors = httpErrorSummary(network);
+  const browserFetchFailures = network.filter((e) => e.failure?.reason === 'browser-fetch-rejected').length;
+  S.priority.push(...priorityLines({ dg, failure, exit, reports, report, importAnalysis, build, info, mode, sysfwEvents, httpErrors, browserFetchFailures }));
   // 1. RESULT
   S.result.push(...headlineLines({ dg, failure, exit, reports, settings, report, importAnalysis }));
   // 2. Stop details: the page's FAILED block, the engine's stop, its cause, the end, the fault or trap report (every thread and the detailed crash report have their own sections, at the end)
@@ -479,10 +485,16 @@ export function diagnosticsSummary({ rules = null, installed = null, info, repor
       }
       if (rules?.redirects?.length) L.push(`redirect hosts active (the app saw its own URL): ${rules.redirects.join('; ')}`);
       const failed = network.filter((e) => e.error);
-      if (network.some((e) => !e.socket && !e.webView && !e.ws)) L.push(`not observable through the browser's fetch (URLSession): redirects are followed by the browser (${network.filter((e) => e.redirected).length} seen; intermediate status and Location are not visible); Set-Cookie and the browser's cookie jar (cookies are neither sent nor stored for the app: credentials omitted); the browser's own login dialog (never shown; a 401 reaches the app); server trust / TLS details (the browser's, not reported)`);
+      const relayed = network.filter((e) => e.relay).length;
+      if (relayed) L.push(`APK Lab Relay: ${relayed} URLSession requests routed to local development servers`);
+      if (network.some((e) => !e.socket && !e.webView && !e.ws && !e.relay)) L.push(`not observable through the browser's fetch (URLSession): redirects are followed by the browser (${network.filter((e) => e.redirected).length} seen; intermediate status and Location are not visible); Set-Cookie and the browser's cookie jar (cookies are neither sent nor stored for the app: credentials omitted); the browser's own login dialog (never shown; a 401 reaches the app); server trust / TLS details (the browser's, not reported)`);
       { const wss = network.filter((e) => e.ws); if (wss.length) L.push(`WebSockets: ${wss.length} (${wss.filter((e) => e.status === 101).length} opened, ${wss.filter((e) => e.error).length} failed); a browser cannot carry: request headers (only subprotocols), the app's cookies, ping and pong frames (sendPing fails by name), close codes other than 1000 and 3000-4999, maximumMessageSize, the reason of a failure before the handshake${wss.some((e) => /headers a browser does not send/.test(e.note ?? '')) ? '; this run set headers that were not sent' : ''}`); }
       const sockets = network.filter((e) => e.socket);
       L.push(`network: ${network.length} requests${sockets.length ? ` (${sockets.length} socket traffic: BSD sockets over the same transport, DNS and refused cases included)` : ''}${failed.length ? `, ${failed.length} failed (${failed.slice(0, 6).map((e) => `${e.method} ${e.url}: ${e.error}`).join('; ')})` : ''}`);
+      for (const e of failed.slice(0, 6)) {
+        if (e.note) L.push(`  network ${e.method} ${e.url}: ${e.note}`);
+      }
+      if (httpErrors) L.push(`recorded HTTP error responses: ${httpErrors}`);
     }
   }
   // 8. Lab and environment: the lab build and its check, the engine settings, the Swift runtime, the device identity, the browser and its features
@@ -538,7 +550,15 @@ export function shortFrame(f) {
   const m = /^(\S+ \S+) \((.+)\+(0x[0-9a-f]+)\)(.*)$/.exec(String(f));
   return clip(m ? `${m[1]} (${shortSymbol(m[2], 90)}+${m[3]})${m[4]}` : shortSwiftNamesIn(f));
 }
-const frameImage = (f) => /^(?:#\d+|pc|lr) (\S+?)\+0x/.exec(String(f))?.[1] ?? null;
+const frameImage = (f) => /^(?:#\d+|pc|lr|at) (.+?)\+0x[\da-f]+(?= |$)/i.exec(String(f))?.[1] ?? null;
+function httpErrorSummary(network) {
+  const counts = new Map();
+  for (const { status, socket, webView, ws } of network) {
+    if (socket || webView || ws || !Number.isInteger(status) || status < 400 || status > 599) continue;
+    counts.set(status, (counts.get(status) ?? 0) + 1);
+  }
+  return [...counts].sort(([a], [b]) => a - b).map(([status, count]) => `${status} ×${count}`).join(', ');
+}
 /** The loader's explanation of a missing import: in the stop's message ("how the loader looked it up for ...: ...") or in the analysis before the run. */
 function lookupOf(msg, sym, importAnalysis) {
   const m = /how the loader looked it up for [^:]+: ([\s\S]*)$/.exec(String(msg ?? ''));
@@ -547,15 +567,15 @@ function lookupOf(msg, sym, importAnalysis) {
   return null;
 }
 /** The images that are the app's own (its executable and embedded frameworks), by the names frames use. */
-function appImages(info, importAnalysis) {
-  return new Set([info?.executableName, ...bundleImageNames({ importAnalysis, info })].filter(Boolean).map((n) => libShort(n)));
+function appImages(info, importAnalysis, report) {
+  return new Set([libShort(info?.executableName), ...bundleImageNames({ report, importAnalysis, info })].filter(Boolean));
 }
 /**
  * The PRIORITY section: everything needed to act, most important first, within PRIORITY_MAX_LINES lines of PRIORITY_WIDTH characters: the outcome; what stopped
  * the run and the one detail that explains it; the app's top frames with short Swift names; the next likely stops; where the time went; what was tolerated;
  * the warnings that matter. Only what the engine and the page reported; every part is said again, whole, in the sections below.
  */
-export function priorityLines({ dg, failure, exit, reports = [], report, importAnalysis, build, info, mode, sysfwEvents = [] }) {
+export function priorityLines({ dg, failure, exit, reports = [], report, importAnalysis, build, info, mode, sysfwEvents = [], httpErrors = '', browserFetchFailures = 0 }) {
   if (!report && !exit && !failure) return [];
   const stop = dg?.stop ?? null, stopped = !!(stop || failure || (exit && exit.reason !== 'exit' && exit.reason !== 'stopped'));
   const { msg, calledAt, dataRead, sym, lib } = stopped ? stopSymbol(dg, failure, exit) : { msg: '' };
@@ -601,11 +621,13 @@ export function priorityLines({ dg, failure, exit, reports = [], report, importA
   // 3. where: the app's top frames (the first frame that is not the app's, when the stop is there)
   const stack = stopped || exit?.reason === 'stopped' ? stoppedStack(dg, msg) : null;
   if (stack?.frames?.length) {
-    const own = appImages(info, importAnalysis), isApp = (f) => own.has(frameImage(f)), app = own.size ? stack.frames.filter(isApp) : stack.frames;
+    const own = appImages(info, importAnalysis, report), isApp = (f) => own.has(libShort(frameImage(f))), app = own.size ? stack.frames.filter(isApp) : stack.frames;
     const top = stack.frames[0], shown = app.slice(0, 3);
     L.push(clip(`WHERE: ${stack.thread}; ${own.size ? `${app.length} of ${stack.frames.length} frames are the app's` : `${stack.frames.length} frames`}${shown.length && !isApp(top) && own.size ? `; at ${shortFrame(top)}` : ''}`));
     for (const f of shown) L.push(clip(`  ${shortFrame(f)}`));
   } else if (calledAt?.[3]) L.push(clip(`WHERE: called at ${shortFrame(`at ${calledAt[3]}`).slice(3)}`));
+  if (kind === 'fatal' && httpErrors) L.push(clip(`NETWORK: recorded HTTP error responses ${httpErrors}`));
+  if (kind === 'fatal' && browserFetchFailures) L.push(clip(`NETWORK: ${browserFetchFailures} browser fetch failure(s) (-1004); the browser did not give the Lab a cause (CORS, DNS, TLS or connection)`));
   // 4. next likely stops
   if (stopped) {
     const { libs, total } = nextMissing({ dg, failure, exit, reports });

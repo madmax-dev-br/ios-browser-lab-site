@@ -19,7 +19,8 @@
 // change port and scheme; the app still sees its own URL (response.url is reported as the URL the app asked for, rewritten back); every redirected request
 // shows where it went. The transport adds no request of its own (no retry, no prefetch) and sends cookies or credentials of this page to nobody (credentials: 'omit').
 
-import { compile, matchBlock, matchMockRecord, label, redirectFor } from '../../net-rules.mjs?b=b9623c2c955c1521b5225546eb859822334a84a0';
+import { compile, matchBlock, matchMockRecord, label, redirectFor } from '../../net-rules.mjs?b=4a7a230b8dec20c4d75b2ec5569ae80b174e8ff2';
+import { localRelayUrl } from '../../local-relay.mjs?b=4a7a230b8dec20c4d75b2ec5569ae80b174e8ff2';
 
 // header names fetch refuses to send from a page (Fetch standard, forbidden request-header names) and the prefixes it refuses
 const FORBIDDEN = new Set(['accept-charset', 'accept-encoding', 'access-control-request-headers', 'access-control-request-method', 'connection', 'content-length', 'cookie', 'cookie2', 'date', 'dnt', 'expect', 'host', 'keep-alive', 'origin', 'referer', 'set-cookie', 'te', 'trailer', 'transfer-encoding', 'upgrade', 'via']);
@@ -49,7 +50,13 @@ export function createFetchTransport({ getSettings, log, now = () => performance
     start(request, emit) {
       const t0 = now(), entry = { id: request.id, method: request.method, url: request.url, status: null, size: 0, done: false, wall: Date.now(), api: request.via === 'socket' ? 'BSD socket' : 'URLSession', outcome: 'pending', ...(request.via === 'socket' ? { socket: true } : {}) };   // request.via === 'socket': carried for a BSD socket (macho/libsystem/sockets.js); `via` of the entry stays the Redirect hosts' target
       const update = (patch) => { Object.assign(entry, patch); log({ ...entry }); };
-      const fail = (code, message, note) => { if (entry.done) return; update({ error: `${code} ${message}`, failure: { type: 'NSURLErrorDomain', message: `${code} ${message}` }, outcome: entry.blockId ? 'blocked-by-user' : failureOutcome(code), note, done: true, ms: now() - t0 }); live.delete(request.id); emit({ kind: 'failed', code, message }); };
+      const fail = (code, message, note, reason) => {
+        if (entry.done) return;
+        const error = `${code} ${message}`;
+        update({ error, failure: { type: 'NSURLErrorDomain', message: error, ...(reason ? { reason } : {}) }, outcome: entry.blockId ? 'blocked-by-user' : failureOutcome(code), note: [entry.note, note].filter(Boolean).join(' · ') || undefined, done: true, ms: now() - t0 });
+        live.delete(request.id);
+        emit({ kind: 'failed', code, message });
+      };
       // the request as the app made it (all its headers, before the browser drops those it cannot send) and its body, for the request window
       const reqHeaders = Object.entries(request.headers ?? {}).map(([k, v]) => [String(k), String(v)]), reqType = reqHeaders.find(([k]) => k.toLowerCase() === 'content-type')?.[1] ?? null;
       entry.requestHeaders = reqHeaders;
@@ -89,32 +96,45 @@ export function createFetchTransport({ getSettings, log, now = () => performance
       // Redirect hosts
       let target = url, via = null;
       if (rule) { target = rule.url; via = rule.origin; }
+      const relay = rule && !entry.socket ? localRelayUrl(s.relayOrigin, target) : null;
       const headers = new Headers(), dropped = [];
-      for (const [k, v] of Object.entries(request.headers ?? {})) { if (forbidden(k)) { dropped.push(k); continue; } try { headers.set(k, String(v)); } catch { dropped.push(k); } }
-      const notes = [dropped.length ? `headers a browser does not send: ${dropped.join(', ')}` : null, s.connectivity === 'metered' ? 'constrained (cellular) network' : null].filter(Boolean);
-      update({ via, ...(rule ? { redirectKey: rule.key, mappedUrl: target.href } : {}), note: notes.join(' · ') || undefined });
+      for (const [k, v] of Object.entries(request.headers ?? {})) { if (forbidden(k) || (relay && k.toLowerCase().startsWith('x-apkweb-'))) { dropped.push(k); continue; } try { headers.set(k, String(v)); } catch { dropped.push(k); } }
+      const notes = [relay ? `through APK Lab Relay at ${relay.host}` : null, dropped.length ? `headers a browser does not send: ${dropped.join(', ')}` : null, s.connectivity === 'metered' ? 'constrained (cellular) network' : null].filter(Boolean);
+      update({ via, ...(rule ? { redirectKey: rule.key, mappedUrl: target.href } : {}), ...(relay ? { relay: true } : {}), note: notes.join(' · ') || undefined });
       const controller = new AbortController(), timeout = Number(request.timeout) > 0 ? Number(request.timeout) : 60;
       let timedOut = false; const timer = setTimeout(() => { timedOut = true; controller.abort(); }, timeout * 1000);
       live.set(request.id, { controller, timer });
       const method = (request.method || 'GET').toUpperCase(), body = request.body?.length && !['GET', 'HEAD'].includes(method) ? request.body.slice() : undefined;
       (async () => {
         let response;
-        try { response = await fetch(target.href, { method, headers, body, signal: controller.signal, redirect: 'follow', credentials: 'omit', cache: 'no-store', mode: 'cors' }); }
+        try { response = await fetch((relay ?? target).href, { method, headers, body, signal: controller.signal, redirect: relay ? 'error' : 'follow', credentials: 'omit', cache: 'no-store', mode: 'cors' }); }
         catch (error) {
           clearTimeout(timer);
           if (controller.signal.aborted && !timedOut) return;   // cancelled by the app: network-host.mjs already queued -999
           if (timedOut) { fail(-1001, 'The request timed out.', `no answer within ${timeout} s`); return; }
           if (!(error instanceof TypeError)) { fail(-1, error.message ?? String(error)); return; }
           if (self.navigator?.onLine === false) fail(-1009, 'The Internet connection appears to be offline.', 'the browser is offline');
-          else fail(-1004, 'Could not connect to the server.', `blocked or unreachable: the browser does not say which (no server, or the server does not allow this page by CORS)${via ? `; sent to ${via}` : ''}`);
+          else if (relay) fail(-1004, 'Could not connect to the server.', 'the browser could not reach the local relay');
+          else fail(-1004, 'Could not connect to the server.', `blocked or unreachable: the browser does not say which (for example, CORS, DNS, TLS or connection failure)${via ? `; sent to ${via}` : ''}`, 'browser-fetch-rejected');
           return;
         }
         // the app sees the URL it asked for (a redirect host is the lab's routing, not the server's); a redirect the server made shows its own URL
-        let finalUrl = response.url || target.href;
-        if (rule && finalUrl.startsWith(rule.origin)) finalUrl = new URL(new URL(finalUrl).pathname + new URL(finalUrl).search, url.origin).href;
+        const relayCode = relay ? response.headers.get('x-apkweb-relay-error-code') : null;
+        if (relayCode) {
+          clearTimeout(timer);
+          response.body?.cancel().catch(() => {});
+          const [code, message] = relayCode === 'ETIMEDOUT' ? [-1001, 'The request timed out.']
+            : ['ENOTFOUND', 'EAI_AGAIN'].includes(relayCode) ? [-1003, 'A server with the specified hostname could not be found.']
+              : [-1004, 'Could not connect to the server.'];
+          fail(code, message, `the relay reported ${relayCode}`);
+          return;
+        }
+        let finalUrl = relay ? url.href : response.url || target.href;
+        if (!relay && rule && new URL(finalUrl).origin === rule.origin) finalUrl = new URL(new URL(finalUrl).pathname + new URL(finalUrl).search, url.origin).href;
         const respType = response.headers.get('content-type'), captured = capture();
-        update({ status: response.status, outcome: 'response', responseHeaders: [...response.headers].map(([n, v]) => [n, v]), contentType: respType, ...(response.redirected ? { finalUrl } : {}), redirected: response.redirected || undefined, ...(response.redirected ? { note: [entry.note, `redirected by the server: the browser followed it itself, so the intermediate responses (status, Location) are not visible; final URL ${finalUrl}`].filter(Boolean).join(' · ') } : {}) });
-        emit({ kind: 'response', status: response.status, url: finalUrl, headers: Object.fromEntries(response.headers) });
+        const responseHeaders = [...response.headers].filter(([name]) => !relay || !/^(?:access-control-|x-apkweb-|vary$)/i.test(name));
+        update({ status: response.status, outcome: 'response', responseHeaders, contentType: respType, ...(response.redirected ? { finalUrl } : {}), redirected: response.redirected || undefined, ...(response.redirected ? { note: [entry.note, `redirected by the server: the browser followed it itself, so the intermediate responses (status, Location) are not visible; final URL ${finalUrl}`].filter(Boolean).join(' · ') } : {}) });
+        emit({ kind: 'response', status: response.status, url: finalUrl, headers: Object.fromEntries(responseHeaders) });
         try {
           if (response.body) { const reader = response.body.getReader(); for (;;) { const { done, value } = await reader.read(); if (done) break; entry.size += value.length; if (method !== 'HEAD') captured.add(value); emit({ kind: 'data', bytes: value }); } }
           clearTimeout(timer); live.delete(request.id);

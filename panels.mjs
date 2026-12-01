@@ -1,9 +1,9 @@
 // The dock panels and the App summary: the iOS counterparts of the Android page's Execution log, Logcat, Network, Code and Examples tools.
-import { readContainer, parseMachO, readSymbols, libraryShortName } from './ios/macho.mjs?b=b9623c2c955c1521b5225546eb859822334a84a0';
-import { formatBytes } from './ios/analyze.mjs?b=b9623c2c955c1521b5225546eb859822334a84a0';
-import { scrubPaths } from './diagnostics-summary.mjs?b=b9623c2c955c1521b5225546eb859822334a84a0';
-import { renderRequestDetails } from './lib/netlog-details.js?b=b9623c2c955c1521b5225546eb859822334a84a0';
-import { REASONS } from './lib/http-reasons.js?b=b9623c2c955c1521b5225546eb859822334a84a0';
+import { readContainer, parseMachO, readSymbols, libraryShortName } from './ios/macho.mjs?b=4a7a230b8dec20c4d75b2ec5569ae80b174e8ff2';
+import { formatBytes } from './ios/analyze.mjs?b=4a7a230b8dec20c4d75b2ec5569ae80b174e8ff2';
+import { scrubPaths } from './diagnostics-summary.mjs?b=4a7a230b8dec20c4d75b2ec5569ae80b174e8ff2';
+import { renderRequestDetails } from './lib/netlog-details.js?b=4a7a230b8dec20c4d75b2ec5569ae80b174e8ff2';
+import { REASONS } from './lib/http-reasons.js?b=4a7a230b8dec20c4d75b2ec5569ae80b174e8ff2';
 
 const el = (tag, className, text) => { const n = document.createElement(tag); if (className) n.className = className; if (text !== undefined) n.textContent = text; return n; };
 const pad = (n, w = 2) => String(n).padStart(w, '0');
@@ -92,12 +92,13 @@ export function createNetwork({ root, openModal = null, createMock = null, redir
     const shown = entries.filter((e) => (category.value === 'all' || cat(e) === category.value) && (!filter.value.trim() || `${e.method} ${e.url}`.toLowerCase().includes(filter.value.trim().toLowerCase())));
     const nodes = shown.map((e) => {
       const d = el('div', `netlog-entry cat-${cat(e)}${e.socket ? ' socket' : ''}`), line = el('div', 'netlog-line');
-      let host = e.url, path = ''; try { const u = new URL(e.url); host = u.host; path = u.pathname + u.search; } catch { /* shown whole */ }
-      line.append(el('span', '', e.method), el('span', 'netlog-status', e.status ? String(e.status) : e.done ? '—' : '…'), el('span', 'netlog-url', `${host}${path}`), el('span', 'netlog-error', e.error ?? ''), el('span', '', e.size !== undefined ? formatBytes(e.size) : ''), el('span', '', e.ms !== undefined ? `${Math.round(e.ms)} ms` : ''));
+      let route = e.url;
+      try { const url = new URL(e.url); route = `${url.host}${url.pathname}`; } catch { /* socket entries may not have a URL */ }
+      const status = e.status ?? (e.error ? e.error.match(/^-\d+/)?.[0] ?? 'Error' : e.done ? '—' : '…');
+      line.append(el('span', '', e.method), el('span', 'netlog-url', route), el('span', 'netlog-status', String(status)));
       d.append(line);
       if (openModal) { line.tabIndex = 0; line.setAttribute('role', 'button'); line.setAttribute('aria-haspopup', 'dialog'); line.title = 'Show the request'; line.addEventListener('click', () => openDetails(e)); line.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); openDetails(e); } }); }
       if (e.ws) d.classList.add('ws');
-      if (e.via || e.note || e.socket || e.ws) d.append(el('div', 'netlog-note', [e.ws ? 'WebSocket (NSURLSessionWebSocketTask, carried by the browser\'s WebSocket)' : '', e.socket ? 'socket traffic (BSD sockets, carried by the same transport as URLSession)' : '', e.via ? `sent to ${e.via} (Redirect hosts)` : '', e.note ?? ''].filter(Boolean).join(' · ')));
       return d;
     });
     if (!nodes.length) nodes.push(el('div', 'netlog-empty', entries.length ? 'No request matches the filter.' : 'The app\'s requests appear here (URLSession through the browser\'s fetch). Nothing is sent unless the app asks.'));

@@ -39,8 +39,8 @@
 //   path data d: 0 x y | 1 x y | 2 cx cy x y | 3 c1x c1y c2x c2y x y | 4 (move line quad cubic close)
 // What the painter cannot paint is returned by name (and the walker lists its own in
 // frame.unsupported).
-import { fontCSS } from './text-metrics.mjs?b=b9623c2c955c1521b5225546eb859822334a84a0';
-import { paintImageCommand } from './image-painter.mjs?b=b9623c2c955c1521b5225546eb859822334a84a0';
+import { fontCSS } from './text-metrics.mjs?b=4a7a230b8dec20c4d75b2ec5569ae80b174e8ff2';
+import { paintImageCommand } from './image-painter.mjs?b=4a7a230b8dec20c4d75b2ec5569ae80b174e8ff2';
 
 const clamp8 = (v) => Math.round(Math.min(1, Math.max(0, v)) * 255);
 const css = ([r, g, b, a]) => `rgba(${clamp8(r)}, ${clamp8(g)}, ${clamp8(b)}, ${Math.min(1, Math.max(0, a))})`;

@@ -4,7 +4,7 @@
 // so a program that walks the buckets itself sees what Apple's code builds (the same hash, insertion at the front of a bucket, key copies, the same
 // frees and callback order). Checked against macOS (tests/src/strhash.c). And atexit_b (libc's atexit for a block: the block is copied and runs at
 // exit with the atexit functions, last registered first).
-import { n, s32 } from './libc.js?b=b9623c2c955c1521b5225546eb859822334a84a0';
+import { n, s32 } from './libc.js?b=4a7a230b8dec20c4d75b2ec5569ae80b174e8ff2';
 
 const HASH_SZ = 97, NODE = 24;
 
