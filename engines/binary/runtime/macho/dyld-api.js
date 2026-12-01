@@ -1,10 +1,10 @@
 // The dyld API libobjc, the Swift runtime and apps call (libdyld, re-exported by libSystem), answered from the loader's real image list (macho/dyld.js).
 // There is no shared cache: every image is mapped from its own file. What is not answered here fails by name.
-import { APKError } from '../engine/apk-error.js?b=c70815121b69b3a52dc2ea1e56e006830eea421a';
-import { n, s32, u32 } from '../libsystem/libc.js?b=c70815121b69b3a52dc2ea1e56e006830eea421a';
+import { APKError } from '../engine/apk-error.js?b=9e665135b293e4d669026b224c2d979cd3c8ef13';
+import { n, s32, u32 } from '../libsystem/libc.js?b=9e665135b293e4d669026b224c2d979cd3c8ef13';
 
 const RTLD_NEXT = -1n, RTLD_DEFAULT = -2n, RTLD_SELF = -3n, RTLD_MAIN_ONLY = -5n;
-import { VERSION_SETS } from '../libsystem/version-sets.js?b=c70815121b69b3a52dc2ea1e56e006830eea421a';   // dyld's version sets -> iOS versions (AvailabilityVersions DSL, generated)
+import { VERSION_SETS } from '../libsystem/version-sets.js?b=9e665135b293e4d669026b224c2d979cd3c8ef13';   // dyld's version sets -> iOS versions (AvailabilityVersions DSL, generated)
 const parseVersion = s => { const [a = 0, b = 0, c = 0] = String(s).split('.').map(Number); return (a << 16) | (b << 8) | c; };
 
 /** The loader's selector table (../objc/README.md): `uniqueSelrefs` false leaves every image's selector references to libobjc's own pass in _read_images
@@ -95,6 +95,7 @@ export function addDyldApi(lib, data, ctx) {
     if (v === null) { dlError = `dlsym(${h}, ${name.slice(1)}): symbol not found`; return 0; }
     return v;
   };
+  lib._dyld_lazy_load = (p, c) => { d(p).lazyLoad(n(c, 0), n(c, 1)); return 0; };   // ld's lazy-load linkage (macho/dyld.js lazyLoad)
   lib.dyld_stub_binder = (p, c) => { throw new APKError(`dyld_stub_binder reached from ${p.describe(Number(c.x[30]) - 4)}: the loader binds every lazy pointer at load, so a stub helper ran with a pointer it did not bind`, { kind: 'dyld-lazy' }); };
   // ---- platform and versions (from the main executable's LC_BUILD_VERSION)
   const build = p => d(p).main.m.build ?? { platform: 2, minos: '0', sdk: '0' };

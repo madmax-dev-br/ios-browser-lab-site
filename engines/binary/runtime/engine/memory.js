@@ -4,8 +4,8 @@
 // the thread stacks by src/arm64/process.js. An access outside it (the first page of the window included, so NULL plus a small offset) is a segmentation fault: it
 // stops the run with an error naming the address and the instruction, as SIGSEGV would end the process.
 // `u8` and `dv` are views of the buffer itself, indexed by address - base: code outside this file uses the methods, which take addresses.
-import { APKError } from './apk-error.js?b=c70815121b69b3a52dc2ea1e56e006830eea421a';
-import { Arm64Tier, tierSupported } from './translate.js?b=c70815121b69b3a52dc2ea1e56e006830eea421a';
+import { APKError } from './apk-error.js?b=9e665135b293e4d669026b224c2d979cd3c8ef13';
+import { Arm64Tier, tierSupported } from './translate.js?b=9e665135b293e4d669026b224c2d979cd3c8ef13';
 
 export class Arm64Memory {
   // The address space is one resizable ArrayBuffer grown in place: the operating system backs its pages only when they are touched, so a large reservation (a runtime that

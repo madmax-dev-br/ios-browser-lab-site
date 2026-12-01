@@ -3,11 +3,11 @@
 // Layout: the window starts 1 MiB below 0x100000000 (so everything below 4 GiB, __PAGEZERO, faults as on a device), images and regions are placed upward from
 // 0x100000000 (the main executable lands at its preferred address), the per-thread TSD block (what TPIDRRO_EL0 points at) sits above each thread's stack.
 // No process.* (Node) here: the module runs in a browser Worker too.
-import { missingLibSystemSymbol } from '../libsystem/unavailable.js?b=c70815121b69b3a52dc2ea1e56e006830eea421a';
-import { APKError } from '../engine/apk-error.js?b=c70815121b69b3a52dc2ea1e56e006830eea421a';
-import { Arm64Cpu, HOST_BASE, BLOCKED } from '../engine/cpu.js?b=c70815121b69b3a52dc2ea1e56e006830eea421a';
-import { Arm64Memory } from '../engine/memory.js?b=c70815121b69b3a52dc2ea1e56e006830eea421a';
-import { NativeThreads } from '../engine/threads.js?b=c70815121b69b3a52dc2ea1e56e006830eea421a';
+import { missingLibSystemSymbol } from '../libsystem/unavailable.js?b=9e665135b293e4d669026b224c2d979cd3c8ef13';
+import { APKError } from '../engine/apk-error.js?b=9e665135b293e4d669026b224c2d979cd3c8ef13';
+import { Arm64Cpu, HOST_BASE, BLOCKED } from '../engine/cpu.js?b=9e665135b293e4d669026b224c2d979cd3c8ef13';
+import { Arm64Memory } from '../engine/memory.js?b=9e665135b293e4d669026b224c2d979cd3c8ef13';
+import { NativeThreads } from '../engine/threads.js?b=9e665135b293e4d669026b224c2d979cd3c8ef13';
 
 export const WINDOW_BASE = 0x100000000 - 0x100000;
 export const IMAGE_BASE = 0x100000000;
@@ -202,10 +202,11 @@ export class MachProcess {
   }
   stubIndex(address) { const s = this.stubs; if (!s || address < s.base || address >= s.base + STUB_BYTES * HOST_STUBS) return -1; const index = Math.floor((address - s.base) / STUB_BYTES); return s.written.has(index) ? index : -1; }
   /** An import nobody provides: an address with no memory behind it. Calling it stops naming the symbol, the library and the caller; reading through it faults naming the same. */
-  unresolvedAddress(name, library, requester, { derived = false } = {}) {   // derived: a guard the loader made for a class whose superclass is missing (not an import)
+  unresolvedAddress(name, library, requester, { derived = false, how = null } = {}) {   // derived: a guard the loader made for a class whose superclass is missing (not an import); how(): how the loader looked it up (text, made when asked)
     const key = `${library}\0${name}`; let index = this.unresolvedIndex.get(key);
     if (index === undefined) { index = this.unresolved.length; this.unresolved.push({ name, library, requesters: new Set(), derived }); this.unresolvedIndex.set(key, index); }
     this.unresolved[index].requesters.add(requester);
+    if (how) (this.unresolved[index].lookups ??= new Map()).set(requester, how);
     return UNRESOLVED_BASE + 16 * index;
   }
   /** The unresolved record an address stands for (an unresolved import's guarded address), or null. */
@@ -293,7 +294,7 @@ export class MachProcess {
     return new APKError(`${who} cannot be realized: its superclass ${found?.via ? `(through ${found.via}) ` : ''}${superName} from ${u.library} is missing (objc was realizing it at ${this.describe(cpu.pc)}, called from ${this.describe(Number(cpu.x[30]))})${this.tolerant ? '; tolerant mode has no neutral answer here: the class itself is being made, and nil is not a class' : ''}`, { kind: 'objc-missing-superclass', symbol: superName, library: u.library, class: found?.name ?? null });
   }
   explainAddress(address) {
-    if (address >= UNRESOLVED_BASE) { const u = this.unresolved[Math.floor((address - UNRESOLVED_BASE) / 16)]; if (u) { const during = this.dyld?.running ? `; this happened during ${this.dyld.running}, before main` : ''; return u.derived ? `the address stands for ${u.name} from ${u.library}: objc ignores that class, so its first use stops here${during}` : `the address is the unresolved symbol ${u.name} from ${u.library} (a data import nobody provides: a data symbol cannot be bound lazily, so its first read stops the run in both modes)${during}`; } }
+    if (address >= UNRESOLVED_BASE) { const u = this.unresolved[Math.floor((address - UNRESOLVED_BASE) / 16)]; if (u) { const during = this.dyld?.running ? `; this happened during ${this.dyld.running}, before main` : ''; return u.derived ? `the address stands for ${u.name} from ${u.library}: objc ignores that class, so its first use stops here${during}` : `the address is the unresolved symbol ${u.name} from ${u.library} (a data import nobody provides: a data symbol cannot be bound lazily, so its first read stops the run in both modes)${during}${u.lookups?.size ? `; how the loader looked it up for ${[...u.lookups.keys()][0]}: ${[...u.lookups.values()][0]()}` : ''}`; } }
     if (address < IMAGE_BASE && address >= 0) return 'the address is in __PAGEZERO (below 4 GiB): a NULL or truncated pointer';
     return null;
   }

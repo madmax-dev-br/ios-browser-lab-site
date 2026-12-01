@@ -2,11 +2,11 @@
 // @rpath, @executable_path and @loader_path resolved inside the app bundle and the system image), applies chained fixups or the legacy rebase/bind opcodes, binds
 // two-level (flat fallback recorded), runs initializers and terminators, sets up thread-local variables, and answers the dyld API (macho/dyld-api.js).
 // Libraries the lab implements itself (libSystem) are "HLE images": their exports are lab functions and data objects.
-import { APKError } from '../engine/apk-error.js?b=c70815121b69b3a52dc2ea1e56e006830eea421a';
-import { parseMachO, LazyExports, readSymbols, cstr, decodeName, MH, S, EXPORT, VM_PROT } from './macho.js?b=c70815121b69b3a52dc2ea1e56e006830eea421a';
-import { chainedImports, walkChains, walkRebaseOpcodes, walkBindOpcodes, ORDINAL } from './fixups.js?b=c70815121b69b3a52dc2ea1e56e006830eea421a';
-import { PAGE, UNRESOLVED_BASE } from './process.js?b=c70815121b69b3a52dc2ea1e56e006830eea421a';
-import { tolerate } from '../libsystem/tolerant.js?b=c70815121b69b3a52dc2ea1e56e006830eea421a';
+import { APKError } from '../engine/apk-error.js?b=9e665135b293e4d669026b224c2d979cd3c8ef13';
+import { parseMachO, LazyExports, readSymbols, cstr, decodeName, MH, S, EXPORT, VM_PROT } from './macho.js?b=9e665135b293e4d669026b224c2d979cd3c8ef13';
+import { chainedImports, walkChains, walkRebaseOpcodes, walkBindOpcodes, ORDINAL } from './fixups.js?b=9e665135b293e4d669026b224c2d979cd3c8ef13';
+import { PAGE, UNRESOLVED_BASE } from './process.js?b=9e665135b293e4d669026b224c2d979cd3c8ef13';
+import { tolerate } from '../libsystem/tolerant.js?b=9e665135b293e4d669026b224c2d979cd3c8ef13';
 const COMPLEX_NAMES = new Set(['cabs', 'cacos', 'cacosh', 'carg', 'casin', 'casinh', 'catan', 'catanh', 'ccos', 'ccosh', 'cexp', 'cimag', 'clog', 'conj', 'cpow', 'cproj', 'creal', 'csin', 'csinh', 'csqrt', 'ctan', 'ctanh'].flatMap(n => [`_${n}`, `_${n}f`, `_${n}l`]));
 const UNRESOLVED_HI = Math.floor(UNRESOLVED_BASE / 4294967296);
 
@@ -98,9 +98,10 @@ export class Dyld {
     return main;
   }
   async loadDependenciesStreaming(root, fetch) {
-    const queue = [root];
-    while (queue.length) {
-      const image = queue.shift(); if (image.depsLoaded) continue; image.depsLoaded = true; this.at('resolve', image);
+    // dyld's order (JustInTimeLoader::loadDependents): an image's direct dependents are all found first, then each one's own, depth first in load-command order
+    const visit = async image => {
+      if (image.depsLoaded) return; image.depsLoaded = true; this.at('resolve', image);
+      const queue = [];
       const plan = image.m.dylibs.map(d => ({ d, resolved: this.resolveInstallName(d.name, image, []) }));
       const wanted = plan.flatMap(({ resolved }) => resolved ? [resolved.path, ...(resolved.also ?? []).map(a => a.path)].filter(Boolean) : []);
       if (wanted.length) fetch.prefetch?.(wanted);
@@ -111,7 +112,9 @@ export class Dyld {
         for (const a of r?.also ?? []) if (a.path && !this.byPath.has(a.path)) await fetch(a.path);
         this.addDependency(image, d, r, queue);
       }
-    }
+      for (const dep of queue) await visit(dep);
+    };
+    await visit(root);
   }
   /** dlopen: an image and its dependencies, fixed up; initializers run (returns the image). */
   dlopen(path, from) {
@@ -127,6 +130,43 @@ export class Dyld {
     this.runInitializers(image);
     image.refs = (image.refs ?? 0) + 1;
     return image;
+  }
+  /**
+   * _dyld_lazy_load(flag, mh): ld's lazy-load linkage (-lazy_framework / -lazy_library; LC_LAZY_LOAD_DYLIB_INFO, no load command for the library). The image's
+   * helper calls it on the first use of a symbol of that library while `flag` is 0: as dyld (APIs::_dyld_lazy_load), the library is opened from the image
+   * (dlopen_from), each pointer of the blob's fixup chain is bound to its symbol in it (re-exports followed, resolvers run), and the flag set to 1. A library
+   * or symbol that is not there stops by name unless the library was weak-linked (its pointers are NULL).
+   */
+  lazyLoad(flag, mh) {
+    const image = this.imageByHeader(mh), p = this.process, mem = p.memory;
+    if (!image) throw new APKError(`_dyld_lazy_load(0x${flag.toString(16)}, 0x${mh.toString(16)}): no image has that header`, { kind: 'dyld-lazy-load' });
+    for (const [off, size] of image.m.lazyLoadDylibInfo ?? []) {
+      const b = image.m.bytes, dv = new DataView(b.buffer, b.byteOffset + off, size), u32 = o => dv.getUint32(o, true);
+      if (size < 24) throw new APKError(`${image.shortName}: LC_LAZY_LOAD_DYLIB_INFO blob of ${size} bytes, smaller than its header`, { kind: 'dyld-lazy-load' });
+      if (image.base + u32(4) !== flag) continue;
+      const path = cstr(b, off + u32(0), off + size), weak = (dv.getUint16(8, true) & 1) !== 0, format = dv.getUint16(10, true), chain = image.base + u32(12), count = u32(16), names = u32(20);
+      const symbol = i => { if (i >= count) throw new APKError(`${image.shortName}: lazy-load bind to symbol ${i} of ${count} of ${path}`, { kind: 'dyld-lazy-load' }); return cstr(b, off + u32(names + 4 * i), off + size); };
+      let target = null;
+      try { target = this.dlopen(path, image); } catch (error) { if (!/^(macho|dyld)/.test(error?.details?.kind ?? '')) throw error; if (!weak) throw new APKError(`lazy load of '${path}' (by ${image.shortName}) failed: ${error.message}`, { kind: 'dyld-lazy-load' }); }
+      if (!target && !weak) throw new APKError(`lazy load of '${path}' (by ${image.shortName}) failed: it is not in the app or the system image`, { kind: 'dyld-lazy-load' });
+      this.events.push(`${image.shortName} lazy-loaded ${path} (LC_LAZY_LOAD_DYLIB_INFO)${target ? '' : ': weak-linked and absent, its pointers are NULL'}`);
+      if (mem.readU32(flag) === 0) {
+        if (format !== 2 && format !== 6) throw new APKError(`${image.shortName}: the lazy-load chain of ${path} uses pointer format ${format}, which the loader does not apply`, { kind: 'dyld-lazy-load' });
+        for (let at = chain, guard = 0; at && guard < 1 << 24; guard++) {
+          const lo = mem.readU32(at), hi = mem.readU32(at + 4), next = (hi >>> 19) & 0xfff;
+          if (hi >>> 31) {
+            const name = symbol(lo & 0xffffff);
+            let v = target ? (target.lookup ? target.lookup(name) : this.lookupIn(target, name)) : 0;
+            if (v === null) { if (!weak) throw new APKError(`lazy load of '${path}' failed to find symbol '${name}' (by ${image.shortName})`, { kind: 'dyld-lazy-load' }); v = 0; }
+            mem.write64(at, BigInt.asUintN(64, BigInt(v)));
+          }
+          at = next ? at + next * 4 : 0;
+        }
+      }
+      mem.writeU32(flag, 1);
+      return;
+    }
+    throw new APKError(`_dyld_lazy_load(0x${flag.toString(16)}) from ${image.shortName}: no LC_LAZY_LOAD_DYLIB_INFO of the image has that flag`, { kind: 'dyld-lazy-load' });
   }
   /** Where the loader is, for a report of an internal error (launch.js finish): the phase and the image being processed. */
   at(phase, image) { this.phase = phase; this.currentImage = typeof image === 'string' ? image : image?.path ?? null; }
@@ -162,8 +202,11 @@ export class Dyld {
       seg.address = at; seg.protection = prot(seg.initprot);
     }
     const image = { path, identity: real ?? null, shortName: basename(path), m, base, slide, start, end: start + size, installName: m.installName ?? path, main, deps: [], segments: segs, initialized: false, fixed: false, refs: 1 };
-    image.exports = m.exportsTrie ? new LazyExports(m.bytes, m.exportsTrie[0], m.exportsTrie[1]) : m.dyldInfo?.exportInfo[1] ? new LazyExports(m.bytes, m.dyldInfo.exportInfo[0], m.dyldInfo.exportInfo[1]) : null;
-    if (!image.exports) image.exports = this.exportsFromSymtab(image);
+    // the trie dyld reads (macho.js m.exports: the last of LC_DYLD_INFO's export area and LC_DYLD_EXPORTS_TRIE, even an empty one); only an image with
+    // neither is searched through its symbol table
+    image.exports = m.exports.range ? new LazyExports(m.bytes, m.exports.range[0], m.exports.range[1]) : this.exportsFromSymtab(image);
+    image.exportsFrom = m.exports.range ? `${m.exports.from}, ${m.exports.range[1]} bytes` : m.exports.from;
+    if (m.slice && !m.slice.graded) this.events.push(`${path}: a universal file whose arm64 slice has CPU subtype ${m.slice.subtype}, which dyld's arm64 grading does not list (it takes ARM64_ALL, then ARM64_V8); the lab maps it`);
     this.images.push(image); this.byPath.set(path, image);
     // the file's bytes are not needed past this point: after mapping, the loader reads only __LINKEDIT (load commands were parsed), which is now in the guest
     // memory unchanged until the fixups (they write data segments). Compacting here releases each file as soon as it is mapped, before the next one is loaded.
@@ -172,20 +215,27 @@ export class Dyld {
     return image;
   }
   alias(path, image, why) { this.byPath.set(path, image); (image.aliases ??= []).push(path); this.events.push(`${path} is ${why} as ${image.path}: one image`); return image; }
-  exportsFromSymtab(image) {   // images without an export trie (old linkers): the external defined symbols of LC_SYMTAB
-    const out = new Map();
-    for (const s of readSymbols(image.m)) { if (!(s.type & 0x01) || (s.type & 0xe0)) continue; if ((s.type & 0x0e) === 0x0e) out.set(s.name, { flags: s.desc & 0x80 ? EXPORT.WEAK_DEFINITION : 0, offset: s.value - (image.base - image.slide) }); else if ((s.type & 0x0e) === 0x02) out.set(s.name, { flags: EXPORT.ABSOLUTE, offset: s.value }); }   // N_SECT, N_ABS
+  exportsFromSymtab(image) {   // images without any export trie (old linkers): as dyld's "old slow way", the first external N_SECT symbol of that name in the
+    const out = new Map(), d = image.m.dysymtab, all = readSymbols(image.m);   // global symbols (the dysymtab's external-defined range when there is one); N_ABS is not searched
+    const globals = d && d.nextdefsym ? all.slice(d.iextdefsym, d.iextdefsym + d.nextdefsym) : all;
+    for (const s of globals) { if (!(s.type & 0x01) || (s.type & 0xe0) || (s.type & 0x0e) !== 0x0e || out.has(s.name)) continue; out.set(s.name, { flags: s.desc & 0x80 ? EXPORT.WEAK_DEFINITION : 0, offset: s.value - (image.base - image.slide) }); }
     return out;
   }
+  /** Loads `root`'s dependents in dyld's order (JustInTimeLoader::loadDependents): all of an image's direct dependents first, then each one's own, depth first
+   *  in load-command order. The order decides which file an @rpath install name already loaded stands for, and the order of flat and weak-definition lookups. */
   loadDependencies(root) {
-    const queue = [root];
-    while (queue.length) {
-      const image = queue.shift(); if (image.depsLoaded) continue; image.depsLoaded = true; this.at('resolve', image);
+    const visit = image => {
+      if (image.depsLoaded) return; image.depsLoaded = true; this.at('resolve', image);
+      const queue = [];
       for (const d of image.m.dylibs) this.addDependency(image, d, this.resolveInstallName(d.name, image, []), queue);
-    }
+      for (const dep of queue) visit(dep);
+    };
+    visit(root);
   }
   /** One LC_LOAD_DYLIB of `image`, resolved: recorded as missing, the lab's libSystem, or a loaded image (queued for its own dependencies). */
   addDependency(image, d, resolved, queue) {
+    if (d.delayInit && !(this.delayInitNoted ??= new Set()).has(d.name)) { this.delayInitNoted.add(d.name); this.events.push(`${d.name} (of ${image.shortName}) is linked for delayed initialization (dylib_use_command): the lab loads it and runs its initializers at launch, as an ordinary dependent`); }
+    if (d.synthesized) this.events.push(`${image.shortName} links no library: dyld gives it libSystem as its only dependent (library ordinal 1), and so does the lab`);
     if (!resolved) {
       if (d.kind === 'weak') { image.deps.push({ kind: d.kind, name: d.name, missing: true }); this.events.push(`weak library ${d.name} (of ${image.shortName}) not found: its imports are NULL`); return; }
       image.deps.push({ kind: d.kind, name: d.name, missing: true, absent: true });
@@ -206,7 +256,7 @@ export class Dyld {
       }
     }
     const also = (resolved.also ?? []).map(r => r.image ?? this.loadImage(r.path));   // an alias with several images (ALIASES): searched after the first
-    image.deps.push({ kind: d.kind, name: d.name, image: dep, ...(also.length ? { also } : {}) });
+    image.deps.push({ kind: d.kind, name: d.name, image: dep, ...(d.upward ? { upward: true } : {}), ...(d.delayInit ? { delayInit: true } : {}), ...(also.length ? { also } : {}) });
     queue.push(dep, ...also);
   }
   /** An install name -> { hle } | { path } | { image }, or null. dyld's search: @rpath through the rpaths of the loading chain, @executable_path, @loader_path, absolute paths. */
@@ -217,6 +267,10 @@ export class Dyld {
     if (name.startsWith('@executable_path/')) candidates.push(normalize(dirname(this.main?.path ?? loader.path) + '/' + name.slice(17)));
     else if (name.startsWith('@loader_path/')) candidates.push(normalize(dirname(loader.path) + '/' + name.slice(13)));
     else if (name.startsWith('@rpath/')) {
+      // dyld first reuses an image already loaded under this @rpath install name, wherever it was found (Loader::getLoader: "already-loaded-by-rpath",
+      // matchesPath compares the install name), before expanding any LC_RPATH
+      const loaded = this.images.find(i => i.installName === name);
+      if (loaded) { tried.push(`${name} (already loaded as ${loaded.path})`); return { image: loaded }; }
       const rest = name.slice(7);
       for (const img of [loader, ...this.loadChain(loader)]) for (const rp of img.m.rpaths) {
         const expanded = rp.startsWith('@executable_path') ? dirname(this.main?.path ?? img.path) + rp.slice(16) : rp.startsWith('@loader_path') ? dirname(img.path) + rp.slice(12) : rp;
@@ -240,18 +294,28 @@ export class Dyld {
   loadChain(image) { const chain = []; for (const img of this.images) if (img !== image && img.deps.some(d => d.image === image)) chain.push(img); if (this.main && this.main !== image) chain.push(this.main); return chain; }
   // ---- symbols
   /** The address `name` has in `lib` (a dependency record or image), following re-exports; null when it does not export it. */
-  lookupIn(dep, name, seen = new Set()) {
-    if (!dep || dep.missing) return null;
+  // `trace` (optional array): what was searched, in order, for a report that says how a symbol was looked up
+  lookupIn(dep, name, seen = new Set(), trace = null) {
+    if (!dep || dep.missing) { trace?.push(dep ? `${dep.name}: ${dep.failed ? `not loaded (${dep.failed})` : 'not loaded (missing)'}` : 'no library'); return null; }
     if (dep.hle) {   // libSystem: its sub-libraries that are real Mach-O files of the system image (libunwind, libsystem_blocks) are what it re-exports first, then the lab's functions
-      if (dep.hle.subImages) for (const img of this.libSystemImages ?? []) { const w = this.lookupIn(img, name, seen); if (w !== null) return w; }
-      return dep.hle.lookup(name);
+      if (dep.hle.subImages) for (const img of this.libSystemImages ?? []) { const w = this.lookupIn(img, name, seen, trace); if (w !== null) return w; }
+      const v = dep.hle.lookup(name); trace?.push(`${dep.name ?? dep.hle.name ?? 'libSystem'} (the lab's libSystem): ${v === null ? 'not provided' : 'provided'}`); return v;
     }
-    if (dep.also) { for (const target of [dep.image, ...dep.also]) { const v = this.lookupIn(target, name, seen); if (v !== null) return v; } return null; }
+    if (dep.also) { for (const target of [dep.image, ...dep.also]) { const v = this.lookupIn(target, name, seen, trace); if (v !== null) return v; } return null; }
     const image = dep.image ?? dep;
     if (seen.has(image)) return null; seen.add(image);
     const e = image.exports.get(name);
     if (e) {
-      if (e.flags & EXPORT.REEXPORT) { const target = image.deps[e.reexport.ordinal - 1]; return this.lookupIn(target, e.reexport.name, seen); }
+      if (e.flags & EXPORT.REEXPORT) {
+        const { ordinal, name: other } = e.reexport;
+        if (ordinal === 0 || ordinal > image.deps.length) { trace?.push(`${image.shortName} [${image.exportsFrom}]: re-exports ${name} from library ordinal ${ordinal}, out of range (${image.deps.length} dependents): dyld fails this lookup`); this.events.push(`${image.shortName}: re-export of ${name} names library ordinal ${ordinal} of ${image.deps.length}: out of range, as dyld reports it`); return null; }
+        const target = image.deps[ordinal - 1];
+        trace?.push(`${image.shortName} [${image.exportsFrom}]: re-exports ${name}${other !== name ? ` as ${other}` : ''} from its dependent #${ordinal} ${target.name}`);
+        // a renamed re-export starts a fresh search set (dyld: nameChangedAlreadySearched), so an image searched for the old name is searched again for the new one
+        return this.lookupIn(target, other, other !== name ? new Set() : seen, trace);
+      }
+      trace?.push(`${image.shortName} [${image.exportsFrom}]: exported`);
+      if (e.flags & EXPORT.FUNCTION_VARIANT && !(e.flags & EXPORT.STUB_AND_RESOLVER) && image.m.functionVariants && !(this.variantsNoted ??= new Set()).has(`${image.path}\0${name}`)) { this.variantsNoted.add(`${image.path}\0${name}`); this.events.push(`${image.shortName}: ${name} has function variants (LC_FUNCTION_VARIANTS): the lab binds its default implementation, the one a device without the variants' features runs`); }
       const kind = e.flags & EXPORT.KIND_MASK;
       if (kind === EXPORT.ABSOLUTE) return e.offset;   // the value itself (no slide), exact: a BigInt when above 2^53
       if (e.flags & EXPORT.STUB_AND_RESOLVER) {
@@ -260,7 +324,9 @@ export class Dyld {
       }
       return image.base + e.offset;
     }
-    for (const d of image.deps) if (d.kind === 'reexport') { const v = this.lookupIn(d, name, seen); if (v !== null) return v; }
+    const reexports = image.deps.filter(d => d.kind === 'reexport');
+    trace?.push(`${image.shortName} (${image.path}${image.m.slice ? `, slice ${image.m.slice.index + 1} of ${image.m.slice.of.join('+')}` : ''}${image.m.build ? `, ${image.m.build.platformName}` : ''}${image.m.uuid ? `, LC_UUID ${image.m.uuid}` : ''}) [${image.exportsFrom}]: not exported${reexports.length ? `; its re-exported libraries: ${reexports.map(d => d.name).join(', ')}` : '; it re-exports no library'}`);
+    for (const d of reexports) { const v = this.lookupIn(d, name, seen, trace); if (v !== null) return v; }
     return null;
   }
   flatLookup(name, skip = null) {
@@ -271,16 +337,17 @@ export class Dyld {
   /** Binds one import of `image`. */
   bindValue(image, ordinal, name, weak) {
     let dep, libName;
-    if (ordinal > 0) { dep = image.deps[ordinal - 1]; libName = dep?.name ?? `ordinal ${ordinal}`; if (!dep) throw new APKError(`${image.shortName}: bind of ${name} to library ordinal ${ordinal}, which it does not load`, { kind: 'macho-fixups' }); }
+    if (ordinal > 0) { dep = image.deps[ordinal - 1]; libName = dep?.name ?? `ordinal ${ordinal}`; if (!dep) throw new APKError(`${image.shortName}: bind of ${name} to library ordinal ${ordinal}, but it has ${image.deps.length} dependents (LC_LOAD_DYLIB, LC_LOAD_WEAK_DYLIB, LC_REEXPORT_DYLIB, LC_LOAD_UPWARD_DYLIB): dyld stops on this ordinal too`, { kind: 'macho-fixups' }); }
     else if (ordinal === ORDINAL.SELF) { dep = image; libName = image.shortName; }
     else if (ordinal === ORDINAL.MAIN_EXECUTABLE) { dep = this.main; libName = 'the main executable'; }
     if (ordinal === ORDINAL.FLAT_LOOKUP || ordinal === ORDINAL.WEAK_LOOKUP) {
       const hit = this.flatLookup(name);
       if (hit) { if (ordinal === ORDINAL.FLAT_LOOKUP) this.note('flat', `${image.shortName}: ${name} bound by flat lookup to ${hit.where}`); return hit.value; }
       if (weak) { this.note('weak', `${image.shortName}: weak import ${name} (flat lookup) not found: NULL`); return 0; }
-      return this.process.unresolvedAddress(name, ordinal === ORDINAL.FLAT_LOOKUP ? 'flat namespace' : 'weak-definition lookup', image.shortName);
+      return this.process.unresolvedAddress(name, ordinal === ORDINAL.FLAT_LOOKUP ? 'flat namespace' : 'weak-definition lookup', image.shortName, { how: () => `${ordinal === ORDINAL.FLAT_LOOKUP ? 'BIND_SPECIAL_DYLIB_FLAT_LOOKUP (-2)' : 'BIND_SPECIAL_DYLIB_WEAK_LOOKUP (-3)'}: every loaded image searched in load order (${this.images.length} images and the lab's libSystem), none exports it${this.definedElsewhere(name)}` });
     }
-    const v = this.lookupIn(dep, name);
+    const trace = [];
+    const v = this.lookupIn(dep, name, new Set(), trace);
     if (v !== null) return v;
     if (dep && !dep.missing && !dep.hle) {   // two-level lookup failed: the flat fallback, recorded
       const hit = this.flatLookup(name, null);
@@ -294,7 +361,32 @@ export class Dyld {
       if (t) { t.references++; if (!t.importers.includes(image.shortName)) t.importers.push(image.shortName); } else this.process.tolerantClasses.set(key, { symbol: name, library: libName, references: 1, importers: [image.shortName] });
       return 0;
     }
-    return this.process.unresolvedAddress(name, libName, image.shortName);
+    return this.process.unresolvedAddress(name, libName, image.shortName, { how: () => `${this.ordinalText(image, ordinal)}; ${trace.join('; ')}; the flat fallback over every loaded image found it nowhere either${this.definedElsewhere(name)}` });
+  }
+  /** How a bind's library ordinal reads, for a report: which dependent of the image (its load command and linkage) and the file it is. */
+  ordinalText(image, ordinal) {
+    if (ordinal === ORDINAL.SELF) return `library ordinal 0 (BIND_SPECIAL_DYLIB_SELF): ${image.shortName} itself`;
+    if (ordinal === ORDINAL.MAIN_EXECUTABLE) return `library ordinal -1 (BIND_SPECIAL_DYLIB_MAIN_EXECUTABLE): the main executable ${this.main?.shortName}`;
+    const d = image.m.dylibs[ordinal - 1], dep = image.deps[ordinal - 1];
+    const linkage = d ? `${d.synthesized ? 'synthesized libSystem' : d.cmd}${d.useFlags !== undefined ? ` (dylib_use_command flags 0x${d.useFlags.toString(16)})` : ''}, ${d.kind}` : '?';
+    const file = dep?.image ? `${dep.image.path}${dep.image.installName !== d?.name ? ` (install name ${dep.image.installName})` : ''}` : dep?.hle ? "the lab's libSystem" : 'not loaded';
+    return `library ordinal ${ordinal} of ${image.deps.length} in ${image.shortName} (${image.m.chainedFixups ? 'chained fixups' : 'bind opcodes'}${image.m.flags & MH.TWOLEVEL ? ', two-level namespace' : ', flat namespace image'}): ${d?.name} [${linkage}] -> ${file}`;
+  }
+  /** Where else a name appears in the loaded images' symbol tables (an unresolved import's report): defined but not exported, or only imported. */
+  definedElsewhere(name) {
+    // one scan of every loaded image's symbol table for all the unresolved names at once (kept until an image or an unresolved name is added): a large app has hundreds of
+    // thousands of symbols, read once rather than per name
+    if (!this.symtabIndex || this.symtabIndex.images !== this.images.length || this.symtabIndex.names !== this.process.unresolved.length) {
+      const wanted = new Set(this.process.unresolved.map(u => u.name)), by = new Map();
+      for (const image of this.images) { let syms; try { syms = readSymbols(image.m); } catch { continue; } for (const s of syms) if (wanted.has(s.name) && !(s.type & 0xe0)) { const l = by.get(s.name) ?? by.set(s.name, []).get(s.name); if (!l.some(e => e.image === image)) l.push({ image, s }); } }
+      this.symtabIndex = { images: this.images.length, names: this.process.unresolved.length, by };
+    }
+    const found = [];
+    for (const { image, s } of this.symtabIndex.by.get(name) ?? []) {
+      const t = s.type & 0x0e, ext = s.type & 0x01, pext = s.type & 0x10;
+      found.push(`${image.shortName} ${t === 0x0e ? (ext ? (pext ? 'defines it private-extern (N_PEXT: not exported)' : 'defines it external in its symbol table but its export trie lacks it') : 'defines it as a local symbol (not exported)') : t === 0x02 ? 'has it as N_ABS' : t === 0x0a ? 'has it as an alias (N_INDR)' : t === 0 ? 'imports it (undefined)' : `has it (n_type 0x${s.type.toString(16)})`}`);
+    }
+    return found.length ? `; symbol tables: ${found.join(', ')}` : '; no loaded image names it in its symbol table';
   }
   /**
    * Classes whose superclass is a missing class (an unresolved _OBJC_CLASS_$_ import). objc reads every class's superclass when it maps an image, so a
@@ -429,7 +521,7 @@ export class Dyld {
   runInitializers(root, args = this.initArgs ?? []) {
     const visit = image => {
       if (image.initialized || image.initializing) return; image.initializing = true;
-      for (const d of image.deps) if (d.image && d.kind !== 'upward') visit(d.image);
+      for (const d of image.deps) if (d.image && d.kind !== 'upward' && !d.upward) visit(d.image);
       // what runs now, for a fault report (process.explainAddress): objc's +load methods of the image, then each of its initializers
       const outer = this.running;
       this.running = `objc's +load methods of ${image.shortName}`; this.objcInit(image); this.at('initializers', image);
@@ -438,7 +530,7 @@ export class Dyld {
       image.initialized = true; image.initializing = false;
     };
     visit(root);
-    for (const d of root.deps) if (d.image && d.kind === 'upward') visit(d.image);
+    for (const d of root.deps) if (d.image && (d.kind === 'upward' || d.upward)) visit(d.image);
   }
   runTerminators() {
     for (const image of [...this.images].reverse()) for (const s of image.m.sections) if (s.type === S.MOD_TERM_FUNC_POINTERS && image.initialized)
