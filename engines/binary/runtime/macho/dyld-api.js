@@ -1,10 +1,10 @@
 // The dyld API libobjc, the Swift runtime and apps call (libdyld, re-exported by libSystem), answered from the loader's real image list (macho/dyld.js).
 // There is no shared cache: every image is mapped from its own file. What is not answered here fails by name.
-import { APKError } from '../engine/apk-error.js?b=71b5727c8bcae85b7984bd674448121a227709e5';
-import { n, s32, u32 } from '../libsystem/libc.js?b=71b5727c8bcae85b7984bd674448121a227709e5';
+import { APKError } from '../engine/apk-error.js?b=af9a79b5239938f08656c7e42bc5ab0be2280a87';
+import { n, s32, u32 } from '../libsystem/libc.js?b=af9a79b5239938f08656c7e42bc5ab0be2280a87';
 
 const RTLD_NEXT = -1n, RTLD_DEFAULT = -2n, RTLD_SELF = -3n, RTLD_MAIN_ONLY = -5n;
-import { VERSION_SETS } from '../libsystem/version-sets.js?b=71b5727c8bcae85b7984bd674448121a227709e5';   // dyld's version sets -> iOS versions (AvailabilityVersions DSL, generated)
+import { VERSION_SETS } from '../libsystem/version-sets.js?b=af9a79b5239938f08656c7e42bc5ab0be2280a87';   // dyld's version sets -> iOS versions (AvailabilityVersions DSL, generated)
 const parseVersion = s => { const [a = 0, b = 0, c = 0] = String(s).split('.').map(Number); return (a << 16) | (b << 8) | c; };
 
 /** The loader's selector table (../objc/README.md): `uniqueSelrefs` false leaves every image's selector references to libobjc's own pass in _read_images
@@ -208,6 +208,8 @@ export function addDyldApi(lib, data, ctx) {
   lib._dyld_get_dlopen_image_header = (p, c) => { const h = BigInt.asIntN(64, c.x[0]); const img = ctx.dlHandles.get(Number(c.x[0])); return img && !img.lookup ? img.base : h === RTLD_MAIN_ONLY ? d(p).main.base : 0; };
   // ---- crt: the program's arguments and its executable
   lib._NSGetArgc = () => ctx.argcPtr; lib._NSGetArgv = () => ctx.argvPtr; lib._NSGetEnviron = p => { ctx.environPtr ??= (() => { const v = p.malloc(8); p.memory.writePtr(v, ctx.environ(p)); return v; })(); return ctx.environPtr; };
+  // NXArgc / NXArgv: the variables _NSGetArgc and _NSGetArgv point at (&NXArgc == _NSGetArgc(), measured on macOS and the iOS Simulator: tests/src/libsystem-data-apps.c)
+  data.NXArgc = () => ctx.argcPtr; data.NXArgv = () => ctx.argvPtr;
   lib._NSGetProgname = () => ctx.prognamePtr;
   lib._NSGetMachExecuteHeader = p => d(p).main.base;
   lib._NSGetExecutablePath = (p, c) => { const path = new TextEncoder().encode(d(p).main.path), room = p.memory.readU32(n(c, 1)); if (room < path.length + 1) { p.memory.writeU32(n(c, 1), path.length + 1); return BigInt.asUintN(64, -1n); } p.memory.copyIn(n(c, 0), path); p.memory.setByte(n(c, 0) + path.length, 0); return 0; };

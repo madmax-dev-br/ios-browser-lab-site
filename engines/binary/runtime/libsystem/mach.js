@@ -1,11 +1,11 @@
 // The kernel-facing part of the lab's libSystem: clocks, virtual memory (mmap / vm_allocate / mach_vm_*), sysctl for the keys runtimes read, sysconf, sleeps.
 // The device it answers for: an arm64 iPhone-class machine with 16 KiB pages and the CPU features the interpreter executes (FP, AdvSIMD, LSE atomics);
 // optional extensions it does not execute (crypto, CRC32, FP16, dot product, PAC) are reported absent so code takes its portable paths.
-import * as MACH_ERRORS from './mach-errors.js?b=71b5727c8bcae85b7984bd674448121a227709e5';
-import { APKError } from '../engine/apk-error.js?b=71b5727c8bcae85b7984bd674448121a227709e5';
-import { BLOCKED } from '../engine/cpu.js?b=71b5727c8bcae85b7984bd674448121a227709e5';
-import { n, s32, u32, setErrno, E } from './libc.js?b=71b5727c8bcae85b7984bd674448121a227709e5';
-import { tolerate, refuse } from './tolerant.js?b=71b5727c8bcae85b7984bd674448121a227709e5';
+import * as MACH_ERRORS from './mach-errors.js?b=af9a79b5239938f08656c7e42bc5ab0be2280a87';
+import { APKError } from '../engine/apk-error.js?b=af9a79b5239938f08656c7e42bc5ab0be2280a87';
+import { BLOCKED } from '../engine/cpu.js?b=af9a79b5239938f08656c7e42bc5ab0be2280a87';
+import { n, s32, u32, setErrno, E } from './libc.js?b=af9a79b5239938f08656c7e42bc5ab0be2280a87';
+import { tolerate, refuse } from './tolerant.js?b=af9a79b5239938f08656c7e42bc5ab0be2280a87';
 
 const KERN_SUCCESS = 0, KERN_INVALID_ARGUMENT = 4, KERN_NO_SPACE = 3;
 const MAP_ANON = 0x1000, MAP_FIXED = 0x10, MAP_SHARED = 1, PROT_NONE = 0, PROT_WRITE = 2;
@@ -68,6 +68,13 @@ export function addMach(lib, data, ctx) {
   data.vm_page_size = p => { const v = p.malloc(8); p.memory.write64(v, 0x4000n); return v; };
   data.vm_page_mask = p => { const v = p.malloc(8); p.memory.write64(v, 0x3fffn); return v; };
   data.vm_page_shift = p => { const v = p.malloc(8); p.memory.writeU32(v, 14); return v; };
+  // <mach/ndr.h>: the NDR record MIG messages carry, this machine's data representation (little-endian integers, IEEE floats, ASCII): bytes 0 0 0 0 1 0 0 0
+  data.NDR_record = p => { const a = p.malloc(8); p.memory.fill(a, 0, 8); p.memory.setByte(a + 4, 1); return a; };
+  // <mach/port_obj.h>: no port-object table until port_obj_init makes one (not provided: a call stops by name); its size is the default 65536 (measured)
+  data.port_obj_table = p => { const a = p.malloc(8); p.memory.writePtr(a, 0); return a; };
+  data.port_obj_table_size = p => { const a = p.malloc(4); p.memory.writeU32(a, 65536); return a; };
+  // <mach/mach_init.h>: the hook mach's own printf goes through, NULL (stderr) unless the app sets one
+  data.vprintf_stderr_func = p => { const a = p.malloc(8); p.memory.writePtr(a, 0); return a; };
   data.vm_kernel_page_size = data.vm_page_size; data.vm_kernel_page_mask = data.vm_page_mask; data.vm_kernel_page_shift = data.vm_page_shift;
   lib.getpagesize = () => ctx.device.pageSize;
   lib.sysconf = (p, c) => { const name = s32(c, 0); switch (name) { case 29: return ctx.device.pageSize; case 57: case 58: return ctx.device.cpuCount; case 5: return 256; case 2: return 100; case 200: return ctx.device.memoryBytes / BigInt(ctx.device.pageSize); default: throw new APKError(`sysconf(${name}) is not answered by the lab`, { kind: 'libsystem-sysconf' }); } };   // _SC_PAGESIZE 29, _SC_NPROCESSORS_CONF 57 / ONLN 58, _SC_OPEN_MAX 5, _SC_CLK_TCK 2, _SC_PHYS_PAGES 200

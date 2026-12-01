@@ -2,10 +2,10 @@
 // bytes } } and calls _os_log_impl(dso, log, type, format, buffer, size). The lab decodes it as the unified log shows it on a device (privacy, masks, value
 // annotations: below) and hands it to the runner's log channel, the way a device sends it to the unified log (not to stdout). Signposts go to the same
 // channel, typed signpost-event / -begin / -end, with their name and id.
-import { formatC, slots, varargs } from './format.js?b=71b5727c8bcae85b7984bd674448121a227709e5';
-import { APKError } from '../engine/apk-error.js?b=71b5727c8bcae85b7984bd674448121a227709e5';
-import { tolerate } from './tolerant.js?b=71b5727c8bcae85b7984bd674448121a227709e5';
-import { n, s32, u32 } from './libc.js?b=71b5727c8bcae85b7984bd674448121a227709e5';
+import { formatC, slots, varargs } from './format.js?b=af9a79b5239938f08656c7e42bc5ab0be2280a87';
+import { APKError } from '../engine/apk-error.js?b=af9a79b5239938f08656c7e42bc5ab0be2280a87';
+import { tolerate } from './tolerant.js?b=af9a79b5239938f08656c7e42bc5ab0be2280a87';
+import { n, s32, u32 } from './libc.js?b=af9a79b5239938f08656c7e42bc5ab0be2280a87';
 
 const TYPE_NAME = { 0: 'default', 1: 'info', 2: 'debug', 16: 'error', 17: 'fault' };
 
@@ -127,6 +127,7 @@ export function addOsLog(lib, data, ctx) {
   lib.vsyslog = (p, c) => { say(p, s32(c, 0), n(c, 1), slots(p.memory, c.x[2]), 'syslog'); };
   lib.openlog = lib.closelog = () => {}; lib.setlogmask = (p, c) => 0xff;
   // CrashReporter's message (CRSetCrashLogMessage / the image's __crashreporter_info__): recorded, and named in the report when the process then dies
+  data.__crashreporter_info__ = p => { const a = p.malloc(8); p.memory.writePtr(a, 0); return a; };   // libSystem's own message: none (NULL) until an app sets it
   lib.CRSetCrashLogMessage = lib.CRSetCrashLogMessage2 = (p, c) => { const m = n(c, 0) ? p.readString(n(c, 0)) : null; ctx.crashMessage = m; if (m) (ctx.logRecords ??= []).push({ source: 'crashreporter', level: 2, message: m }); };
   // signposts: enabled for every log but OS_LOG_DISABLED; each one goes to the log channel as type signpost-event / -begin / -end (the type argument:
   // 0 event, 1 interval begin, 2 interval end), with its name, id and decoded message, so the console shows them as a device's Instruments would record them

@@ -52,6 +52,8 @@ export class ApiAccounts {
     r.instructions += n; if (e.group) e.group.instructions += n;
     if (!stack.length) this.open.delete(cpu);
   }
+  /** Compressions the host computed for lab_cc_hmac_rounds (libsystem/host-crypto.js): their instructions are not in the guest's steps. */
+  host(alg, blocks) { const h = this.hostWork ??= { calls: 0, blocks: 0, byAlg: new Map() }; h.calls++; h.blocks += blocks; h.byAlg.set(alg, (h.byAlg.get(alg) ?? 0) + blocks); }
   count(id, a, bytes) {
     if (!this.on) return;
     const r = this.record(id), g = this.group(r, id, a, 0, 0); r.calls++; r.bytes += bytes; if (g) { g.calls++; g.bytes += bytes; }
@@ -80,7 +82,8 @@ export function apiAccountsReport(process) {
     groups: [...r.groups.values()].sort((x, y) => y.instructions - x.instructions || y.calls - x.calls).map(g => ({ detail: g.key, calls: g.calls, instructions: g.instructions, bytes: g.bytes })), inProgress: inProgress.get(r.id) ?? [] }));
   apis.forEach(a => { a.instructionsWithOpen = a.instructions + a.inProgress.reduce((s, x) => s + x.instructions, 0); });
   apis.sort((x, y) => y.instructionsWithOpen - x.instructionsWithOpen || y.calls - x.calls);
-  return { total, apis };
+  const hw = acc.hostWork;
+  return { total, apis, host: hw ? { calls: hw.calls, blocks: hw.blocks, byPrf: [...hw.byAlg].map(([a, b]) => `${CC_PRF[a] ?? `#${a}`} ${b}`).join(', ') } : null };
 }
 
 /** The report as text lines: "CCKeyDerivationPBKDF x 3 (PRF SHA384, rounds 100000, derived 48 bytes x3; 119.8 M instructions = 99.9% of 119.9 M)". */
@@ -94,6 +97,7 @@ export function apiAccountsLines(rep) {
     L.push(`  ${a.api} x ${a.calls} (${detail}${detail && work ? '; ' : ''}${work})${a.inProgress.length ? `, ${a.inProgress.length} of them still running at the end` : ''}`);
     for (const p of a.inProgress) L.push(`    running at the end: ${p.detail ? `${p.detail}, ` : ''}${p.thread}, ${fmtN(p.instructions)} instructions so far`);
   }
+  if (rep.host) L.push(`  computed by the host, not by guest instructions (libsystem/host-crypto.js; off with hostCrypto: false): ${rep.host.blocks} hash compressions of PBKDF2 rounds in ${rep.host.calls} calls (${rep.host.byPrf})`);
   return L;
 }
 

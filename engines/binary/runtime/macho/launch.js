@@ -5,21 +5,21 @@
 //   launchSliced(options)    async: main runs in slices of instructions with the embedder's turn between them (a browser Worker handles messages there); the
 //                            main thread is suspendable, so its waits (dispatch_main, a mutex, a join) return to the embedder, which runs the other threads
 //                            and sleeps (a timer, not a spin) until the wait can end. Same start-up code, same result record.
-import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=71b5727c8bcae85b7984bd674448121a227709e5';
+import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=af9a79b5239938f08656c7e42bc5ab0be2280a87';
 export { formatInstructionScan };
-import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=71b5727c8bcae85b7984bd674448121a227709e5';
-import { APKError } from '../engine/apk-error.js?b=71b5727c8bcae85b7984bd674448121a227709e5';
-import { RETURN_SENTINEL } from '../engine/cpu.js?b=71b5727c8bcae85b7984bd674448121a227709e5';
-import { MachProcess } from './process.js?b=71b5727c8bcae85b7984bd674448121a227709e5';
-import { VirtualClock } from '../engine/clock.js?b=71b5727c8bcae85b7984bd674448121a227709e5';
-import { Dyld, asBytes } from './dyld.js?b=71b5727c8bcae85b7984bd674448121a227709e5';
-import { parseMachO } from './macho.js?b=71b5727c8bcae85b7984bd674448121a227709e5';
-import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=71b5727c8bcae85b7984bd674448121a227709e5';
-import { ProcessExit } from '../libsystem/libc.js?b=71b5727c8bcae85b7984bd674448121a227709e5';
-import { provenance, threadsReport, threadsLines } from './provenance.js?b=71b5727c8bcae85b7984bd674448121a227709e5';
-import { sampleProgress, recentRate, stallReport } from './stall.js?b=71b5727c8bcae85b7984bd674448121a227709e5';
-import { Profiler, profileReport, profileLines } from './profile.js?b=71b5727c8bcae85b7984bd674448121a227709e5';
-import { ApiAccounts, apiAccountsReport, apiAccountsLines } from './api-accounts.js?b=71b5727c8bcae85b7984bd674448121a227709e5';
+import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=af9a79b5239938f08656c7e42bc5ab0be2280a87';
+import { APKError } from '../engine/apk-error.js?b=af9a79b5239938f08656c7e42bc5ab0be2280a87';
+import { RETURN_SENTINEL } from '../engine/cpu.js?b=af9a79b5239938f08656c7e42bc5ab0be2280a87';
+import { MachProcess } from './process.js?b=af9a79b5239938f08656c7e42bc5ab0be2280a87';
+import { VirtualClock } from '../engine/clock.js?b=af9a79b5239938f08656c7e42bc5ab0be2280a87';
+import { Dyld, asBytes } from './dyld.js?b=af9a79b5239938f08656c7e42bc5ab0be2280a87';
+import { parseMachO } from './macho.js?b=af9a79b5239938f08656c7e42bc5ab0be2280a87';
+import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=af9a79b5239938f08656c7e42bc5ab0be2280a87';
+import { ProcessExit } from '../libsystem/libc.js?b=af9a79b5239938f08656c7e42bc5ab0be2280a87';
+import { provenance, threadsReport, threadsLines } from './provenance.js?b=af9a79b5239938f08656c7e42bc5ab0be2280a87';
+import { sampleProgress, recentRate, stallReport } from './stall.js?b=af9a79b5239938f08656c7e42bc5ab0be2280a87';
+import { Profiler, profileReport, profileLines } from './profile.js?b=af9a79b5239938f08656c7e42bc5ab0be2280a87';
+import { ApiAccounts, apiAccountsReport, apiAccountsLines } from './api-accounts.js?b=af9a79b5239938f08656c7e42bc5ab0be2280a87';
 export { threadsLines, profileLines };
 
 /** The persistent translation cache provider for runs that do not pass one: { load(executable) -> Uint8Array | null, save(executable, Uint8Array) }. */
@@ -53,7 +53,7 @@ export function metadataVfs(vfs) {
   rec.meta = path => seen.get(path) ?? own?.(path) ?? null; rec.meta.labRecorder = true;
   return rec;
 }
-function prepare({ executable, args = [], env = {}, vfs, exists = null, release = () => {}, identity = null, isDir = () => false, write = () => {}, osLog = () => {}, osSignpost = null, log = () => {}, translate = true, extraHle = [], home = null, stopFlag = null, onLoaded = null, translationCache = defaultTranslationCache, systemTranslationCache = null, container = null, tolerant = false, network = null, clock = defaultClock, device = null, faultReport = false, apiAccounts = true, heartbeat = null }, result) {
+function prepare({ executable, args = [], env = {}, vfs, exists = null, release = () => {}, identity = null, isDir = () => false, write = () => {}, osLog = () => {}, osSignpost = null, log = () => {}, translate = true, extraHle = [], home = null, stopFlag = null, onLoaded = null, translationCache = defaultTranslationCache, systemTranslationCache = null, container = null, tolerant = false, network = null, clock = defaultClock, device = null, faultReport = false, apiAccounts = true, hostCrypto = true, heartbeat = null }, result) {
   // clock: 'virtual' (or { nsPerInstruction, readNs, startEpochMs }): guest time from the instructions run and the waits, not the host's (engine/clock.js);
   // a scripted run (tests, an embedder replaying events) is then the same at any host speed. Default: the host's clocks.
   // clock: 'hybrid': the same while a thread can run, host time 1:1 while every thread waits (engine/clock.js): proposed for a live app, not the default
@@ -66,6 +66,7 @@ function prepare({ executable, args = [], env = {}, vfs, exists = null, release 
   // relocations and keeps its body from the first one on (engine/translate.js exportSystemCache); nothing the guest sees changes
   if (translate && systemTranslationCache?.record === true) { const tier = process.memory.translationTier?.(); if (tier) { tier.recordRelocs = true; tier.keepBytes = true; } }
   if (faultReport === true) { process.faultReportOn = true; process.heapHistoryOn = true; }   // the full fault report at a crash, and the heap history it shows (a debug setting, off by default: macho/process.js faultReport)
+  process.hostCrypto = hostCrypto !== false;   // PBKDF2's iterations computed by the host (libsystem/host-crypto.js); false: the guest's own loop (the page's ?disable=hostcrypto)
   process.tolerant = tolerant === true;   // missing functions answer zero and missing classes are nil, each named in the report (off by default: strict)
   // the heartbeat (every 2^20 instructions of a thread, engine/cpu.js; created threads copy it): one CPU profile sample (macho/profile.js), then the embedder's stop flag
   if (apiAccounts !== false) process.apiAccounts = new ApiAccounts(process);   // expensive library calls counted by the lab's own libraries (macho/api-accounts.js); off: apiAccounts: false

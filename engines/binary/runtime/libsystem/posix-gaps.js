@@ -2,12 +2,12 @@
 // (FreeBSD-derived) behavior: the exported ctype internals, the remaining OSAtomic operations and the atomic LIFO queue, pthread odds and ends, time
 // conversions, err.h, the wide string functions, stdlib extras, signal tables and pending set, stdio positions and lines, fmtcheck, scandir. Checked against
 // macOS by tests/src/posix-gaps.c. Also Mach semaphores, the floating-point environment, search.h, getopt and the BSD signal-mask calls.
-import { APKError } from '../engine/apk-error.js?b=71b5727c8bcae85b7984bd674448121a227709e5';
-import { BLOCKED } from '../engine/cpu.js?b=71b5727c8bcae85b7984bd674448121a227709e5';
-import { n, s32, u32, E, setErrno, ERRNO_TEXT, ProcessExit } from './libc.js?b=71b5727c8bcae85b7984bd674448121a227709e5';
-import { slots, varargs } from './format.js?b=71b5727c8bcae85b7984bd674448121a227709e5';
-import { tolerate } from './tolerant.js?b=71b5727c8bcae85b7984bd674448121a227709e5';
-import { C as CTYPE_C, UTF8 as CTYPE_UTF8 } from './ctype-tables.js?b=71b5727c8bcae85b7984bd674448121a227709e5';
+import { APKError } from '../engine/apk-error.js?b=af9a79b5239938f08656c7e42bc5ab0be2280a87';
+import { BLOCKED } from '../engine/cpu.js?b=af9a79b5239938f08656c7e42bc5ab0be2280a87';
+import { n, s32, u32, E, setErrno, ERRNO_TEXT, ProcessExit } from './libc.js?b=af9a79b5239938f08656c7e42bc5ab0be2280a87';
+import { slots, varargs } from './format.js?b=af9a79b5239938f08656c7e42bc5ab0be2280a87';
+import { tolerate } from './tolerant.js?b=af9a79b5239938f08656c7e42bc5ab0be2280a87';
+import { C as CTYPE_C, UTF8 as CTYPE_UTF8 } from './ctype-tables.js?b=af9a79b5239938f08656c7e42bc5ab0be2280a87';
 
 const enc = new TextEncoder();
 const SIGNAME = ['Signal 0', 'hup', 'int', 'quit', 'ill', 'trap', 'abrt', 'emt', 'fpe', 'kill', 'bus', 'segv', 'sys', 'pipe', 'alrm', 'term', 'urg', 'stop', 'tstp', 'cont', 'chld', 'ttin', 'ttou', 'io', 'xcpu', 'xfsz', 'vtalrm', 'prof', 'winch', 'info', 'usr1', 'usr2'];
@@ -432,6 +432,12 @@ export function addPosixGaps(lib, data, ctx) {
   // ---- getopt (FreeBSD's, with Apple's messages on stderr); optarg, optind, opterr, optopt and optreset are the lab's data, which the program's
   // references bind to
   const cell = (p, v, size = 4) => { const a = p.malloc(8); p.memory.write64(a, BigInt(v)); return a; };
+  // <time.h>: getdate's error code, 0 until getdate fails (getdate itself is not provided: a call stops by name)
+  data.getdate_err = p => cell(p, 0);
+  // ONC RPC's globals (<rpc/auth.h>, <rpc/clnt.h>, <rpc/svc.h>): the null credential, the last client-creation error and the service descriptor set,
+  // all zero as in a process that has not used RPC (sizes 24, 16 and 128 bytes, as the SDK's headers; the RPC functions are not provided)
+  const zeros = size => p => { const a = p.malloc(size); p.memory.fill(a, 0, size); return a; };
+  data._null_auth = zeros(24); data.rpc_createerr = zeros(16); data.svc_fdset = zeros(128);
   data.optind = p => (ctx.optind ??= cell(p, 1)); data.opterr = p => (ctx.opterr ??= cell(p, 1)); data.optopt = p => (ctx.optopt ??= cell(p, 0)); data.optreset = p => (ctx.optreset ??= cell(p, 0)); data.optarg = p => (ctx.optarg ??= cell(p, 0, 8));
   let place = 0;
   lib.getopt = (p, c) => {

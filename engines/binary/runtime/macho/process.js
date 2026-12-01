@@ -3,11 +3,11 @@
 // Layout: the window starts 1 MiB below 0x100000000 (so everything below 4 GiB, __PAGEZERO, faults as on a device), images and regions are placed upward from
 // 0x100000000 (the main executable lands at its preferred address), the per-thread TSD block (what TPIDRRO_EL0 points at) sits above each thread's stack.
 // No process.* (Node) here: the module runs in a browser Worker too.
-import { missingLibSystemSymbol } from '../libsystem/unavailable.js?b=71b5727c8bcae85b7984bd674448121a227709e5';
-import { APKError } from '../engine/apk-error.js?b=71b5727c8bcae85b7984bd674448121a227709e5';
-import { Arm64Cpu, HOST_BASE, BLOCKED } from '../engine/cpu.js?b=71b5727c8bcae85b7984bd674448121a227709e5';
-import { Arm64Memory } from '../engine/memory.js?b=71b5727c8bcae85b7984bd674448121a227709e5';
-import { NativeThreads } from '../engine/threads.js?b=71b5727c8bcae85b7984bd674448121a227709e5';
+import { missingLibSystemSymbol } from '../libsystem/unavailable.js?b=af9a79b5239938f08656c7e42bc5ab0be2280a87';
+import { APKError } from '../engine/apk-error.js?b=af9a79b5239938f08656c7e42bc5ab0be2280a87';
+import { Arm64Cpu, HOST_BASE, BLOCKED } from '../engine/cpu.js?b=af9a79b5239938f08656c7e42bc5ab0be2280a87';
+import { Arm64Memory } from '../engine/memory.js?b=af9a79b5239938f08656c7e42bc5ab0be2280a87';
+import { NativeThreads } from '../engine/threads.js?b=af9a79b5239938f08656c7e42bc5ab0be2280a87';
 
 export const WINDOW_BASE = 0x100000000 - 0x100000;
 export const IMAGE_BASE = 0x100000000;
