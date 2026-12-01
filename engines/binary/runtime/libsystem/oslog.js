@@ -2,10 +2,10 @@
 // bytes } } and calls _os_log_impl(dso, log, type, format, buffer, size). The lab decodes it as the unified log shows it on a device (privacy, masks, value
 // annotations: below) and hands it to the runner's log channel, the way a device sends it to the unified log (not to stdout). Signposts go to the same
 // channel, typed signpost-event / -begin / -end, with their name and id.
-import { formatC, slots, varargs } from './format.js?b=af9a79b5239938f08656c7e42bc5ab0be2280a87';
-import { APKError } from '../engine/apk-error.js?b=af9a79b5239938f08656c7e42bc5ab0be2280a87';
-import { tolerate } from './tolerant.js?b=af9a79b5239938f08656c7e42bc5ab0be2280a87';
-import { n, s32, u32 } from './libc.js?b=af9a79b5239938f08656c7e42bc5ab0be2280a87';
+import { formatC, slots, varargs } from './format.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
+import { APKError } from '../engine/apk-error.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
+import { tolerate } from './tolerant.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
+import { n, s32, u32 } from './libc.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
 
 const TYPE_NAME = { 0: 'default', 1: 'info', 2: 'debug', 16: 'error', 17: 'fault' };
 

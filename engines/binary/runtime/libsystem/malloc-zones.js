@@ -7,8 +7,8 @@
 //   reader, or print the heap's internals, which the lab's heap has not got).
 // Blocks of a created zone are its own: the default zone's size() of one is 0, malloc_zone_from_ptr finds the zone, and malloc_destroy_zone frees them.
 // malloc_get_all_zones lists the zones that hold memory (the heap's own zone and the created ones), not the default-zone wrapper, as macOS does.
-import { APKError } from '../engine/apk-error.js?b=af9a79b5239938f08656c7e42bc5ab0be2280a87';
-import { n, u32 } from './libc.js?b=af9a79b5239938f08656c7e42bc5ab0be2280a87';
+import { APKError } from '../engine/apk-error.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
+import { n, u32 } from './libc.js?b=d575f31e984fbf5e8dfd063cc7350d2b0e01a02b';
 
 const VERSION = 10, ZONE_BYTES = 200, INTROSPECT_BYTES = 8 * 16 + 8;
 const ZONE = { reserved1: 0, reserved2: 8, size: 16, malloc: 24, calloc: 32, valloc: 40, free: 48, realloc: 56, destroy: 64, zone_name: 72, batch_malloc: 80, batch_free: 88, introspect: 96, version: 104, memalign: 112, free_definite_size: 120, pressure_relief: 128, claimed_address: 136 };
