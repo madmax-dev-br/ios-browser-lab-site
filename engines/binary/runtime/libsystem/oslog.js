@@ -2,10 +2,10 @@
 // bytes } } and calls _os_log_impl(dso, log, type, format, buffer, size). The lab decodes it as the unified log shows it on a device (privacy, masks, value
 // annotations: below) and hands it to the runner's log channel, the way a device sends it to the unified log (not to stdout). Signposts go to the same
 // channel, typed signpost-event / -begin / -end, with their name and id.
-import { formatC, slots, varargs } from './format.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
-import { APKError } from '../engine/apk-error.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
-import { tolerate } from './tolerant.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
-import { n, s32, u32 } from './libc.js?b=e3e720d8ce744c9e377702bdac66e7b6678487fd';
+import { formatC, slots, varargs } from './format.js?b=c70815121b69b3a52dc2ea1e56e006830eea421a';
+import { APKError } from '../engine/apk-error.js?b=c70815121b69b3a52dc2ea1e56e006830eea421a';
+import { tolerate } from './tolerant.js?b=c70815121b69b3a52dc2ea1e56e006830eea421a';
+import { n, s32, u32 } from './libc.js?b=c70815121b69b3a52dc2ea1e56e006830eea421a';
 
 const TYPE_NAME = { 0: 'default', 1: 'info', 2: 'debug', 16: 'error', 17: 'fault' };
 
@@ -59,13 +59,17 @@ export function addOsLog(lib, data, ctx) {
     if (ann.has('bitrate')) { let x = Number(v), i = 0; const names = ['bps', 'kbps', 'Mbps', 'Gbps']; while (Math.abs(x) >= 1000 && i < 3) { x /= 1000; i++; } return `${x.toFixed(1).replace(/\.0$/, '')} ${names[i]}`; }
     return value;
   };
-  // own: the message as the process's own log store shows it (OSLogStore of .currentProcessIdentifier on the iOS 27 Simulator: no value is redacted)
-  const decode = (p, fmtPtr, buf, size, own = false) => {
-    const mem = p.memory, format = mem.cString(fmtPtr).slice(), list = items(mem, buf, size); let k = 0, out = '';
+  // own: the message as the process's own log store shows it (OSLogStore of .currentProcessIdentifier on the iOS 27 Simulator: no value is redacted);
+  // comps (with own): receives the message's components as OSLogMessageComponent has them, measured there: per placeholder the literal text before it
+  // (formatSubstring), the placeholder as written (%{public}ld), the argument's category (OSLogMessageComponentArgumentCategory: data 1, double 2, int64 3,
+  // string 4, uint64 5) and value; then the text after the last one, with category 0 and an empty placeholder
+  const decode = (p, fmtPtr, buf, size, own = false, comps = null) => {
+    const mem = p.memory, format = mem.cString(fmtPtr).slice(), list = items(mem, buf, size); let k = 0, out = '', lit = '';
     const take = () => list[k++] ?? { kind: 0, flags: 0, bytes: new Uint8Array(8) };
     for (let i = 0; i < format.length; i++) {
-      if (format[i] !== 37) { let j = i; while (j < format.length && format[j] !== 37) j++; out += new TextDecoder().decode(format.subarray(i, j)); i = j - 1; continue; }
-      if (format[i + 1] === 37) { out += '%'; i++; continue; }
+      if (format[i] !== 37) { let j = i; while (j < format.length && format[j] !== 37) j++; const text = new TextDecoder().decode(format.subarray(i, j)); out += text; lit += text; i = j - 1; continue; }
+      if (format[i + 1] === 37) { out += '%'; lit += '%'; i++; continue; }
+      const at = i;
       // %[{annotations}][flags][width][.precision][length]conversion
       let j = i + 1; const ann = new Set();
       if (format[j] === 123) { const end = format.indexOf(125, j); new TextDecoder().decode(format.subarray(j + 1, end)).split(',').map(x => x.trim()).filter(Boolean).forEach(x => ann.add(x)); j = end + 1; }
@@ -92,7 +96,16 @@ export function addOsLog(lib, data, ctx) {
         value = annotate(p, ann, value, item, spec);
       }
       out += shown ? value : '<private>';
+      if (comps) {
+        const placeholder = new TextDecoder().decode(format.subarray(at, i + 1)), c = { formatSubstring: lit, placeholder };
+        if (conv === '@' || item.kind === 4 || conv === 's' || item.kind === 2) Object.assign(c, { category: 4, value: value ?? '(null)' });
+        else if (conv === 'P' || item.kind === 3) { const len = counts.length ? Number(le(counts.at(-1).bytes)) : 0, ptr = Number(le(item.bytes)); Object.assign(c, { category: 1, value: btoa(String.fromCharCode(...(ptr && len ? mem.bytes(ptr, len).slice() : []))) }); }
+        else if (/[eEfFgGaA]/.test(conv)) Object.assign(c, { category: 2, value: new DataView(new Uint8Array([...item.bytes, 0, 0, 0, 0, 0, 0, 0, 0].slice(0, 8)).buffer).getFloat64(0, true) });
+        else { const bits = Math.min(8, item.bytes.length || 8) * 8, raw = BigInt.asUintN(bits, le(item.bytes)); Object.assign(c, /[uoxXp]/.test(conv) ? { category: 5, value: raw.toString() } : { category: 3, value: BigInt.asIntN(bits, raw).toString() }); }
+        comps.push(c); lit = '';
+      }
     }
+    if (comps) comps.push({ formatSubstring: lit, placeholder: '', category: 0 });
     return out;
   };
   const impl = (p, c) => {
@@ -104,9 +117,11 @@ export function addOsLog(lib, data, ctx) {
     // iOS 27 Simulator: debug lines are not in the store), unredacted, with its time, level (OSLogEntryLog.Level: info 2, default 3, error 4,
     // fault 5), subsystem, category, format and thread; the last 10000 are kept
     if (type !== 2) {
-      let own; try { own = decode(p, n(c, 3), n(c, 4), u32(c, 5), true); } catch { own = message; }
+      let own, components = []; try { own = decode(p, n(c, 3), n(c, 4), u32(c, 5), true, components); } catch { own = message; components = [{ formatSubstring: own, placeholder: '', category: 0 }]; }
       const store = ctx.osLogStore ??= [];
-      store.push({ date: p.readWall() / 1000, level: { 0: 3, 1: 2, 16: 4, 17: 5 }[type] ?? 3, subsystem: log?.subsystem ?? '', category: log?.category ?? '', composedMessage: own, formatString: p.readString(n(c, 3)), threadIdentifier: p.threads?.current?.tid ?? 0 });
+      // sender: the image whose header is the call's dso argument (the binary or library that logged, as the store names it)
+      const dso = n(c, 0), sender = (dso && p.dyld?.images.find(i => i.start === dso || i.base === dso)?.shortName) ?? '';
+      store.push({ date: p.readWall() / 1000, level: { 0: 3, 1: 2, 16: 4, 17: 5 }[type] ?? 3, subsystem: log?.subsystem ?? '', category: log?.category ?? '', composedMessage: own, formatString: p.readString(n(c, 3)), threadIdentifier: p.threads?.current?.tid ?? 0, sender, components });
       if (store.length > 10000) store.shift();
     }
   };
