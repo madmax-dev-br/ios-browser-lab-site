@@ -8,8 +8,8 @@
 //  - fmemopen: size 0 or a NULL buffer without '+' are EINVAL; 'w' truncates (a NUL at 0), 'a' starts at the first NUL, 'r' reads up to size; writes stop
 //    at size (a short count); without 'b' a NUL follows the data when there is room; seeks stay within [0, size].
 //  - funopen / fropen / fwopen: the callbacks are called with (cookie, buffer, count) and (cookie, offset, whence); without read and write, EINVAL.
-import { tolerate } from './tolerant.js?b=1ae44c47b93e33b4a7c09e1758b4349fd60f034d';
-import { n } from './libc.js?b=1ae44c47b93e33b4a7c09e1758b4349fd60f034d';
+import { tolerate } from './tolerant.js?b=77b5fd9d7b3e0ba8d8925935493f29ce772543b9';
+import { n } from './libc.js?b=77b5fd9d7b3e0ba8d8925935493f29ce772543b9';
 
 const EINVAL = 22, EBADF = 9, ENOMEM = 12;
 export function addMemStreams(lib, data, ctx) {

@@ -1,9 +1,9 @@
 // The text of Controls › Execution › Diagnostics summary: what the last run did and where it stopped, in one text the visitor copies and sends.
 // It names nothing of the visitor's machine beyond the browser's name and version, and any host path that reaches it is cut (scrubPaths).
 
-import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=1ae44c47b93e33b4a7c09e1758b4349fd60f034d';
-import { stallSentence, stallLines, stallThreadLines } from './engine-api.mjs?b=1ae44c47b93e33b4a7c09e1758b4349fd60f034d';
-import { shortSymbol, shortSwiftNamesIn } from './swift-names.mjs?b=1ae44c47b93e33b4a7c09e1758b4349fd60f034d';
+import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=77b5fd9d7b3e0ba8d8925935493f29ce772543b9';
+import { stallSentence, stallLines, stallThreadLines } from './engine-api.mjs?b=77b5fd9d7b3e0ba8d8925935493f29ce772543b9';
+import { shortSymbol, shortSwiftNamesIn } from './swift-names.mjs?b=77b5fd9d7b3e0ba8d8925935493f29ce772543b9';
 
 /** What an end message adds to the stop it repeats (the last line the app wrote to stderr before abort(), as the Worker appends it):
  *  printed after 'as in "stopped at" above', so the reason of an uncaught exception is never hidden. */
@@ -486,7 +486,7 @@ export function diagnosticsSummary({ rules = null, installed = null, info, repor
       if (rules?.redirects?.length) L.push(`redirect hosts active (the app saw its own URL): ${rules.redirects.join('; ')}`);
       const failed = network.filter((e) => e.error);
       const relayed = network.filter((e) => e.relay).length;
-      if (relayed) L.push(`APK Lab Relay: ${relayed} URLSession requests routed to local development servers`);
+      if (relayed) L.push(`APK Lab Relay: ${relayed} URLSession requests routed through the local relay`);
       if (network.some((e) => !e.socket && !e.webView && !e.ws && !e.relay)) L.push(`not observable through the browser's fetch (URLSession): redirects are followed by the browser (${network.filter((e) => e.redirected).length} seen; intermediate status and Location are not visible); Set-Cookie and the browser's cookie jar (cookies are neither sent nor stored for the app: credentials omitted); the browser's own login dialog (never shown; a 401 reaches the app); server trust / TLS details (the browser's, not reported)`);
       { const wss = network.filter((e) => e.ws); if (wss.length) L.push(`WebSockets: ${wss.length} (${wss.filter((e) => e.status === 101).length} opened, ${wss.filter((e) => e.error).length} failed); a browser cannot carry: request headers (only subprotocols), the app's cookies, ping and pong frames (sendPing fails by name), close codes other than 1000 and 3000-4999, maximumMessageSize, the reason of a failure before the handshake${wss.some((e) => /headers a browser does not send/.test(e.note ?? '')) ? '; this run set headers that were not sent' : ''}`); }
       const sockets = network.filter((e) => e.socket);

@@ -542,7 +542,7 @@ figcaption strong{color:var(--ink)}
         <h3 id="cors-ways">What you can do</h3>
         <ol>
           <li><b>Rules in Controls › Network.</b> They can redirect a host, answer a request with a mock, or block it, so a request that the browser would refuse can be answered by the lab or sent elsewhere.</li>
-          <li><b>Local development relay.</b> Start APK Lab Relay with iOS enabled, then select Connect relay under Controls › Network › Proxy and relay. It carries URLSession requests explicitly mapped to a loopback development server in Redirect hosts. The Network panel marks each request sent through the relay.</li>
+          <li><b>Local relay.</b> Start APK Lab Relay and the page detects it on <code>127.0.0.1:8787</code> (or connect manually under Controls › Network › Proxy and relay). It carries HTTP/HTTPS requests to remote and local servers without browser CORS restrictions, forwarding app headers and <code>Set-Cookie</code>. The Network panel marks each request sent through the relay.</li>
         </ol>
       </section>
 

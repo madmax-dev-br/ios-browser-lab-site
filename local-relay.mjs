@@ -14,14 +14,15 @@ export async function probeLocalRelay(origin) {
   });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const info = await response.json();
-  if (info?.relay !== 'apk-lab-relay' || !Array.isArray(info.platforms) || !info.platforms.includes('ios')) throw new Error('Start APK Lab Relay with iOS or both platforms enabled.');
+  if (info?.relay !== 'apk-lab-relay') throw new Error('Unexpected response from local relay.');
   return typeof info.version === 'string' ? info.version.slice(0, 32) : '';
 }
 
 export function localRelayUrl(origin, target) {
-  if (!origin || loopbackOrigin(origin) !== origin || !loopbackOrigin(target)) return null;
+  if (!origin || loopbackOrigin(origin) !== origin) return null;
+  if (!target || !['http:', 'https:'].includes(target.protocol)) return null;
   const url = new URL(origin);
-  if (url.protocol === target.protocol && url.port === target.port) return null;
+  if (target.origin === url.origin) return null;
   url.searchParams.set('url', target.href);
   return url;
 }

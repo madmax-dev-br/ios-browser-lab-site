@@ -1,34 +1,34 @@
 // The iOS Browser Lab page: wires the controls, the device view, the dock panels, input of an .ipa / .app / folder, and the engines (engine-api.mjs).
 // Structure and behaviour follow the Android lab's src/app.js; everything runs in this browser and the page makes no request beyond its own origin.
-import { initCollapsibleSections } from './lib/panel-sections.js?b=1ae44c47b93e33b4a7c09e1758b4349fd60f034d';
-import { initHelpTips } from './lib/help-tips.js?b=1ae44c47b93e33b4a7c09e1758b4349fd60f034d';
-import { initControlPanelUI } from './lib/control-panel-ui.js?b=1ae44c47b93e33b4a7c09e1758b4349fd60f034d';
-import { DEFAULT_RELAY_ORIGIN, loopbackOrigin, probeLocalRelay } from './local-relay.mjs?b=1ae44c47b93e33b4a7c09e1758b4349fd60f034d';
-import { createToolDock } from './lib/tool-dock.js?b=1ae44c47b93e33b4a7c09e1758b4349fd60f034d';
-import { createDeviceZoom } from './lib/device-zoom.js?b=1ae44c47b93e33b4a7c09e1758b4349fd60f034d';
-import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=1ae44c47b93e33b4a7c09e1758b4349fd60f034d';
-import { createModalHost } from './lib/lab-modal.js?b=1ae44c47b93e33b4a7c09e1758b4349fd60f034d';
-import { DEVICES, deviceById, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=1ae44c47b93e33b4a7c09e1758b4349fd60f034d';
-import { createDeviceView } from './device-view.mjs?b=1ae44c47b93e33b4a7c09e1758b4349fd60f034d';
-import { createEngines, EngineUnavailable, PROTOCOL, stallSentence, stallLines } from './engine-api.mjs?b=1ae44c47b93e33b4a7c09e1758b4349fd60f034d';
-import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=1ae44c47b93e33b4a7c09e1758b4349fd60f034d';
-import { runSimctl } from './simctl.mjs?b=1ae44c47b93e33b4a7c09e1758b4349fd60f034d';
-import { createTerminal } from './terminal.mjs?b=1ae44c47b93e33b4a7c09e1758b4349fd60f034d';
-import { createAnalysisClient } from './analysis-client.mjs?b=1ae44c47b93e33b4a7c09e1758b4349fd60f034d';
-import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=1ae44c47b93e33b4a7c09e1758b4349fd60f034d';
-import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=1ae44c47b93e33b4a7c09e1758b4349fd60f034d';
-import { registerFontAlias, unregisterFontAlias, clearFontAliases, perEmMetrics } from './engines/source-dev/host/text-metrics.mjs?b=1ae44c47b93e33b4a7c09e1758b4349fd60f034d';
-import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=1ae44c47b93e33b4a7c09e1758b4349fd60f034d';
-import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=1ae44c47b93e33b4a7c09e1758b4349fd60f034d';
-import { diagnosticsSummary, diagnosticsSections, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=1ae44c47b93e33b4a7c09e1758b4349fd60f034d';
-import * as installedApps from './installed-apps.mjs?b=1ae44c47b93e33b4a7c09e1758b4349fd60f034d';
-import { createHomeScreen } from './home-screen.mjs?b=1ae44c47b93e33b4a7c09e1758b4349fd60f034d';
-import { createNetRulesPanel } from './net-rules-panel.mjs?b=1ae44c47b93e33b4a7c09e1758b4349fd60f034d';
-import { createWebViews } from './web-views.mjs?b=1ae44c47b93e33b4a7c09e1758b4349fd60f034d';
-import { createShareRequests } from './share-requests.mjs?b=1ae44c47b93e33b4a7c09e1758b4349fd60f034d';
-import { createServicesUI } from './services-ui.mjs?b=1ae44c47b93e33b4a7c09e1758b4349fd60f034d';
-import { createWebAuthSheet } from './web-auth-sheet.mjs?b=1ae44c47b93e33b4a7c09e1758b4349fd60f034d';
-import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=1ae44c47b93e33b4a7c09e1758b4349fd60f034d';
+import { initCollapsibleSections } from './lib/panel-sections.js?b=77b5fd9d7b3e0ba8d8925935493f29ce772543b9';
+import { initHelpTips } from './lib/help-tips.js?b=77b5fd9d7b3e0ba8d8925935493f29ce772543b9';
+import { initControlPanelUI } from './lib/control-panel-ui.js?b=77b5fd9d7b3e0ba8d8925935493f29ce772543b9';
+import { DEFAULT_RELAY_ORIGIN, loopbackOrigin, probeLocalRelay } from './local-relay.mjs?b=77b5fd9d7b3e0ba8d8925935493f29ce772543b9';
+import { createToolDock } from './lib/tool-dock.js?b=77b5fd9d7b3e0ba8d8925935493f29ce772543b9';
+import { createDeviceZoom } from './lib/device-zoom.js?b=77b5fd9d7b3e0ba8d8925935493f29ce772543b9';
+import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=77b5fd9d7b3e0ba8d8925935493f29ce772543b9';
+import { createModalHost } from './lib/lab-modal.js?b=77b5fd9d7b3e0ba8d8925935493f29ce772543b9';
+import { DEVICES, deviceById, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=77b5fd9d7b3e0ba8d8925935493f29ce772543b9';
+import { createDeviceView } from './device-view.mjs?b=77b5fd9d7b3e0ba8d8925935493f29ce772543b9';
+import { createEngines, EngineUnavailable, PROTOCOL, stallSentence, stallLines } from './engine-api.mjs?b=77b5fd9d7b3e0ba8d8925935493f29ce772543b9';
+import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=77b5fd9d7b3e0ba8d8925935493f29ce772543b9';
+import { runSimctl } from './simctl.mjs?b=77b5fd9d7b3e0ba8d8925935493f29ce772543b9';
+import { createTerminal } from './terminal.mjs?b=77b5fd9d7b3e0ba8d8925935493f29ce772543b9';
+import { createAnalysisClient } from './analysis-client.mjs?b=77b5fd9d7b3e0ba8d8925935493f29ce772543b9';
+import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=77b5fd9d7b3e0ba8d8925935493f29ce772543b9';
+import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=77b5fd9d7b3e0ba8d8925935493f29ce772543b9';
+import { registerFontAlias, unregisterFontAlias, clearFontAliases, perEmMetrics } from './engines/source-dev/host/text-metrics.mjs?b=77b5fd9d7b3e0ba8d8925935493f29ce772543b9';
+import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=77b5fd9d7b3e0ba8d8925935493f29ce772543b9';
+import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=77b5fd9d7b3e0ba8d8925935493f29ce772543b9';
+import { diagnosticsSummary, diagnosticsSections, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=77b5fd9d7b3e0ba8d8925935493f29ce772543b9';
+import * as installedApps from './installed-apps.mjs?b=77b5fd9d7b3e0ba8d8925935493f29ce772543b9';
+import { createHomeScreen } from './home-screen.mjs?b=77b5fd9d7b3e0ba8d8925935493f29ce772543b9';
+import { createNetRulesPanel } from './net-rules-panel.mjs?b=77b5fd9d7b3e0ba8d8925935493f29ce772543b9';
+import { createWebViews } from './web-views.mjs?b=77b5fd9d7b3e0ba8d8925935493f29ce772543b9';
+import { createShareRequests } from './share-requests.mjs?b=77b5fd9d7b3e0ba8d8925935493f29ce772543b9';
+import { createServicesUI } from './services-ui.mjs?b=77b5fd9d7b3e0ba8d8925935493f29ce772543b9';
+import { createWebAuthSheet } from './web-auth-sheet.mjs?b=77b5fd9d7b3e0ba8d8925935493f29ce772543b9';
+import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=77b5fd9d7b3e0ba8d8925935493f29ce772543b9';
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = 'iosweb-lab', PERMS_KEY = 'iosweb-permissions';
@@ -351,9 +351,32 @@ function renderPermissions() {
 const permsKey = () => `${PERMS_KEY}:${state.info?.bundleId ?? ''}`;
 const savePerms = () => { if (state.info?.bundleId) store.set(permsKey(), state.perms); };
 $('perms-reset').addEventListener('click', () => { state.perms = {}; savePerms(); renderPermissions(); pushEnvironment(); });
-let relayOrigin = null;
-$('dev-proxy-toggle').addEventListener('click', async (event) => {
-  const button = event.currentTarget, input = $('dev-proxy'), note = $('dev-proxy-note');
+let relayOrigin = null, relayUserTouched = false;
+async function connectRelay(origin, { automatic = false } = {}) {
+  const button = $('dev-proxy-toggle'), input = $('dev-proxy'), note = $('dev-proxy-note');
+  if (!automatic) {
+    button.disabled = true;
+    input.disabled = true;
+    note.textContent = 'Checking the local relay…';
+  }
+  try {
+    const version = await probeLocalRelay(origin);
+    if (automatic && relayUserTouched) return;
+    relayOrigin = origin;
+    input.disabled = true;
+    note.dataset.state = 'ok';
+    note.textContent = `APK Lab Relay${version ? ` ${version}` : ''} connected${automatic ? ' (automatic)' : ''}. HTTP/HTTPS requests go through the relay without CORS.`;
+    button.textContent = 'Disconnect relay';
+    pushEnvironment();
+  } catch (error) {
+    if (automatic) return;
+    input.disabled = false;
+    note.textContent = `Local relay unavailable: ${error.message}`;
+  } finally { if (!automatic) button.disabled = false; }
+}
+$('dev-proxy-toggle').addEventListener('click', async () => {
+  relayUserTouched = true;
+  const button = $('dev-proxy-toggle'), input = $('dev-proxy'), note = $('dev-proxy-note');
   if (relayOrigin) {
     relayOrigin = null;
     input.disabled = false;
@@ -365,21 +388,9 @@ $('dev-proxy-toggle').addEventListener('click', async (event) => {
   }
   const origin = loopbackOrigin(input.value.trim() || DEFAULT_RELAY_ORIGIN);
   if (!origin) { note.textContent = 'Enter a loopback address for the local relay.'; return; }
-  button.disabled = true;
-  input.disabled = true;
-  note.textContent = 'Checking the local relay…';
-  try {
-    const version = await probeLocalRelay(origin);
-    relayOrigin = origin;
-    note.dataset.state = 'ok';
-    note.textContent = `APK Lab Relay ${version ?? ''} connected. URLSession uses it for local Redirect hosts targets.`;
-    button.textContent = 'Disconnect relay';
-    pushEnvironment();
-  } catch (error) {
-    input.disabled = false;
-    note.textContent = `Local relay unavailable: ${error.message}`;
-  } finally { button.disabled = false; }
+  await connectRelay(origin);
 });
+void connectRelay(DEFAULT_RELAY_ORIGIN, { automatic: true });
 function environment() {
   const c = deviceConfigFor(state.settings);
   return { appearance: c.appearance, dynamicType: c.dynamicType, locale: c.locale, region: c.region, timeZone: c.timeZone, hour24: c.hour24, reduceMotion: c.reduceMotion, battery: c.battery, network: { ...c.network, relayOrigin, mocks: netRules.rules.mocks, blocks: netRules.rules.blocks }, permissions: state.perms, location: state.settings.location.enabled ? state.settings.location : null };
