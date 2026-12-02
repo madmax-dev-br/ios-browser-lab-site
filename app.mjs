@@ -1,34 +1,34 @@
 // The iOS Browser Lab page: wires the controls, the device view, the dock panels, input of an .ipa / .app / folder, and the engines (engine-api.mjs).
 // Structure and behaviour follow the Android lab's src/app.js; everything runs in this browser and the page makes no request beyond its own origin.
-import { initCollapsibleSections } from './lib/panel-sections.js?b=18ffa5d2412b845c6315a8b04537285f8022d175';
-import { initHelpTips } from './lib/help-tips.js?b=18ffa5d2412b845c6315a8b04537285f8022d175';
-import { initControlPanelUI } from './lib/control-panel-ui.js?b=18ffa5d2412b845c6315a8b04537285f8022d175';
-import { DEFAULT_RELAY_ORIGIN, loopbackOrigin, probeLocalRelay } from './local-relay.mjs?b=18ffa5d2412b845c6315a8b04537285f8022d175';
-import { createToolDock } from './lib/tool-dock.js?b=18ffa5d2412b845c6315a8b04537285f8022d175';
-import { createDeviceZoom } from './lib/device-zoom.js?b=18ffa5d2412b845c6315a8b04537285f8022d175';
-import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=18ffa5d2412b845c6315a8b04537285f8022d175';
-import { createModalHost } from './lib/lab-modal.js?b=18ffa5d2412b845c6315a8b04537285f8022d175';
-import { DEVICES, deviceById, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=18ffa5d2412b845c6315a8b04537285f8022d175';
-import { createDeviceView } from './device-view.mjs?b=18ffa5d2412b845c6315a8b04537285f8022d175';
-import { createEngines, EngineUnavailable, PROTOCOL, stallSentence, stallLines } from './engine-api.mjs?b=18ffa5d2412b845c6315a8b04537285f8022d175';
-import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=18ffa5d2412b845c6315a8b04537285f8022d175';
-import { runSimctl } from './simctl.mjs?b=18ffa5d2412b845c6315a8b04537285f8022d175';
-import { createTerminal } from './terminal.mjs?b=18ffa5d2412b845c6315a8b04537285f8022d175';
-import { createAnalysisClient } from './analysis-client.mjs?b=18ffa5d2412b845c6315a8b04537285f8022d175';
-import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=18ffa5d2412b845c6315a8b04537285f8022d175';
-import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=18ffa5d2412b845c6315a8b04537285f8022d175';
-import { registerFontAlias, unregisterFontAlias, clearFontAliases, perEmMetrics } from './engines/source-dev/host/text-metrics.mjs?b=18ffa5d2412b845c6315a8b04537285f8022d175';
-import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=18ffa5d2412b845c6315a8b04537285f8022d175';
-import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=18ffa5d2412b845c6315a8b04537285f8022d175';
-import { diagnosticsSummary, diagnosticsSections, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=18ffa5d2412b845c6315a8b04537285f8022d175';
-import * as installedApps from './installed-apps.mjs?b=18ffa5d2412b845c6315a8b04537285f8022d175';
-import { createHomeScreen } from './home-screen.mjs?b=18ffa5d2412b845c6315a8b04537285f8022d175';
-import { createNetRulesPanel } from './net-rules-panel.mjs?b=18ffa5d2412b845c6315a8b04537285f8022d175';
-import { createWebViews } from './web-views.mjs?b=18ffa5d2412b845c6315a8b04537285f8022d175';
-import { createShareRequests } from './share-requests.mjs?b=18ffa5d2412b845c6315a8b04537285f8022d175';
-import { createServicesUI } from './services-ui.mjs?b=18ffa5d2412b845c6315a8b04537285f8022d175';
-import { createWebAuthSheet } from './web-auth-sheet.mjs?b=18ffa5d2412b845c6315a8b04537285f8022d175';
-import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=18ffa5d2412b845c6315a8b04537285f8022d175';
+import { initCollapsibleSections } from './lib/panel-sections.js?b=dea80b0a9e9776f40f2b70f9b8bb7734851bfb2f';
+import { initHelpTips } from './lib/help-tips.js?b=dea80b0a9e9776f40f2b70f9b8bb7734851bfb2f';
+import { initControlPanelUI } from './lib/control-panel-ui.js?b=dea80b0a9e9776f40f2b70f9b8bb7734851bfb2f';
+import { DEFAULT_RELAY_ORIGIN, loopbackOrigin, probeLocalRelay } from './local-relay.mjs?b=dea80b0a9e9776f40f2b70f9b8bb7734851bfb2f';
+import { createToolDock } from './lib/tool-dock.js?b=dea80b0a9e9776f40f2b70f9b8bb7734851bfb2f';
+import { createDeviceZoom } from './lib/device-zoom.js?b=dea80b0a9e9776f40f2b70f9b8bb7734851bfb2f';
+import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=dea80b0a9e9776f40f2b70f9b8bb7734851bfb2f';
+import { createModalHost } from './lib/lab-modal.js?b=dea80b0a9e9776f40f2b70f9b8bb7734851bfb2f';
+import { DEVICES, deviceById, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=dea80b0a9e9776f40f2b70f9b8bb7734851bfb2f';
+import { createDeviceView } from './device-view.mjs?b=dea80b0a9e9776f40f2b70f9b8bb7734851bfb2f';
+import { createEngines, EngineUnavailable, PROTOCOL, stallSentence, stallLines } from './engine-api.mjs?b=dea80b0a9e9776f40f2b70f9b8bb7734851bfb2f';
+import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=dea80b0a9e9776f40f2b70f9b8bb7734851bfb2f';
+import { runSimctl } from './simctl.mjs?b=dea80b0a9e9776f40f2b70f9b8bb7734851bfb2f';
+import { createTerminal } from './terminal.mjs?b=dea80b0a9e9776f40f2b70f9b8bb7734851bfb2f';
+import { createAnalysisClient } from './analysis-client.mjs?b=dea80b0a9e9776f40f2b70f9b8bb7734851bfb2f';
+import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=dea80b0a9e9776f40f2b70f9b8bb7734851bfb2f';
+import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=dea80b0a9e9776f40f2b70f9b8bb7734851bfb2f';
+import { registerFontAlias, unregisterFontAlias, clearFontAliases, perEmMetrics } from './engines/source-dev/host/text-metrics.mjs?b=dea80b0a9e9776f40f2b70f9b8bb7734851bfb2f';
+import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=dea80b0a9e9776f40f2b70f9b8bb7734851bfb2f';
+import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=dea80b0a9e9776f40f2b70f9b8bb7734851bfb2f';
+import { diagnosticsSummary, diagnosticsSections, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=dea80b0a9e9776f40f2b70f9b8bb7734851bfb2f';
+import * as installedApps from './installed-apps.mjs?b=dea80b0a9e9776f40f2b70f9b8bb7734851bfb2f';
+import { createHomeScreen } from './home-screen.mjs?b=dea80b0a9e9776f40f2b70f9b8bb7734851bfb2f';
+import { createNetRulesPanel } from './net-rules-panel.mjs?b=dea80b0a9e9776f40f2b70f9b8bb7734851bfb2f';
+import { createWebViews } from './web-views.mjs?b=dea80b0a9e9776f40f2b70f9b8bb7734851bfb2f';
+import { createShareRequests } from './share-requests.mjs?b=dea80b0a9e9776f40f2b70f9b8bb7734851bfb2f';
+import { createServicesUI } from './services-ui.mjs?b=dea80b0a9e9776f40f2b70f9b8bb7734851bfb2f';
+import { createWebAuthSheet } from './web-auth-sheet.mjs?b=dea80b0a9e9776f40f2b70f9b8bb7734851bfb2f';
+import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=dea80b0a9e9776f40f2b70f9b8bb7734851bfb2f';
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = 'iosweb-lab', PERMS_KEY = 'iosweb-permissions';
@@ -107,7 +107,17 @@ function showOpenRequest(url) {
 const diagnostics = createDiagnostics({ $ });
 // The diagnostics summary: always there (also where the Diagnostics tab is left out), shown as the Android lab shows its diagnostics: from the error screen over the preview
 // (Show summary, Copy diagnostics) and from the Execution log tab (Summary); Controls › Execution keeps only a link. Copied or downloaded as text.
+let diagTimer = null, diagMicroQueued = false;
+function scheduleDiagSummary({ immediate = false } = {}) {
+  if (immediate || diagModal) {
+    if (diagTimer) { clearTimeout(diagTimer); diagTimer = null; }
+    if (!diagMicroQueued) { diagMicroQueued = true; queueMicrotask(() => { diagMicroQueued = false; renderDiagSummary(); }); }
+    return;
+  }
+  if (!diagTimer) diagTimer = setTimeout(() => { diagTimer = null; renderDiagSummary(); }, 250);
+}
 function renderDiagSummary() {
+  if (diagTimer) { clearTimeout(diagTimer); diagTimer = null; }
   const text = diagnosticsSummary({ rules: netRules.active(), installed: state.installed, info: state.info, report: state.lastReport, exit: state.lastExit, reports: state.reports, settings: state.settings, build: state.build, network: network.entries, webViews: [...webViews.summaryLines(), ...shares.summaryLines(), ...webAuth.summaryLines(), ...servicesUI.summaryLines()], steadyMemory: state.steadyMemory, failure: state.failure, traceTail: trace.lines.slice(-60), renderer: view.renderer, storedNotes: trace.lines.filter((l) => /stored data:|app data storage is unavailable|build check:/.test(l)), imageFiles: state.imageFiles, swiftcore: state.swiftcore, swiftLoaded: state.swiftLoaded, sysfwEvents: state.sysfwEvents ?? [], importAnalysis: state.importAnalysis });
   renderDiagSections($('diag-summary'), text); state.diagText = text;
   const dg = state.lastReport?.diagnostics, stubs = dg?.tolerantStubs?.length ?? 0;
@@ -636,7 +646,7 @@ function bindEngine(engine) {
     if (hit && !ruleHitsSeen.has(`${e.run}:${hit}`)) { ruleHitsSeen.add(`${e.run}:${hit}`); trace.append(`network: ${e.method} ${e.url} ${hit} (Controls › Network); later hits are counted there and in the diagnostics summary`); }
     if ((hit || e.redirectKey) && e.done) netRules.refreshHits();
   });
-  on('images', (images) => { codePanel.setLoaded(images); state.swiftLoaded = swiftRuntimeOf(images, state.swiftcore); if (state.swiftLoaded) trace.append(swiftRuntimeLine(state.swiftLoaded, { choice: state.swiftcore?.choice })); queueMicrotask(renderDiagSummary); });
+  on('images', (images) => { codePanel.setLoaded(images); state.swiftLoaded = swiftRuntimeOf(images, state.swiftcore); if (state.swiftLoaded) trace.append(swiftRuntimeLine(state.swiftLoaded, { choice: state.swiftcore?.choice })); scheduleDiagSummary(); });
   on('debug-breakpoints', (list) => { codePanel.setResolvedBreakpoints(list); });
   on('debug-paused', (snap) => {
     state.debugPaused = true;
@@ -646,10 +656,10 @@ function bindEngine(engine) {
     trace.append(`debugger paused (${snap.reason}) on ${snap.main ? 'main thread' : `thread ${snap.tid}`} at ${snap.where}`);
   });
   on('debug-resumed', () => { state.debugPaused = false; codePanel.setResumed(); });
-  on('debug-trap-parked', () => { queueMicrotask(renderDiagSummary); });
+  on('debug-trap-parked', () => { scheduleDiagSummary(); });
   // run-time pixels for the painter's `bitmap` op: posted (transferred) before the frame that uses them, so the painter has them when the frame arrives; `release` frees them
   on('bitmap', (b) => { view.resourcesChanged(); if (b.release) { bitmapIds.delete(b.id); setBitmapPixels(b.id, null); } else { bitmapIds.add(b.id); setBitmapPixels(b.id, { width: b.width, height: b.height, bytesPerRow: b.bytesPerRow, data: b.data }); } });
-  on('memory', (m) => { state.steadyMemory = m; const mib = (n) => `${(n / 1048576).toFixed(1)} MiB`; trace.append(`memory: guest mapped ${mib(m.first.mapped)} and guest heap ${mib(m.first.heapLive)} at the first frame; ${mib(m.steady.mapped)} and ${mib(m.steady.heapLive)} ${(m.afterMs / 1000).toFixed(1)} s later (the browser's own footprint is larger and not readable by a page)`); queueMicrotask(renderDiagSummary); });
+  on('memory', (m) => { state.steadyMemory = m; const mib = (n) => `${(n / 1048576).toFixed(1)} MiB`; trace.append(`memory: guest mapped ${mib(m.first.mapped)} and guest heap ${mib(m.first.heapLive)} at the first frame; ${mib(m.steady.mapped)} and ${mib(m.steady.heapLive)} ${(m.afterMs / 1000).toFixed(1)} s later (the browser's own footprint is larger and not readable by a page)`); scheduleDiagSummary(); });
   on('container', (tree) => { containerPanel.set(tree); $('app-data-usage').textContent = `App container: ${tree.length} top-level entries (kept in this browser).`; });
   // a font the app registered at run time: the same bytes the Worker measures with, as a web font of the document under the same lab family, so the painter draws its glyphs;
   // a font the page cannot load is said in the trace and its text is drawn with the system text style (the Worker's measurement then differs: said too)
@@ -664,7 +674,7 @@ function bindEngine(engine) {
     } catch (e) { trace.append(`font ${f.names[0]}: the page could not load it for drawing (${e?.message ?? e}): its text is drawn with the system text style, measured with the font`); registerFontAlias(f.names, null, perEmMetrics(f.desc)); }
   });
   on('imagebitmap', (b) => { view.resourcesChanged(); const c = document.createElement('canvas'); c.width = b.width; c.height = b.height; c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(b.rgba.buffer, b.rgba.byteOffset, b.rgba.byteLength), b.width, b.height), 0, 0); imageBitmaps.set(b.id, c); });
-  on('trace', (line) => { trace.append(line); if (/stored data:|app data storage is unavailable|build check:/.test(line)) queueMicrotask(renderDiagSummary); });
+  on('trace', (line) => { trace.append(line); if (/stored data:|app data storage is unavailable|build check:/.test(line)) scheduleDiagSummary(); });
   on('download', (d) => {   // the system image's download: bytes as transferred (compressed where the site serves compressed files)
     const box = $('boot-download'), mibs = (n) => (n / 1048576).toFixed(1);
     if (d.finished) { box.hidden = true; if (d.transferBytes || d.cacheBytes) trace.append(`system image ready: ${mibs(d.transferBytes)} MiB downloaded, ${mibs(d.cacheBytes)} MiB from this browser's cache`); return; }
@@ -673,24 +683,24 @@ function bindEngine(engine) {
   });
   on('state', (s) => { setStatus(s.text ?? s.state, s.state === 'running' ? 'ok' : ''); if (!$('boot-overlay').hidden && s.text) $('boot-caption').textContent = s.text; });   // the boot overlay says the phase and the instruction count while the app starts
   on('textinput', (m) => handleTextInput(m));
-  on('webview', (m) => { webViews.handle(m); queueMicrotask(renderDiagSummary); });
+  on('webview', (m) => { webViews.handle(m); scheduleDiagSummary(); });
   on('openurl', (m) => showOpenRequest(m.url));
   on('permission-prompt', (m) => servicesUI.prompt(m));
   on('permissions', (s) => servicesUI.setStored(s));
   on('notification', (n) => servicesUI.notification(n));
   on('webauth', (m) => webAuth.request(m.id, m));
-  on('importAnalysis', (m) => { state.importAnalysis = m; renderImports(); queueMicrotask(renderDiagSummary); if (!m.skipped) trace.append(`what the app imports that the lab lacks: ${m.total} in the app's own images (${m.ms} ms, before the run): see Controls › App › Summary`); });
+  on('importAnalysis', (m) => { state.importAnalysis = m; renderImports(); scheduleDiagSummary(); if (!m.skipped) trace.append(`what the app imports that the lab lacks: ${m.total} in the app's own images (${m.ms} ms, before the run): see Controls › App › Summary`); });
   on('services', (e) => {   // the device services' events: traced; the services' own reports are listed with the network log
     servicesUI.event(e); const { kind, ...detail } = e;
-    if (/^sysframeworks:/.test(kind)) { (state.sysfwEvents ??= []).push({ kind: kind.slice(14), ...detail }); trace.append(`system frameworks ${kind.slice(14)}: ${JSON.stringify(detail).slice(0, 240)}`); queueMicrotask(renderDiagSummary); return; }
+    if (/^sysframeworks:/.test(kind)) { (state.sysfwEvents ??= []).push({ kind: kind.slice(14), ...detail }); trace.append(`system frameworks ${kind.slice(14)}: ${JSON.stringify(detail).slice(0, 240)}`); scheduleDiagSummary(); return; }
     if (/^permission-|^notification-|^state-/.test(kind)) trace.append(`services ${kind}: ${JSON.stringify(detail).slice(0, 240)}`);
     else if (/^keychain:/.test(kind)) trace.append(`security ${kind.slice(9)}: ${JSON.stringify(detail)}`);
     else { trace.append(`services report ${kind}: ${JSON.stringify(detail).slice(0, 240)}`); network.push({ id: `svc-${++svcReports}`, method: 'SERVICE', url: `services://${kind}`, status: null, done: true, run: state.runNumber ?? 0, note: JSON.stringify(detail).slice(0, 300), ...(kind === 'unsupported' || kind === 'terminated' ? { error: detail.text ?? kind } : {}) }); }
-    queueMicrotask(renderDiagSummary);
+    scheduleDiagSummary();
   });
   on('share', (m) => shares.request(m.id, m));
   on('report', (r) => {
-    state.lastReport = r; queueMicrotask(renderDiagSummary);
+    state.lastReport = r; scheduleDiagSummary({ immediate: true });
     const mem = r.memory, mib = (n) => `${(n / 1048576).toFixed(0)} MiB`;
     const tc = r.tcache; $('engine-report').textContent = `SwiftUI: ${r.swiftuiConfig ?? '—'}. Translation cache: ${tc ? (tc.enabled ? (tc.warm ? `warm (${tc.regionsImported} regions imported)` : 'cold') : 'off') : '—'}. Tier: ${r.tier ?? 'not started'}${r.tierReason ? ` (${r.tierReason})` : ''}${r.counters ? ` · ${r.counters.regions} regions translated, ${r.counters.executed} instructions run translated` : ''}. Stop: ${r.stopPath}. ${mem ? `Guest memory: ${mem.kind}, ${mib(mem.sizeBytes)} grown, ${mib(mem.mappedBytes)} mapped by the guest${mem.touchedBytes === null ? '' : `, ${mib(mem.touchedBytes)} touched`}, ${mib(mem.reservedBytes)} reserved.` : ''} System image: ${r.stats.networkFiles} files fetched (${mib(r.stats.networkBytes)}), ${r.stats.cacheFiles} from the cache (${mib(r.stats.cacheBytes)}).`;
     for (const line of r.text.split('\n')) trace.append(`report: ${line}`);
@@ -698,7 +708,7 @@ function bindEngine(engine) {
   on('exit', (e) => {
     clearInterval(state.stallWatch); state.stallWatch = null;
     if (e.terminated) for (const line of stallLines(e.stall)) trace.append(line);   // the Worker was terminated: what its last heartbeat said
-    state.lastExit = e; queueMicrotask(renderDiagSummary); if (e.reason !== 'stopped') trace.append(`diagnostics summary updated (Execution log › Summary)`);
+    state.lastExit = e; scheduleDiagSummary({ immediate: true }); if (e.reason !== 'stopped') trace.append(`diagnostics summary updated (Execution log › Summary)`);
     state.running = false; state.exited = true; state.debugPaused = false; codePanel.setRunning(false); updateRunButton(); $('boot-overlay').hidden = true;
     const bad = e.reason === 'crash' || e.reason === 'error';
     const stats = e.steps !== undefined ? ` · ${e.steps.toLocaleString('en-US')} instructions · ${Math.round(e.wallMs)} ms` : '';
@@ -875,7 +885,7 @@ async function verifyBuild(engine) {
 }
 /** The files this app's earlier Runs inflated from its archive, kept here between Runs (the engine Worker is stopped each time, so it cannot keep them): a Run of the same app (same file name, size, date, bundle id) gets them back and
  *  skips the inflate and CRC pass. One app at a time, at most KEEP_INFLATED_MAX bytes; a different app replaces them. A Run reports how many it was given (diagnostics summary "app files"). */
-const KEEP_INFLATED_MAX = 384 * 1048576;
+const KEEP_INFLATED_MAX = 256 * 1048576;
 function keptInflated() {
   const input = state.openInput; if (!(input instanceof Blob) || state.keepInflated === false) return null;
   const key = `${input.name ?? ''}|${input.size}|${input.lastModified ?? 0}|${state.info?.bundleId ?? ''}`;
@@ -888,7 +898,7 @@ async function runBinary(engine, launchURL) {
   state.runGeom = geometryFor(state.settings);
   if (state.bundle.handOver) {
     const { bytes, file, prefix, transfer } = await state.bundle.handOver(), kept = keptInflated();
-    await engine.loadApp({ info: state.info, archive: { bytes, file, prefix, preloaded: kept?.list(), keep: state.keepInflated !== false && !!kept } }, transfer);
+    await engine.loadApp({ info: state.info, archive: { bytes, file, prefix, preloaded: kept?.list(), keep: state.keepInflated !== false && !!kept, keepMax: KEEP_INFLATED_MAX } }, transfer);
   }   // the archive moves to the Worker, which reads each file from it when asked; the page reads the File again if it needs a file later
   else if (Array.isArray(state.openInput)) {   // a folder: the engine Worker reads each File itself (no byte passes through this thread)
     const rel0 = state.bundle.paths()[0], first = state.openInput.find((f) => f.path === rel0 || f.path.endsWith(`/${rel0}`)), prefix = first ? first.path.slice(0, first.path.length - rel0.length) : '', byPath = new Map(state.openInput.map((f) => [f.path, f.file]));

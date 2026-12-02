@@ -1,9 +1,9 @@
 // The dock panels and the App summary: the iOS counterparts of the Android page's Execution log, Logcat, Network, Code and Examples tools.
-import { readContainer, parseMachO, readSymbols, libraryShortName } from './ios/macho.mjs?b=18ffa5d2412b845c6315a8b04537285f8022d175';
-import { formatBytes } from './ios/analyze.mjs?b=18ffa5d2412b845c6315a8b04537285f8022d175';
-import { scrubPaths } from './diagnostics-summary.mjs?b=18ffa5d2412b845c6315a8b04537285f8022d175';
-import { renderRequestDetails } from './lib/netlog-details.js?b=18ffa5d2412b845c6315a8b04537285f8022d175';
-import { REASONS } from './lib/http-reasons.js?b=18ffa5d2412b845c6315a8b04537285f8022d175';
+import { readContainer, parseMachO, readSymbols, libraryShortName } from './ios/macho.mjs?b=dea80b0a9e9776f40f2b70f9b8bb7734851bfb2f';
+import { formatBytes } from './ios/analyze.mjs?b=dea80b0a9e9776f40f2b70f9b8bb7734851bfb2f';
+import { scrubPaths } from './diagnostics-summary.mjs?b=dea80b0a9e9776f40f2b70f9b8bb7734851bfb2f';
+import { renderRequestDetails } from './lib/netlog-details.js?b=dea80b0a9e9776f40f2b70f9b8bb7734851bfb2f';
+import { REASONS } from './lib/http-reasons.js?b=dea80b0a9e9776f40f2b70f9b8bb7734851bfb2f';
 
 const el = (tag, className, text) => { const n = document.createElement(tag); if (className) n.className = className; if (text !== undefined) n.textContent = text; return n; };
 const pad = (n, w = 2) => String(n).padStart(w, '0');
@@ -13,13 +13,28 @@ export function download(name, text, type = 'text/plain;charset=utf-8') {
   const url = URL.createObjectURL(new Blob([text], { type })), a = el('a'); a.href = url; a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+const isPanelOpen = (panel) => !panel || panel.open !== false;
+const scheduleFrame = (fn) => (typeof requestAnimationFrame === 'function' ? requestAnimationFrame(fn) : (fn(), 0));
+
 // ---------------------------------------------------------------------------------------------------------------- execution log
 export function createTrace({ $ }) {
-  const out = $('trace-output'), count = $('trace-count'); let lines = [];
-  const render = () => { out.textContent = lines.length ? lines.join('\n') : 'The log of the lab (what it read from the app, what the engine reported) appears here.'; count.textContent = `${lines.length} event${lines.length === 1 ? '' : 's'}`; out.scrollTop = out.scrollHeight; };
-  $('trace-clear').addEventListener('click', () => { lines = []; render(); });
+  const out = $('trace-output'), count = $('trace-count'), panel = $('trace') ?? out?.closest?.('details') ?? null;
+  let lines = [], dirty = false, raf = 0;
+  const updateCount = () => { count.textContent = `${lines.length} event${lines.length === 1 ? '' : 's'}`; };
+  const renderNow = () => {
+    raf = 0; dirty = false;
+    out.textContent = lines.length ? lines.join('\n') : 'The log of the lab (what it read from the app, what the engine reported) appears here.';
+    updateCount(); out.scrollTop = out.scrollHeight;
+  };
+  const schedule = () => {
+    updateCount();
+    if (!isPanelOpen(panel)) { dirty = true; return; }
+    if (!raf) raf = scheduleFrame(renderNow);
+  };
+  panel?.addEventListener?.('toggle', () => { if (panel.open && dirty) renderNow(); });
+  $('trace-clear').addEventListener('click', () => { lines = []; renderNow(); });
   $('trace-copy').addEventListener('click', () => navigator.clipboard?.writeText(lines.join('\n')).catch(() => {}));
-  return { append(line) { lines.push(`${clock(Date.now())}  ${scrubPaths(line)}`); if (lines.length > 4000) lines = lines.slice(-4000); render(); }, get lines() { return lines; } };
+  return { append(line) { lines.push(`${clock(Date.now())}  ${scrubPaths(line)}`); if (lines.length > 4000) lines = lines.slice(-4000); schedule(); }, get lines() { return lines; } };
 }
 
 // -------------------------------------------------------------------------------------------------------------------- console
@@ -27,20 +42,28 @@ const LEVELS = ['V', 'D', 'I', 'N', 'E', 'A'];   // stdout, debug, info, default
 const levelOf = (e) => (e.stream === 'stdout' ? 'V' : e.stream === 'stderr' ? 'E' : ({ debug: 'D', info: 'I', default: 'N', error: 'E', fault: 'A' }[e.level] ?? 'N'));
 export function createConsole({ root, getName = () => 'app' }) {
   const q = (s) => root.querySelector(s), out = q('.logcat-lines'), count = q('.logcat-count'), filter = q('.logcat-filter'), level = q('.logcat-level'), auto = q('.logcat-autoscroll');
-  let entries = [];
+  let entries = [], dirty = false, raf = 0;
   const formatEntry = (e) => `${clock(e.epoch ?? (e.time ? performance.timeOrigin + e.time : Date.now()))}  ${e.stream === 'oslog' ? `[${e.subsystem ?? 'app'}${e.category ? `:${e.category}` : ''}] ` : `${e.stream}: `}${e.message}`;
   const matches = (e) => LEVELS.indexOf(levelOf(e)) >= LEVELS.indexOf(level.value === 'V' ? 'V' : level.value) && (!filter.value.trim() || `${e.subsystem ?? ''} ${e.message}`.toLowerCase().includes(filter.value.trim().toLowerCase()));
-  const render = () => {
+  const updateCount = () => { count.textContent = `${entries.length} line${entries.length === 1 ? '' : 's'}`; };
+  const renderNow = () => {
+    raf = 0; dirty = false;
     const rows = entries.filter(matches).slice(-2000).map((e) => { const d = el('div', `logcat-row level-${levelOf(e)}`); d.textContent = formatEntry(e); return d; });
     if (!rows.length) rows.push(el('div', 'logcat-empty', entries.length ? 'No line matches the filter.' : 'The app\'s console will appear here (stdout, stderr and os_log).'));
-    out.replaceChildren(...rows); count.textContent = `${entries.length} line${entries.length === 1 ? '' : 's'}`;
+    out.replaceChildren(...rows); updateCount();
     if (auto.checked) out.scrollTop = out.scrollHeight;
   };
-  filter.addEventListener('input', render); level.addEventListener('change', render);
-  q('.logcat-clear').addEventListener('click', () => { entries = []; render(); });
+  const schedule = () => {
+    updateCount();
+    if (!isPanelOpen(root)) { dirty = true; return; }
+    if (!raf) raf = scheduleFrame(renderNow);
+  };
+  root?.addEventListener?.('toggle', () => { if (root.open && dirty) renderNow(); });
+  filter.addEventListener('input', renderNow); level.addEventListener('change', renderNow);
+  q('.logcat-clear').addEventListener('click', () => { entries = []; renderNow(); });
   q('.logcat-save').addEventListener('click', () => download(`console-${getName().replace(/[^A-Za-z0-9._-]+/g, '_')}.txt`, `${entries.map(formatEntry).join('\n')}\n`));
-  render();
-  return { push(entry) { entries.push(...(Array.isArray(entry) ? entry : [entry])); if (entries.length > 20000) entries = entries.slice(-20000); render(); }, clear() { entries = []; render(); }, get entries() { return entries; } };
+  renderNow();
+  return { push(entry) { entries.push(...(Array.isArray(entry) ? entry : [entry])); if (entries.length > 20000) entries = entries.slice(-20000); schedule(); }, clear() { entries = []; renderNow(); }, get entries() { return entries; } };
 }
 
 // -------------------------------------------------------------------------------------------------------------------- network
@@ -88,7 +111,10 @@ export function createNetwork({ root, openModal = null, createMock = null, redir
     const d = detailEntryOf(e), modal = openModal({ title: `${d.method} ${d.host}${d.path}`.slice(0, 200), size: 'large', content: box, label: 'Network', onClose: () => { if (details?.modal === modal) { lastTab = details.view.tab; details = null; } } });
     details = { key: keyOf(e), modal, box, view: { tab: lastTab, raw: false } }; renderDetails();
   };
-  const render = () => {
+  let dirty = false, raf = 0;
+  const updateCount = () => { count.textContent = `${entries.length} request${entries.length === 1 ? '' : 's'}`; };
+  const renderNow = () => {
+    raf = 0; dirty = false;
     const shown = entries.filter((e) => (category.value === 'all' || cat(e) === category.value) && (!filter.value.trim() || `${e.method} ${e.url}`.toLowerCase().includes(filter.value.trim().toLowerCase())));
     const nodes = shown.map((e) => {
       const d = el('div', `netlog-entry cat-${cat(e)}${e.socket ? ' socket' : ''}`), line = el('div', 'netlog-line');
@@ -102,13 +128,20 @@ export function createNetwork({ root, openModal = null, createMock = null, redir
       return d;
     });
     if (!nodes.length) nodes.push(el('div', 'netlog-empty', entries.length ? 'No request matches the filter.' : 'The app\'s requests appear here (URLSession through the browser\'s fetch). Nothing is sent unless the app asks.'));
-    rows.replaceChildren(...nodes); count.textContent = `${entries.length} request${entries.length === 1 ? '' : 's'}`;
+    rows.replaceChildren(...nodes); updateCount();
     renderDetails();
   };
-  filter.addEventListener('input', render); category.addEventListener('change', render); q('.netlog-clear').addEventListener('click', () => { entries = []; render(); });
-  render();
+  const schedule = () => {
+    updateCount();
+    if (details) renderDetails();
+    if (!isPanelOpen(root)) { dirty = true; return; }
+    if (!raf) raf = scheduleFrame(renderNow);
+  };
+  root?.addEventListener?.('toggle', () => { if (root.open && dirty) renderNow(); });
+  filter.addEventListener('input', renderNow); category.addEventListener('change', renderNow); q('.netlog-clear').addEventListener('click', () => { entries = []; renderNow(); });
+  renderNow();
   // an entry with an id that is already listed updates it (a request is sent at its start, then again with its status, size and end)
-  return { push(entry) { const at = entry.id !== undefined ? entries.findIndex((x) => x.id === entry.id && x.run === entry.run) : -1; if (at >= 0) entries[at] = { ...entries[at], ...entry }; else entries.push(entry); render(); }, clear() { entries = []; render(); }, get entries() { return entries; } };
+  return { push(entry) { const at = entry.id !== undefined ? entries.findIndex((x) => x.id === entry.id && x.run === entry.run) : -1; if (at >= 0) entries[at] = { ...entries[at], ...entry }; else entries.push(entry); schedule(); }, clear() { entries = []; renderNow(); }, get entries() { return entries; } };
 }
 
 // ------------------------------------------------------------------------------------------------------------------ diagnostics

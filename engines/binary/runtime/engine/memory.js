@@ -4,8 +4,8 @@
 // the thread stacks by src/arm64/process.js. An access outside it (the first page of the window included, so NULL plus a small offset) is a segmentation fault: it
 // stops the run with an error naming the address and the instruction, as SIGSEGV would end the process.
 // `u8` and `dv` are views of the buffer itself, indexed by address - base: code outside this file uses the methods, which take addresses.
-import { APKError } from './apk-error.js?b=18ffa5d2412b845c6315a8b04537285f8022d175';
-import { Arm64Tier, tierSupported } from './translate.js?b=18ffa5d2412b845c6315a8b04537285f8022d175';
+import { APKError } from './apk-error.js?b=dea80b0a9e9776f40f2b70f9b8bb7734851bfb2f';
+import { Arm64Tier, tierSupported } from './translate.js?b=dea80b0a9e9776f40f2b70f9b8bb7734851bfb2f';
 
 export class Arm64Memory {
   // The address space is one resizable ArrayBuffer grown in place: the operating system backs its pages only when they are touched, so a large reservation (a runtime that
@@ -50,7 +50,20 @@ export class Arm64Memory {
   /** `length` bytes at `address` may hold code that changed by other means than a write (mprotect, munmap): their decoded and translated instructions go. */
   invalidateCode(address, length) { this.decodeCache?.writtenAt(address - this.base, length); }
   /** The buffer covers the addresses up to `end` (an address, not a length). */
-  ensure(end) { end -= this.base; if (end > this.size) { let size = this.size; while (size < end) size *= 2; this.resize(Math.min(size, Math.max(end, this.maxBytes))); } }
+  ensure(end) {
+    end -= this.base;
+    if (end <= this.size) return;
+    // Resizable / memory64 buffers grow in place without copying: double up to 256 MiB, then grow in 64 MiB steps so crossing 1 GiB does not jump straight to 2 GiB (or 4 GiB).
+    let size;
+    if (this.wasmMemory || this.resizable) {
+      const STEP = 64 * 1024 * 1024, LINEAR_AT = 256 * 1024 * 1024;
+      if (end <= LINEAR_AT) { size = this.size; while (size < end) size *= 2; }
+      else size = Math.ceil(end / STEP) * STEP;
+    } else {
+      size = this.size; while (size < end) size *= 2;
+    }
+    this.resize(Math.min(size, Math.max(end, this.maxBytes)));
+  }
   fault(address, length, kind) {
     const override = this.faultOverride?.(Number(address), kind); if (override) throw override;   // macho adaptation: a fault the process can name better (a class whose superclass is missing)
     const cpu = this.activeCpu?.() ?? this.cpu, pc = !cpu ? ' (in a lab function)' : kind === 'instruction fetch' && cpu.pc === address ? ` (a branch to it; x30 ${cpu.where?.(Number(cpu.x[30])) ?? '?'}${cpu.lastIndirect !== undefined ? `, the last indirect branch was at ${cpu.where?.(cpu.lastIndirect)}` : ''})` /* macho adaptation: name the branch that reached an unmapped address */ : cpu.pc < 4 ? ' (in a lab function called from Java)' : cpu.pc >= 0x7f0000000000 ? ` (in ${cpu.where?.(cpu.pc) ?? 'a lab function'} called from ${cpu.where?.(Number(cpu.x[30])) ?? 'native code'})` : ` (pc ${cpu.where?.(cpu.pc - 4) ?? '0x' + (cpu.pc - 4).toString(16)}, x30 ${cpu.where?.(Number(cpu.x[30])) ?? '0x' + Number(cpu.x[30]).toString(16)})`;

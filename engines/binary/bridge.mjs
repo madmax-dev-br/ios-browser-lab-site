@@ -5,34 +5,35 @@
 // as `imagebitmap` events before the frame that names them.
 // Waiting for input needs no SharedArrayBuffer: with an empty queue `events` answers `{ kind: 'wait', ms }`, the guest's main thread idles on a timer (a resumable work item), the sliced launcher
 // returns to the Worker's message loop, and the page's messages fill the queue meanwhile. The frame timer the graph asks for (`nextUpdate` seconds) is a `frame` event once it is due.
-import { swiftuiHost } from './runtime/host/swiftui-host.mjs?b=18ffa5d2412b845c6315a8b04537285f8022d175';
-import { createHostServices } from './runtime/host/host-services.mjs?b=18ffa5d2412b845c6315a8b04537285f8022d175';
-import { createCarAssets } from './runtime/host/assets-car.mjs?b=18ffa5d2412b845c6315a8b04537285f8022d175';
-import { installLibSystemAdditions } from './runtime/host/libsystem-additions.mjs?b=18ffa5d2412b845c6315a8b04537285f8022d175';
-import { installFoundationHost } from './runtime/host/foundation-host.mjs?b=18ffa5d2412b845c6315a8b04537285f8022d175';
-import { installNetworkHost } from './runtime/host/network-host.mjs?b=18ffa5d2412b845c6315a8b04537285f8022d175';
-import { installWebSocketHost } from './runtime/libsystem/websocket.js?b=18ffa5d2412b845c6315a8b04537285f8022d175';
-import { resolveDocument, toPath } from './web-files.mjs?b=18ffa5d2412b845c6315a8b04537285f8022d175';
+import { swiftuiHost } from './runtime/host/swiftui-host.mjs?b=dea80b0a9e9776f40f2b70f9b8bb7734851bfb2f';
+import { createHostServices } from './runtime/host/host-services.mjs?b=dea80b0a9e9776f40f2b70f9b8bb7734851bfb2f';
+import { createCarAssets } from './runtime/host/assets-car.mjs?b=dea80b0a9e9776f40f2b70f9b8bb7734851bfb2f';
+import { installLibSystemAdditions } from './runtime/host/libsystem-additions.mjs?b=dea80b0a9e9776f40f2b70f9b8bb7734851bfb2f';
+import { installFoundationHost } from './runtime/host/foundation-host.mjs?b=dea80b0a9e9776f40f2b70f9b8bb7734851bfb2f';
+import { installNetworkHost } from './runtime/host/network-host.mjs?b=dea80b0a9e9776f40f2b70f9b8bb7734851bfb2f';
+import { installWebSocketHost } from './runtime/libsystem/websocket.js?b=dea80b0a9e9776f40f2b70f9b8bb7734851bfb2f';
+import { resolveDocument, toPath } from './web-files.mjs?b=dea80b0a9e9776f40f2b70f9b8bb7734851bfb2f';
 // the UIKit host (../uikit/host-additions/uikit-host.mjs, copied by tools/sync-binary-engine.sh when that front has it): a UIKit-lifecycle app's main loop
 // (UIApplicationMain) asks it for events and presents through it; a SwiftUI-lifecycle app asks swiftui-host. Both read the one queue below.
-let uikitHle = null; try { ({ uikitHle } = await import('./runtime/host/uikit-host.mjs?b=18ffa5d2412b845c6315a8b04537285f8022d175')); } catch { /* not in this runtime: a UIKit-lifecycle app stops at its first uikit_host_* call, by name */ }
+let uikitHle = null; try { ({ uikitHle } = await import('./runtime/host/uikit-host.mjs?b=dea80b0a9e9776f40f2b70f9b8bb7734851bfb2f')); } catch { /* not in this runtime: a UIKit-lifecycle app stops at its first uikit_host_* call, by name */ }
 export const UIKIT_HOST_AVAILABLE = () => !!uikitHle;
 
 const IDLE_WAIT_MS = 16;
+const FRAME_INTERVAL_MS = 16;
 
 /**
  * options: surface { width, height, scale, scheme, safe:[top,leading,bottom,trailing] }, textMetrics, send(event, data, transfer?), trace(line), languages, carBytes (the app's Assets.car or null),
  * onPhase(name, process), steps(process). Returns { hle (an extraHle entry), push(event), close(), stats }.
  */
-// The form of the frames (PERFORMANCE-STUDY.md §4.3): JSON text (the default), or the binary draw list (runtime/host/frame
-// formats: ios-swiftui/web/frame-codec.mjs), written by the guest into a buffer and transferred to the page as an ArrayBuffer,
-// which the page decodes into the same frame (device-view.mjs). Chosen by the Worker's URL (page ?engine-query=binaryframes=1;
-// ?engine-query=textframes=1 keeps text whatever the default) or the `frames` option ('binary' | 'text'). A guest that does not ask
-// (another build) presents text in either case. The trace says which form the frames came in.
+// The form of the frames (PERFORMANCE-STUDY.md §4.3): the binary draw list (default, runtime/host/frame formats:
+// ios-swiftui/web/frame-codec.mjs), written by the guest into a buffer and transferred to the page as an ArrayBuffer
+// (eliminating JSON stringification in the guest and JSON.parse in the Worker), or JSON text (?engine-query=textframes=1
+// or `frames: 'text'`). A guest that does not offer binary falls back to text automatically. The trace says which form ran.
 export function frameFormat(frames) {
   const q = new URLSearchParams(globalThis.location?.search ?? '');
   if (q.get('textframes') === '1' || frames === 'text') return 'text';
-  return frames === 'binary' || q.get('binaryframes') === '1' ? 'binary' : 'text';
+  if (q.get('binaryframes') === '0') return 'text';
+  return frames === 'binary' || q.get('binaryframes') === '1' || frames === undefined ? 'binary' : 'text';
 }
 
 export function createBridge({ surface, textMetrics, send, trace, languages = ['en'], carBytes = null, storage: storage0 = undefined, onPhase = () => {}, steps = () => 0, transport = null, wsTransport = null, onWake = () => {}, frames = undefined, launchURL = null, onSwiftUILaunchURL = () => {} }) {
@@ -48,7 +49,7 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
     send('webview', { op: 'file', id, html: r.html, url, kind, readAccess: r.allowed, served: r.served, refused: r.refused, links: r.links, notes: r.notes });
     return true;
   };
-  let networkCtx = null, closed = false, deadline, t0 = performance.now(), process = null, wake = null;
+  let networkCtx = null, closed = false, deadline, lastFrameAt = -Infinity, t0 = performance.now(), process = null, wake = null;
   // UIKit's main loop draws on `frame` events and does not ask for one after input (uikit-basic.events.json sends one after each event); for a UIKit-lifecycle app the
   // page's input is followed by a frame event, as a display link would tick after the touch was handled. SwiftUI asks for its frames itself (nextUpdate).
   const push = (event) => { if (!closed) { if (event.kind === 'environment' && event.scheme && surface) { if (surface.scheme !== event.scheme) trace(`device: appearance ${event.scheme} sent to the app`); surface.scheme = event.scheme; }   // the UIKit host reads the screen's scheme from this object when it handles the event
@@ -81,10 +82,15 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
     return out;
   };
   const pullEvent = ({ nextUpdate } = {}) => {
-    const e = coalesced(); if (e) { deadline = undefined; return e; }
+    const e = coalesced(); if (e) { deadline = undefined; if (e.kind === 'frame') lastFrameAt = performance.now(); return e; }
     if (closed) return { kind: 'quit' };
     const now = performance.now();
-    if (nextUpdate >= 0) { deadline ??= now + nextUpdate * 1000; if (now >= deadline) { deadline = undefined; stats.events.frame++; return { kind: 'frame', timeMs: now - t0 }; } }
+    if (nextUpdate >= 0) {
+      // Pace continuous animations / display-link ticks (nextUpdate === 0 after the first frame) to ~60 Hz so fast frames do not spin at 100% CPU; input events and slow frames still render immediately.
+      const paceAt = nextUpdate === 0 && stats.frames > 0 ? lastFrameAt + FRAME_INTERVAL_MS : 0;
+      deadline ??= Math.max(now + nextUpdate * 1000, paceAt);
+      if (now >= deadline) { deadline = undefined; lastFrameAt = now; stats.events.frame++; return { kind: 'frame', timeMs: now - t0 }; }
+    }
     stats.events.wait++;
     return { kind: 'wait', ms: Math.max(1, Math.min(IDLE_WAIT_MS, nextUpdate >= 0 && deadline !== undefined ? deadline - now : IDLE_WAIT_MS)) };
   };

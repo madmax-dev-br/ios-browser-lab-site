@@ -3,11 +3,11 @@
 // Layout: the window starts 1 MiB below 0x100000000 (so everything below 4 GiB, __PAGEZERO, faults as on a device), images and regions are placed upward from
 // 0x100000000 (the main executable lands at its preferred address), the per-thread TSD block (what TPIDRRO_EL0 points at) sits above each thread's stack.
 // No process.* (Node) here: the module runs in a browser Worker too.
-import { missingLibSystemSymbol } from '../libsystem/unavailable.js?b=18ffa5d2412b845c6315a8b04537285f8022d175';
-import { APKError } from '../engine/apk-error.js?b=18ffa5d2412b845c6315a8b04537285f8022d175';
-import { Arm64Cpu, HOST_BASE, BLOCKED } from '../engine/cpu.js?b=18ffa5d2412b845c6315a8b04537285f8022d175';
-import { Arm64Memory } from '../engine/memory.js?b=18ffa5d2412b845c6315a8b04537285f8022d175';
-import { NativeThreads } from '../engine/threads.js?b=18ffa5d2412b845c6315a8b04537285f8022d175';
+import { missingLibSystemSymbol } from '../libsystem/unavailable.js?b=dea80b0a9e9776f40f2b70f9b8bb7734851bfb2f';
+import { APKError } from '../engine/apk-error.js?b=dea80b0a9e9776f40f2b70f9b8bb7734851bfb2f';
+import { Arm64Cpu, HOST_BASE, BLOCKED } from '../engine/cpu.js?b=dea80b0a9e9776f40f2b70f9b8bb7734851bfb2f';
+import { Arm64Memory } from '../engine/memory.js?b=dea80b0a9e9776f40f2b70f9b8bb7734851bfb2f';
+import { NativeThreads } from '../engine/threads.js?b=dea80b0a9e9776f40f2b70f9b8bb7734851bfb2f';
 
 export const WINDOW_BASE = 0x100000000 - 0x100000;
 export const IMAGE_BASE = 0x100000000;
@@ -159,12 +159,32 @@ export class MachProcess {
     return report;
   }
   malloc(size, align = 16) {
-    size = Math.max(16, Math.ceil(Number(size) / 16) * 16); const heap = this.heap ??= { classes: [], large: new Map(), arena: 0, arenaEnd: 0, live: 0, peak: 0 }, mem = this.memory;
+    size = Math.max(16, Math.ceil(Number(size) / 16) * 16);
+    align = Math.max(16, Number(align) || 16);
+    // Bucket large allocations (>= 256 KiB) to a 1/4-power-of-two step (at least PAGE) so varying large buffers reuse freed regions instead of growing WebAssembly.Memory forever.
+    const isLarge = size >= HEAP_LARGE;
+    if (isLarge) {
+      const step = Math.max(PAGE, 1 << Math.max(14, 31 - Math.clz32(Math.min(size, 0x7fffffff)) - 2));
+      size = Math.ceil(size / step) * step;
+    }
+    const heap = this.heap ??= { classes: [], large: new Map(), aligned: new Map(), alignedOf: new Map(), arena: 0, arenaEnd: 0, live: 0, peak: 0 }, mem = this.memory;
     let block;
-    if (align <= 16) block = size < HEAP_LARGE ? heap.classes[size >> 4]?.pop() : heap.large.get(size)?.pop();
+    if (isLarge) {
+      // Every large block placed with align <= PAGE is PAGE-aligned, so any align <= PAGE request reuses the same bucket.
+      if (align <= PAGE) block = heap.large.get(size)?.pop();
+      else block = heap.aligned.get(`${align}:${size}`)?.pop();
+    } else if (align <= 16) {
+      block = heap.classes[size >> 4]?.pop();
+    } else {
+      block = heap.aligned.get(`${align}:${size}`)?.pop();
+    }
     if (block === undefined) {
-      if (size >= HEAP_LARGE || align > 16) { const region = this.mapRegion(size + align + 32, Math.max(PAGE, align), 'malloc (large)'); block = Math.ceil((region + 16) / align) * align; }
-      else {
+      if (isLarge || align > 16) {
+        const effAlign = isLarge ? Math.max(PAGE, align) : align;
+        const region = this.mapRegion(size + effAlign + 32, Math.max(PAGE, effAlign), 'malloc (large)');
+        block = Math.ceil((region + 16) / effAlign) * effAlign;
+        if (!isLarge || align > PAGE) heap.alignedOf.set(block, `${align}:${size}`);
+      } else {
         if (heap.arena + size + 16 > heap.arenaEnd) { heap.arena = this.mapRegion(1 << 20, PAGE, 'malloc (arena)'); heap.arenaEnd = heap.arena + (1 << 20); }
         block = heap.arena + 16; heap.arena += size + 16;
       }
@@ -179,6 +199,8 @@ export class MachProcess {
     if (!heap || !mem.contains(ptr - 16, 16) || mem.readU32(ptr - 8) !== HEAP_USED) { const hist = this.heapHistory?.get(ptr); throw new APKError(`free() of 0x${ptr.toString(16)}, which malloc did not return (or freed twice), called from ${this.describe(Number(this.activeCpu.x[30]) - 4)}\nguest threads at the bad free:\n${this.allThreadsBacktrace()}\n${hist ? `the history of 0x${ptr.toString(16)} (LAB_HEAP_HISTORY):\n${hist.map(e => `  ${e.op}${e.size ? ` (${e.size} bytes)` : ''} by ${e.thread} at instruction ${e.steps}, from ${e.caller}${e.frames.map(f => ` < ${f}`).join('')}`).join('\n')}` : this.heapHistoryOn ? `no malloc or free of 0x${ptr.toString(16)} was recorded` : 'run with LAB_HEAP_HISTORY=1 to record the history of every address'}`, { kind: 'macho-heap' }) }
     const size = mem.readU32(ptr - 16) + mem.readU32(ptr - 12) * 4294967296; mem.writeU32(ptr - 8, HEAP_FREE); heap.live -= size; heap.blocks--;
     if (this.heapHistoryOn) this.heapEvent('free', ptr, size);
+    const alignKey = heap.alignedOf?.get(ptr);
+    if (alignKey !== undefined) { (heap.aligned.get(alignKey) ?? heap.aligned.set(alignKey, []).get(alignKey)).push(ptr); return; }
     if (size < HEAP_LARGE) (heap.classes[size >> 4] ??= []).push(ptr); else (heap.large.get(size) ?? heap.large.set(size, []).get(size)).push(ptr);
   }
   usableSize(ptr) { ptr = Number(ptr); const mem = this.memory; if (!this.heap || !mem.contains(ptr - 16, 16) || mem.readU32(ptr - 8) !== HEAP_USED) return 0; return mem.readU32(ptr - 16) + mem.readU32(ptr - 12) * 4294967296; }

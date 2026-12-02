@@ -20,10 +20,10 @@
 //  - Invalidation: a page's translations and decoded instructions go when the page is written by the interpreter or a lab function (src/arm64/decode-cache.js), when it is
 //    mprotect'ed or unmapped, and translated stores to such a page leave the translated code before storing, so the interpreter's write drops them first. Code written or
 //    unpacked at run time is decoded again before it runs.
-import { decodeBitMasks } from './cpu.js?b=18ffa5d2412b845c6315a8b04537285f8022d175';
-import { DecodeCache } from './decode-cache.js?b=18ffa5d2412b845c6315a8b04537285f8022d175';
-import { Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF, VX } from './wasm-emit.js?b=18ffa5d2412b845c6315a8b04537285f8022d175';
-import { fma as fmaJs, fmaf as fmafJs } from './fma.js?b=18ffa5d2412b845c6315a8b04537285f8022d175';
+import { decodeBitMasks } from './cpu.js?b=dea80b0a9e9776f40f2b70f9b8bb7734851bfb2f';
+import { DecodeCache } from './decode-cache.js?b=dea80b0a9e9776f40f2b70f9b8bb7734851bfb2f';
+import { Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF, VX } from './wasm-emit.js?b=dea80b0a9e9776f40f2b70f9b8bb7734851bfb2f';
+import { fma as fmaJs, fmaf as fmafJs } from './fma.js?b=dea80b0a9e9776f40f2b70f9b8bb7734851bfb2f';
 
 const PAGE = 4096, SLOT = 1024, MAX_SLOTS = 4096, HEAT_ENTRIES = 1 << 20;
 // The constants of a region that depend on where things are in this process (macho adaptation, the system translation cache): a guest address (an i64 or f64
@@ -93,7 +93,7 @@ const EXIT = 0, TOP = 1;   // label positions
 const M32 = 0xffffffffn, M64 = (1n << 64n) - 1n, MIN64 = -(1n << 63n);
 // region shape and hotness (macho adaptation: tunable, see TUNING.md / tools/stats.mjs; the defaults are the Android lab's)
 export const TIER_VERSION = 'macho-tier-7';   // bump when the emitted code changes: a persistent cache from another version is never used (importCache names it)
-export const tierTuning = { chain: true, host: true, resume: true, threshold: 64, window: 32 * 1024, maxInsns: 1500, maxBlocks: 40, executedOnly: true, batch: 16,
+export const tierTuning = { chain: true, host: true, resume: true, threshold: 64, window: 32 * 1024, maxInsns: 1500, maxBlocks: 40, executedOnly: true, batch: 32,
   // macho-tier-7 (PERFORMANCE-STUDY.md rows 1, 5, 9; each measured, and each checked by the differential tests before its default went on; false / the old value gives the earlier tier):
   hashEntries: 1 << 18, hashWays: 2,   // the chain cache: entries (a power of two) and ways (1 direct-mapped, 2 two-way set-associative); was 65536 x 1. Measured (Node, showcase / 10-realistic): JS-to-wasm calls per entry 10.2 / 6.1 at 64K x 1, 5.1 / 2.5 at 256K x 1, 2.6 / 2.0 at 1M x 1, 1.9 / 1.2 at 256K x 2 (4 MiB)
   fpFused: true,         // FMADD / FMSUB / FNMADD / FNMSUB translated (one rounding, as engine/fma.js)
@@ -1697,7 +1697,9 @@ export class Arm64Tier {
     const exports = new WebAssembly.Instance(new WebAssembly.Module(moduleBytesMany(LOCALS, units.map(u => u.body), { table: this.chain, host: !!this.host, fma: true })), this.imports).exports;
     this.counters.modules = (this.counters.modules ?? 0) + 1;
     units.forEach(({ region, body }, i) => {
-      region.fn = exports[`f${i}`]; region.bytes = this.keepBytes ? body : null;   // the body is kept only for a persistent cache (exportCache)
+      region.fn = exports[`f${i}`];
+      if (this.keepBytes && (this.keptBytes ?? 0) + body.length <= 64 * 1048576) { region.bytes = body; this.keptBytes = (this.keptBytes ?? 0) + body.length; }
+      else region.bytes = null;   // the body is kept only for a persistent cache (exportCache), capped at 64 MiB
       if (this.chain) { region.tableIndex = this.table.grow(1); this.table.set(region.tableIndex, region.fn); }
       region.starts.forEach((pc, index) => { const key = pc - this.baseN, e = this.entries.get(key); if (e?.region === region) this.entries.set(key, { region, fn: region.fn, index, pc }); });
       if (this.chain) region.starts.forEach((pc, index) => this.hashSet(pc - this.baseN, region.tableIndex, index));
