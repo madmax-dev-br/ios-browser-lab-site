@@ -4,8 +4,8 @@
 // the thread stacks by src/arm64/process.js. An access outside it (the first page of the window included, so NULL plus a small offset) is a segmentation fault: it
 // stops the run with an error naming the address and the instruction, as SIGSEGV would end the process.
 // `u8` and `dv` are views of the buffer itself, indexed by address - base: code outside this file uses the methods, which take addresses.
-import { APKError } from './apk-error.js?b=bc0807037c74751429977ae74562526ad708b662';
-import { Arm64Tier, tierSupported } from './translate.js?b=bc0807037c74751429977ae74562526ad708b662';
+import { APKError } from './apk-error.js?b=3bb048e049c5cd475b2c9db78b9b11ec1a63338f';
+import { Arm64Tier, tierSupported } from './translate.js?b=3bb048e049c5cd475b2c9db78b9b11ec1a63338f';
 
 export class Arm64Memory {
   // The address space is one resizable ArrayBuffer grown in place: the operating system backs its pages only when they are touched, so a large reservation (a runtime that
@@ -114,6 +114,14 @@ export class Arm64Memory {
   mirror(address, bytes) { const at = this.check(address, bytes.length, 'write'); if (this.decodeCache !== undefined) this.decodeCache.writtenAt(at, bytes.length); this.u8.set(bytes, at); }
   bytes(address, length) { const at = this.check(address, length, 'read'); return this.u8.subarray(at, at + length); }
   copyIn(address, data) { const at = this.check(address, data.length, 'write'); if (this.decodeCache !== undefined) this.decodeCache.writtenAt(at, data.length); this.u8.set(data, at); this.after(at, data.length); }
+  /** Copies `length` bytes from `src` to `dst` in place (overlapping-safe, zero temporary buffer allocation). */
+  move(dst, src, length) {
+    if (!length) return;
+    const atSrc = this.check(src, length, 'read'), atDst = this.check(dst, length, 'write');
+    if (this.decodeCache !== undefined) this.decodeCache.writtenAt(atDst, length);
+    this.u8.copyWithin(atDst, atSrc, atSrc + length);
+    this.after(atDst, length);
+  }
   /**
    * Copies `data` to `address` as copyIn does, for a range the caller knows was never written since the memory was made (a fresh reservation of the address
    * space, which reads as zero): a 64 KiB chunk of `data` that is all zero is not written, so mapping a file there backs only the chunks that hold a nonzero

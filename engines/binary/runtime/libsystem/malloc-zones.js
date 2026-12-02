@@ -7,8 +7,8 @@
 //   reader, or print the heap's internals, which the lab's heap has not got).
 // Blocks of a created zone are its own: the default zone's size() of one is 0, malloc_zone_from_ptr finds the zone, and malloc_destroy_zone frees them.
 // malloc_get_all_zones lists the zones that hold memory (the heap's own zone and the created ones), not the default-zone wrapper, as macOS does.
-import { APKError } from '../engine/apk-error.js?b=bc0807037c74751429977ae74562526ad708b662';
-import { n, u32 } from './libc.js?b=bc0807037c74751429977ae74562526ad708b662';
+import { APKError } from '../engine/apk-error.js?b=3bb048e049c5cd475b2c9db78b9b11ec1a63338f';
+import { n, u32 } from './libc.js?b=3bb048e049c5cd475b2c9db78b9b11ec1a63338f';
 
 const VERSION = 10, ZONE_BYTES = 200, INTROSPECT_BYTES = 8 * 16 + 8;
 const ZONE = { reserved1: 0, reserved2: 8, size: 16, malloc: 24, calloc: 32, valloc: 40, free: 48, realloc: 56, destroy: 64, zone_name: 72, batch_malloc: 80, batch_free: 88, introspect: 96, version: 104, memalign: 112, free_definite_size: 120, pressure_relief: 128, claimed_address: 136 };
@@ -16,7 +16,7 @@ const INTROSPECT = ['enumerator', 'good_size', 'check', 'print', 'log', 'force_l
 
 export function addMallocZones(lib, data, ctx) {
   // realloc as libc.js's: the same block when it is large enough, else a new one with the old bytes
-  const realloc = (p, ptr, size) => { if (!ptr) return p.malloc(size); if (!size) { p.free(ptr); return p.malloc(0); } const old = p.usableSize(ptr); if (size <= old) return ptr; const at = p.malloc(size); p.memory.copyIn(at, p.memory.bytes(ptr, old).slice()); p.free(ptr); return at; };
+  const realloc = (p, ptr, size) => { if (!ptr) return p.malloc(size); if (!size) { p.free(ptr); return p.malloc(0); } const old = p.usableSize(ptr); if (size <= old) return ptr; const at = p.malloc(size); p.memory.move(at, ptr, old); p.free(ptr); return at; };
   const owner = new Map();     // block -> created zone that allocated it (blocks of the default zone are not listed)
   const created = new Set();   // created zones, alive
   let registered = null;       // malloc_get_all_zones' list: the heap zone, then created and registered zones
@@ -65,7 +65,11 @@ export function addMallocZones(lib, data, ctx) {
     return z;
   };
   const zones = p => {
-    if (!ctx.mallocDefaultZone) { ctx.mallocHeapZone = makeZone(p, 'DefaultMallocZone'); ctx.mallocDefaultZone = makeZone(p, 'DefaultMallocZone'); registered = [ctx.mallocHeapZone]; }
+    if (!ctx.mallocDefaultZone) {
+      ctx.mallocHeapZone = makeZone(p, 'DefaultMallocZone'); ctx.mallocDefaultZone = makeZone(p, 'DefaultMallocZone'); registered = [ctx.mallocHeapZone];
+      if (p.memory.hostFast) p.memory.hostFast.defaultZone = ctx.mallocDefaultZone;
+      p.memory.tier?.setDefaultZone?.(ctx.mallocDefaultZone);
+    }
     return ctx.mallocDefaultZone;
   };
   const zoneArg = (p, z) => { zones(p); return z === ctx.mallocDefaultZone ? ctx.mallocHeapZone : z; };

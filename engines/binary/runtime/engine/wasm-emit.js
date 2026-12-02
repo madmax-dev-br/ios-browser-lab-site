@@ -49,17 +49,24 @@ export const VX = {
 // The encoders take a Number or a BigInt. Indices, offsets and 32-bit constants (nearly every call while a region compiles) take the Number paths, which emit the same bytes
 // as the BigInt ones without allocating a BigInt per step; anything else (64-bit constants) goes through BigInt.
 export function uleb(out, value) {
-  if (typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 0xffffffff) {
-    let v = value; do { let byte = v & 0x7f; v = Math.floor(v / 128); if (v !== 0) byte |= 0x80; out.push(byte); } while (v !== 0); return;
+  if (typeof value === 'number') {
+    if (value >= 0 && value < 0x80) { out.push(value); return; }
+    if (Number.isInteger(value) && value >= 0 && value <= 0xffffffff) {
+      let v = value; do { let byte = v & 0x7f; v = Math.floor(v / 128); if (v !== 0) byte |= 0x80; out.push(byte); } while (v !== 0); return;
+    }
   }
   let v = BigInt(value);
   do { let byte = Number(v & 0x7fn); v >>= 7n; if (v !== 0n) byte |= 0x80; out.push(byte); } while (v !== 0n);
 }
 const INT32_MIN = -0x80000000, INT32_MAX = 0x7fffffff;
 export function sleb(out, value) {
-  if (typeof value === 'bigint' && value >= -0x80000000n && value <= 0x7fffffffn) value = Number(value);
-  if (typeof value === 'number' && Number.isInteger(value) && value >= INT32_MIN && value <= INT32_MAX) {
-    let v = value; for (;;) { const byte = v & 0x7f; v >>= 7; const done = (v === 0 && !(byte & 0x40)) || (v === -1 && (byte & 0x40)); out.push(done ? byte : byte | 0x80); if (done) return; }
+  if (typeof value === 'number') {
+    if (value >= -64 && value <= 63) { out.push(value & 0x7f); return; }
+    if (Number.isInteger(value) && value >= INT32_MIN && value <= INT32_MAX) {
+      let v = value; for (;;) { const byte = v & 0x7f; v >>= 7; const done = (v === 0 && !(byte & 0x40)) || (v === -1 && (byte & 0x40)); out.push(done ? byte : byte | 0x80); if (done) return; }
+    }
+  } else if (typeof value === 'bigint' && value >= -0x80000000n && value <= 0x7fffffffn) {
+    let v = Number(value); for (;;) { const byte = v & 0x7f; v >>= 7; const done = (v === 0 && !(byte & 0x40)) || (v === -1 && (byte & 0x40)); out.push(done ? byte : byte | 0x80); if (done) return; }
   }
   let v = BigInt(value);
   for (;;) { const byte = Number(v & 0x7fn); v >>= 7n; const done = (v === 0n && !(byte & 0x40)) || (v === -1n && (byte & 0x40)); out.push(done ? byte : byte | 0x80); if (done) return; }
@@ -72,7 +79,7 @@ export class Code {
   constructor() { this.b = []; this.level = 0; }
   op(...codes) { for (const c of codes) this.b.push(c); return this; }
   i32(value) { this.b.push(OP.i32_const); sleb(this.b, typeof value === 'number' && Number.isInteger(value) ? value | 0 : BigInt.asIntN(32, BigInt(value))); return this; }
-  i64(value) { this.b.push(OP.i64_const); sleb(this.b, BigInt.asIntN(64, BigInt(value))); return this; }
+  i64(value) { this.b.push(OP.i64_const); sleb(this.b, typeof value === 'number' && Number.isInteger(value) && value >= INT32_MIN && value <= INT32_MAX ? value : BigInt.asIntN(64, BigInt(value))); return this; }
   f64(value) { this.b.push(OP.f64_const); pushF64(this.b, value); return this; }
   get(local) { this.b.push(OP.local_get); uleb(this.b, local); return this; }
   set(local) { this.b.push(OP.local_set); uleb(this.b, local); return this; }
@@ -94,8 +101,11 @@ export class Code {
   truncate(length, level) { this.b.length = length; this.level = level; }
 }
 
+const ENC = new TextEncoder();
+const ulebLen = (v) => { let n = 1; while (v >= 0x80) { v >>>= 7; n++; } return n; };
+const writeUleb = (buf, at, v) => { do { let b = v & 0x7f; v >>>= 7; buf[at++] = v ? b | 0x80 : b; } while (v); return at; };
 const section = (out, id, content) => { out.push(id); uleb(out, content.length); for (let i = 0; i < content.length; i++) out.push(content[i]); };
-const name = (out, text) => { const bytes = new TextEncoder().encode(text); uleb(out, bytes.length); for (const b of bytes) out.push(b); };
+const name = (out, text) => { const bytes = ENC.encode(text); uleb(out, bytes.length); for (let i = 0; i < bytes.length; i++) out.push(bytes[i]); };
 
 /**
  * One module: imports m.g (the guest memory, memory64), m.s (the tier's state memory, memory32), m.z (the guest size, mutable i64 global), and one exported function `f`
@@ -109,21 +119,40 @@ export function moduleBytesMany(locals, bodies, options = {}) { return modulesOf
 // call for the operands their inline path leaves (NaN, infinity, zero, the far ranges), so those answers are the interpreter's own.
 export const importedFunctions = ({ host = false, fma = false } = {}) => (host ? 1 : 0) + (fma ? 2 : 0);
 function modulesOf(locals, bodies, { table = false, host = false, fma = false } = {}, many) {   // host: also import m.h (i32 i32) -> i32, function 0 (the fast host-call path; macho adaptation)   // table: also import m.t, the tier's function table (region chaining; macho adaptation)
-  const out = [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
-  section(out, 1, [3, 0x60, 3, T.i32, T.i32, T.i32, 1, T.f64, 0x60, 2, T.i32, T.i32, 1, T.i32, 0x60, 3, T.f64, T.f64, T.f64, 1, T.f64]);
+  const prefix = [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
+  section(prefix, 1, [3, 0x60, 3, T.i32, T.i32, T.i32, 1, T.f64, 0x60, 2, T.i32, T.i32, 1, T.i32, 0x60, 3, T.f64, T.f64, T.f64, 1, T.f64]);
   const imports = [(table ? 4 : 3) + (host ? 1 : 0) + (fma ? 2 : 0)]; name(imports, 'm'); name(imports, 'g'); imports.push(0x02, 0x04, 0x00); name(imports, 'm'); name(imports, 's'); imports.push(0x02, 0x00, 0x00); name(imports, 'm'); name(imports, 'z'); imports.push(0x03, T.i64, 0x01);
   if (table) { name(imports, 'm'); name(imports, 't'); imports.push(0x01, 0x70, 0x00, 0x00); }   // table funcref, min 0
   if (host) { name(imports, 'm'); name(imports, 'h'); imports.push(0x00, 0x01); }   // function of type 1
   if (fma) { name(imports, 'm'); name(imports, 'fm'); imports.push(0x00, 0x02); name(imports, 'm'); name(imports, 'ff'); imports.push(0x00, 0x02); }   // functions of type 2
-  section(out, 2, imports);
-  const funcs = []; uleb(funcs, bodies.length); for (let i = 0; i < bodies.length; i++) funcs.push(0); section(out, 3, funcs);
-  const exports = []; uleb(exports, bodies.length); bodies.forEach((_, i) => { name(exports, many ? `f${i}` : 'f'); exports.push(0x00); uleb(exports, importedFunctions({ host, fma }) + i); }); section(out, 7, exports);
-  const head = []; uleb(head, locals.length); for (const [count, type] of locals) { uleb(head, count); head.push(type); }
-  const code = []; uleb(code, bodies.length);
-  for (const body of bodies) {
-    const bytes = body instanceof Code ? body.b : body; uleb(code, head.length + bytes.length + 1);
-    for (let i = 0; i < head.length; i++) code.push(head[i]); for (let i = 0; i < bytes.length; i++) code.push(bytes[i]); code.push(OP.end);
+  section(prefix, 2, imports);
+  const funcs = []; uleb(funcs, bodies.length); for (let i = 0; i < bodies.length; i++) funcs.push(0); section(prefix, 3, funcs);
+  const exports = []; uleb(exports, bodies.length); const baseIdx = importedFunctions({ host, fma });
+  for (let i = 0; i < bodies.length; i++) { name(exports, many ? `f${i}` : 'f'); exports.push(0x00); uleb(exports, baseIdx + i); }
+  section(prefix, 7, exports);
+  const headArr = []; uleb(headArr, locals.length); for (const [count, type] of locals) { uleb(headArr, count); headArr.push(type); }
+  const head = new Uint8Array(headArr);
+  // Pre-compute code section size and write directly into one Uint8Array with .set() (avoids 2x byte-by-byte JS Array copies of every region body).
+  let codeLen = ulebLen(bodies.length);
+  const rawBodies = new Array(bodies.length);
+  for (let i = 0; i < bodies.length; i++) {
+    const b = bodies[i] instanceof Code ? bodies[i].b : bodies[i];
+    rawBodies[i] = b;
+    const bodyLen = head.length + b.length + 1;
+    codeLen += ulebLen(bodyLen) + bodyLen;
   }
-  section(out, 10, code);
-  return new Uint8Array(out);
+  const out = new Uint8Array(prefix.length + 1 + ulebLen(codeLen) + codeLen);
+  out.set(prefix, 0);
+  let at = prefix.length;
+  out[at++] = 10;
+  at = writeUleb(out, at, codeLen);
+  at = writeUleb(out, at, bodies.length);
+  for (let i = 0; i < rawBodies.length; i++) {
+    const b = rawBodies[i];
+    at = writeUleb(out, at, head.length + b.length + 1);
+    out.set(head, at); at += head.length;
+    out.set(b, at); at += b.length;
+    out[at++] = OP.end;
+  }
+  return out;
 }

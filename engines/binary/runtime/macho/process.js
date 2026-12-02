@@ -3,11 +3,12 @@
 // Layout: the window starts 1 MiB below 0x100000000 (so everything below 4 GiB, __PAGEZERO, faults as on a device), images and regions are placed upward from
 // 0x100000000 (the main executable lands at its preferred address), the per-thread TSD block (what TPIDRRO_EL0 points at) sits above each thread's stack.
 // No process.* (Node) here: the module runs in a browser Worker too.
-import { missingLibSystemSymbol } from '../libsystem/unavailable.js?b=bc0807037c74751429977ae74562526ad708b662';
-import { APKError } from '../engine/apk-error.js?b=bc0807037c74751429977ae74562526ad708b662';
-import { Arm64Cpu, HOST_BASE, BLOCKED } from '../engine/cpu.js?b=bc0807037c74751429977ae74562526ad708b662';
-import { Arm64Memory } from '../engine/memory.js?b=bc0807037c74751429977ae74562526ad708b662';
-import { NativeThreads } from '../engine/threads.js?b=bc0807037c74751429977ae74562526ad708b662';
+import { missingLibSystemSymbol } from '../libsystem/unavailable.js?b=3bb048e049c5cd475b2c9db78b9b11ec1a63338f';
+import { APKError } from '../engine/apk-error.js?b=3bb048e049c5cd475b2c9db78b9b11ec1a63338f';
+import { Arm64Cpu, HOST_BASE, BLOCKED } from '../engine/cpu.js?b=3bb048e049c5cd475b2c9db78b9b11ec1a63338f';
+import { Arm64Memory } from '../engine/memory.js?b=3bb048e049c5cd475b2c9db78b9b11ec1a63338f';
+import { NativeThreads } from '../engine/threads.js?b=3bb048e049c5cd475b2c9db78b9b11ec1a63338f';
+import { WASM_HOST_KIND } from '../engine/wasm-host.js?b=3bb048e049c5cd475b2c9db78b9b11ec1a63338f';
 
 export const WINDOW_BASE = 0x100000000 - 0x100000;
 export const IMAGE_BASE = 0x100000000;
@@ -24,13 +25,16 @@ export class MachProcess {
     if (clock) { now = () => clock.peek(); wallMs = () => clock.wall(); }   // a virtual clock (engine/clock.js): guest time independent of the host's speed
     this.memory = new Arm64Memory(64 * 1024 * 1024, { base: WINDOW_BASE, translate });
     // lab functions the translated code may call directly (engine/translate.js emitHostCall): they never call back into guest code, jump, end a thread or exit
-    this.fastHost = new Set(['malloc', 'calloc', 'realloc', 'reallocf', 'free', 'malloc_size', 'malloc_usable_size', 'malloc_good_size', 'posix_memalign', 'aligned_alloc', 'malloc_zone_malloc', 'malloc_zone_calloc', 'malloc_zone_free', 'malloc_zone_realloc', 'malloc_zone_malloc_with_options', 'malloc_type_malloc', 'malloc_type_calloc', 'malloc_type_free', 'malloc_type_realloc',
-      'memcpy', 'memmove', '__memcpy_chk', '__memmove_chk', 'memset', '__memset_chk', 'bzero', '__bzero', 'memcmp', 'bcmp', 'memchr', 'strlen', 'strnlen', 'strcmp', 'strncmp', 'strchr', 'strrchr', 'strcpy', 'strncpy', 'strlcpy', 'strdup',
-      'pthread_getspecific', 'pthread_setspecific', 'pthread_self', 'os_unfair_lock_lock', 'os_unfair_lock_unlock', 'os_unfair_lock_lock_with_options', 'os_unfair_lock_trylock', 'pthread_mutex_lock', 'pthread_mutex_unlock', 'pthread_mutex_trylock',
+    this.fastHost = new Set(['malloc', 'calloc', 'realloc', 'reallocf', 'free', 'malloc_size', 'malloc_usable_size', 'malloc_good_size', 'posix_memalign', 'aligned_alloc', 'malloc_zone_malloc', 'malloc_zone_calloc', 'malloc_zone_free', 'malloc_zone_realloc', 'malloc_zone_malloc_with_options', 'malloc_zone_from_ptr', 'malloc_zone_valloc', 'malloc_zone_memalign', 'malloc_type_malloc', 'malloc_type_calloc', 'malloc_type_free', 'malloc_type_realloc', 'malloc_type_posix_memalign', 'malloc_type_aligned_alloc', 'malloc_zone.size', 'malloc_zone.malloc', 'malloc_zone.calloc', 'malloc_zone.free', 'malloc_zone.realloc', 'malloc_zone.free_definite_size', 'malloc_introspection.good_size',
+      'memcpy', 'memmove', '__memcpy_chk', '__memmove_chk', 'bcopy', 'memset', '__memset_chk', 'bzero', '__bzero', 'memcmp', 'bcmp', 'memchr', 'strlen', 'strnlen', 'strcmp', 'strncmp', 'strcasecmp', 'strncasecmp', 'strchr', 'strrchr', 'strchrnul', 'strstr', 'strnstr', 'strcpy', '__strcpy_chk', 'stpcpy', 'strncpy', '__strncpy_chk', 'stpncpy', '__stpncpy_chk', 'strlcpy', '__strlcpy_chk', 'strcat', '__strcat_chk', 'strlcat', '__strlcat_chk', 'strdup', 'strndup', 'wcscmp', 'wcsncmp', 'wcslen',
+      'snprintf', 'vsnprintf', 'sscanf', 'strtod', 'strtof', 'strtol', 'strtoll', 'strtoul', 'strtoull', 'atoi', 'atol', 'atoll',
+      'pthread_getspecific', 'pthread_setspecific', 'pthread_self', 'os_unfair_lock_lock', 'os_unfair_lock_unlock', 'os_unfair_lock_lock_with_options', 'os_unfair_lock_lock_with_flags', 'os_unfair_lock_trylock', 'pthread_mutex_lock', 'pthread_mutex_unlock', 'pthread_mutex_trylock',
       'os_unfair_recursive_lock_lock_with_options', 'os_unfair_recursive_lock_unlock', 'os_unfair_recursive_lock_tryunlock4objc', 'mach_absolute_time', '__error', 'arc4random', 'arc4random_buf', 'clock_gettime', 'clock_gettime_nsec_np', 'mach_continuous_time', 'tlv_get_addr', 'pthread_main_np',
+      '_dyld_get_objc_selector', '_dyld_lab_register_selector', '_dyld_lab_selrefs_uniqued',
       '__chkstk_darwin', 'malloc_default_zone', 'wmemchr', 'os_signpost_enabled', 'os_signpost_id_generate', 'dyld_program_sdk_at_least']);   // __chkstk_darwin: every function with a frame over a page probes through it (64k calls in a push transition, tools/push-profile.mjs)
     this.fastIndex = [];
-    this.memory.hostFast = { hostBase: HOST_BASE, stubsBase: 0, BLOCKED, safe: index => this.fastIndex[index] === true, dispatch: (cpu, index) => this.dispatchHost(cpu, index) };
+    this.wasmKinds = [];
+    this.memory.hostFast = { hostBase: HOST_BASE, stubsBase: 0, BLOCKED, safe: index => this.fastIndex[index] === true, wasmKinds: this.wasmKinds, dispatch: (cpu, index) => this.dispatchHost(cpu, index) };
     this.cpu = new Arm64Cpu(this.memory, { host: (cpu, index) => this.dispatchHost(cpu, index), maxSteps });
     this.translate = translate; this.log = log; this.stdout = stdout; this.stderr = stderr; this.now = now; this.wallMs = wallMs; this.clock = clock;
     // the guest's explicit clock reads (mach_absolute_time, clock_gettime, ...): with a virtual clock each read costs its readNs; otherwise the same clocks
@@ -209,7 +213,12 @@ export class MachProcess {
   // ---- host entries: a lab function's address is a 32-byte stub of real code, MOVZ/MOVK X16 (the address of the host entry); BR X16; NOPs
   hostEntry(name, fn) {
     if (this.hostIndex.has(name)) return this.hostStub(this.hostIndex.get(name));
-    const index = this.hostFns.length; this.hostFns.push(fn); this.hostIndex.set(name, index); this.hostNames.push(name); if (this.fastHost.has(name)) this.fastIndex[index] = true;
+    const index = this.hostFns.length; this.hostFns.push(fn); this.hostIndex.set(name, index); this.hostNames.push(name);
+    if (this.fastHost.has(name)) {
+      this.fastIndex[index] = true;
+      const wk = WASM_HOST_KIND[name] ?? 0;
+      if (wk) { this.wasmKinds[index] = wk; this.memory.tier?.setHostKind?.(index, wk); }
+    }
     return this.hostStub(index);
   }
   hostStub(index) {

@@ -1,10 +1,10 @@
 // libpthread, os_unfair_lock and the once primitives of the lab's libSystem, over the engine's green threads (engine/threads.js).
 // Darwin layouts: pthread_mutex_t / pthread_cond_t / pthread_rwlock_t / pthread_once_t start with a 64-bit signature (the static initializers' values);
 // the lab keeps its state in the opaque bytes after it. pthread keys are TSD slots (TPIDRRO_EL0 + 8 * key), so inline TSD reads see the same values.
-import { tolerate } from './tolerant.js?b=bc0807037c74751429977ae74562526ad708b662';
-import { APKError } from '../engine/apk-error.js?b=bc0807037c74751429977ae74562526ad708b662';
-import { BLOCKED } from '../engine/cpu.js?b=bc0807037c74751429977ae74562526ad708b662';
-import { n, s32, u32, E } from './libc.js?b=bc0807037c74751429977ae74562526ad708b662';
+import { tolerate } from './tolerant.js?b=3bb048e049c5cd475b2c9db78b9b11ec1a63338f';
+import { APKError } from '../engine/apk-error.js?b=3bb048e049c5cd475b2c9db78b9b11ec1a63338f';
+import { BLOCKED } from '../engine/cpu.js?b=3bb048e049c5cd475b2c9db78b9b11ec1a63338f';
+import { n, s32, u32, E } from './libc.js?b=3bb048e049c5cd475b2c9db78b9b11ec1a63338f';
 
 const SIG = { MUTEX_INIT: 0x32AAABA7, RMUTEX_INIT: 0x32AAABA1, EMUTEX_INIT: 0x32AAABA2, FFMUTEX_INIT: 0x32AAABA3, MUTEX: 0x4D555458, COND_INIT: 0x3CB0B1BB, COND: 0x434F4E44, ONCE_INIT: 0x30B1BCBA, ONCE: 0x4F4E4345, RWLOCK_INIT: 0x2DA8B3B4, RWLOCK: 0x52574C4B };
 const TYPE = { NORMAL: 0, ERRORCHECK: 1, RECURSIVE: 2 };
@@ -180,7 +180,15 @@ export function addPthread(lib, data, ctx) {
   lib.pthread_rwlock_trywrlock = (p, c) => { const l = n(c, 0), mem = p.memory; if (mem.readU32(l + 12) || mem.readU32(l + 8)) return E.BUSY; mem.writeU32(l + 12, T(p).current.tid); return 0; };
   lib.pthread_rwlock_unlock = (p, c) => { const l = n(c, 0), mem = p.memory; if (mem.readU32(l + 12) === T(p).current.tid) mem.writeU32(l + 12, 0); else if (mem.readU32(l + 8)) mem.writeU32(l + 8, mem.readU32(l + 8) - 1); else return E.PERM; T(p).wake(); return 0; };
   // ---- os_unfair_lock (one 32-bit word: 0, or the owner's tid)
-  const unfairLock = (p, c, l) => { const mem = p.memory, me = p.threadSelfPort(T(p).current.tid); if (mem.readU32(l) === me) throw new APKError(`os_unfair_lock_lock: thread ${me} already owns the lock at ${p.describe(l)} (BUG IN CLIENT OF LIBPLATFORM: Trying to recursively lock an os_unfair_lock)`, { kind: 'process-abort' }); const got = T(p).wait(c, () => mem.readU32(l) === 0, { what: () => `an os_unfair_lock at ${p.describe(l)} held by thread ${mem.readU32(l)}`, on: () => ({ holders: [(mem.readU32(l) - p.threadSelfPort(0)) / 4] }) }); if (got === BLOCKED) return BLOCKED; mem.writeU32(l, me); };
+  const unfairWaiters = new Set();
+  const unfairLock = (p, c, l) => {
+    const mem = p.memory, tid = T(p).current.tid, me = p.threadSelfPort(tid);
+    if (mem.readU32(l) === me) throw new APKError(`os_unfair_lock_lock: thread ${me} already owns the lock at ${p.describe(l)} (BUG IN CLIENT OF LIBPLATFORM: Trying to recursively lock an os_unfair_lock)`, { kind: 'process-abort' });
+    const got = T(p).wait(c, () => mem.readU32(l) === 0, { what: () => `an os_unfair_lock at ${p.describe(l)} held by thread ${mem.readU32(l)}`, on: () => ({ holders: [(mem.readU32(l) - p.threadSelfPort(0)) / 4] }) });
+    if (got === BLOCKED) { if (!unfairWaiters.has(tid)) { unfairWaiters.add(tid); mem.tier?.setLockWaiters?.(unfairWaiters.size); } return BLOCKED; }
+    if (unfairWaiters.delete(tid)) mem.tier?.setLockWaiters?.(unfairWaiters.size);
+    mem.writeU32(l, me);
+  };
   lib.os_unfair_lock_lock = lib.os_unfair_lock_lock_with_options = lib.os_unfair_lock_lock_with_flags = (p, c) => unfairLock(p, c, n(c, 0));   // the options/flags (data synchronization, adaptive spin) only change how a device waits
   lib.os_unfair_lock_trylock = (p, c) => { const l = n(c, 0); if (p.memory.readU32(l)) return 0; p.memory.writeU32(l, p.threadSelfPort(T(p).current.tid)); return 1; };
   lib.os_unfair_lock_unlock = (p, c) => { const l = n(c, 0), mem = p.memory; if (mem.readU32(l) !== p.threadSelfPort(T(p).current.tid)) throw new APKError(`os_unfair_lock_unlock of a lock at ${p.describe(l)} this thread does not own (BUG IN CLIENT OF LIBPLATFORM: Unlock of an os_unfair_lock not owned by current thread)`, { kind: 'process-abort' }); mem.writeU32(l, 0); T(p).wake(); };

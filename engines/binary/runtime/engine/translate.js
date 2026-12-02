@@ -20,10 +20,11 @@
 //  - Invalidation: a page's translations and decoded instructions go when the page is written by the interpreter or a lab function (src/arm64/decode-cache.js), when it is
 //    mprotect'ed or unmapped, and translated stores to such a page leave the translated code before storing, so the interpreter's write drops them first. Code written or
 //    unpacked at run time is decoded again before it runs.
-import { decodeBitMasks } from './cpu.js?b=bc0807037c74751429977ae74562526ad708b662';
-import { DecodeCache } from './decode-cache.js?b=bc0807037c74751429977ae74562526ad708b662';
-import { Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF, VX } from './wasm-emit.js?b=bc0807037c74751429977ae74562526ad708b662';
-import { fma as fmaJs, fmaf as fmafJs } from './fma.js?b=bc0807037c74751429977ae74562526ad708b662';
+import { decodeBitMasks } from './cpu.js?b=3bb048e049c5cd475b2c9db78b9b11ec1a63338f';
+import { DecodeCache } from './decode-cache.js?b=3bb048e049c5cd475b2c9db78b9b11ec1a63338f';
+import { Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF, VX } from './wasm-emit.js?b=3bb048e049c5cd475b2c9db78b9b11ec1a63338f';
+import { buildWasmHost } from './wasm-host.js?b=3bb048e049c5cd475b2c9db78b9b11ec1a63338f';
+import { fma as fmaJs, fmaf as fmafJs } from './fma.js?b=3bb048e049c5cd475b2c9db78b9b11ec1a63338f';
 
 const PAGE = 4096, SLOT = 1024, MAX_SLOTS = 4096, HEAT_ENTRIES = 1 << 20;
 // The constants of a region that depend on where things are in this process (macho adaptation, the system translation cache): a guest address (an i64 or f64
@@ -101,6 +102,7 @@ export const tierTuning = { chain: true, host: true, resume: true, threshold: 64
   heatTable: true,       // hotness counted in a fixed table of counters instead of a Map cleared at 200 000 addresses (a large app kept losing its counts)
   budgetHold: true,      // a stop at a block longer than what is left of the allowance (the slice's end, the heartbeat) hands the rest of the allowance to the interpreter instead of one entry and exit per instruction up to it (Arm64Tier.enter)
   fpPreciseTier: true,   // with the precise floating-point mode armed, only the floating-point arithmetic is the interpreter's (not every instruction of the SIMD and FP group), and the common scalar forms stay translated with FPSR's flags computed exactly while FPCR is the default
+  wasmLibc: true,        // pure-Wasm fast path for hot libSystem functions (memcpy, memmove, memset, bzero, memcmp, strlen, __chkstk_darwin, pthread_getspecific, uncontended os_unfair_lock)
 };   // batch (macho adaptation): regions per wasm module (1: one module each)   // measured (tools/perf.mjs): the Android defaults were threshold 32, maxBlocks 160, executedOnly false   // executedOnly: a region takes only the blocks the interpreter already ran (their start is in the decode cache)
 
 const bit = (word, n) => (word >>> n) & 1, field = (word, lo, width) => (word >>> lo) & ((1 << width) - 1);
@@ -1542,15 +1544,24 @@ export class Arm64Tier {
     this.chain = tierTuning.chain !== false && tailCallsSupported(); this.hashAt = this.slotsAt + MAX_SLOTS * SLOT;
     const entries = 2 ** Math.round(Math.log2(Math.max(1024, Number(tierTuning.hashEntries) || 65536))); this.hashWays = tierTuning.hashWays === 2 ? 2 : 1; this.hashSets = entries / this.hashWays;
     this.heatCounts = tierTuning.heatTable === false ? null : new Uint16Array(HEAT_ENTRIES);   // hotness by address, aliased modulo HEAT_ENTRIES (an alias only reaches the threshold sooner)
-    const pages = Math.ceil((this.hashAt + entries * 16) / 65536);
+    this.hostKindAt = this.hashAt + entries * 16;
+    this.lockWaitersAt = this.hostKindAt + 65536;
+    this.defaultZoneAt = this.lockWaitersAt + 8;
+    const pages = Math.ceil((this.defaultZoneAt + 16) / 65536);
     this.state = new WebAssembly.Memory({ initial: pages, maximum: pages });
     const buffer = this.state.buffer; this.bytes = new Uint8Array(buffer); this.i32 = new Int32Array(buffer); this.big = new BigUint64Array(buffer); this.f64 = new Float64Array(buffer);
     this.sizeGlobal = new WebAssembly.Global({ value: 'i64', mutable: true }, BigInt(memory.size));
     this.imports = { m: { g: memory.wasmMemory, s: this.state, z: this.sizeGlobal, fm: fmaJs, ff: fmafJs } };
     if (this.chain) { this.table = new WebAssembly.Table({ element: 'anyfunc', initial: 0 }); this.imports.m.t = this.table; }
     // the fast host-call path: the embedder (macho/process.js) sets memory.hostFast = { hostBase, stubsBase, safe(index), dispatch(cpu, index) } before guest code runs
-    this.host = tierTuning.host === false ? null : memory.hostFast ?? null; this.slotCpu = new Map();
-    if (this.host) this.imports.m.h = (S, index) => this.fastHost(S, index);
+    this.host = tierTuning.host === false ? null : memory.hostFast ?? null; this.slotCpu = new Map(); this.lastSlot = -1; this.lastCpu = null;
+    if (this.host) {
+      const jsHost = (S, index) => this.fastHost(S, index);
+      const wasmHost = tierTuning.wasmLibc !== false ? buildWasmHost({ guestMemory: memory.wasmMemory, stateMemory: this.state, sizeGlobal: this.sizeGlobal, jsFallback: jsHost, baseN: this.baseN, bitmapLimit: this.bitmapBytes - 16, hostKindAt: this.hostKindAt, lockWaitersAt: this.lockWaitersAt, defaultZoneAt: this.defaultZoneAt }) : null;
+      this.imports.m.h = wasmHost ?? jsHost;
+      if (wasmHost && this.host.wasmKinds) for (let i = 0; i < this.host.wasmKinds.length; i++) if (this.host.wasmKinds[i]) this.bytes[this.hostKindAt + i] = this.host.wasmKinds[i];
+      if (this.host.defaultZone) this.big[this.defaultZoneAt >> 3] = BigInt(this.host.defaultZone);
+    }
     this.entries = new Map(); this.heat = new Map(); this.pages = new Map(); this.free = []; this.nextSlot = 0; this.bailWords = new Map(); this.watchedPages = new Set();
     this.released = new FinalizationRegistry(index => this.free.push(index));
     this.counters = { regions: 0, blocks: 0, instructions: 0, failed: 0, compileMs: 0, bytes: 0, entries: 0, executed: 0, invalidated: 0 };
@@ -1574,7 +1585,7 @@ export class Arm64Tier {
   detach(cpu) {
     const S = cpu.tierSlot; if (S === undefined || cpu.tier !== this) return;
     const own = new Uint8Array(512); own.set(cpu.vbuf); cpu.vbuf = own; cpu.vview = new DataView(own.buffer); cpu.vwords = undefined;
-    this.released.unregister(cpu); this.slotCpu.delete(S); this.free.push((S - this.slotsAt) / SLOT);
+    this.released.unregister(cpu); this.slotCpu.delete(S); if (this.lastSlot === S) { this.lastSlot = -1; this.lastCpu = null; } this.free.push((S - this.slotsAt) / SLOT);
     cpu.tier = undefined; cpu.tierSlot = undefined; cpu.tierWanted = false;
     this.counters.slotsReleased = (this.counters.slotsReleased ?? 0) + 1;
   }
@@ -1618,9 +1629,13 @@ export class Arm64Tier {
     const set = this.hashAt + ((Math.floor(key / 4) & (this.hashSets - 1)) * 16 * this.hashWays), tag = BigInt(key + 1);
     for (let w = 0; w < this.hashWays; w++) { const at = set + 16 * w; if (this.big[at >> 3] === tag && this.i32[(at + 8) >> 2] === table) this.big[at >> 3] = 0n; }
   }
+  setHostKind(index, kind) { if (index >= 0 && index < 65536) this.bytes[this.hostKindAt + index] = kind; }
+  setLockWaiters(count) { this.i32[this.lockWaitersAt >> 2] = count | 0; }
+  setDefaultZone(addr) { this.big[this.defaultZoneAt >> 3] = BigInt(addr); }
   fastHost(S, index) {
     const h = this.host; if (!h.safe(index)) return 1;
-    const cpu = this.slotCpu.get(S)?.deref(); if (!cpu) return 1;
+    let cpu = S === this.lastSlot ? this.lastCpu : null;
+    if (cpu === null) { cpu = this.slotCpu.get(S)?.deref() ?? null; if (!cpu) return 1; this.lastSlot = S; this.lastCpu = cpu; }
     const big = this.big, b = S >> 3, x = cpu.x;
     for (let r = 0; r < 8; r++) x[r] = big[b + r]; x[30] = big[b + 30]; x[31] = big[b + 31];
     const pc = cpu.pc; cpu.pc = h.hostBase + 16 * index; this.codeChanged = false; this.counters.fastHost = (this.counters.fastHost ?? 0) + 1;
@@ -1644,7 +1659,7 @@ export class Arm64Tier {
   /** The entry at `pc`: a translation (fn set), a failed one (fn null), or undefined while the address is not hot yet. */
   entryAt(cpu, pc) {
     const key = pc - this.baseN, e = this.entries.get(key);
-    if (e !== undefined) { if (e.pending === true && ++e.hits >= this.threshold) { this.flush(); return this.entries.get(key); } return e; }   // keys are offsets from the memory's base (small integers: faster Map hashing; macho adaptation)
+    if (e !== undefined) { if (e.pending === true && ++e.hits >= Math.min(32, this.threshold)) { this.flush(); return this.entries.get(key); } return e; }   // keys are offsets from the memory's base (small integers: faster Map hashing; macho adaptation)
     if (this.persisted !== undefined && this.memory.contains(pc, 4)) { const hit = this.fromCache(key); if (hit !== undefined) return hit; }   // the persistent cache: translated at first execution
     if (this.sysPersisted !== undefined) { const hit = this.fromSystemCache(key); if (hit !== undefined) return hit; }   // the shipped cache of the system libraries (off by default)
     if (!this.memory.contains(pc, 4)) return undefined;   // a lab function, the call sentinel, an unmapped address: the interpreter's
@@ -1711,7 +1726,7 @@ export class Arm64Tier {
   // checking that the guest memory holds the same instructions at the same addresses; a mismatch (other code, another layout) is ignored. The region is compiled
   // with the records that follow it in the blob (the order the earlier run translated them in), `batch` to a module. The key the embedder files it under names
   // the engine version, the tuning, the memory base and the lab-function stubs' base, so a blob is only ever offered to a tier that compiles the same way.
-  cacheKey() { const { batch, budgetHold, ...tuning } = tierTuning; void batch; void budgetHold; return JSON.stringify({ v: TIER_VERSION, tuning, base: this.baseN, stubs: this.host?.stubsBase ?? 0, hashAt: this.hashAt, chain: this.chain, host: !!this.host }); }
+  cacheKey() { const { batch, budgetHold, wasmLibc, ...tuning } = tierTuning; void batch; void budgetHold; void wasmLibc; return JSON.stringify({ v: TIER_VERSION, tuning, base: this.baseN, stubs: this.host?.stubsBase ?? 0, hashAt: this.hashAt, chain: this.chain, host: !!this.host }); }
   spanSum(spans) { let a = 0x811c9dc5, b = 0x9e3779b9; const mem = this.memory; for (const [start, len] of spans) for (let pc = start; pc < start + 4 * len; pc += 4) { if (!mem.contains(pc, 4)) return null; const w = mem.fetch32(pc) ^ (pc - this.baseN); a = Math.imul(a ^ w, 0x01000193) >>> 0; b = (Math.imul(b ^ (w >>> 16 | w << 16), 0x85ebca6b) + a) >>> 0; } return a.toString(16) + b.toString(16); }
   /** Loads a blob made by exportCache (ArrayBuffer or Uint8Array) for this run. */
   // A blob this run cannot use (truncated, not JSON, another version's layout, a region record that is not one) is rejected whole: nothing of it is kept,
@@ -1780,7 +1795,7 @@ export class Arm64Tier {
   // the mapped bytes (a checksum of words and offsets, sysSum) when its entry is first reached: a region of another build is never used. Before a region is
   // written out, its relocation is checked by compiling it again at another address and another layout and comparing the bytes with the relocated ones
   // (exportSystemCache): a region whose code depends on something the relocations do not name is left out, by reason.
-  systemKey() { const { batch, budgetHold, ...tuning } = tierTuning; void batch; void budgetHold; return JSON.stringify({ v: TIER_VERSION, tuning, base: this.baseN, hostBase: this.host?.hostBase ?? 0, host: !!this.host, chain: this.chain, hashWays: this.hashWays, hashSets: this.hashSets }); }
+  systemKey() { const { batch, budgetHold, wasmLibc, ...tuning } = tierTuning; void batch; void budgetHold; void wasmLibc; return JSON.stringify({ v: TIER_VERSION, tuning, base: this.baseN, hostBase: this.host?.hostBase ?? 0, host: !!this.host, chain: this.chain, hashWays: this.hashWays, hashSets: this.hashSets }); }
   /** A position-independent checksum of the instructions of `spans` (absolute) as offsets from `imageBase` (null when one is not mapped). */
   sysSum(spans, imageBase) { let a = 0x811c9dc5, b = 0x9e3779b9; const mem = this.memory; for (const [start, len] of spans) for (let pc = start; pc < start + 4 * len; pc += 4) { if (!mem.contains(pc, 4)) return null; const w = mem.fetch32(pc) ^ (pc - imageBase); a = Math.imul(a ^ w, 0x01000193) >>> 0; b = (Math.imul(b ^ (w >>> 16 | w << 16), 0x85ebca6b) + a) >>> 0; } return a.toString(16) + b.toString(16); }
   /**
@@ -1937,7 +1952,7 @@ export class Arm64Tier {
   }
   syncOut(cpu, S, mask) {
     const big = this.big, i32 = this.i32, b = S >> 3, w = S >> 2, x = cpu.x;
-    for (let i = 0; i < 32; i++) if (mask & (1 << i)) x[i] = big[b + i];
+    for (let m = mask | 0; m !== 0; ) { const lsb = m & -m, i = 31 - Math.clz32(lsb); x[i] = big[b + i]; m ^= lsb; }
     cpu.n = i32[w + (SN >> 2)] !== 0; cpu.z = i32[w + (SZ >> 2)] !== 0; cpu.c = i32[w + (SC >> 2)] !== 0; cpu.v = i32[w + (SVF >> 2)] !== 0;
     const tpidr = big[b + (STPIDR >> 3)]; if (tpidr !== cpu.tpidr) cpu.tpidr = tpidr;
     cpu.exclusive = i32[w + (SEXCLV >> 2)] ? Number(big[b + (SEXCL >> 3)]) : null;

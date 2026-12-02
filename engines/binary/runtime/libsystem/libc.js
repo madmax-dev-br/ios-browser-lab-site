@@ -1,9 +1,9 @@
 // libSystem's C library at the symbol boundary (libsystem_c, libsystem_malloc, libsystem_platform, libsystem_kernel's file calls): lab functions the guest
 // calls through real-code stubs. Layouts are Darwin arm64's (FILE, jmp_buf, _RuneLocale, struct stat, struct timespec). Anything not here is an unresolved
 // import that stops by name when called.
-import { APKError } from '../engine/apk-error.js?b=bc0807037c74751429977ae74562526ad708b662';
-import { formatC, slots, varargs, latinToBytes } from './format.js?b=bc0807037c74751429977ae74562526ad708b662';
-import { parseCFloat, roundBinary, bitsToNumber, BINARY32, BINARY64 } from '../engine/strtod.js?b=bc0807037c74751429977ae74562526ad708b662';
+import { APKError } from '../engine/apk-error.js?b=3bb048e049c5cd475b2c9db78b9b11ec1a63338f';
+import { formatC, slots, varargs, latinToBytes } from './format.js?b=3bb048e049c5cd475b2c9db78b9b11ec1a63338f';
+import { parseCFloat, roundBinary, bitsToNumber, BINARY32, BINARY64 } from '../engine/strtod.js?b=3bb048e049c5cd475b2c9db78b9b11ec1a63338f';
 
 export class ProcessExit extends Error { constructor(status) { super(`exit(${status})`); this.status = status; } }
 
@@ -13,8 +13,8 @@ export const ERRNO_TEXT = ["Undefined error: 0", "Operation not permitted", "No 
 
 // an argument as a Number. Pointers lose their top byte (Top Byte Ignore, engine/cpu.js TBI): the userspace libc the lab stands in for reads through tagged
 // pointers like any load. (xnu's system calls would refuse a tagged buffer with EFAULT; the lab's file and mach calls accept it: a known difference.)
-import { fpHostCall } from './fp-host.js?b=bc0807037c74751429977ae74562526ad708b662';
-import { C as CTYPE_C, UTF8 as CTYPE_UTF8 } from './ctype-tables.js?b=bc0807037c74751429977ae74562526ad708b662';
+import { fpHostCall } from './fp-host.js?b=3bb048e049c5cd475b2c9db78b9b11ec1a63338f';
+import { C as CTYPE_C, UTF8 as CTYPE_UTF8 } from './ctype-tables.js?b=3bb048e049c5cd475b2c9db78b9b11ec1a63338f';
 export const n = (c, i) => Number(c.x[i] & 0x00ffffffffffffffn);
 export const s32 = (c, i) => Number(BigInt.asIntN(32, c.x[i]));
 export const u32 = (c, i) => Number(c.x[i] & 0xffffffffn);
@@ -28,9 +28,9 @@ export function addLibc(lib, data, ctx) {
   const format = (p, fmtPtr, args) => latinToBytes(formatC(p.memory.cString(fmtPtr), args, fmtOpts(p)));
 
   // ---- memory and strings (the guest's own bytes; nothing is decoded)
-  lib.memcpy = lib.memmove = (p, c) => { const d = n(c, 0), s = n(c, 1), len = n(c, 2); if (len) p.memory.copyIn(d, p.memory.bytes(s, len).slice()); return d; };
-  lib.__memcpy_chk = lib.__memmove_chk = (p, c) => { const d = n(c, 0), s = n(c, 1), len = n(c, 2), room = c.x[3]; if (BigInt(len) > room) throw new APKError(`__memcpy_chk: ${len} bytes into a ${room}-byte object (buffer overflow detected)`, { kind: 'libsystem-chk' }); if (len) p.memory.copyIn(d, p.memory.bytes(s, len).slice()); return d; };
-  lib.bcopy = (p, c) => { const len = n(c, 2); if (len) p.memory.copyIn(n(c, 1), p.memory.bytes(n(c, 0), len).slice()); };
+  lib.memcpy = lib.memmove = (p, c) => { const d = n(c, 0), s = n(c, 1), len = n(c, 2); if (len) p.memory.move(d, s, len); return d; };
+  lib.__memcpy_chk = lib.__memmove_chk = (p, c) => { const d = n(c, 0), s = n(c, 1), len = n(c, 2), room = c.x[3]; if (BigInt(len) > room) throw new APKError(`__memcpy_chk: ${len} bytes into a ${room}-byte object (buffer overflow detected)`, { kind: 'libsystem-chk' }); if (len) p.memory.move(d, s, len); return d; };
+  lib.bcopy = (p, c) => { const len = n(c, 2); if (len) p.memory.move(n(c, 1), n(c, 0), len); };
   lib.memset = lib.__memset_chk = (p, c) => { const len = n(c, 2); if (len) p.memory.fill(n(c, 0), u32(c, 1) & 0xff, len); return c.x[0]; };
   lib.memset_s = (p, c) => { const room = n(c, 1), len = n(c, 3); if (len > room) { if (room) p.memory.fill(n(c, 0), u32(c, 2) & 0xff, room); return E.OVERFLOW; } if (len) p.memory.fill(n(c, 0), u32(c, 2) & 0xff, len); return 0; };
   lib.bzero = lib.__bzero = (p, c) => { const len = n(c, 1); if (len) p.memory.fill(n(c, 0), 0, len); };
@@ -107,7 +107,7 @@ export function addLibc(lib, data, ctx) {
   lib.malloc = (p, c) => p.malloc(n(c, 0));
   lib.calloc = (p, c) => { const size = n(c, 0) * n(c, 1), at = p.malloc(size); if (size) p.memory.fill(at, 0, size); return at; };
   lib.free = (p, c) => { p.free(n(c, 0)); };
-  const realloc = (p, ptr, size) => { if (!ptr) return p.malloc(size); if (!size) { p.free(ptr); return p.malloc(0); } const old = p.usableSize(ptr); if (size <= old) return ptr; const at = p.malloc(size); p.memory.copyIn(at, p.memory.bytes(ptr, old).slice()); p.free(ptr); return at; };
+  const realloc = (p, ptr, size) => { if (!ptr) return p.malloc(size); if (!size) { p.free(ptr); return p.malloc(0); } const old = p.usableSize(ptr); if (size <= old) return ptr; const at = p.malloc(size); p.memory.move(at, ptr, old); p.free(ptr); return at; };
   lib.realloc = lib.reallocf = (p, c) => realloc(p, n(c, 0), n(c, 1));
   lib.valloc = (p, c) => p.malloc(n(c, 0), 0x4000);
   lib.aligned_alloc = (p, c) => p.malloc(n(c, 1), Math.max(16, n(c, 0)));
