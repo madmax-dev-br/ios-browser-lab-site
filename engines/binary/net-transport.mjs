@@ -19,8 +19,9 @@
 // change port and scheme; the app still sees its own URL (response.url is reported as the URL the app asked for, rewritten back); every redirected request
 // shows where it went. The transport adds no request of its own (no retry, no prefetch) and sends cookies or credentials of this page to nobody (credentials: 'omit').
 
-import { compile, matchBlock, matchMockRecord, label, redirectFor } from '../../net-rules.mjs?b=68bb3fc0a0be6dbaabadca78c6d760434236df1f';
-import { localRelayUrl } from '../../local-relay.mjs?b=68bb3fc0a0be6dbaabadca78c6d760434236df1f';
+import { compile, matchBlock, matchMockRecord, label, redirectFor } from '../../net-rules.mjs?b=319306b666c072596753abff3ef771a23a1c8e0c';
+import { localRelayUrl } from '../../local-relay.mjs?b=319306b666c072596753abff3ef771a23a1c8e0c';
+import { createRelayMuxPool } from './relay-mux.mjs?b=319306b666c072596753abff3ef771a23a1c8e0c';
 
 // header names fetch refuses to send from a page (Fetch standard, forbidden request-header names) and the prefixes it refuses
 const FORBIDDEN = new Set(['accept-charset', 'accept-encoding', 'access-control-request-headers', 'access-control-request-method', 'connection', 'content-length', 'cookie', 'cookie2', 'date', 'dnt', 'expect', 'host', 'keep-alive', 'origin', 'referer', 'set-cookie', 'te', 'trailer', 'transfer-encoding', 'upgrade', 'via']);
@@ -41,12 +42,44 @@ const failureOutcome = (code) => (code === -1001 ? 'timeout' : code === -1009 ? 
 
 const hostMatches = (pattern, host) => (pattern.startsWith('*.') ? host.endsWith(pattern.slice(1)) || host === pattern.slice(2) : host === pattern);
 
+function mapRelayError(relayCode) {
+  if (relayCode === 'ETIMEDOUT') return [-1001, 'The request timed out.'];
+  if (['ENOTFOUND', 'EAI_AGAIN'].includes(relayCode)) return [-1003, 'A server with the specified hostname could not be found.'];
+  if (relayCode === 'ECONNRESET') return [-1005, 'The network connection was lost.'];
+  if (/^(?:CERT_|ERR_TLS_|DEPTH_ZERO_SELF_SIGNED_CERT|SELF_SIGNED_CERT_IN_CHAIN|UNABLE_TO_VERIFY_LEAF_SIGNATURE)/.test(relayCode)) {
+    return [-1202, 'The certificate for this server is invalid.'];
+  }
+  return [-1004, 'Could not connect to the server.'];
+}
+
+function normalizeResponseHeaders(rawEntries, isRelay) {
+  const responseHeaders = [];
+  let contentType = null;
+  for (const [name, value] of rawEntries) {
+    const lower = String(name).toLowerCase();
+    if (lower === 'content-type' && contentType === null) contentType = String(value);
+    if (isRelay && lower === 'x-apkweb-set-cookie') {
+      try {
+        const parsed = JSON.parse(String(value));
+        if (Array.isArray(parsed)) for (const c of parsed) responseHeaders.push(['set-cookie', String(c)]);
+      } catch { /* ignore malformed relay cookie header */ }
+      continue;
+    }
+    if (isRelay && /^(?:access-control-|x-apkweb-|vary$)/i.test(lower)) continue;
+    responseHeaders.push([String(name), String(value)]);
+  }
+  const emitHeaders = {};
+  for (const [name, value] of responseHeaders) emitHeaders[name] = name in emitHeaders ? `${emitHeaders[name]}, ${value}` : value;
+  return { responseHeaders, emitHeaders, contentType };
+}
+
 /**
  * `getSettings()` -> { connectivity: 'online'|'metered'|'offline', allowAll, hosts (text), hostMap ([{ from, to, enabled }]; or, saved before it, redirects (text)), mocks, blocks }, read at each request (a change on the page applies to
  * the next request). `log(entry)` receives the Network panel's entry at the start and at each change: { id, method, url, status, size, ms, error, via, note, done }.
  */
-export function createFetchTransport({ getSettings, log, now = () => performance.now() }) {
+export function createFetchTransport({ getSettings, log, now = () => performance.now(), WebSocketImpl = globalThis.WebSocket }) {
   const live = new Map();   // id -> { controller, timer }
+  const muxPool = createRelayMuxPool({ WebSocketImpl });
   return {
     start(request, emit) {
       const t0 = now(), entry = { id: request.id, method: request.method, url: request.url, status: null, size: 0, done: false, wall: Date.now(), api: request.via === 'socket' ? 'BSD socket' : 'URLSession', outcome: 'pending', ...(request.via === 'socket' ? { socket: true } : {}) };   // request.via === 'socket': carried for a BSD socket (macho/libsystem/sockets.js); `via` of the entry stays the Redirect hosts' target
@@ -98,7 +131,7 @@ export function createFetchTransport({ getSettings, log, now = () => performance
       let target = url, via = null;
       if (rule) { target = rule.url; via = rule.origin; }
       const relay = localRelayUrl(s.relayOrigin, target);
-      const headers = new Headers(), dropped = [];
+      const headers = new Headers(), muxHeaders = [], dropped = [];
       let hasUserAgent = false;
       for (const [k, v] of Object.entries(request.headers ?? {})) {
         const lower = k.toLowerCase();
@@ -106,13 +139,17 @@ export function createFetchTransport({ getSettings, log, now = () => performance
         if (relay) {
           if (RELAY_HOP_BY_HOP.has(lower) || lower.startsWith('x-apkweb-')) { dropped.push(k); continue; }
           const outName = forbidden(k) || lower === 'user-agent' ? `x-apkweb-${lower}` : k;
+          muxHeaders.push([outName, String(v)]);
           try { headers.set(outName, String(v)); } catch { dropped.push(k); }
         } else {
           if (forbidden(k)) { dropped.push(k); continue; }
           try { headers.set(k, String(v)); } catch { dropped.push(k); }
         }
       }
-      if (relay && !hasUserAgent) headers.set('x-apkweb-user-agent', 'CFNetwork/1568 Darwin/27.2.0');
+      if (relay && !hasUserAgent) {
+        headers.set('x-apkweb-user-agent', 'CFNetwork/1568 Darwin/27.2.0');
+        muxHeaders.push(['x-apkweb-user-agent', 'CFNetwork/1568 Darwin/27.2.0']);
+      }
       const notes = [relay ? `through APK Lab Relay at ${relay.host}` : null, dropped.length ? `headers a browser does not send: ${dropped.join(', ')}` : null, s.connectivity === 'metered' ? 'constrained (cellular) network' : null].filter(Boolean);
       update({ via, ...(rule ? { redirectKey: rule.key, mappedUrl: target.href } : {}), ...(relay ? { relay: true } : {}), note: notes.join(' · ') || undefined });
       const controller = new AbortController(), timeout = Number(request.timeout) > 0 ? Number(request.timeout) : 60;
@@ -120,6 +157,58 @@ export function createFetchTransport({ getSettings, log, now = () => performance
       live.set(request.id, { controller, timer });
       const method = (request.method || 'GET').toUpperCase(), body = request.body?.length && !['GET', 'HEAD'].includes(method) ? request.body.slice() : undefined;
       (async () => {
+        if (relay) {
+          let respType = null, headReceived = false;
+          const captured = capture();
+          const muxHandle = await muxPool.request(s.relayOrigin, {
+            method,
+            targetUrl: target.href,
+            headers: muxHeaders,
+            body,
+            onHead(status, rawHeaders) {
+              if (entry.done || (controller.signal.aborted && !timedOut)) return;
+              headReceived = true;
+              const { responseHeaders, emitHeaders, contentType } = normalizeResponseHeaders(rawHeaders, true);
+              respType = contentType;
+              update({ status, outcome: 'response', responseHeaders, contentType });
+              emit({ kind: 'response', status, url: url.href, headers: emitHeaders });
+            },
+            onData(bytes) {
+              if (entry.done || (controller.signal.aborted && !timedOut)) return;
+              entry.size += bytes.length;
+              if (method !== 'HEAD') captured.add(bytes);
+              emit({ kind: 'data', bytes });
+            },
+            onEnd() {
+              clearTimeout(timer); live.delete(request.id);
+              if (entry.done || (controller.signal.aborted && !timedOut)) return;
+              const text = textOf(captured.bytes(), respType);
+              update({ done: true, responseBytes: entry.size, ...(text ? { responseBody: text, ...(captured.truncated ? { responseBodyTruncated: true } : {}) } : {}), ms: now() - t0 });
+              emit({ kind: 'finished' });
+            },
+            onError(relayCode, relayMessage) {
+              clearTimeout(timer);
+              if (controller.signal.aborted && !timedOut) return;
+              if (timedOut) { fail(-1001, 'The request timed out.', `no answer within ${timeout} s`); return; }
+              const [code, message] = headReceived ? [-1005, 'The network connection was lost.'] : mapRelayError(relayCode);
+              fail(code, message, `the relay reported ${relayCode}${relayMessage ? `: ${relayMessage}` : ''}`);
+            },
+          });
+          if (muxHandle) {
+            if (controller.signal.aborted) {
+              muxHandle.abort();
+              if (timedOut) fail(-1001, 'The request timed out.', `no answer within ${timeout} s`);
+              return;
+            }
+            controller.signal.addEventListener('abort', () => {
+              muxHandle.abort();
+              if (timedOut) fail(-1001, 'The request timed out.', `no answer within ${timeout} s`);
+            }, { once: true });
+            return;
+          }
+          if (controller.signal.aborted && !timedOut) return;
+          if (timedOut) { fail(-1001, 'The request timed out.', `no answer within ${timeout} s`); return; }
+        }
         let response;
         try { response = await fetch((relay ?? target).href, { method, headers, body, signal: controller.signal, redirect: relay ? 'error' : 'follow', credentials: 'omit', cache: 'no-store', mode: 'cors' }); }
         catch (error) {
@@ -137,29 +226,14 @@ export function createFetchTransport({ getSettings, log, now = () => performance
         if (relayCode) {
           clearTimeout(timer);
           response.body?.cancel().catch(() => {});
-          const [code, message] = relayCode === 'ETIMEDOUT' ? [-1001, 'The request timed out.']
-            : ['ENOTFOUND', 'EAI_AGAIN'].includes(relayCode) ? [-1003, 'A server with the specified hostname could not be found.']
-              : relayCode === 'ECONNRESET' ? [-1005, 'The network connection was lost.']
-                : /^(?:CERT_|ERR_TLS_|DEPTH_ZERO_SELF_SIGNED_CERT|SELF_SIGNED_CERT_IN_CHAIN|UNABLE_TO_VERIFY_LEAF_SIGNATURE)/.test(relayCode) ? [-1202, 'The certificate for this server is invalid.']
-                  : [-1004, 'Could not connect to the server.'];
+          const [code, message] = mapRelayError(relayCode);
           fail(code, message, `the relay reported ${relayCode}`);
           return;
         }
         let finalUrl = relay ? url.href : response.url || target.href;
         if (!relay && rule && new URL(finalUrl).origin === rule.origin) finalUrl = new URL(new URL(finalUrl).pathname + new URL(finalUrl).search, url.origin).href;
-        const respType = response.headers.get('content-type'), captured = capture();
-        const responseHeaders = [...response.headers].filter(([name]) => !relay || !/^(?:access-control-|x-apkweb-|vary$)/i.test(name));
-        if (relay) {
-          const rawCookies = response.headers.get('x-apkweb-set-cookie');
-          if (rawCookies) {
-            try {
-              const parsed = JSON.parse(rawCookies);
-              if (Array.isArray(parsed)) for (const c of parsed) responseHeaders.push(['set-cookie', String(c)]);
-            } catch { /* ignore malformed relay cookie header */ }
-          }
-        }
-        const emitHeaders = {};
-        for (const [name, value] of responseHeaders) emitHeaders[name] = name in emitHeaders ? `${emitHeaders[name]}, ${value}` : value;
+        const captured = capture();
+        const { responseHeaders, emitHeaders, contentType: respType } = normalizeResponseHeaders([...response.headers], Boolean(relay));
         update({ status: response.status, outcome: 'response', responseHeaders, contentType: respType, ...(response.redirected ? { finalUrl } : {}), redirected: response.redirected || undefined, ...(response.redirected ? { note: [entry.note, `redirected by the server: the browser followed it itself, so the intermediate responses (status, Location) are not visible; final URL ${finalUrl}`].filter(Boolean).join(' · ') } : {}) });
         emit({ kind: 'response', status: response.status, url: finalUrl, headers: emitHeaders });
         try {

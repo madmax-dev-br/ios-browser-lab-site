@@ -5,21 +5,21 @@
 //   launchSliced(options)    async: main runs in slices of instructions with the embedder's turn between them (a browser Worker handles messages there); the
 //                            main thread is suspendable, so its waits (dispatch_main, a mutex, a join) return to the embedder, which runs the other threads
 //                            and sleeps (a timer, not a spin) until the wait can end. Same start-up code, same result record.
-import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=68bb3fc0a0be6dbaabadca78c6d760434236df1f';
+import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=319306b666c072596753abff3ef771a23a1c8e0c';
 export { formatInstructionScan };
-import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=68bb3fc0a0be6dbaabadca78c6d760434236df1f';
-import { APKError } from '../engine/apk-error.js?b=68bb3fc0a0be6dbaabadca78c6d760434236df1f';
-import { RETURN_SENTINEL } from '../engine/cpu.js?b=68bb3fc0a0be6dbaabadca78c6d760434236df1f';
-import { MachProcess } from './process.js?b=68bb3fc0a0be6dbaabadca78c6d760434236df1f';
-import { VirtualClock } from '../engine/clock.js?b=68bb3fc0a0be6dbaabadca78c6d760434236df1f';
-import { Dyld, asBytes } from './dyld.js?b=68bb3fc0a0be6dbaabadca78c6d760434236df1f';
-import { parseMachO } from './macho.js?b=68bb3fc0a0be6dbaabadca78c6d760434236df1f';
-import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=68bb3fc0a0be6dbaabadca78c6d760434236df1f';
-import { ProcessExit } from '../libsystem/libc.js?b=68bb3fc0a0be6dbaabadca78c6d760434236df1f';
-import { provenance, threadsReport, threadsLines } from './provenance.js?b=68bb3fc0a0be6dbaabadca78c6d760434236df1f';
-import { sampleProgress, recentRate, stallReport } from './stall.js?b=68bb3fc0a0be6dbaabadca78c6d760434236df1f';
-import { Profiler, profileReport, profileLines } from './profile.js?b=68bb3fc0a0be6dbaabadca78c6d760434236df1f';
-import { ApiAccounts, apiAccountsReport, apiAccountsLines } from './api-accounts.js?b=68bb3fc0a0be6dbaabadca78c6d760434236df1f';
+import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=319306b666c072596753abff3ef771a23a1c8e0c';
+import { APKError } from '../engine/apk-error.js?b=319306b666c072596753abff3ef771a23a1c8e0c';
+import { RETURN_SENTINEL } from '../engine/cpu.js?b=319306b666c072596753abff3ef771a23a1c8e0c';
+import { MachProcess } from './process.js?b=319306b666c072596753abff3ef771a23a1c8e0c';
+import { VirtualClock } from '../engine/clock.js?b=319306b666c072596753abff3ef771a23a1c8e0c';
+import { Dyld, asBytes } from './dyld.js?b=319306b666c072596753abff3ef771a23a1c8e0c';
+import { parseMachO } from './macho.js?b=319306b666c072596753abff3ef771a23a1c8e0c';
+import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=319306b666c072596753abff3ef771a23a1c8e0c';
+import { ProcessExit } from '../libsystem/libc.js?b=319306b666c072596753abff3ef771a23a1c8e0c';
+import { provenance, threadsReport, threadsLines } from './provenance.js?b=319306b666c072596753abff3ef771a23a1c8e0c';
+import { sampleProgress, recentRate, stallReport } from './stall.js?b=319306b666c072596753abff3ef771a23a1c8e0c';
+import { Profiler, profileReport, profileLines } from './profile.js?b=319306b666c072596753abff3ef771a23a1c8e0c';
+import { ApiAccounts, apiAccountsReport, apiAccountsLines } from './api-accounts.js?b=319306b666c072596753abff3ef771a23a1c8e0c';
 export { threadsLines, profileLines };
 
 /** The persistent translation cache provider for runs that do not pass one: { load(executable) -> Uint8Array | null, save(executable, Uint8Array) }. */
