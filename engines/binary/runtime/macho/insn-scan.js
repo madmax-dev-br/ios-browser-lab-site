@@ -6,7 +6,7 @@
 //   - Data the compiler placed inside a code section (LC_DATA_IN_CODE ranges, a literal pool, padding) decodes as whatever it happens to be: such words are
 //     skipped where the image says so, and the 0 word (UDF #0, the usual padding) is counted apart; the rest are named "may be data" only when they decode as
 //     unallocated.
-import { Arm64Cpu, Arm64Unsupported } from '../engine/cpu.js?b=b60aeb6b0c58de46e6203ea9eb8dc5f0930f9f9a';
+import { Arm64Cpu, Arm64Unsupported } from '../engine/cpu.js?b=18ffa5d2412b845c6315a8b04537285f8022d175';
 
 const PURE_INSTRUCTIONS = 0x80000000, SOME_INSTRUCTIONS = 0x400;   // section attributes (S_ATTR_PURE_INSTRUCTIONS, S_ATTR_SOME_INSTRUCTIONS)
 const REFUSED = Symbol('scan: access refused');
