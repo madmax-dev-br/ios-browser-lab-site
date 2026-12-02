@@ -1,7 +1,7 @@
 // Synchronous helpers for the files dyld or ICU ask for while the guest runs (a synchronous XMLHttpRequest; no await is possible there):
 // gunzip (RFC 1952 around the page's own raw DEFLATE decoder, lib/inflate.js) and SHA-256 (FIPS 180-4), so a file fetched in-line is decoded and
 // checked against the manifest exactly as an awaited fetch is. Also the plain path of the awaited fetch where DecompressionStream is missing.
-import { inflateRaw } from '../../lib/inflate.js?b=4a7a230b8dec20c4d75b2ec5569ae80b174e8ff2';
+import { inflateRaw } from '../../lib/inflate.js?b=1ae44c47b93e33b4a7c09e1758b4349fd60f034d';
 
 /** The gzip member in `bytes` decompressed to exactly `size` bytes (the manifest's size of the uncompressed file); throws by name otherwise. */
 export function gunzip(bytes, size) {
