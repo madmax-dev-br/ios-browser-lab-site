@@ -542,732 +542,739 @@ ffb0 -[NSURLProtocol startLoading]
 13578 -[NSURLSessionTask _labIsDownload]
 13580 -[NSURLSessionTask _labErrorWithCode:message:]
 13638 -[NSURLSessionTask _labRequestJSON]
-13a64 _jsonString
-13b30 -[NSURLSessionTask _labDelegateFor:]
-13b8c -[NSURLSessionTask _labStart]
-13c30 ___29-[NSURLSessionTask _labStart]_block_invoke
-13c58 ___29-[NSURLSessionTask _labStart]_block_invoke_2
-13c80 -[NSURLSessionTask _labDeliverResponse:]
-13e54 ___40-[NSURLSessionTask _labDeliverResponse:]_block_invoke
-13eb4 ___40-[NSURLSessionTask _labDeliverResponse:]_block_invoke_2
-13ec8 ___copy_helper_block_e8_32o40o48o56o64o72r
-13f44 ___destroy_helper_block_e8_32o40o48o56o64o72r
-13fa4 -[NSURLSessionTask _labDeliverChunk:]
-141fc ___37-[NSURLSessionTask _labDeliverChunk:]_block_invoke
-14240 ___copy_helper_block_e8_32o40o48o56o
-1429c ___destroy_helper_block_e8_32o40o48o56o
-142e4 ___37-[NSURLSessionTask _labDeliverChunk:]_block_invoke.705
-142f4 -[NSURLSessionTask _labLoadLocal:]
-14728 -[NSURLSessionTask _labAnswerChallenge:failure:]
-14b5c ___48-[NSURLSessionTask _labAnswerChallenge:failure:]_block_invoke
-14bc4 ___48-[NSURLSessionTask _labAnswerChallenge:failure:]_block_invoke_2
-14c00 ___copy_helper_block_e8_32o40r48r
-14c4c ___destroy_helper_block_e8_32o40r48r
-14c88 ___copy_helper_block_e8_32o40o48o56o64o72r80r
-14d14 ___destroy_helper_block_e8_32o40o48o56o64o72r80r
-14d80 -[NSURLSessionTask _labCachePolicy]
-14dbc -[NSURLSessionTask _labAnswerFromCache:]
-14e90 -[NSURLSessionTask _labStoreCookiesOf:]
-15024 -[NSURLSessionTask _labProtocolClass]
-15234 -[NSURLSessionTask _labLoadWithProtocol:]
-15568 -[NSURLSessionTask _labProtocolChallenge:client:]
-15624 ___49-[NSURLSessionTask _labProtocolChallenge:client:]_block_invoke
-15680 ___49-[NSURLSessionTask _labProtocolChallenge:client:]_block_invoke_2
-15694 -[NSURLSessionTask _labRequestTimeout]
-156f0 -[NSURLSessionTask _labRedirectAnswer:transfer:started:failure:]
-15c00 -[NSURLSessionTask _labTransportRedirectedTo:]
-15ca4 ___46-[NSURLSessionTask _labTransportRedirectedTo:]_block_invoke
-15ccc -[NSURLSessionTask _labAskRedirect:request:]
-15e5c ___44-[NSURLSessionTask _labAskRedirect:request:]_block_invoke
-15ec0 ___44-[NSURLSessionTask _labAskRedirect:request:]_block_invoke_2
-15ef4 ___copy_helper_block_e8_32o40o48o56o64o72o80r
-15f80 ___destroy_helper_block_e8_32o40o48o56o64o72o80r
-15fec -[NSURLSessionTask _labTransferBody]
-168cc ___36-[NSURLSessionTask _labTransferBody]_block_invoke
-168e4 ___36-[NSURLSessionTask _labTransferBody]_block_invoke.788
-16b28 ___36-[NSURLSessionTask _labTransferBody]_block_invoke_2
-16b44 ___copy_helper_block_e8_32o40o
-16b80 ___destroy_helper_block_e8_32o40o
-16bb0 ___36-[NSURLSessionTask _labTransferBody]_block_invoke.794
-16be0 ___copy_helper_block_e8_32o40o48o56o64o72o80o88o96b
-16c8c ___destroy_helper_block_e8_32o40o48o56o64o72o80o88o96b
-16d10 -[NSURLSessionDownloadTask _labIsDownload]
-16d18 -[NSURLSessionDownloadTask cancelByProducingResumeData:]
-16d70 +[NSURLSession sharedSession]
-16da0 ___29+[NSURLSession sharedSession]_block_invoke
-16df0 +[NSURLSession sessionWithConfiguration:]
-16e20 +[NSURLSession sessionWithConfiguration:delegate:delegateQueue:]
-16e60 -[NSURLSession _labInitWithConfiguration:delegate:queue:]
-16f20 -[NSURLSession dealloc]
-16f88 -[NSURLSession delegateQueue]
-16f90 -[NSURLSession _labQueue]
-16f98 -[NSURLSession delegate]
-16fa0 -[NSURLSession configuration]
-16fb8 -[NSURLSession sessionDescription]
-16fc0 -[NSURLSession setSessionDescription:]
-16ff4 -[NSURLSession _labTask:request:completion:]
-17170 ___44-[NSURLSession _labTask:request:completion:]_block_invoke
-1719c -[NSURLSession _labUpload:body:]
-171d4 -[NSURLSession dataTaskWithRequest:]
-17210 -[NSURLSession dataTaskWithURL:]
-17268 -[NSURLSession dataTaskWithRequest:completionHandler:]
-172b0 -[NSURLSession dataTaskWithURL:completionHandler:]
-1730c -[NSURLSession uploadTaskWithRequest:fromData:]
-17394 -[NSURLSession uploadTaskWithRequest:fromData:completionHandler:]
-173fc -[NSURLSession uploadTaskWithRequest:fromFile:]
-1749c -[NSURLSession uploadTaskWithRequest:fromFile:completionHandler:]
-17548 -[NSURLSession uploadTaskWithStreamedRequest:]
-175c0 -[NSURLSession uploadTaskWithResumeData:]
-17638 -[NSURLSession uploadTaskWithResumeData:completionHandler:]
-176b0 -[NSURLSession downloadTaskWithRequest:]
-176ec -[NSURLSession downloadTaskWithURL:]
-17744 -[NSURLSession downloadTaskWithRequest:completionHandler:]
-1778c -[NSURLSession downloadTaskWithURL:completionHandler:]
-177e8 -[NSURLSession downloadTaskWithResumeData:]
-17860 -[NSURLSession downloadTaskWithResumeData:completionHandler:]
-178d8 -[NSURLSession streamTaskWithHostName:port:]
-17998 -[NSURLSession streamTaskWithNetService:]
-17a10 -[NSURLSession webSocketTaskWithURL:]
-17a40 -[NSURLSession webSocketTaskWithURL:protocols:]
-17ab0 -[NSURLSession webSocketTaskWithRequest:]
-17aec -[NSURLSession _labTaskFinished:]
-17b74 -[NSURLSession _labDidBecomeInvalid]
-17c00 ___36-[NSURLSession _labDidBecomeInvalid]_block_invoke
-17c44 -[NSURLSession finishTasksAndInvalidate]
-17cdc -[NSURLSession invalidateAndCancel]
-17e18 -[NSURLSession getTasksWithCompletionHandler:]
-18014 ___46-[NSURLSession getTasksWithCompletionHandler:]_block_invoke
-18028 -[NSURLSession getAllTasksWithCompletionHandler:]
-181c0 ___49-[NSURLSession getAllTasksWithCompletionHandler:]_block_invoke
-181d0 -[NSURLSession resetWithCompletionHandler:]
-18224 ___43-[NSURLSession resetWithCompletionHandler:]_block_invoke
-18230 ___copy_helper_block_e8_32b
-18240 ___destroy_helper_block_e8_32b
-1824c -[NSURLSession flushWithCompletionHandler:]
-182a0 ___43-[NSURLSession flushWithCompletionHandler:]_block_invoke
-182ac -[NSURLSessionStreamTask _labInitWithSession:host:port:identifier:]
-18368 -[NSURLSessionStreamTask dealloc]
-183e4 -[NSURLSessionStreamTask _labPOSIX:]
-18408 -[NSURLSessionStreamTask resume]
-184b8 ___32-[NSURLSessionStreamTask resume]_block_invoke
-184e0 -[NSURLSessionStreamTask _labConnect]
-1870c -[NSURLSessionStreamTask _labReady:]
-18844 -[NSURLSessionStreamTask _labOnDelegateQueue:]
-1886c -[NSURLSessionStreamTask readDataOfMinLength:maxLength:timeout:completionHandler:]
-18904 ___82-[NSURLSessionStreamTask readDataOfMinLength:maxLength:timeout:completionHandler:]_block_invoke
-18cd8 ___82-[NSURLSessionStreamTask readDataOfMinLength:maxLength:timeout:completionHandler:]_block_invoke_2
-18cf0 ___copy_helper_block_e8_32o40o48b
-18d3c ___destroy_helper_block_e8_32o40o48b
-18d78 -[NSURLSessionStreamTask writeData:timeout:completionHandler:]
-18e1c ___62-[NSURLSessionStreamTask writeData:timeout:completionHandler:]_block_invoke
-19008 ___62-[NSURLSessionStreamTask writeData:timeout:completionHandler:]_block_invoke_2
-19018 -[NSURLSessionStreamTask _labSideClosed:]
-1914c ___41-[NSURLSessionStreamTask _labSideClosed:]_block_invoke
-1916c -[NSURLSessionStreamTask closeWrite]
-191d0 ___36-[NSURLSessionStreamTask closeWrite]_block_invoke
-191fc -[NSURLSessionStreamTask closeRead]
-19260 ___35-[NSURLSessionStreamTask closeRead]_block_invoke
-192c8 ___35-[NSURLSessionStreamTask closeRead]_block_invoke_2
-192d4 -[NSURLSessionStreamTask _labFinishWithError:]
-193c0 ___46-[NSURLSessionStreamTask _labFinishWithError:]_block_invoke
-1941c ___46-[NSURLSessionStreamTask _labFinishWithError:]_block_invoke_2
-19480 ___46-[NSURLSessionStreamTask _labFinishWithError:]_block_invoke_3
-19510 -[NSURLSessionStreamTask cancel]
-19658 -[NSURLSessionStreamTask captureStreams]
-196bc ___40-[NSURLSessionStreamTask captureStreams]_block_invoke
-19724 ___40-[NSURLSessionStreamTask captureStreams]_block_invoke_2
-198b0 ___40-[NSURLSessionStreamTask captureStreams]_block_invoke_3
-198e8 ___copy_helper_block_e8_32o40o48o56o64o
-19954 ___destroy_helper_block_e8_32o40o48o56o64o
-199a8 -[NSURLSessionStreamTask startSecureConnection]
-19a1c -[NSURLSessionStreamTask stopSecureConnection]
-19a20 -[NSURLSessionWebSocketMessage initWithData:]
-19a7c -[NSURLSessionWebSocketMessage initWithString:]
-19adc -[NSURLSessionWebSocketMessage dealloc]
-19b2c -[NSURLSessionWebSocketMessage type]
-19b34 -[NSURLSessionWebSocketMessage data]
-19b3c -[NSURLSessionWebSocketMessage string]
-19b44 -[NSURLSessionWebSocketMessage description]
-19ba4 -[NSURLSessionWebSocketTask _labInitWithSession:request:identifier:completion:]
-19c1c -[NSURLSessionWebSocketTask dealloc]
-19c84 -[NSURLSessionWebSocketTask maximumMessageSize]
-19cb4 -[NSURLSessionWebSocketTask setMaximumMessageSize:]
-19ce0 -[NSURLSessionWebSocketTask closeCode]
-19d10 -[NSURLSessionWebSocketTask closeReason]
-19d60 -[NSURLSessionWebSocketTask _labPOSIX:]
-19e10 -[NSURLSessionWebSocketTask resume]
-1a1ec ___35-[NSURLSessionWebSocketTask resume]_block_invoke
-1a214 -[NSURLSessionWebSocketTask _labRead]
-1a668 ___37-[NSURLSessionWebSocketTask _labRead]_block_invoke
-1a6b4 ___37-[NSURLSessionWebSocketTask _labRead]_block_invoke_2
-1a6c8 -[NSURLSessionWebSocketTask _labEndWithKind:closeCode:reason:code:]
-1a918 ___67-[NSURLSessionWebSocketTask _labEndWithKind:closeCode:reason:code:]_block_invoke
-1ab3c ___copy_helper_block_e8_32o40o48o56o64o72o80o88o96o
-1abe8 ___destroy_helper_block_e8_32o40o48o56o64o72o80o88o96o
-1ac6c -[NSURLSessionWebSocketTask _labSend:handler:]
-1ae00 ___46-[NSURLSessionWebSocketTask _labSend:handler:]_block_invoke
-1ae10 -[NSURLSessionWebSocketTask sendMessage:completionHandler:]
-1afbc ___59-[NSURLSessionWebSocketTask sendMessage:completionHandler:]_block_invoke
-1afc0 ___59-[NSURLSessionWebSocketTask sendMessage:completionHandler:]_block_invoke_2
-1afd0 -[NSURLSessionWebSocketTask receiveMessageWithCompletionHandler:]
-1b114 ___65-[NSURLSessionWebSocketTask receiveMessageWithCompletionHandler:]_block_invoke
-1b128 -[NSURLSessionWebSocketTask sendPingWithPongReceiveHandler:]
-1b27c ___60-[NSURLSessionWebSocketTask sendPingWithPongReceiveHandler:]_block_invoke
-1b2a4 ___60-[NSURLSessionWebSocketTask sendPingWithPongReceiveHandler:]_block_invoke_2
-1b2b4 -[NSURLSessionWebSocketTask cancelWithCloseCode:reason:]
-1b3c8 -[NSURLSessionWebSocketTask cancel]
-1b45c -[NSURLSessionWebSocketTask suspend]
-1b460 ___mimeForExtension_block_invoke
-1b484 _CFHTTPMessageGetTypeID.cold.1
-1b488 _labNew.cold.1
-1b48c _CFHTTPMessageCreateResponse.cold.1
-1b4a0 _CFHostGetTypeID.cold.1
-1b4a4 _hostNew.cold.1
-1b4a8 -[NSHTTPCookie initWithProperties:].cold.1
-1b4cc +[NSHTTPCookieStorage sharedHTTPCookieStorage].cold.1
-1b4e0 +[NSHTTPCookieStorage sharedCookieStorageForGroupContainerIdentifier:].cold.1
-1b4f4 +[NSURLCredentialStorage sharedCredentialStorage].cold.1
-1b508 -[NSURLCredentialStorage _labLoadKeychain].cold.1
-1b50c _labSecKey.cold.1
-1b544 -[NSURLCredentialStorage setCredential:forProtectionSpace:].cold.1
-1b548 _labSecRemove.cold.1
-1b54c +[NSURLProtocol registerClass:].cold.1
-1b550 +[NSURLProtocol unregisterClass:].cold.1
-1b554 +[NSURLProtocol _labRegisteredClasses].cold.1
-1b558 -[NSURLSessionTask resume].cold.1
-1b56c -[NSURLSessionTask _labStart].cold.1
-1b580 -[NSURLSessionTask _labLoadLocal:].cold.1
-1b5a4 -[NSURLSessionTask _labTransportRedirectedTo:].cold.1
-1b5b8 +[NSURLSession sharedSession].cold.1
-1b5cc -[NSURLSessionWebSocketTask sendPingWithPongReceiveHandler:].cold.1
-1bbe0 _objc_msgSend$HTTPAdditionalHeaders
-1bc00 _objc_msgSend$HTTPBody
-1bc20 _objc_msgSend$HTTPCookieAcceptPolicy
-1bc40 _objc_msgSend$HTTPCookieStorage
-1bc60 _objc_msgSend$HTTPMethod
-1bc80 _objc_msgSend$HTTPShouldHandleCookies
-1bca0 _objc_msgSend$HTTPShouldSetCookies
-1bcc0 _objc_msgSend$JSONObjectWithData:options:error:
-1bce0 _objc_msgSend$MIMEType
-1bd00 _objc_msgSend$URL
-1bd20 _objc_msgSend$URLCache
-1bd40 _objc_msgSend$URLCredentialStorage
-1bd60 _objc_msgSend$URLProtocol:didLoadData:
-1bd80 _objc_msgSend$URLProtocol:didReceiveResponse:cacheStoragePolicy:
-1bda0 _objc_msgSend$URLSession:dataTask:didReceiveData:
-1bdc0 _objc_msgSend$URLSession:dataTask:didReceiveResponse:completionHandler:
-1bde0 _objc_msgSend$URLSession:dataTask:willCacheResponse:completionHandler:
-1be00 _objc_msgSend$URLSession:didBecomeInvalidWithError:
-1be20 _objc_msgSend$URLSession:didCreateTask:
-1be40 _objc_msgSend$URLSession:downloadTask:didFinishDownloadingToURL:
-1be60 _objc_msgSend$URLSession:downloadTask:didWriteData:totalBytesWritten:totalBytesExpectedToWrite:
-1be80 _objc_msgSend$URLSession:readClosedForStreamTask:
-1bea0 _objc_msgSend$URLSession:streamTask:didBecomeInputStream:outputStream:
-1bec0 _objc_msgSend$URLSession:task:didCompleteWithError:
-1bee0 _objc_msgSend$URLSession:task:didFinishCollectingMetrics:
-1bf00 _objc_msgSend$URLSession:task:didReceiveChallenge:completionHandler:
-1bf20 _objc_msgSend$URLSession:task:didSendBodyData:totalBytesSent:totalBytesExpectedToSend:
-1bf40 _objc_msgSend$URLSession:task:willPerformHTTPRedirection:newRequest:completionHandler:
-1bf60 _objc_msgSend$URLSession:webSocketTask:didCloseWithCode:reason:
-1bf80 _objc_msgSend$URLSession:webSocketTask:didOpenWithProtocol:
-1bfa0 _objc_msgSend$URLSession:writeClosedForStreamTask:
-1bfc0 _objc_msgSend$URLWithString:
-1bfe0 _objc_msgSend$URLWithString:relativeToURL:
-1c000 _objc_msgSend$UTF8String
-1c020 _objc_msgSend$UUID
-1c040 _objc_msgSend$UUIDString
-1c060 _objc_msgSend$_labActive
-1c080 _objc_msgSend$_labAnswerChallenge:failure:
-1c0a0 _objc_msgSend$_labAnswerFromCache:
-1c0c0 _objc_msgSend$_labAskRedirect:request:
-1c0e0 _objc_msgSend$_labCachePolicy
-1c100 _objc_msgSend$_labCompleteProgress
-1c120 _objc_msgSend$_labConnect
-1c140 _objc_msgSend$_labCookieFromSetCookie:url:
-1c160 _objc_msgSend$_labCopyFrom:
-1c180 _objc_msgSend$_labDelegate
-1c1a0 _objc_msgSend$_labDelegateFor:
-1c1c0 _objc_msgSend$_labDeliver:
-1c1e0 _objc_msgSend$_labDeliverChunk:
-1c200 _objc_msgSend$_labDeliverResponse:
-1c220 _objc_msgSend$_labDidBecomeInvalid
-1c240 _objc_msgSend$_labDiskFiles
-1c260 _objc_msgSend$_labEnd
-1c280 _objc_msgSend$_labEnd:
-1c2a0 _objc_msgSend$_labEndWithKind:closeCode:reason:code:
-1c2c0 _objc_msgSend$_labErrorWithCode:message:
-1c2e0 _objc_msgSend$_labExpired
-1c300 _objc_msgSend$_labFileFor:
-1c320 _objc_msgSend$_labFinishWithError:
-1c340 _objc_msgSend$_labFinished
-1c360 _objc_msgSend$_labHeaderKey:
-1c380 _objc_msgSend$_labInit:ephemeral:
-1c3a0 _objc_msgSend$_labInitInMemory
-1c3c0 _objc_msgSend$_labInitWithConfiguration:delegate:queue:
-1c3e0 _objc_msgSend$_labInitWithRequest:response:start:end:local:
-1c400 _objc_msgSend$_labInitWithSession:host:port:identifier:
-1c420 _objc_msgSend$_labInitWithSession:request:identifier:completion:
-1c440 _objc_msgSend$_labInitWithTransactions:interval:
-1c460 _objc_msgSend$_labIsDownload
-1c480 _objc_msgSend$_labLoadFrom:
-1c4a0 _objc_msgSend$_labLoadKeychain
-1c4c0 _objc_msgSend$_labLoadLocal:
-1c4e0 _objc_msgSend$_labLoadWithProtocol:
-1c500 _objc_msgSend$_labMatchesHost:
-1c520 _objc_msgSend$_labMatchesURL:
-1c540 _objc_msgSend$_labNotify:
-1c560 _objc_msgSend$_labOnDelegateQueue:
-1c580 _objc_msgSend$_labOption:default:
-1c5a0 _objc_msgSend$_labPOSIX:
-1c5c0 _objc_msgSend$_labProperties:
-1c5e0 _objc_msgSend$_labProtocolChallenge:client:
-1c600 _objc_msgSend$_labProtocolClass
-1c620 _objc_msgSend$_labPrune
-1c640 _objc_msgSend$_labQueue
-1c660 _objc_msgSend$_labRead
-1c680 _objc_msgSend$_labReady:
-1c6a0 _objc_msgSend$_labRedirectAnswer:transfer:started:failure:
-1c6c0 _objc_msgSend$_labRegisteredClasses
-1c6e0 _objc_msgSend$_labRequestJSON
-1c700 _objc_msgSend$_labRequestTimeout
-1c720 _objc_msgSend$_labSameKeyAs:
-1c740 _objc_msgSend$_labSave
-1c760 _objc_msgSend$_labSend:handler:
-1c780 _objc_msgSend$_labSetOption:value:
-1c7a0 _objc_msgSend$_labSideClosed:
-1c7c0 _objc_msgSend$_labStart
-1c7e0 _objc_msgSend$_labStore:
-1c800 _objc_msgSend$_labStoreCookiesOf:
-1c820 _objc_msgSend$_labTask:request:completion:
-1c840 _objc_msgSend$_labTaskFinished:
-1c860 _objc_msgSend$_labTransferBody
-1c880 _objc_msgSend$_labTransportRedirectedTo:
-1c8a0 _objc_msgSend$_labTrimDisk
-1c8c0 _objc_msgSend$_labUpload:body:
-1c8e0 _objc_msgSend$_labUsage
-1c900 _objc_msgSend$absoluteString
-1c920 _objc_msgSend$absoluteURL
-1c940 _objc_msgSend$addEntriesFromDictionary:
-1c960 _objc_msgSend$addObject:
-1c980 _objc_msgSend$addObjectsFromArray:
-1c9a0 _objc_msgSend$addOperationWithBlock:
-1c9c0 _objc_msgSend$allHTTPHeaderFields
-1c9e0 _objc_msgSend$allHeaderFields
-1ca00 _objc_msgSend$allKeys
-1ca20 _objc_msgSend$allObjects
-1ca40 _objc_msgSend$allValues
-1ca60 _objc_msgSend$allowsKeyedCoding
-1ca80 _objc_msgSend$appendBytes:length:
-1caa0 _objc_msgSend$appendData:
-1cac0 _objc_msgSend$appendFormat:
-1cae0 _objc_msgSend$appendString:
-1cb00 _objc_msgSend$array
-1cb20 _objc_msgSend$arrayWithArray:
-1cb40 _objc_msgSend$arrayWithContentsOfFile:
-1cb60 _objc_msgSend$arrayWithObjects:count:
-1cb80 _objc_msgSend$attributesOfItemAtPath:error:
-1cba0 _objc_msgSend$authenticationMethod
-1cbc0 _objc_msgSend$backgroundSessionConfigurationWithIdentifier:
-1cbe0 _objc_msgSend$base64EncodedStringWithOptions:
-1cc00 _objc_msgSend$boolValue
-1cc20 _objc_msgSend$broadcast
-1cc40 _objc_msgSend$bundleIdentifier
-1cc60 _objc_msgSend$bytes
-1cc80 _objc_msgSend$cachePolicy
-1cca0 _objc_msgSend$cachedResponseForRequest:
-1ccc0 _objc_msgSend$canInitWithRequest:
-1cce0 _objc_msgSend$canInitWithTask:
-1cd00 _objc_msgSend$cancel
-1cd20 _objc_msgSend$canonicalRequestForRequest:
-1cd40 _objc_msgSend$caseInsensitiveCompare:
-1cd60 _objc_msgSend$cfError
-1cd80 _objc_msgSend$characterAtIndex:
-1cda0 _objc_msgSend$closeCode
-1cdc0 _objc_msgSend$closeFile
-1cde0 _objc_msgSend$closeReason
-1ce00 _objc_msgSend$code
-1ce20 _objc_msgSend$compare:
-1ce40 _objc_msgSend$componentsJoinedByString:
-1ce60 _objc_msgSend$componentsSeparatedByString:
-1ce80 _objc_msgSend$configuration
-1cea0 _objc_msgSend$connection:didFailWithError:
-1cec0 _objc_msgSend$connection:didReceiveData:
-1cee0 _objc_msgSend$connection:didReceiveResponse:
-1cf00 _objc_msgSend$connectionDidFinishLoading:
-1cf20 _objc_msgSend$containsObject:
-1cf40 _objc_msgSend$containsString:
-1cf60 _objc_msgSend$containsValueForKey:
-1cf80 _objc_msgSend$contentsOfDirectoryAtPath:error:
-1cfa0 _objc_msgSend$cookieAcceptPolicy
-1cfc0 _objc_msgSend$cookieWithProperties:
-1cfe0 _objc_msgSend$cookies
-1d000 _objc_msgSend$cookiesForURL:
-1d020 _objc_msgSend$cookiesWithResponseHeaderFields:forURL:
-1d040 _objc_msgSend$copy
-1d060 _objc_msgSend$count
-1d080 _objc_msgSend$countByEnumeratingWithState:objects:count:
-1d0a0 _objc_msgSend$countOfBytesExpectedToReceive
-1d0c0 _objc_msgSend$createDirectoryAtPath:withIntermediateDirectories:attributes:error:
-1d0e0 _objc_msgSend$createFileAtPath:contents:attributes:
-1d100 _objc_msgSend$credentialWithUser:password:persistence:
-1d120 _objc_msgSend$credentialsForProtectionSpace:
-1d140 _objc_msgSend$currentQueue
-1d160 _objc_msgSend$currentRequest
-1d180 _objc_msgSend$currentRunLoop
-1d1a0 _objc_msgSend$data
-1d1c0 _objc_msgSend$dataTaskWithRequest:
-1d1e0 _objc_msgSend$dataTaskWithRequest:completionHandler:
-1d200 _objc_msgSend$dataUsingEncoding:
-1d220 _objc_msgSend$dataWithBytes:length:
-1d240 _objc_msgSend$dataWithBytesNoCopy:length:freeWhenDone:
-1d260 _objc_msgSend$dataWithContentsOfFile:
-1d280 _objc_msgSend$dataWithContentsOfURL:
-1d2a0 _objc_msgSend$dataWithData:
-1d2c0 _objc_msgSend$dataWithJSONObject:options:error:
-1d2e0 _objc_msgSend$date
-1d300 _objc_msgSend$dateFromString:
-1d320 _objc_msgSend$dateWithTimeIntervalSinceNow:
-1d340 _objc_msgSend$decodeBoolForKey:
-1d360 _objc_msgSend$decodeDoubleForKey:
-1d380 _objc_msgSend$decodeIntegerForKey:
-1d3a0 _objc_msgSend$decodeObjectOfClass:forKey:
-1d3c0 _objc_msgSend$decodeObjectOfClasses:forKey:
-1d3e0 _objc_msgSend$defaultCenter
-1d400 _objc_msgSend$defaultCredentialForProtectionSpace:
-1d420 _objc_msgSend$defaultManager
-1d440 _objc_msgSend$defaultSessionConfiguration
-1d460 _objc_msgSend$delegate
-1d480 _objc_msgSend$description
-1d4a0 _objc_msgSend$dictionary
-1d4c0 _objc_msgSend$dictionaryWithContentsOfFile:
-1d4e0 _objc_msgSend$dictionaryWithDictionary:
-1d500 _objc_msgSend$dictionaryWithObjects:forKeys:count:
-1d520 _objc_msgSend$discreteProgressWithTotalUnitCount:
-1d540 _objc_msgSend$distantPast
-1d560 _objc_msgSend$doubleValue
-1d580 _objc_msgSend$encodeBool:forKey:
-1d5a0 _objc_msgSend$encodeDouble:forKey:
-1d5c0 _objc_msgSend$encodeInteger:forKey:
-1d5e0 _objc_msgSend$encodeObject:forKey:
-1d600 _objc_msgSend$ephemeralSessionConfiguration
-1d620 _objc_msgSend$error
-1d640 _objc_msgSend$errorWithDomain:code:userInfo:
-1d660 _objc_msgSend$expectedContentLength
-1d680 _objc_msgSend$failureResponse
-1d6a0 _objc_msgSend$fileExistsAtPath:isDirectory:
-1d6c0 _objc_msgSend$fileHandleForWritingAtPath:
-1d6e0 _objc_msgSend$fileModificationDate
-1d700 _objc_msgSend$fileSize
-1d720 _objc_msgSend$fileURLWithPath:
-1d740 _objc_msgSend$finishTasksAndInvalidate
-1d760 _objc_msgSend$firstObject
-1d780 _objc_msgSend$getCFRunLoop
-1d7a0 _objc_msgSend$hasPrefix:
-1d7c0 _objc_msgSend$hasSuffix:
-1d7e0 _objc_msgSend$hash
-1d800 _objc_msgSend$host
-1d820 _objc_msgSend$identifier
-1d840 _objc_msgSend$indexOfObject:
-1d860 _objc_msgSend$initWithBase64EncodedString:options:
-1d880 _objc_msgSend$initWithBytes:length:encoding:
-1d8a0 _objc_msgSend$initWithData:
-1d8c0 _objc_msgSend$initWithData:encoding:
-1d8e0 _objc_msgSend$initWithFormat:
-1d900 _objc_msgSend$initWithHost:port:protocol:realm:authenticationMethod:
-1d920 _objc_msgSend$initWithMemoryCapacity:diskCapacity:diskPath:
-1d940 _objc_msgSend$initWithProperties:
-1d960 _objc_msgSend$initWithProtectionSpace:proposedCredential:previousFailureCount:failureResponse:error:sender:
-1d980 _objc_msgSend$initWithRequest:cachedResponse:client:
-1d9a0 _objc_msgSend$initWithRequest:delegate:
-1d9c0 _objc_msgSend$initWithRequest:delegate:startImmediately:
-1d9e0 _objc_msgSend$initWithResponse:data:userInfo:storagePolicy:
-1da00 _objc_msgSend$initWithStartDate:endDate:
-1da20 _objc_msgSend$initWithString:
-1da40 _objc_msgSend$initWithTask:cachedResponse:client:
-1da60 _objc_msgSend$initWithURL:
-1da80 _objc_msgSend$initWithURL:MIMEType:expectedContentLength:textEncodingName:
-1daa0 _objc_msgSend$initWithURL:cachePolicy:timeoutInterval:
-1dac0 _objc_msgSend$initWithURL:statusCode:HTTPVersion:headerFields:
-1dae0 _objc_msgSend$initWithUser:password:persistence:
-1db00 _objc_msgSend$insertObject:atIndex:
-1db20 _objc_msgSend$integerValue
-1db40 _objc_msgSend$isAbsolutePath
-1db60 _objc_msgSend$isEqual:
-1db80 _objc_msgSend$isEqualToString:
-1dba0 _objc_msgSend$isSessionOnly
-1dbc0 _objc_msgSend$isSubclassOfClass:
-1dbe0 _objc_msgSend$lastObject
-1dc00 _objc_msgSend$lastPathComponent
-1dc20 _objc_msgSend$length
-1dc40 _objc_msgSend$localeWithLocaleIdentifier:
-1dc60 _objc_msgSend$lock
-1dc80 _objc_msgSend$longLongValue
-1dca0 _objc_msgSend$lowercaseString
-1dcc0 _objc_msgSend$mainBundle
-1dce0 _objc_msgSend$mainDocumentURL
-1dd00 _objc_msgSend$memoryCapacity
-1dd20 _objc_msgSend$mutableBytes
-1dd40 _objc_msgSend$mutableCopy
-1dd60 _objc_msgSend$name
-1dd80 _objc_msgSend$numberWithBool:
-1dda0 _objc_msgSend$numberWithDouble:
-1ddc0 _objc_msgSend$numberWithInt:
-1dde0 _objc_msgSend$numberWithInteger:
-1de00 _objc_msgSend$numberWithLong:
-1de20 _objc_msgSend$numberWithLongLong:
-1de40 _objc_msgSend$numberWithUnsignedLongLong:
-1de60 _objc_msgSend$objectAtIndexedSubscript:
-1de80 _objc_msgSend$objectForKey:
-1dea0 _objc_msgSend$objectForKeyedSubscript:
-1dec0 _objc_msgSend$originalRequest
-1dee0 _objc_msgSend$password
-1df00 _objc_msgSend$path
-1df20 _objc_msgSend$pathExtension
-1df40 _objc_msgSend$persistence
-1df60 _objc_msgSend$pointerValue
-1df80 _objc_msgSend$port
-1dfa0 _objc_msgSend$postNotificationName:object:
-1dfc0 _objc_msgSend$previousFailureCount
-1dfe0 _objc_msgSend$processInfo
-1e000 _objc_msgSend$processName
-1e020 _objc_msgSend$properties
-1e040 _objc_msgSend$proposedCredential
-1e060 _objc_msgSend$protectionSpace
-1e080 _objc_msgSend$protocol
-1e0a0 _objc_msgSend$protocolClasses
-1e0c0 _objc_msgSend$raise:format:
-1e0e0 _objc_msgSend$rangeOfString:
-1e100 _objc_msgSend$rangeOfString:options:
-1e120 _objc_msgSend$rangeOfString:options:range:
-1e140 _objc_msgSend$realm
-1e160 _objc_msgSend$removeAllCachedResponses
-1e180 _objc_msgSend$removeAllObjects
-1e1a0 _objc_msgSend$removeCachedResponseForRequest:
-1e1c0 _objc_msgSend$removeCredential:forProtectionSpace:
-1e1e0 _objc_msgSend$removeItemAtPath:error:
-1e200 _objc_msgSend$removeObject:
-1e220 _objc_msgSend$removeObjectAtIndex:
-1e240 _objc_msgSend$removeObjectForKey:
-1e260 _objc_msgSend$removeObjectsInArray:
-1e280 _objc_msgSend$replaceBytesInRange:withBytes:length:
-1e2a0 _objc_msgSend$requestCachePolicy
-1e2c0 _objc_msgSend$requestHeaderFieldsWithCookies:
-1e2e0 _objc_msgSend$requestWithURL:
-1e300 _objc_msgSend$response
-1e320 _objc_msgSend$responseEndDate
-1e340 _objc_msgSend$resume
-1e360 _objc_msgSend$scheduleInRunLoop:forMode:
-1e380 _objc_msgSend$scheme
-1e3a0 _objc_msgSend$sessionWithConfiguration:
-1e3c0 _objc_msgSend$sessionWithConfiguration:delegate:delegateQueue:
-1e3e0 _objc_msgSend$setCancellable:
-1e400 _objc_msgSend$setCancellationHandler:
-1e420 _objc_msgSend$setCompletedUnitCount:
-1e440 _objc_msgSend$setCookies:forURL:mainDocumentURL:
-1e460 _objc_msgSend$setCredential:forProtectionSpace:
-1e480 _objc_msgSend$setData:
-1e4a0 _objc_msgSend$setDateFormat:
-1e4c0 _objc_msgSend$setDefaultCredential:forProtectionSpace:
-1e4e0 _objc_msgSend$setHTTPBody:
-1e500 _objc_msgSend$setHTTPMethod:
-1e520 _objc_msgSend$setKind:
-1e540 _objc_msgSend$setLength:
-1e560 _objc_msgSend$setLocale:
-1e580 _objc_msgSend$setMaxConcurrentOperationCount:
-1e5a0 _objc_msgSend$setObject:forKey:
-1e5c0 _objc_msgSend$setObject:forKeyedSubscript:
-1e5e0 _objc_msgSend$setPausable:
-1e600 _objc_msgSend$setProtocolClasses:
-1e620 _objc_msgSend$setSessionSendsLaunchEvents:
-1e640 _objc_msgSend$setString:
-1e660 _objc_msgSend$setTimeZone:
-1e680 _objc_msgSend$setURL:
-1e6a0 _objc_msgSend$setUserInfoObject:forKey:
-1e6c0 _objc_msgSend$setValue:forHTTPHeaderField:
-1e6e0 _objc_msgSend$setWithObjects:
-1e700 _objc_msgSend$sharedCredentialStorage
-1e720 _objc_msgSend$sharedHTTPCookieStorage
-1e740 _objc_msgSend$sharedSession
-1e760 _objc_msgSend$sharedURLCache
-1e780 _objc_msgSend$signal
-1e7a0 _objc_msgSend$sortUsingComparator:
-1e7c0 _objc_msgSend$sortWithOptions:usingComparator:
-1e7e0 _objc_msgSend$sortedArrayUsingDescriptors:
-1e800 _objc_msgSend$sortedArrayUsingSelector:
-1e820 _objc_msgSend$start
-1e840 _objc_msgSend$startLoading
-1e860 _objc_msgSend$state
-1e880 _objc_msgSend$statusCode
-1e8a0 _objc_msgSend$stopLoading
-1e8c0 _objc_msgSend$storagePolicy
-1e8e0 _objc_msgSend$storeCachedResponse:forRequest:
-1e900 _objc_msgSend$string
-1e920 _objc_msgSend$stringByAppendingFormat:
-1e940 _objc_msgSend$stringByAppendingPathComponent:
-1e960 _objc_msgSend$stringByAppendingString:
-1e980 _objc_msgSend$stringByDeletingLastPathComponent
-1e9a0 _objc_msgSend$stringByRemovingPercentEncoding
-1e9c0 _objc_msgSend$stringByTrimmingCharactersInSet:
-1e9e0 _objc_msgSend$stringWithFormat:
-1ea00 _objc_msgSend$stringWithString:
-1ea20 _objc_msgSend$stringWithUTF8String:
-1ea40 _objc_msgSend$subarrayWithRange:
-1ea60 _objc_msgSend$subdataWithRange:
-1ea80 _objc_msgSend$substringFromIndex:
-1eaa0 _objc_msgSend$substringToIndex:
-1eac0 _objc_msgSend$substringWithRange:
-1eae0 _objc_msgSend$textEncodingName
-1eb00 _objc_msgSend$timeIntervalSinceNow
-1eb20 _objc_msgSend$timeIntervalSinceReferenceDate
-1eb40 _objc_msgSend$timeZoneForSecondsFromGMT:
-1eb60 _objc_msgSend$timeoutInterval
-1eb80 _objc_msgSend$timeoutIntervalForRequest
-1eba0 _objc_msgSend$type
-1ebc0 _objc_msgSend$unlock
-1ebe0 _objc_msgSend$unsignedIntegerValue
-1ec00 _objc_msgSend$uppercaseString
-1ec20 _objc_msgSend$user
-1ec40 _objc_msgSend$userInfo
-1ec60 _objc_msgSend$value
-1ec80 _objc_msgSend$valueForHTTPHeaderField:
-1eca0 _objc_msgSend$valueWithPointer:
-1ecc0 _objc_msgSend$wait
-1ece0 _objc_msgSend$webSocketTaskWithRequest:
-1ed00 _objc_msgSend$whitespaceCharacterSet
-1ed20 _objc_msgSend$writeData:
-1ed40 _objc_msgSend$writeToFile:atomically:
-1ed60 __OBJC_$_CLASS_METHODS_NSHTTPCookie
-1ed98 __OBJC_$_CLASS_METHODS_NSHTTPCookieStorage
-1edb8 __OBJC_$_CLASS_METHODS_NSHTTPURLResponse
-1edd0 __OBJC_$_CLASS_METHODS_NSURLAuthenticationChallenge
-1ede8 __OBJC_$_CLASS_METHODS_NSURLCache
-1ee08 __OBJC_$_CLASS_METHODS_NSURLConnection
-1ee40 __OBJC_$_CLASS_METHODS_NSURLCredential
-1ee78 __OBJC_$_CLASS_METHODS_NSURLCredentialStorage
-1ee90 __OBJC_$_CLASS_METHODS_NSURLProtectionSpace
-1eea8 __OBJC_$_CLASS_METHODS_NSURLProtocol
-1ef28 __OBJC_$_CLASS_METHODS_NSURLRequest
-1ef58 __OBJC_$_CLASS_METHODS_NSURLResponse
-1ef70 __OBJC_$_CLASS_METHODS_NSURLSession
-1efa0 __OBJC_$_CLASS_METHODS_NSURLSessionConfiguration
-1efd8 __OBJC_$_INSTANCE_METHODS_NSCachedURLResponse
-1f040 __OBJC_$_INSTANCE_METHODS_NSHTTPCookie
-1f168 __OBJC_$_INSTANCE_METHODS_NSHTTPCookieStorage
-1f248 __OBJC_$_INSTANCE_METHODS_NSHTTPURLResponse
-1f290 __OBJC_$_INSTANCE_METHODS_NSMutableURLRequest
-1f3a0 __OBJC_$_INSTANCE_METHODS_NSURLAuthenticationChallenge
-1f430 __OBJC_$_INSTANCE_METHODS_NSURLCache
-1f540 __OBJC_$_INSTANCE_METHODS_NSURLConnection
-1f5f0 __OBJC_$_INSTANCE_METHODS_NSURLCredential
-1f6b0 __OBJC_$_INSTANCE_METHODS_NSURLCredentialStorage
-1f778 __OBJC_$_INSTANCE_METHODS_NSURLProtectionSpace
-1f858 __OBJC_$_INSTANCE_METHODS_NSURLProtocol
-1f8d0 __OBJC_$_INSTANCE_METHODS_NSURLRequest
-1fa80 __OBJC_$_INSTANCE_METHODS_NSURLResponse
-1fae8 __OBJC_$_INSTANCE_METHODS_NSURLSession
-1fcd0 __OBJC_$_INSTANCE_METHODS_NSURLSessionConfiguration
-20008 __OBJC_$_INSTANCE_METHODS_NSURLSessionDownloadTask
-20028 __OBJC_$_INSTANCE_METHODS_NSURLSessionStreamTask
-20100 __OBJC_$_INSTANCE_METHODS_NSURLSessionTask
-20378 __OBJC_$_INSTANCE_METHODS_NSURLSessionTaskMetrics
-203c0 __OBJC_$_INSTANCE_METHODS_NSURLSessionTaskTransactionMetrics
-20578 __OBJC_$_INSTANCE_METHODS_NSURLSessionWebSocketMessage
-205d8 __OBJC_$_INSTANCE_METHODS_NSURLSessionWebSocketTask
-206b0 __OBJC_$_INSTANCE_METHODS__LabConnectionDriver
-206e8 __OBJC_$_INSTANCE_METHODS__LabHTTPReadStream
-20748 __OBJC_$_INSTANCE_METHODS__LabProtocolClient
-207c8 __OBJC_$_INSTANCE_METHODS__LabSocketPair
-207e8 __OBJC_$_PROTOCOL_CLASS_METHODS_NSSecureCoding
-20800 __OBJC_$_PROTOCOL_INSTANCE_METHODS_NSCoding
-20820 __OBJC_$_PROTOCOL_INSTANCE_METHODS_NSCopying
-20838 __OBJC_$_PROTOCOL_INSTANCE_METHODS_NSMutableCopying
-20850 __OBJC_$_PROTOCOL_INSTANCE_METHODS_NSObject
-20940 __OBJC_$_PROTOCOL_INSTANCE_METHODS_NSProgressReporting
-20958 __OBJC_$_PROTOCOL_INSTANCE_METHODS_NSURLProtocolClient
-209c0 __OBJC_$_PROTOCOL_INSTANCE_METHODS_OPT_NSObject
-209d8 __OBJC_$_PROTOCOL_INSTANCE_METHODS_OPT_NSURLSessionDataDelegate
-20a20 __OBJC_$_PROTOCOL_INSTANCE_METHODS_OPT_NSURLSessionDelegate
-20a50 __OBJC_$_PROTOCOL_INSTANCE_METHODS_OPT_NSURLSessionTaskDelegate
-23d78 GCC_except_table2
-23da0 GCC_except_table8
-23dd4 GCC_except_table7
-23de8 GCC_except_table8
-23e00 GCC_except_table9
-23e10 GCC_except_table10
-23e30 GCC_except_table13
-23e6c GCC_except_table22
-23e7c GCC_except_table38
-23e90 GCC_except_table39
-23ea4 GCC_except_table33
-23eec GCC_except_table34
-23f00 GCC_except_table39
-23f10 GCC_except_table41
-23f20 GCC_except_table42
-23f38 GCC_except_table43
-23f48 GCC_except_table44
-23f78 GCC_except_table46
-23fb8 GCC_except_table63
-23fc8 GCC_except_table64
-23fd8 GCC_except_table74
-23ffc GCC_except_table75
-24018 GCC_except_table76
-2402c GCC_except_table77
-24050 GCC_except_table83
-24060 GCC_except_table84
-24080 GCC_except_table135
-24094 GCC_except_table136
-240bc GCC_except_table137
-240ec GCC_except_table139
-24100 GCC_except_table141
-24118 GCC_except_table142
-24128 GCC_except_table16
-24138 GCC_except_table17
-24148 GCC_except_table18
-24158 GCC_except_table189
-24168 GCC_except_table195
-24178 GCC_except_table202
-24188 GCC_except_table203
-24198 GCC_except_table204
-241a8 GCC_except_table206
-241b8 GCC_except_table219
-241c8 GCC_except_table220
-241d8 GCC_except_table221
-241fc GCC_except_table227
-24210 GCC_except_table228
-24220 GCC_except_table229
-24230 GCC_except_table233
-24240 GCC_except_table234
-24254 GCC_except_table236
-24264 GCC_except_table247
-2428c GCC_except_table254
-242a0 GCC_except_table260
-242d0 GCC_except_table276
-242f0 GCC_except_table277
-24304 GCC_except_table279
-24324 GCC_except_table284
-24348 GCC_except_table288
-2435c GCC_except_table296
-2436c GCC_except_table309
-24380 GCC_except_table329
-24394 GCC_except_table334
-243a4 GCC_except_table337
-243b8 GCC_except_table338
-243d4 GCC_except_table339
-24400 GCC_except_table343
-2442c GCC_except_table358
-24458 GCC_except_table359
-2446c GCC_except_table362
-244a4 GCC_except_table369
-244b8 GCC_except_table376
-244cc GCC_except_table379
-244dc GCC_except_table380
-244fc GCC_except_table401
-2450c GCC_except_table405
-24560 GCC_except_table408
-24574 GCC_except_table409
-2459c GCC_except_table412
-245b4 GCC_except_table414
-245dc GCC_except_table417
+13c68 _labSetHeaderCI
+13d88 _labHasHeaderCI
+13e78 _jsonString
+13f44 -[NSURLSessionTask _labDelegateFor:]
+13fa0 -[NSURLSessionTask _labStart]
+14044 ___29-[NSURLSessionTask _labStart]_block_invoke
+1406c ___29-[NSURLSessionTask _labStart]_block_invoke_2
+14094 -[NSURLSessionTask _labDeliverResponse:]
+14268 ___40-[NSURLSessionTask _labDeliverResponse:]_block_invoke
+142c8 ___40-[NSURLSessionTask _labDeliverResponse:]_block_invoke_2
+142dc ___copy_helper_block_e8_32o40o48o56o64o72r
+14358 ___destroy_helper_block_e8_32o40o48o56o64o72r
+143b8 -[NSURLSessionTask _labDeliverChunk:]
+14610 ___37-[NSURLSessionTask _labDeliverChunk:]_block_invoke
+14654 ___copy_helper_block_e8_32o40o48o56o
+146b0 ___destroy_helper_block_e8_32o40o48o56o
+146f8 ___37-[NSURLSessionTask _labDeliverChunk:]_block_invoke.713
+14708 -[NSURLSessionTask _labLoadLocal:]
+14b3c -[NSURLSessionTask _labAnswerChallenge:failure:]
+14f70 ___48-[NSURLSessionTask _labAnswerChallenge:failure:]_block_invoke
+14fd8 ___48-[NSURLSessionTask _labAnswerChallenge:failure:]_block_invoke_2
+15014 ___copy_helper_block_e8_32o40r48r
+15060 ___destroy_helper_block_e8_32o40r48r
+1509c ___copy_helper_block_e8_32o40o48o56o64o72r80r
+15128 ___destroy_helper_block_e8_32o40o48o56o64o72r80r
+15194 -[NSURLSessionTask _labCachePolicy]
+151d0 -[NSURLSessionTask _labAnswerFromCache:]
+152a4 -[NSURLSessionTask _labStoreCookiesOf:]
+15438 -[NSURLSessionTask _labProtocolClass]
+15648 -[NSURLSessionTask _labLoadWithProtocol:]
+1597c -[NSURLSessionTask _labProtocolChallenge:client:]
+15a38 ___49-[NSURLSessionTask _labProtocolChallenge:client:]_block_invoke
+15a94 ___49-[NSURLSessionTask _labProtocolChallenge:client:]_block_invoke_2
+15aa8 -[NSURLSessionTask _labRequestTimeout]
+15b04 -[NSURLSessionTask _labRedirectAnswer:transfer:started:failure:]
+16014 -[NSURLSessionTask _labTransportRedirectedTo:]
+160b8 ___46-[NSURLSessionTask _labTransportRedirectedTo:]_block_invoke
+160e0 -[NSURLSessionTask _labAskRedirect:request:]
+16270 ___44-[NSURLSessionTask _labAskRedirect:request:]_block_invoke
+162d4 ___44-[NSURLSessionTask _labAskRedirect:request:]_block_invoke_2
+16308 ___copy_helper_block_e8_32o40o48o56o64o72o80r
+16394 ___destroy_helper_block_e8_32o40o48o56o64o72o80r
+16400 -[NSURLSessionTask _labTransferBody]
+16ce0 ___36-[NSURLSessionTask _labTransferBody]_block_invoke
+16cf8 ___36-[NSURLSessionTask _labTransferBody]_block_invoke.796
+16f3c ___36-[NSURLSessionTask _labTransferBody]_block_invoke_2
+16f58 ___copy_helper_block_e8_32o40o
+16f94 ___destroy_helper_block_e8_32o40o
+16fc4 ___36-[NSURLSessionTask _labTransferBody]_block_invoke.802
+16ff4 ___copy_helper_block_e8_32o40o48o56o64o72o80o88o96b
+170a0 ___destroy_helper_block_e8_32o40o48o56o64o72o80o88o96b
+17124 -[NSURLSessionDownloadTask _labIsDownload]
+1712c -[NSURLSessionDownloadTask cancelByProducingResumeData:]
+17184 +[NSURLSession sharedSession]
+171b4 ___29+[NSURLSession sharedSession]_block_invoke
+17204 +[NSURLSession sessionWithConfiguration:]
+17234 +[NSURLSession sessionWithConfiguration:delegate:delegateQueue:]
+17274 -[NSURLSession _labInitWithConfiguration:delegate:queue:]
+17334 -[NSURLSession dealloc]
+1739c -[NSURLSession delegateQueue]
+173a4 -[NSURLSession _labQueue]
+173ac -[NSURLSession delegate]
+173b4 -[NSURLSession configuration]
+173cc -[NSURLSession sessionDescription]
+173d4 -[NSURLSession setSessionDescription:]
+17408 -[NSURLSession _labTask:request:completion:]
+17584 ___44-[NSURLSession _labTask:request:completion:]_block_invoke
+175b0 -[NSURLSession _labUpload:body:]
+175e8 -[NSURLSession dataTaskWithRequest:]
+17624 -[NSURLSession dataTaskWithURL:]
+1767c -[NSURLSession dataTaskWithRequest:completionHandler:]
+176c4 -[NSURLSession dataTaskWithURL:completionHandler:]
+17720 -[NSURLSession uploadTaskWithRequest:fromData:]
+177a8 -[NSURLSession uploadTaskWithRequest:fromData:completionHandler:]
+17810 -[NSURLSession uploadTaskWithRequest:fromFile:]
+178b0 -[NSURLSession uploadTaskWithRequest:fromFile:completionHandler:]
+1795c -[NSURLSession uploadTaskWithStreamedRequest:]
+179d4 -[NSURLSession uploadTaskWithResumeData:]
+17a4c -[NSURLSession uploadTaskWithResumeData:completionHandler:]
+17ac4 -[NSURLSession downloadTaskWithRequest:]
+17b00 -[NSURLSession downloadTaskWithURL:]
+17b58 -[NSURLSession downloadTaskWithRequest:completionHandler:]
+17ba0 -[NSURLSession downloadTaskWithURL:completionHandler:]
+17bfc -[NSURLSession downloadTaskWithResumeData:]
+17c74 -[NSURLSession downloadTaskWithResumeData:completionHandler:]
+17cec -[NSURLSession streamTaskWithHostName:port:]
+17dac -[NSURLSession streamTaskWithNetService:]
+17e24 -[NSURLSession webSocketTaskWithURL:]
+17e54 -[NSURLSession webSocketTaskWithURL:protocols:]
+17ec4 -[NSURLSession webSocketTaskWithRequest:]
+17f00 -[NSURLSession _labTaskFinished:]
+17f88 -[NSURLSession _labDidBecomeInvalid]
+18014 ___36-[NSURLSession _labDidBecomeInvalid]_block_invoke
+18058 -[NSURLSession finishTasksAndInvalidate]
+180f0 -[NSURLSession invalidateAndCancel]
+1822c -[NSURLSession getTasksWithCompletionHandler:]
+18428 ___46-[NSURLSession getTasksWithCompletionHandler:]_block_invoke
+1843c -[NSURLSession getAllTasksWithCompletionHandler:]
+185d4 ___49-[NSURLSession getAllTasksWithCompletionHandler:]_block_invoke
+185e4 -[NSURLSession resetWithCompletionHandler:]
+18638 ___43-[NSURLSession resetWithCompletionHandler:]_block_invoke
+18644 ___copy_helper_block_e8_32b
+18654 ___destroy_helper_block_e8_32b
+18660 -[NSURLSession flushWithCompletionHandler:]
+186b4 ___43-[NSURLSession flushWithCompletionHandler:]_block_invoke
+186c0 -[NSURLSessionStreamTask _labInitWithSession:host:port:identifier:]
+1877c -[NSURLSessionStreamTask dealloc]
+187f8 -[NSURLSessionStreamTask _labPOSIX:]
+1881c -[NSURLSessionStreamTask resume]
+188cc ___32-[NSURLSessionStreamTask resume]_block_invoke
+188f4 -[NSURLSessionStreamTask _labConnect]
+18b20 -[NSURLSessionStreamTask _labReady:]
+18c58 -[NSURLSessionStreamTask _labOnDelegateQueue:]
+18c80 -[NSURLSessionStreamTask readDataOfMinLength:maxLength:timeout:completionHandler:]
+18d18 ___82-[NSURLSessionStreamTask readDataOfMinLength:maxLength:timeout:completionHandler:]_block_invoke
+190ec ___82-[NSURLSessionStreamTask readDataOfMinLength:maxLength:timeout:completionHandler:]_block_invoke_2
+19104 ___copy_helper_block_e8_32o40o48b
+19150 ___destroy_helper_block_e8_32o40o48b
+1918c -[NSURLSessionStreamTask writeData:timeout:completionHandler:]
+19230 ___62-[NSURLSessionStreamTask writeData:timeout:completionHandler:]_block_invoke
+1941c ___62-[NSURLSessionStreamTask writeData:timeout:completionHandler:]_block_invoke_2
+1942c -[NSURLSessionStreamTask _labSideClosed:]
+19560 ___41-[NSURLSessionStreamTask _labSideClosed:]_block_invoke
+19580 -[NSURLSessionStreamTask closeWrite]
+195e4 ___36-[NSURLSessionStreamTask closeWrite]_block_invoke
+19610 -[NSURLSessionStreamTask closeRead]
+19674 ___35-[NSURLSessionStreamTask closeRead]_block_invoke
+196dc ___35-[NSURLSessionStreamTask closeRead]_block_invoke_2
+196e8 -[NSURLSessionStreamTask _labFinishWithError:]
+197d4 ___46-[NSURLSessionStreamTask _labFinishWithError:]_block_invoke
+19830 ___46-[NSURLSessionStreamTask _labFinishWithError:]_block_invoke_2
+19894 ___46-[NSURLSessionStreamTask _labFinishWithError:]_block_invoke_3
+19924 -[NSURLSessionStreamTask cancel]
+19a6c -[NSURLSessionStreamTask captureStreams]
+19ad0 ___40-[NSURLSessionStreamTask captureStreams]_block_invoke
+19b38 ___40-[NSURLSessionStreamTask captureStreams]_block_invoke_2
+19cc4 ___40-[NSURLSessionStreamTask captureStreams]_block_invoke_3
+19cfc ___copy_helper_block_e8_32o40o48o56o64o
+19d68 ___destroy_helper_block_e8_32o40o48o56o64o
+19dbc -[NSURLSessionStreamTask startSecureConnection]
+19e30 -[NSURLSessionStreamTask stopSecureConnection]
+19e34 -[NSURLSessionWebSocketMessage initWithData:]
+19e90 -[NSURLSessionWebSocketMessage initWithString:]
+19ef0 -[NSURLSessionWebSocketMessage dealloc]
+19f40 -[NSURLSessionWebSocketMessage type]
+19f48 -[NSURLSessionWebSocketMessage data]
+19f50 -[NSURLSessionWebSocketMessage string]
+19f58 -[NSURLSessionWebSocketMessage description]
+19fb8 -[NSURLSessionWebSocketTask _labInitWithSession:request:identifier:completion:]
+1a030 -[NSURLSessionWebSocketTask dealloc]
+1a098 -[NSURLSessionWebSocketTask maximumMessageSize]
+1a0c8 -[NSURLSessionWebSocketTask setMaximumMessageSize:]
+1a0f4 -[NSURLSessionWebSocketTask closeCode]
+1a124 -[NSURLSessionWebSocketTask closeReason]
+1a174 -[NSURLSessionWebSocketTask _labPOSIX:]
+1a224 -[NSURLSessionWebSocketTask resume]
+1a600 ___35-[NSURLSessionWebSocketTask resume]_block_invoke
+1a628 -[NSURLSessionWebSocketTask _labRead]
+1aa7c ___37-[NSURLSessionWebSocketTask _labRead]_block_invoke
+1aac8 ___37-[NSURLSessionWebSocketTask _labRead]_block_invoke_2
+1aadc -[NSURLSessionWebSocketTask _labEndWithKind:closeCode:reason:code:]
+1ad2c ___67-[NSURLSessionWebSocketTask _labEndWithKind:closeCode:reason:code:]_block_invoke
+1af50 ___copy_helper_block_e8_32o40o48o56o64o72o80o88o96o
+1affc ___destroy_helper_block_e8_32o40o48o56o64o72o80o88o96o
+1b080 -[NSURLSessionWebSocketTask _labSend:handler:]
+1b214 ___46-[NSURLSessionWebSocketTask _labSend:handler:]_block_invoke
+1b224 -[NSURLSessionWebSocketTask sendMessage:completionHandler:]
+1b3d0 ___59-[NSURLSessionWebSocketTask sendMessage:completionHandler:]_block_invoke
+1b3d4 ___59-[NSURLSessionWebSocketTask sendMessage:completionHandler:]_block_invoke_2
+1b3e4 -[NSURLSessionWebSocketTask receiveMessageWithCompletionHandler:]
+1b528 ___65-[NSURLSessionWebSocketTask receiveMessageWithCompletionHandler:]_block_invoke
+1b53c -[NSURLSessionWebSocketTask sendPingWithPongReceiveHandler:]
+1b690 ___60-[NSURLSessionWebSocketTask sendPingWithPongReceiveHandler:]_block_invoke
+1b6b8 ___60-[NSURLSessionWebSocketTask sendPingWithPongReceiveHandler:]_block_invoke_2
+1b6c8 -[NSURLSessionWebSocketTask cancelWithCloseCode:reason:]
+1b7dc -[NSURLSessionWebSocketTask cancel]
+1b870 -[NSURLSessionWebSocketTask suspend]
+1b874 ___mimeForExtension_block_invoke
+1b898 _CFHTTPMessageGetTypeID.cold.1
+1b89c _labNew.cold.1
+1b8a0 _CFHTTPMessageCreateResponse.cold.1
+1b8b4 _CFHostGetTypeID.cold.1
+1b8b8 _hostNew.cold.1
+1b8bc -[NSHTTPCookie initWithProperties:].cold.1
+1b8e0 +[NSHTTPCookieStorage sharedHTTPCookieStorage].cold.1
+1b8f4 +[NSHTTPCookieStorage sharedCookieStorageForGroupContainerIdentifier:].cold.1
+1b908 +[NSURLCredentialStorage sharedCredentialStorage].cold.1
+1b91c -[NSURLCredentialStorage _labLoadKeychain].cold.1
+1b920 _labSecKey.cold.1
+1b958 -[NSURLCredentialStorage setCredential:forProtectionSpace:].cold.1
+1b95c _labSecRemove.cold.1
+1b960 +[NSURLProtocol registerClass:].cold.1
+1b964 +[NSURLProtocol unregisterClass:].cold.1
+1b968 +[NSURLProtocol _labRegisteredClasses].cold.1
+1b96c -[NSURLSessionTask resume].cold.1
+1b980 -[NSURLSessionTask _labStart].cold.1
+1b994 -[NSURLSessionTask _labLoadLocal:].cold.1
+1b9b8 -[NSURLSessionTask _labTransportRedirectedTo:].cold.1
+1b9cc +[NSURLSession sharedSession].cold.1
+1b9e0 -[NSURLSessionWebSocketTask sendPingWithPongReceiveHandler:].cold.1
+1c000 _objc_msgSend$HTTPAdditionalHeaders
+1c020 _objc_msgSend$HTTPBody
+1c040 _objc_msgSend$HTTPCookieAcceptPolicy
+1c060 _objc_msgSend$HTTPCookieStorage
+1c080 _objc_msgSend$HTTPMethod
+1c0a0 _objc_msgSend$HTTPShouldHandleCookies
+1c0c0 _objc_msgSend$HTTPShouldSetCookies
+1c0e0 _objc_msgSend$JSONObjectWithData:options:error:
+1c100 _objc_msgSend$MIMEType
+1c120 _objc_msgSend$URL
+1c140 _objc_msgSend$URLCache
+1c160 _objc_msgSend$URLCredentialStorage
+1c180 _objc_msgSend$URLPathAllowedCharacterSet
+1c1a0 _objc_msgSend$URLProtocol:didLoadData:
+1c1c0 _objc_msgSend$URLProtocol:didReceiveResponse:cacheStoragePolicy:
+1c1e0 _objc_msgSend$URLSession:dataTask:didReceiveData:
+1c200 _objc_msgSend$URLSession:dataTask:didReceiveResponse:completionHandler:
+1c220 _objc_msgSend$URLSession:dataTask:willCacheResponse:completionHandler:
+1c240 _objc_msgSend$URLSession:didBecomeInvalidWithError:
+1c260 _objc_msgSend$URLSession:didCreateTask:
+1c280 _objc_msgSend$URLSession:downloadTask:didFinishDownloadingToURL:
+1c2a0 _objc_msgSend$URLSession:downloadTask:didWriteData:totalBytesWritten:totalBytesExpectedToWrite:
+1c2c0 _objc_msgSend$URLSession:readClosedForStreamTask:
+1c2e0 _objc_msgSend$URLSession:streamTask:didBecomeInputStream:outputStream:
+1c300 _objc_msgSend$URLSession:task:didCompleteWithError:
+1c320 _objc_msgSend$URLSession:task:didFinishCollectingMetrics:
+1c340 _objc_msgSend$URLSession:task:didReceiveChallenge:completionHandler:
+1c360 _objc_msgSend$URLSession:task:didSendBodyData:totalBytesSent:totalBytesExpectedToSend:
+1c380 _objc_msgSend$URLSession:task:willPerformHTTPRedirection:newRequest:completionHandler:
+1c3a0 _objc_msgSend$URLSession:webSocketTask:didCloseWithCode:reason:
+1c3c0 _objc_msgSend$URLSession:webSocketTask:didOpenWithProtocol:
+1c3e0 _objc_msgSend$URLSession:writeClosedForStreamTask:
+1c400 _objc_msgSend$URLWithString:
+1c420 _objc_msgSend$URLWithString:relativeToURL:
+1c440 _objc_msgSend$UTF8String
+1c460 _objc_msgSend$UUID
+1c480 _objc_msgSend$UUIDString
+1c4a0 _objc_msgSend$_labActive
+1c4c0 _objc_msgSend$_labAnswerChallenge:failure:
+1c4e0 _objc_msgSend$_labAnswerFromCache:
+1c500 _objc_msgSend$_labAskRedirect:request:
+1c520 _objc_msgSend$_labCachePolicy
+1c540 _objc_msgSend$_labCompleteProgress
+1c560 _objc_msgSend$_labConnect
+1c580 _objc_msgSend$_labCookieFromSetCookie:url:
+1c5a0 _objc_msgSend$_labCopyFrom:
+1c5c0 _objc_msgSend$_labDelegate
+1c5e0 _objc_msgSend$_labDelegateFor:
+1c600 _objc_msgSend$_labDeliver:
+1c620 _objc_msgSend$_labDeliverChunk:
+1c640 _objc_msgSend$_labDeliverResponse:
+1c660 _objc_msgSend$_labDidBecomeInvalid
+1c680 _objc_msgSend$_labDiskFiles
+1c6a0 _objc_msgSend$_labEnd
+1c6c0 _objc_msgSend$_labEnd:
+1c6e0 _objc_msgSend$_labEndWithKind:closeCode:reason:code:
+1c700 _objc_msgSend$_labErrorWithCode:message:
+1c720 _objc_msgSend$_labExpired
+1c740 _objc_msgSend$_labFileFor:
+1c760 _objc_msgSend$_labFinishWithError:
+1c780 _objc_msgSend$_labFinished
+1c7a0 _objc_msgSend$_labHeaderKey:
+1c7c0 _objc_msgSend$_labInit:ephemeral:
+1c7e0 _objc_msgSend$_labInitInMemory
+1c800 _objc_msgSend$_labInitWithConfiguration:delegate:queue:
+1c820 _objc_msgSend$_labInitWithRequest:response:start:end:local:
+1c840 _objc_msgSend$_labInitWithSession:host:port:identifier:
+1c860 _objc_msgSend$_labInitWithSession:request:identifier:completion:
+1c880 _objc_msgSend$_labInitWithTransactions:interval:
+1c8a0 _objc_msgSend$_labIsDownload
+1c8c0 _objc_msgSend$_labLoadFrom:
+1c8e0 _objc_msgSend$_labLoadKeychain
+1c900 _objc_msgSend$_labLoadLocal:
+1c920 _objc_msgSend$_labLoadWithProtocol:
+1c940 _objc_msgSend$_labMatchesHost:
+1c960 _objc_msgSend$_labMatchesURL:
+1c980 _objc_msgSend$_labNotify:
+1c9a0 _objc_msgSend$_labOnDelegateQueue:
+1c9c0 _objc_msgSend$_labOption:default:
+1c9e0 _objc_msgSend$_labPOSIX:
+1ca00 _objc_msgSend$_labProperties:
+1ca20 _objc_msgSend$_labProtocolChallenge:client:
+1ca40 _objc_msgSend$_labProtocolClass
+1ca60 _objc_msgSend$_labPrune
+1ca80 _objc_msgSend$_labQueue
+1caa0 _objc_msgSend$_labRead
+1cac0 _objc_msgSend$_labReady:
+1cae0 _objc_msgSend$_labRedirectAnswer:transfer:started:failure:
+1cb00 _objc_msgSend$_labRegisteredClasses
+1cb20 _objc_msgSend$_labRequestJSON
+1cb40 _objc_msgSend$_labRequestTimeout
+1cb60 _objc_msgSend$_labSameKeyAs:
+1cb80 _objc_msgSend$_labSave
+1cba0 _objc_msgSend$_labSend:handler:
+1cbc0 _objc_msgSend$_labSetOption:value:
+1cbe0 _objc_msgSend$_labSideClosed:
+1cc00 _objc_msgSend$_labStart
+1cc20 _objc_msgSend$_labStore:
+1cc40 _objc_msgSend$_labStoreCookiesOf:
+1cc60 _objc_msgSend$_labTask:request:completion:
+1cc80 _objc_msgSend$_labTaskFinished:
+1cca0 _objc_msgSend$_labTransferBody
+1ccc0 _objc_msgSend$_labTransportRedirectedTo:
+1cce0 _objc_msgSend$_labTrimDisk
+1cd00 _objc_msgSend$_labUpload:body:
+1cd20 _objc_msgSend$_labUsage
+1cd40 _objc_msgSend$absoluteString
+1cd60 _objc_msgSend$absoluteURL
+1cd80 _objc_msgSend$addEntriesFromDictionary:
+1cda0 _objc_msgSend$addObject:
+1cdc0 _objc_msgSend$addObjectsFromArray:
+1cde0 _objc_msgSend$addOperationWithBlock:
+1ce00 _objc_msgSend$allHTTPHeaderFields
+1ce20 _objc_msgSend$allHeaderFields
+1ce40 _objc_msgSend$allKeys
+1ce60 _objc_msgSend$allObjects
+1ce80 _objc_msgSend$allValues
+1cea0 _objc_msgSend$allowsKeyedCoding
+1cec0 _objc_msgSend$appendBytes:length:
+1cee0 _objc_msgSend$appendData:
+1cf00 _objc_msgSend$appendFormat:
+1cf20 _objc_msgSend$appendString:
+1cf40 _objc_msgSend$array
+1cf60 _objc_msgSend$arrayWithArray:
+1cf80 _objc_msgSend$arrayWithContentsOfFile:
+1cfa0 _objc_msgSend$arrayWithObjects:count:
+1cfc0 _objc_msgSend$attributesOfItemAtPath:error:
+1cfe0 _objc_msgSend$authenticationMethod
+1d000 _objc_msgSend$backgroundSessionConfigurationWithIdentifier:
+1d020 _objc_msgSend$base64EncodedStringWithOptions:
+1d040 _objc_msgSend$boolValue
+1d060 _objc_msgSend$broadcast
+1d080 _objc_msgSend$bundleIdentifier
+1d0a0 _objc_msgSend$bytes
+1d0c0 _objc_msgSend$cachePolicy
+1d0e0 _objc_msgSend$cachedResponseForRequest:
+1d100 _objc_msgSend$canInitWithRequest:
+1d120 _objc_msgSend$canInitWithTask:
+1d140 _objc_msgSend$cancel
+1d160 _objc_msgSend$canonicalRequestForRequest:
+1d180 _objc_msgSend$caseInsensitiveCompare:
+1d1a0 _objc_msgSend$cfError
+1d1c0 _objc_msgSend$characterAtIndex:
+1d1e0 _objc_msgSend$closeCode
+1d200 _objc_msgSend$closeFile
+1d220 _objc_msgSend$closeReason
+1d240 _objc_msgSend$code
+1d260 _objc_msgSend$compare:
+1d280 _objc_msgSend$componentsJoinedByString:
+1d2a0 _objc_msgSend$componentsSeparatedByString:
+1d2c0 _objc_msgSend$configuration
+1d2e0 _objc_msgSend$connection:didFailWithError:
+1d300 _objc_msgSend$connection:didReceiveData:
+1d320 _objc_msgSend$connection:didReceiveResponse:
+1d340 _objc_msgSend$connectionDidFinishLoading:
+1d360 _objc_msgSend$containsObject:
+1d380 _objc_msgSend$containsString:
+1d3a0 _objc_msgSend$containsValueForKey:
+1d3c0 _objc_msgSend$contentsOfDirectoryAtPath:error:
+1d3e0 _objc_msgSend$cookieAcceptPolicy
+1d400 _objc_msgSend$cookieWithProperties:
+1d420 _objc_msgSend$cookies
+1d440 _objc_msgSend$cookiesForURL:
+1d460 _objc_msgSend$cookiesWithResponseHeaderFields:forURL:
+1d480 _objc_msgSend$copy
+1d4a0 _objc_msgSend$count
+1d4c0 _objc_msgSend$countByEnumeratingWithState:objects:count:
+1d4e0 _objc_msgSend$countOfBytesExpectedToReceive
+1d500 _objc_msgSend$createDirectoryAtPath:withIntermediateDirectories:attributes:error:
+1d520 _objc_msgSend$createFileAtPath:contents:attributes:
+1d540 _objc_msgSend$credentialWithUser:password:persistence:
+1d560 _objc_msgSend$credentialsForProtectionSpace:
+1d580 _objc_msgSend$currentQueue
+1d5a0 _objc_msgSend$currentRequest
+1d5c0 _objc_msgSend$currentRunLoop
+1d5e0 _objc_msgSend$data
+1d600 _objc_msgSend$dataTaskWithRequest:
+1d620 _objc_msgSend$dataTaskWithRequest:completionHandler:
+1d640 _objc_msgSend$dataUsingEncoding:
+1d660 _objc_msgSend$dataWithBytes:length:
+1d680 _objc_msgSend$dataWithBytesNoCopy:length:freeWhenDone:
+1d6a0 _objc_msgSend$dataWithContentsOfFile:
+1d6c0 _objc_msgSend$dataWithContentsOfURL:
+1d6e0 _objc_msgSend$dataWithData:
+1d700 _objc_msgSend$dataWithJSONObject:options:error:
+1d720 _objc_msgSend$date
+1d740 _objc_msgSend$dateFromString:
+1d760 _objc_msgSend$dateWithTimeIntervalSinceNow:
+1d780 _objc_msgSend$decodeBoolForKey:
+1d7a0 _objc_msgSend$decodeDoubleForKey:
+1d7c0 _objc_msgSend$decodeIntegerForKey:
+1d7e0 _objc_msgSend$decodeObjectOfClass:forKey:
+1d800 _objc_msgSend$decodeObjectOfClasses:forKey:
+1d820 _objc_msgSend$defaultCenter
+1d840 _objc_msgSend$defaultCredentialForProtectionSpace:
+1d860 _objc_msgSend$defaultManager
+1d880 _objc_msgSend$defaultSessionConfiguration
+1d8a0 _objc_msgSend$delegate
+1d8c0 _objc_msgSend$description
+1d8e0 _objc_msgSend$dictionary
+1d900 _objc_msgSend$dictionaryWithContentsOfFile:
+1d920 _objc_msgSend$dictionaryWithDictionary:
+1d940 _objc_msgSend$dictionaryWithObjects:forKeys:count:
+1d960 _objc_msgSend$discreteProgressWithTotalUnitCount:
+1d980 _objc_msgSend$distantPast
+1d9a0 _objc_msgSend$doubleValue
+1d9c0 _objc_msgSend$encodeBool:forKey:
+1d9e0 _objc_msgSend$encodeDouble:forKey:
+1da00 _objc_msgSend$encodeInteger:forKey:
+1da20 _objc_msgSend$encodeObject:forKey:
+1da40 _objc_msgSend$ephemeralSessionConfiguration
+1da60 _objc_msgSend$error
+1da80 _objc_msgSend$errorWithDomain:code:userInfo:
+1daa0 _objc_msgSend$expectedContentLength
+1dac0 _objc_msgSend$failureResponse
+1dae0 _objc_msgSend$fileExistsAtPath:isDirectory:
+1db00 _objc_msgSend$fileHandleForWritingAtPath:
+1db20 _objc_msgSend$fileModificationDate
+1db40 _objc_msgSend$fileSize
+1db60 _objc_msgSend$fileURLWithPath:
+1db80 _objc_msgSend$finishTasksAndInvalidate
+1dba0 _objc_msgSend$firstObject
+1dbc0 _objc_msgSend$getCFRunLoop
+1dbe0 _objc_msgSend$hasPrefix:
+1dc00 _objc_msgSend$hasSuffix:
+1dc20 _objc_msgSend$hash
+1dc40 _objc_msgSend$host
+1dc60 _objc_msgSend$identifier
+1dc80 _objc_msgSend$indexOfObject:
+1dca0 _objc_msgSend$infoDictionary
+1dcc0 _objc_msgSend$initWithBase64EncodedString:options:
+1dce0 _objc_msgSend$initWithBytes:length:encoding:
+1dd00 _objc_msgSend$initWithData:
+1dd20 _objc_msgSend$initWithData:encoding:
+1dd40 _objc_msgSend$initWithFormat:
+1dd60 _objc_msgSend$initWithHost:port:protocol:realm:authenticationMethod:
+1dd80 _objc_msgSend$initWithMemoryCapacity:diskCapacity:diskPath:
+1dda0 _objc_msgSend$initWithProperties:
+1ddc0 _objc_msgSend$initWithProtectionSpace:proposedCredential:previousFailureCount:failureResponse:error:sender:
+1dde0 _objc_msgSend$initWithRequest:cachedResponse:client:
+1de00 _objc_msgSend$initWithRequest:delegate:
+1de20 _objc_msgSend$initWithRequest:delegate:startImmediately:
+1de40 _objc_msgSend$initWithResponse:data:userInfo:storagePolicy:
+1de60 _objc_msgSend$initWithStartDate:endDate:
+1de80 _objc_msgSend$initWithString:
+1dea0 _objc_msgSend$initWithTask:cachedResponse:client:
+1dec0 _objc_msgSend$initWithURL:
+1dee0 _objc_msgSend$initWithURL:MIMEType:expectedContentLength:textEncodingName:
+1df00 _objc_msgSend$initWithURL:cachePolicy:timeoutInterval:
+1df20 _objc_msgSend$initWithURL:statusCode:HTTPVersion:headerFields:
+1df40 _objc_msgSend$initWithUser:password:persistence:
+1df60 _objc_msgSend$insertObject:atIndex:
+1df80 _objc_msgSend$integerValue
+1dfa0 _objc_msgSend$isAbsolutePath
+1dfc0 _objc_msgSend$isEqual:
+1dfe0 _objc_msgSend$isEqualToString:
+1e000 _objc_msgSend$isSessionOnly
+1e020 _objc_msgSend$isSubclassOfClass:
+1e040 _objc_msgSend$lastObject
+1e060 _objc_msgSend$lastPathComponent
+1e080 _objc_msgSend$length
+1e0a0 _objc_msgSend$localeWithLocaleIdentifier:
+1e0c0 _objc_msgSend$lock
+1e0e0 _objc_msgSend$longLongValue
+1e100 _objc_msgSend$lowercaseString
+1e120 _objc_msgSend$mainBundle
+1e140 _objc_msgSend$mainDocumentURL
+1e160 _objc_msgSend$memoryCapacity
+1e180 _objc_msgSend$mutableBytes
+1e1a0 _objc_msgSend$mutableCopy
+1e1c0 _objc_msgSend$name
+1e1e0 _objc_msgSend$numberWithBool:
+1e200 _objc_msgSend$numberWithDouble:
+1e220 _objc_msgSend$numberWithInt:
+1e240 _objc_msgSend$numberWithInteger:
+1e260 _objc_msgSend$numberWithLong:
+1e280 _objc_msgSend$numberWithLongLong:
+1e2a0 _objc_msgSend$numberWithUnsignedLongLong:
+1e2c0 _objc_msgSend$objectAtIndexedSubscript:
+1e2e0 _objc_msgSend$objectForKey:
+1e300 _objc_msgSend$objectForKeyedSubscript:
+1e320 _objc_msgSend$originalRequest
+1e340 _objc_msgSend$password
+1e360 _objc_msgSend$path
+1e380 _objc_msgSend$pathExtension
+1e3a0 _objc_msgSend$persistence
+1e3c0 _objc_msgSend$pointerValue
+1e3e0 _objc_msgSend$port
+1e400 _objc_msgSend$postNotificationName:object:
+1e420 _objc_msgSend$preferredLanguages
+1e440 _objc_msgSend$previousFailureCount
+1e460 _objc_msgSend$processInfo
+1e480 _objc_msgSend$processName
+1e4a0 _objc_msgSend$properties
+1e4c0 _objc_msgSend$proposedCredential
+1e4e0 _objc_msgSend$protectionSpace
+1e500 _objc_msgSend$protocol
+1e520 _objc_msgSend$protocolClasses
+1e540 _objc_msgSend$raise:format:
+1e560 _objc_msgSend$rangeOfString:
+1e580 _objc_msgSend$rangeOfString:options:
+1e5a0 _objc_msgSend$rangeOfString:options:range:
+1e5c0 _objc_msgSend$realm
+1e5e0 _objc_msgSend$removeAllCachedResponses
+1e600 _objc_msgSend$removeAllObjects
+1e620 _objc_msgSend$removeCachedResponseForRequest:
+1e640 _objc_msgSend$removeCredential:forProtectionSpace:
+1e660 _objc_msgSend$removeItemAtPath:error:
+1e680 _objc_msgSend$removeObject:
+1e6a0 _objc_msgSend$removeObjectAtIndex:
+1e6c0 _objc_msgSend$removeObjectForKey:
+1e6e0 _objc_msgSend$removeObjectsInArray:
+1e700 _objc_msgSend$replaceBytesInRange:withBytes:length:
+1e720 _objc_msgSend$requestCachePolicy
+1e740 _objc_msgSend$requestHeaderFieldsWithCookies:
+1e760 _objc_msgSend$requestWithURL:
+1e780 _objc_msgSend$response
+1e7a0 _objc_msgSend$responseEndDate
+1e7c0 _objc_msgSend$resume
+1e7e0 _objc_msgSend$scheduleInRunLoop:forMode:
+1e800 _objc_msgSend$scheme
+1e820 _objc_msgSend$sessionWithConfiguration:
+1e840 _objc_msgSend$sessionWithConfiguration:delegate:delegateQueue:
+1e860 _objc_msgSend$setCancellable:
+1e880 _objc_msgSend$setCancellationHandler:
+1e8a0 _objc_msgSend$setCompletedUnitCount:
+1e8c0 _objc_msgSend$setCookies:forURL:mainDocumentURL:
+1e8e0 _objc_msgSend$setCredential:forProtectionSpace:
+1e900 _objc_msgSend$setData:
+1e920 _objc_msgSend$setDateFormat:
+1e940 _objc_msgSend$setDefaultCredential:forProtectionSpace:
+1e960 _objc_msgSend$setHTTPBody:
+1e980 _objc_msgSend$setHTTPMethod:
+1e9a0 _objc_msgSend$setKind:
+1e9c0 _objc_msgSend$setLength:
+1e9e0 _objc_msgSend$setLocale:
+1ea00 _objc_msgSend$setMaxConcurrentOperationCount:
+1ea20 _objc_msgSend$setObject:forKey:
+1ea40 _objc_msgSend$setObject:forKeyedSubscript:
+1ea60 _objc_msgSend$setPausable:
+1ea80 _objc_msgSend$setProtocolClasses:
+1eaa0 _objc_msgSend$setSessionSendsLaunchEvents:
+1eac0 _objc_msgSend$setString:
+1eae0 _objc_msgSend$setTimeZone:
+1eb00 _objc_msgSend$setURL:
+1eb20 _objc_msgSend$setUserInfoObject:forKey:
+1eb40 _objc_msgSend$setValue:forHTTPHeaderField:
+1eb60 _objc_msgSend$setWithObjects:
+1eb80 _objc_msgSend$sharedCredentialStorage
+1eba0 _objc_msgSend$sharedHTTPCookieStorage
+1ebc0 _objc_msgSend$sharedSession
+1ebe0 _objc_msgSend$sharedURLCache
+1ec00 _objc_msgSend$signal
+1ec20 _objc_msgSend$sortUsingComparator:
+1ec40 _objc_msgSend$sortWithOptions:usingComparator:
+1ec60 _objc_msgSend$sortedArrayUsingDescriptors:
+1ec80 _objc_msgSend$sortedArrayUsingSelector:
+1eca0 _objc_msgSend$start
+1ecc0 _objc_msgSend$startLoading
+1ece0 _objc_msgSend$state
+1ed00 _objc_msgSend$statusCode
+1ed20 _objc_msgSend$stopLoading
+1ed40 _objc_msgSend$storagePolicy
+1ed60 _objc_msgSend$storeCachedResponse:forRequest:
+1ed80 _objc_msgSend$string
+1eda0 _objc_msgSend$stringByAddingPercentEncodingWithAllowedCharacters:
+1edc0 _objc_msgSend$stringByAppendingFormat:
+1ede0 _objc_msgSend$stringByAppendingPathComponent:
+1ee00 _objc_msgSend$stringByAppendingString:
+1ee20 _objc_msgSend$stringByDeletingLastPathComponent
+1ee40 _objc_msgSend$stringByRemovingPercentEncoding
+1ee60 _objc_msgSend$stringByReplacingOccurrencesOfString:withString:
+1ee80 _objc_msgSend$stringByTrimmingCharactersInSet:
+1eea0 _objc_msgSend$stringWithFormat:
+1eec0 _objc_msgSend$stringWithString:
+1eee0 _objc_msgSend$stringWithUTF8String:
+1ef00 _objc_msgSend$subarrayWithRange:
+1ef20 _objc_msgSend$subdataWithRange:
+1ef40 _objc_msgSend$substringFromIndex:
+1ef60 _objc_msgSend$substringToIndex:
+1ef80 _objc_msgSend$substringWithRange:
+1efa0 _objc_msgSend$textEncodingName
+1efc0 _objc_msgSend$timeIntervalSinceNow
+1efe0 _objc_msgSend$timeIntervalSinceReferenceDate
+1f000 _objc_msgSend$timeZoneForSecondsFromGMT:
+1f020 _objc_msgSend$timeoutInterval
+1f040 _objc_msgSend$timeoutIntervalForRequest
+1f060 _objc_msgSend$type
+1f080 _objc_msgSend$unlock
+1f0a0 _objc_msgSend$unsignedIntegerValue
+1f0c0 _objc_msgSend$uppercaseString
+1f0e0 _objc_msgSend$user
+1f100 _objc_msgSend$userInfo
+1f120 _objc_msgSend$value
+1f140 _objc_msgSend$valueForHTTPHeaderField:
+1f160 _objc_msgSend$valueWithPointer:
+1f180 _objc_msgSend$wait
+1f1a0 _objc_msgSend$webSocketTaskWithRequest:
+1f1c0 _objc_msgSend$whitespaceCharacterSet
+1f1e0 _objc_msgSend$writeData:
+1f200 _objc_msgSend$writeToFile:atomically:
+1f220 __OBJC_$_CLASS_METHODS_NSHTTPCookie
+1f258 __OBJC_$_CLASS_METHODS_NSHTTPCookieStorage
+1f278 __OBJC_$_CLASS_METHODS_NSHTTPURLResponse
+1f290 __OBJC_$_CLASS_METHODS_NSURLAuthenticationChallenge
+1f2a8 __OBJC_$_CLASS_METHODS_NSURLCache
+1f2c8 __OBJC_$_CLASS_METHODS_NSURLConnection
+1f300 __OBJC_$_CLASS_METHODS_NSURLCredential
+1f338 __OBJC_$_CLASS_METHODS_NSURLCredentialStorage
+1f350 __OBJC_$_CLASS_METHODS_NSURLProtectionSpace
+1f368 __OBJC_$_CLASS_METHODS_NSURLProtocol
+1f3e8 __OBJC_$_CLASS_METHODS_NSURLRequest
+1f418 __OBJC_$_CLASS_METHODS_NSURLResponse
+1f430 __OBJC_$_CLASS_METHODS_NSURLSession
+1f460 __OBJC_$_CLASS_METHODS_NSURLSessionConfiguration
+1f498 __OBJC_$_INSTANCE_METHODS_NSCachedURLResponse
+1f500 __OBJC_$_INSTANCE_METHODS_NSHTTPCookie
+1f628 __OBJC_$_INSTANCE_METHODS_NSHTTPCookieStorage
+1f708 __OBJC_$_INSTANCE_METHODS_NSHTTPURLResponse
+1f750 __OBJC_$_INSTANCE_METHODS_NSMutableURLRequest
+1f860 __OBJC_$_INSTANCE_METHODS_NSURLAuthenticationChallenge
+1f8f0 __OBJC_$_INSTANCE_METHODS_NSURLCache
+1fa00 __OBJC_$_INSTANCE_METHODS_NSURLConnection
+1fab0 __OBJC_$_INSTANCE_METHODS_NSURLCredential
+1fb70 __OBJC_$_INSTANCE_METHODS_NSURLCredentialStorage
+1fc38 __OBJC_$_INSTANCE_METHODS_NSURLProtectionSpace
+1fd18 __OBJC_$_INSTANCE_METHODS_NSURLProtocol
+1fd90 __OBJC_$_INSTANCE_METHODS_NSURLRequest
+1ff40 __OBJC_$_INSTANCE_METHODS_NSURLResponse
+1ffa8 __OBJC_$_INSTANCE_METHODS_NSURLSession
+20190 __OBJC_$_INSTANCE_METHODS_NSURLSessionConfiguration
+204c8 __OBJC_$_INSTANCE_METHODS_NSURLSessionDownloadTask
+204e8 __OBJC_$_INSTANCE_METHODS_NSURLSessionStreamTask
+205c0 __OBJC_$_INSTANCE_METHODS_NSURLSessionTask
+20838 __OBJC_$_INSTANCE_METHODS_NSURLSessionTaskMetrics
+20880 __OBJC_$_INSTANCE_METHODS_NSURLSessionTaskTransactionMetrics
+20a38 __OBJC_$_INSTANCE_METHODS_NSURLSessionWebSocketMessage
+20a98 __OBJC_$_INSTANCE_METHODS_NSURLSessionWebSocketTask
+20b70 __OBJC_$_INSTANCE_METHODS__LabConnectionDriver
+20ba8 __OBJC_$_INSTANCE_METHODS__LabHTTPReadStream
+20c08 __OBJC_$_INSTANCE_METHODS__LabProtocolClient
+20c88 __OBJC_$_INSTANCE_METHODS__LabSocketPair
+20ca8 __OBJC_$_PROTOCOL_CLASS_METHODS_NSSecureCoding
+20cc0 __OBJC_$_PROTOCOL_INSTANCE_METHODS_NSCoding
+20ce0 __OBJC_$_PROTOCOL_INSTANCE_METHODS_NSCopying
+20cf8 __OBJC_$_PROTOCOL_INSTANCE_METHODS_NSMutableCopying
+20d10 __OBJC_$_PROTOCOL_INSTANCE_METHODS_NSObject
+20e00 __OBJC_$_PROTOCOL_INSTANCE_METHODS_NSProgressReporting
+20e18 __OBJC_$_PROTOCOL_INSTANCE_METHODS_NSURLProtocolClient
+20e80 __OBJC_$_PROTOCOL_INSTANCE_METHODS_OPT_NSObject
+20e98 __OBJC_$_PROTOCOL_INSTANCE_METHODS_OPT_NSURLSessionDataDelegate
+20ee0 __OBJC_$_PROTOCOL_INSTANCE_METHODS_OPT_NSURLSessionDelegate
+20f10 __OBJC_$_PROTOCOL_INSTANCE_METHODS_OPT_NSURLSessionTaskDelegate
+242d8 GCC_except_table2
+24300 GCC_except_table8
+24334 GCC_except_table7
+24348 GCC_except_table8
+24360 GCC_except_table9
+24370 GCC_except_table10
+24390 GCC_except_table13
+243cc GCC_except_table22
+243dc GCC_except_table38
+243f0 GCC_except_table39
+24404 GCC_except_table33
+2444c GCC_except_table34
+24460 GCC_except_table39
+24470 GCC_except_table41
+24480 GCC_except_table42
+24498 GCC_except_table43
+244a8 GCC_except_table44
+244d8 GCC_except_table46
+24518 GCC_except_table63
+24528 GCC_except_table64
+24538 GCC_except_table74
+2455c GCC_except_table75
+24578 GCC_except_table76
+2458c GCC_except_table77
+245b0 GCC_except_table83
+245c0 GCC_except_table84
+245e0 GCC_except_table135
+245f4 GCC_except_table136
+2461c GCC_except_table137
+2464c GCC_except_table139
+24660 GCC_except_table141
+24678 GCC_except_table142
+24688 GCC_except_table16
+24698 GCC_except_table17
+246a8 GCC_except_table18
+246b8 GCC_except_table189
+246c8 GCC_except_table195
+246d8 GCC_except_table202
+246e8 GCC_except_table203
+246f8 GCC_except_table204
+24708 GCC_except_table206
+24718 GCC_except_table219
+24728 GCC_except_table220
+24738 GCC_except_table221
+2475c GCC_except_table227
+24770 GCC_except_table228
+24780 GCC_except_table229
+24790 GCC_except_table233
+247a0 GCC_except_table234
+247b4 GCC_except_table236
+247c4 GCC_except_table249
+247ec GCC_except_table256
+24800 GCC_except_table262
+24830 GCC_except_table278
+24850 GCC_except_table279
+24864 GCC_except_table281
+24884 GCC_except_table286
+248a8 GCC_except_table290
+248bc GCC_except_table298
+248cc GCC_except_table311
+248e0 GCC_except_table331
+248f4 GCC_except_table336
+24904 GCC_except_table339
+24918 GCC_except_table340
+24934 GCC_except_table341
+24960 GCC_except_table345
+2498c GCC_except_table360
+249b8 GCC_except_table361
+249cc GCC_except_table364
+24a04 GCC_except_table371
+24a18 GCC_except_table378
+24a2c GCC_except_table381
+24a3c GCC_except_table382
+24a5c GCC_except_table403
+24a6c GCC_except_table407
+24ac0 GCC_except_table410
+24ad4 GCC_except_table411
+24afc GCC_except_table414
+24b14 GCC_except_table416
+24b3c GCC_except_table419
 2c000 ___block_descriptor_32_e5_v8?0l
 2c020 ___block_literal_global
 2c040 _kLabHTTPMessageClass
@@ -1301,7 +1308,7 @@ ffb0 -[NSURLProtocol startLoading]
 2ca48 ___block_descriptor_40_e8_32r_e5_v8?0l
 2ca78 ___block_literal_global
 2ca98 ___block_descriptor_40_e8_32o_e5_v8?0l
-2cac8 ___block_literal_global.688
+2cac8 ___block_literal_global.696
 2cae8 ___block_descriptor_48_e8_32o40r_e8_v16?0q8l
 2cb18 ___block_descriptor_80_e8_32o40o48o56o64o72r_e5_v8?0l
 2cb48 ___block_descriptor_80_e8_32o40o48o56o_e5_v8?0l
@@ -1309,13 +1316,13 @@ ffb0 -[NSURLProtocol startLoading]
 2cba8 ___block_descriptor_56_e8_32o40r48r_e28_v24?0q8"NSURLCredential"16l
 2cbd8 ___block_descriptor_88_e8_32o40o48o56o64o72r80r_e5_v8?0l
 2cc08 ___block_descriptor_40_e8_32o_e28_v24?0q8"NSURLCredential"16l
-2cc38 ___block_literal_global.766
+2cc38 ___block_literal_global.774
 2cc58 ___block_descriptor_48_e8_32o40r_e22_v16?0"NSURLRequest"8l
 2cc88 ___block_descriptor_88_e8_32o40o48o56o64o72o80r_e5_v8?0l
 2ccb8 ___block_descriptor_64_e8_32o40o48o_e5_v8?0l
 2cce8 ___block_descriptor_48_e8_32o40o_e29_v16?0"NSCachedURLResponse"8l
 2cd18 ___block_descriptor_105_e8_32o40o48o56o64o72o80o88o96b_e5_v8?0l
-2cd48 ___block_literal_global.920
+2cd48 ___block_literal_global.928
 2cd68 ___block_descriptor_48_e8_32o40o_e5_v8?0l
 2cd98 ___block_descriptor_40_e8_32b_e5_v8?0l
 2cdc8 ___block_descriptor_57_e8_32o40o48b_e5_v8?0l
@@ -1325,20 +1332,20 @@ ffb0 -[NSURLProtocol startLoading]
 2ce88 ___block_descriptor_72_e8_32o40o48o56o64o_e5_v8?0l
 2ceb8 ___block_descriptor_116_e8_32o40o48o56o64o72o80o88o96o_e5_v8?0l
 2cee8 ___block_descriptor_32_e17_v16?0"NSError"8l
-2cf08 ___block_literal_global.1108
+2cf08 ___block_literal_global.1116
 2cf28 ___block_descriptor_56_e8_32o40o48b_e5_v8?0l
-2cf58 ___block_literal_global.1110
-2cf78 ___block_literal_global.1151
-30a80 __OBJC_LABEL_PROTOCOL_$_NSObject
-30a88 __OBJC_LABEL_PROTOCOL_$_NSURLSessionDelegate
-30a90 __OBJC_LABEL_PROTOCOL_$_NSURLSessionTaskDelegate
-30a98 __OBJC_LABEL_PROTOCOL_$_NSURLSessionDataDelegate
-30aa0 __OBJC_LABEL_PROTOCOL_$_NSCoding
-30aa8 __OBJC_LABEL_PROTOCOL_$_NSSecureCoding
-30ab0 __OBJC_LABEL_PROTOCOL_$_NSCopying
-30ab8 __OBJC_LABEL_PROTOCOL_$_NSMutableCopying
-30ac0 __OBJC_LABEL_PROTOCOL_$_NSURLProtocolClient
-30ac8 __OBJC_LABEL_PROTOCOL_$_NSProgressReporting
+2cf58 ___block_literal_global.1118
+2cf78 ___block_literal_global.1184
+30c40 __OBJC_LABEL_PROTOCOL_$_NSObject
+30c48 __OBJC_LABEL_PROTOCOL_$_NSURLSessionDelegate
+30c50 __OBJC_LABEL_PROTOCOL_$_NSURLSessionTaskDelegate
+30c58 __OBJC_LABEL_PROTOCOL_$_NSURLSessionDataDelegate
+30c60 __OBJC_LABEL_PROTOCOL_$_NSCoding
+30c68 __OBJC_LABEL_PROTOCOL_$_NSSecureCoding
+30c70 __OBJC_LABEL_PROTOCOL_$_NSCopying
+30c78 __OBJC_LABEL_PROTOCOL_$_NSMutableCopying
+30c80 __OBJC_LABEL_PROTOCOL_$_NSURLProtocolClient
+30c88 __OBJC_LABEL_PROTOCOL_$_NSProgressReporting
 34000 __OBJC_$_PROP_LIST_NSObject
 34048 __OBJC_$_PROTOCOL_METHOD_TYPES_NSObject
 340e8 __OBJC_$_PROTOCOL_REFS_NSURLSessionDelegate
@@ -1512,225 +1519,225 @@ ffb0 -[NSURLProtocol startLoading]
 38600 __OBJC_$_INSTANCE_VARIABLES_NSURLSessionWebSocketTask
 38788 __OBJC_$_PROP_LIST_NSURLSessionWebSocketTask
 387c0 __OBJC_CLASS_RO_$_NSURLSessionWebSocketTask
-3a014 _OBJC_IVAR_$_NSURLConnection._internal
-3a018 _OBJC_IVAR_$_NSURLConnection._labRequest
-3a01c _OBJC_IVAR_$_NSURLConnection._labDelegate
-3a020 _OBJC_IVAR_$_NSURLConnection._labSession
-3a024 _OBJC_IVAR_$_NSURLConnection._labTask
-3a028 _OBJC_IVAR_$_NSURLConnection._labDriver
-3a02c _OBJC_IVAR_$_NSURLConnection._labRunLoops
-3a030 _OBJC_IVAR_$_NSURLConnection._labQueue
-3a034 _OBJC_IVAR_$_NSURLConnection._labStarted
-3a038 _OBJC_IVAR_$_NSURLConnection._labCancelled
-3a03c _OBJC_IVAR_$_NSURLConnection._labFinished
-3a044 _OBJC_IVAR_$_NSHTTPCookie._cookiePrivate
-3a048 _OBJC_IVAR_$_NSHTTPCookie._labProps
-3a04c _OBJC_IVAR_$_NSHTTPCookie._labName
-3a050 _OBJC_IVAR_$_NSHTTPCookie._labValue
-3a054 _OBJC_IVAR_$_NSHTTPCookie._labDomain
-3a058 _OBJC_IVAR_$_NSHTTPCookie._labPath
-3a05c _OBJC_IVAR_$_NSHTTPCookie._labComment
-3a060 _OBJC_IVAR_$_NSHTTPCookie._labSameSite
-3a064 _OBJC_IVAR_$_NSHTTPCookie._labCommentURL
-3a068 _OBJC_IVAR_$_NSHTTPCookie._labExpires
-3a06c _OBJC_IVAR_$_NSHTTPCookie._labPorts
-3a070 _OBJC_IVAR_$_NSHTTPCookie._labSecure
-3a074 _OBJC_IVAR_$_NSHTTPCookie._labHTTPOnly
-3a078 _OBJC_IVAR_$_NSHTTPCookie._labSession
-3a07c _OBJC_IVAR_$_NSHTTPCookie._labVersion
-3a080 _OBJC_IVAR_$_NSHTTPCookieStorage._internal
-3a084 _OBJC_IVAR_$_NSHTTPCookieStorage._labCookies
-3a088 _OBJC_IVAR_$_NSHTTPCookieStorage._labPolicy
-3a08c _OBJC_IVAR_$_NSHTTPCookieStorage._labFile
-3a090 _OBJC_IVAR_$_NSHTTPCookieStorage._labNotifies
-3a094 _OBJC_IVAR_$_NSCachedURLResponse._internal
-3a098 _OBJC_IVAR_$_NSCachedURLResponse._labResponse
-3a09c _OBJC_IVAR_$_NSCachedURLResponse._labData
-3a0a0 _OBJC_IVAR_$_NSCachedURLResponse._labUserInfo
-3a0a4 _OBJC_IVAR_$_NSCachedURLResponse._labPolicy
-3a0a8 _OBJC_IVAR_$_NSURLCache._internal
-3a0ac _OBJC_IVAR_$_NSURLCache._labEntries
-3a0b0 _OBJC_IVAR_$_NSURLCache._labMemory
-3a0b4 _OBJC_IVAR_$_NSURLCache._labDisk
-3a0b8 _OBJC_IVAR_$_NSURLCache._labOrder
-3a0bc _OBJC_IVAR_$_NSURLCache._labDir
-3a0c0 _OBJC_IVAR_$_NSURLCredential._internal
-3a0c4 _OBJC_IVAR_$_NSURLCredential._labUser
-3a0c8 _OBJC_IVAR_$_NSURLCredential._labPassword
-3a0cc _OBJC_IVAR_$_NSURLCredential._labPersistence
-3a0d0 _OBJC_IVAR_$_NSURLProtectionSpace._internal
-3a0d4 _OBJC_IVAR_$_NSURLProtectionSpace._labHost
-3a0d8 _OBJC_IVAR_$_NSURLProtectionSpace._labProtocol
-3a0dc _OBJC_IVAR_$_NSURLProtectionSpace._labRealm
-3a0e0 _OBJC_IVAR_$_NSURLProtectionSpace._labMethod
-3a0e4 _OBJC_IVAR_$_NSURLProtectionSpace._labProxyType
-3a0e8 _OBJC_IVAR_$_NSURLProtectionSpace._labPort
-3a0ec _OBJC_IVAR_$_NSURLCredentialStorage._internal
-3a0f0 _OBJC_IVAR_$_NSURLCredentialStorage._labStore
-3a0f4 _OBJC_IVAR_$_NSURLCredentialStorage._labDefaults
-3a0f8 _OBJC_IVAR_$_NSURLCredentialStorage._labInert
-3a0fc _OBJC_IVAR_$_NSURLCredentialStorage._labKeychain
-3a100 _OBJC_IVAR_$_NSURLCredentialStorage._labLoaded
-3a104 _OBJC_IVAR_$_NSURLAuthenticationChallenge._internal
-3a108 _OBJC_IVAR_$_NSURLAuthenticationChallenge._labSpace
-3a10c _OBJC_IVAR_$_NSURLAuthenticationChallenge._labProposed
-3a110 _OBJC_IVAR_$_NSURLAuthenticationChallenge._labFailures
-3a114 _OBJC_IVAR_$_NSURLAuthenticationChallenge._labFailure
-3a118 _OBJC_IVAR_$_NSURLAuthenticationChallenge._labError
-3a11c _OBJC_IVAR_$_NSURLAuthenticationChallenge._labSender
-3a120 _OBJC_IVAR_$_NSURLProtocol._internal
-3a124 _OBJC_IVAR_$_NSURLProtocol._labRequest
-3a128 _OBJC_IVAR_$_NSURLProtocol._labCachedResponse
-3a12c _OBJC_IVAR_$_NSURLProtocol._labClient
-3a130 _OBJC_IVAR_$_NSURLProtocol._labTask
-3a134 _OBJC_IVAR_$_NSURLRequest._internal
-3a138 _OBJC_IVAR_$_NSURLRequest._labURL
-3a13c _OBJC_IVAR_$_NSURLRequest._labCache
-3a140 _OBJC_IVAR_$_NSURLRequest._labTimeout
-3a144 _OBJC_IVAR_$_NSURLRequest._labMethod
-3a148 _OBJC_IVAR_$_NSURLRequest._labHeaders
-3a14c _OBJC_IVAR_$_NSURLRequest._labBody
-3a150 _OBJC_IVAR_$_NSURLRequest._labMainDocument
-3a154 _OBJC_IVAR_$_NSURLRequest._labProperties
-3a158 _OBJC_IVAR_$_NSURLRequest._labCellular
-3a15c _OBJC_IVAR_$_NSURLRequest._labCookies
-3a160 _OBJC_IVAR_$_NSURLRequest._labPipelining
-3a164 _OBJC_IVAR_$_NSURLRequest._labService
-3a168 _OBJC_IVAR_$_NSURLResponse._internal
-3a16c _OBJC_IVAR_$_NSURLResponse._labURL
-3a170 _OBJC_IVAR_$_NSURLResponse._labMIME
-3a174 _OBJC_IVAR_$_NSURLResponse._labEncoding
-3a178 _OBJC_IVAR_$_NSURLResponse._labLength
-3a17c _OBJC_IVAR_$_NSHTTPURLResponse._httpInternal
-3a180 _OBJC_IVAR_$_NSHTTPURLResponse._labStatus
-3a184 _OBJC_IVAR_$_NSHTTPURLResponse._labHeaders
-3a188 _OBJC_IVAR_$_NSURLSessionConfiguration._labOptions
-3a18c _OBJC_IVAR_$_NSURLSessionConfiguration._labIdentifier
-3a190 _OBJC_IVAR_$_NSURLSessionConfiguration._labRequestTimeout
-3a194 _OBJC_IVAR_$_NSURLSessionConfiguration._labResourceTimeout
-3a198 _OBJC_IVAR_$_NSURLSessionConfiguration._labAdditional
-3a19c _OBJC_IVAR_$_NSURLSessionConfiguration._labCache
-3a1a0 _OBJC_IVAR_$_NSURLSessionConfiguration._labCellular
-3a1a4 _OBJC_IVAR_$_NSURLSessionConfiguration._labWaits
-3a1a8 _OBJC_IVAR_$_NSURLSessionConfiguration._labEphemeral
-3a1ac _OBJC_IVAR_$_NSURLSessionConfiguration._labMaxPerHost
-3a1b0 _OBJC_IVAR_$_NSURLSessionConfiguration._labCookies
-3a1b4 _OBJC_IVAR_$_NSURLSessionConfiguration._labCacheStore
-3a1b8 _OBJC_IVAR_$_NSURLSessionConfiguration._labCookiesSet
-3a1bc _OBJC_IVAR_$_NSURLSessionConfiguration._labCacheSet
-3a1c0 _OBJC_IVAR_$_NSURLSessionTaskTransactionMetrics._labRequest
-3a1c4 _OBJC_IVAR_$_NSURLSessionTaskTransactionMetrics._labResponse
-3a1c8 _OBJC_IVAR_$_NSURLSessionTaskTransactionMetrics._labStart
-3a1cc _OBJC_IVAR_$_NSURLSessionTaskTransactionMetrics._labEnd
-3a1d0 _OBJC_IVAR_$_NSURLSessionTaskTransactionMetrics._labLocal
-3a1d4 _OBJC_IVAR_$_NSURLSessionTaskMetrics._labTransactions
-3a1d8 _OBJC_IVAR_$_NSURLSessionTaskMetrics._labInterval
-3a1fc _OBJC_IVAR_$_NSURLSessionTask._labSession
-3a200 _OBJC_IVAR_$_NSURLSessionTask._labOriginal
-3a204 _OBJC_IVAR_$_NSURLSessionTask._labIdentifier
-3a208 _OBJC_IVAR_$_NSURLSessionTask._labState
-3a20c _OBJC_IVAR_$_NSURLSessionTask._labResponse
-3a210 _OBJC_IVAR_$_NSURLSessionTask._labError
-3a214 _OBJC_IVAR_$_NSURLSessionTask._labData
-3a218 _OBJC_IVAR_$_NSURLSessionTask._labDone
-3a21c _OBJC_IVAR_$_NSURLSessionTask._labTransfer
-3a220 _OBJC_IVAR_$_NSURLSessionTask._labReceived
-3a224 _OBJC_IVAR_$_NSURLSessionTask._labExpected
-3a228 _OBJC_IVAR_$_NSURLSessionTask._labSent
-3a22c _OBJC_IVAR_$_NSURLSessionTask._labPriority
-3a230 _OBJC_IVAR_$_NSURLSessionTask._labDescription
-3a234 _OBJC_IVAR_$_NSURLSessionTask._labStarted
-3a238 _OBJC_IVAR_$_NSURLSessionTask._labDelegate
-3a23c _OBJC_IVAR_$_NSURLSessionTask._labDownloadPath
-3a240 _OBJC_IVAR_$_NSURLSessionTask._labDownloadFile
-3a244 _OBJC_IVAR_$_NSURLSessionTask._labResumeDataHandler
-3a248 _OBJC_IVAR_$_NSURLSessionTask._labAuthorization
-3a24c _OBJC_IVAR_$_NSURLSessionTask._labRedirectCount
-3a250 _OBJC_IVAR_$_NSURLSessionTask._labAuthFailures
-3a254 _OBJC_IVAR_$_NSURLSessionTask._labCacheCandidate
-3a258 _OBJC_IVAR_$_NSURLSessionTask._labCacheData
-3a25c _OBJC_IVAR_$_NSURLSessionTask._labProgress
-3a260 _OBJC_IVAR_$_NSURLSessionTask._labEarliest
-3a264 _OBJC_IVAR_$_NSURLSessionTask._labCurrent
-3a268 _OBJC_IVAR_$_NSURLSessionTask._labCarriedBody
-3a26c _OBJC_IVAR_$_NSURLSessionTask._labTransactions
-3a270 _OBJC_IVAR_$_NSURLSessionTask._labHops
-3a274 _OBJC_IVAR_$_NSURLSession._labConfiguration
-3a278 _OBJC_IVAR_$_NSURLSession._labDelegate
-3a27c _OBJC_IVAR_$_NSURLSession._labDelegateQueue
-3a280 _OBJC_IVAR_$_NSURLSession._labTasks
-3a284 _OBJC_IVAR_$_NSURLSession._labNextTask
-3a288 _OBJC_IVAR_$_NSURLSession._labDescription
-3a28c _OBJC_IVAR_$_NSURLSession._labInvalid
-3a290 _OBJC_IVAR_$_NSURLSession._labFinishing
-3a294 _OBJC_IVAR_$_NSURLSessionStreamTask._labHost
-3a298 _OBJC_IVAR_$_NSURLSessionStreamTask._labPort
-3a29c _OBJC_IVAR_$_NSURLSessionStreamTask._labReads
-3a2a0 _OBJC_IVAR_$_NSURLSessionStreamTask._labWrites
-3a2a4 _OBJC_IVAR_$_NSURLSessionStreamTask._labConnected
-3a2a8 _OBJC_IVAR_$_NSURLSessionStreamTask._labFD
-3a2ac _OBJC_IVAR_$_NSURLSessionStreamTask._labStreamError
-3a2b0 _OBJC_IVAR_$_NSURLSessionStreamTask._labPending
-3a2b4 _OBJC_IVAR_$_NSURLSessionStreamTask._labEOF
-3a2b8 _OBJC_IVAR_$_NSURLSessionStreamTask._labEOFReported
-3a2bc _OBJC_IVAR_$_NSURLSessionStreamTask._labReadClosed
-3a2c0 _OBJC_IVAR_$_NSURLSessionStreamTask._labWriteClosed
-3a2c4 _OBJC_IVAR_$_NSURLSessionStreamTask._labFinished
-3a2c8 _OBJC_IVAR_$_NSURLSessionWebSocketMessage._labType
-3a2cc _OBJC_IVAR_$_NSURLSessionWebSocketMessage._labData
-3a2d0 _OBJC_IVAR_$_NSURLSessionWebSocketMessage._labString
-3a2d4 _OBJC_IVAR_$_NSURLSessionWebSocketTask._labMaximum
-3a2d8 _OBJC_IVAR_$_NSURLSessionWebSocketTask._labCloseCode
-3a2dc _OBJC_IVAR_$_NSURLSessionWebSocketTask._labCloseReason
-3a2e0 _OBJC_IVAR_$_NSURLSessionWebSocketTask._labSocket
-3a2e4 _OBJC_IVAR_$_NSURLSessionWebSocketTask._labOpen
-3a2e8 _OBJC_IVAR_$_NSURLSessionWebSocketTask._labEnded
-3a2ec _OBJC_IVAR_$_NSURLSessionWebSocketTask._labAppClosed
-3a2f0 _OBJC_IVAR_$_NSURLSessionWebSocketTask._labPlainCancel
-3a2f4 _OBJC_IVAR_$_NSURLSessionWebSocketTask._labEndError
-3a2f8 _OBJC_IVAR_$_NSURLSessionWebSocketTask._labQueuedSends
-3a2fc _OBJC_IVAR_$_NSURLSessionWebSocketTask._labMessages
-3a300 _OBJC_IVAR_$_NSURLSessionWebSocketTask._labReceivers
-3ac18 __OBJC_PROTOCOL_$_NSObject
-3ac78 __OBJC_PROTOCOL_$_NSURLSessionDelegate
-3acd8 __OBJC_PROTOCOL_$_NSURLSessionTaskDelegate
-3ad38 __OBJC_PROTOCOL_$_NSURLSessionDataDelegate
-3ad98 __OBJC_PROTOCOL_$_NSCoding
-3adf8 __OBJC_PROTOCOL_$_NSSecureCoding
-3ae58 __OBJC_PROTOCOL_$_NSCopying
-3aeb8 __OBJC_PROTOCOL_$_NSMutableCopying
-3af18 __OBJC_PROTOCOL_$_NSURLProtocolClient
-3af78 __OBJC_PROTOCOL_$_NSProgressReporting
-3afd8 _CFHTTPMessageGetTypeID.t
-3afe0 _CFHTTPMessageGetTypeID.once
-3afe8 _labReason.known
-3aff0 _labReason.once
-3aff8 _CFHostGetTypeID.t
-3b000 _CFHostGetTypeID.once
-3b008 _sharedHTTPCookieStorage.s
-3b010 _sharedHTTPCookieStorage.once
-3b018 _sharedCookieStorageForGroupContainerIdentifier:.groups
-3b020 _sharedCookieStorageForGroupContainerIdentifier:.once
-3b028 _gSharedCache
-3b030 _sharedCredentialStorage.s
-3b038 _sharedCredentialStorage.once
-3b040 _parseCookieDate.formats
-3b048 _parseCookieDate.once
-3b050 _labSec.sec.0
-3b058 _labSec.sec.1
-3b060 _labSec.sec.2
-3b068 _labSec.sec.3
-3b070 _labSec.ok
-3b078 _labSec.once
-3b080 _gLock
-3b088 _gRegistered
-3b090 _labInit.once
-3b098 _resume.once
-3b0a0 __labStart.cancelled
-3b0a8 __labStart.once
-3b0b0 __labTransportRedirectedTo:.once
-3b0b8 _sharedSession.s
-3b0c0 _sharedSession.once
-3b0c8 _sendPingWithPongReceiveHandler:.once
-3b0d0 _mimeForExtension.m
-3b0d8 _mimeForExtension.once
+3a03c _OBJC_IVAR_$_NSURLConnection._internal
+3a040 _OBJC_IVAR_$_NSURLConnection._labRequest
+3a044 _OBJC_IVAR_$_NSURLConnection._labDelegate
+3a048 _OBJC_IVAR_$_NSURLConnection._labSession
+3a04c _OBJC_IVAR_$_NSURLConnection._labTask
+3a050 _OBJC_IVAR_$_NSURLConnection._labDriver
+3a054 _OBJC_IVAR_$_NSURLConnection._labRunLoops
+3a058 _OBJC_IVAR_$_NSURLConnection._labQueue
+3a05c _OBJC_IVAR_$_NSURLConnection._labStarted
+3a060 _OBJC_IVAR_$_NSURLConnection._labCancelled
+3a064 _OBJC_IVAR_$_NSURLConnection._labFinished
+3a06c _OBJC_IVAR_$_NSHTTPCookie._cookiePrivate
+3a070 _OBJC_IVAR_$_NSHTTPCookie._labProps
+3a074 _OBJC_IVAR_$_NSHTTPCookie._labName
+3a078 _OBJC_IVAR_$_NSHTTPCookie._labValue
+3a07c _OBJC_IVAR_$_NSHTTPCookie._labDomain
+3a080 _OBJC_IVAR_$_NSHTTPCookie._labPath
+3a084 _OBJC_IVAR_$_NSHTTPCookie._labComment
+3a088 _OBJC_IVAR_$_NSHTTPCookie._labSameSite
+3a08c _OBJC_IVAR_$_NSHTTPCookie._labCommentURL
+3a090 _OBJC_IVAR_$_NSHTTPCookie._labExpires
+3a094 _OBJC_IVAR_$_NSHTTPCookie._labPorts
+3a098 _OBJC_IVAR_$_NSHTTPCookie._labSecure
+3a09c _OBJC_IVAR_$_NSHTTPCookie._labHTTPOnly
+3a0a0 _OBJC_IVAR_$_NSHTTPCookie._labSession
+3a0a4 _OBJC_IVAR_$_NSHTTPCookie._labVersion
+3a0a8 _OBJC_IVAR_$_NSHTTPCookieStorage._internal
+3a0ac _OBJC_IVAR_$_NSHTTPCookieStorage._labCookies
+3a0b0 _OBJC_IVAR_$_NSHTTPCookieStorage._labPolicy
+3a0b4 _OBJC_IVAR_$_NSHTTPCookieStorage._labFile
+3a0b8 _OBJC_IVAR_$_NSHTTPCookieStorage._labNotifies
+3a0bc _OBJC_IVAR_$_NSCachedURLResponse._internal
+3a0c0 _OBJC_IVAR_$_NSCachedURLResponse._labResponse
+3a0c4 _OBJC_IVAR_$_NSCachedURLResponse._labData
+3a0c8 _OBJC_IVAR_$_NSCachedURLResponse._labUserInfo
+3a0cc _OBJC_IVAR_$_NSCachedURLResponse._labPolicy
+3a0d0 _OBJC_IVAR_$_NSURLCache._internal
+3a0d4 _OBJC_IVAR_$_NSURLCache._labEntries
+3a0d8 _OBJC_IVAR_$_NSURLCache._labMemory
+3a0dc _OBJC_IVAR_$_NSURLCache._labDisk
+3a0e0 _OBJC_IVAR_$_NSURLCache._labOrder
+3a0e4 _OBJC_IVAR_$_NSURLCache._labDir
+3a0e8 _OBJC_IVAR_$_NSURLCredential._internal
+3a0ec _OBJC_IVAR_$_NSURLCredential._labUser
+3a0f0 _OBJC_IVAR_$_NSURLCredential._labPassword
+3a0f4 _OBJC_IVAR_$_NSURLCredential._labPersistence
+3a0f8 _OBJC_IVAR_$_NSURLProtectionSpace._internal
+3a0fc _OBJC_IVAR_$_NSURLProtectionSpace._labHost
+3a100 _OBJC_IVAR_$_NSURLProtectionSpace._labProtocol
+3a104 _OBJC_IVAR_$_NSURLProtectionSpace._labRealm
+3a108 _OBJC_IVAR_$_NSURLProtectionSpace._labMethod
+3a10c _OBJC_IVAR_$_NSURLProtectionSpace._labProxyType
+3a110 _OBJC_IVAR_$_NSURLProtectionSpace._labPort
+3a114 _OBJC_IVAR_$_NSURLCredentialStorage._internal
+3a118 _OBJC_IVAR_$_NSURLCredentialStorage._labStore
+3a11c _OBJC_IVAR_$_NSURLCredentialStorage._labDefaults
+3a120 _OBJC_IVAR_$_NSURLCredentialStorage._labInert
+3a124 _OBJC_IVAR_$_NSURLCredentialStorage._labKeychain
+3a128 _OBJC_IVAR_$_NSURLCredentialStorage._labLoaded
+3a12c _OBJC_IVAR_$_NSURLAuthenticationChallenge._internal
+3a130 _OBJC_IVAR_$_NSURLAuthenticationChallenge._labSpace
+3a134 _OBJC_IVAR_$_NSURLAuthenticationChallenge._labProposed
+3a138 _OBJC_IVAR_$_NSURLAuthenticationChallenge._labFailures
+3a13c _OBJC_IVAR_$_NSURLAuthenticationChallenge._labFailure
+3a140 _OBJC_IVAR_$_NSURLAuthenticationChallenge._labError
+3a144 _OBJC_IVAR_$_NSURLAuthenticationChallenge._labSender
+3a148 _OBJC_IVAR_$_NSURLProtocol._internal
+3a14c _OBJC_IVAR_$_NSURLProtocol._labRequest
+3a150 _OBJC_IVAR_$_NSURLProtocol._labCachedResponse
+3a154 _OBJC_IVAR_$_NSURLProtocol._labClient
+3a158 _OBJC_IVAR_$_NSURLProtocol._labTask
+3a15c _OBJC_IVAR_$_NSURLRequest._internal
+3a160 _OBJC_IVAR_$_NSURLRequest._labURL
+3a164 _OBJC_IVAR_$_NSURLRequest._labCache
+3a168 _OBJC_IVAR_$_NSURLRequest._labTimeout
+3a16c _OBJC_IVAR_$_NSURLRequest._labMethod
+3a170 _OBJC_IVAR_$_NSURLRequest._labHeaders
+3a174 _OBJC_IVAR_$_NSURLRequest._labBody
+3a178 _OBJC_IVAR_$_NSURLRequest._labMainDocument
+3a17c _OBJC_IVAR_$_NSURLRequest._labProperties
+3a180 _OBJC_IVAR_$_NSURLRequest._labCellular
+3a184 _OBJC_IVAR_$_NSURLRequest._labCookies
+3a188 _OBJC_IVAR_$_NSURLRequest._labPipelining
+3a18c _OBJC_IVAR_$_NSURLRequest._labService
+3a190 _OBJC_IVAR_$_NSURLResponse._internal
+3a194 _OBJC_IVAR_$_NSURLResponse._labURL
+3a198 _OBJC_IVAR_$_NSURLResponse._labMIME
+3a19c _OBJC_IVAR_$_NSURLResponse._labEncoding
+3a1a0 _OBJC_IVAR_$_NSURLResponse._labLength
+3a1a4 _OBJC_IVAR_$_NSHTTPURLResponse._httpInternal
+3a1a8 _OBJC_IVAR_$_NSHTTPURLResponse._labStatus
+3a1ac _OBJC_IVAR_$_NSHTTPURLResponse._labHeaders
+3a1b0 _OBJC_IVAR_$_NSURLSessionConfiguration._labOptions
+3a1b4 _OBJC_IVAR_$_NSURLSessionConfiguration._labIdentifier
+3a1b8 _OBJC_IVAR_$_NSURLSessionConfiguration._labRequestTimeout
+3a1bc _OBJC_IVAR_$_NSURLSessionConfiguration._labResourceTimeout
+3a1c0 _OBJC_IVAR_$_NSURLSessionConfiguration._labAdditional
+3a1c4 _OBJC_IVAR_$_NSURLSessionConfiguration._labCache
+3a1c8 _OBJC_IVAR_$_NSURLSessionConfiguration._labCellular
+3a1cc _OBJC_IVAR_$_NSURLSessionConfiguration._labWaits
+3a1d0 _OBJC_IVAR_$_NSURLSessionConfiguration._labEphemeral
+3a1d4 _OBJC_IVAR_$_NSURLSessionConfiguration._labMaxPerHost
+3a1d8 _OBJC_IVAR_$_NSURLSessionConfiguration._labCookies
+3a1dc _OBJC_IVAR_$_NSURLSessionConfiguration._labCacheStore
+3a1e0 _OBJC_IVAR_$_NSURLSessionConfiguration._labCookiesSet
+3a1e4 _OBJC_IVAR_$_NSURLSessionConfiguration._labCacheSet
+3a1e8 _OBJC_IVAR_$_NSURLSessionTaskTransactionMetrics._labRequest
+3a1ec _OBJC_IVAR_$_NSURLSessionTaskTransactionMetrics._labResponse
+3a1f0 _OBJC_IVAR_$_NSURLSessionTaskTransactionMetrics._labStart
+3a1f4 _OBJC_IVAR_$_NSURLSessionTaskTransactionMetrics._labEnd
+3a1f8 _OBJC_IVAR_$_NSURLSessionTaskTransactionMetrics._labLocal
+3a1fc _OBJC_IVAR_$_NSURLSessionTaskMetrics._labTransactions
+3a200 _OBJC_IVAR_$_NSURLSessionTaskMetrics._labInterval
+3a224 _OBJC_IVAR_$_NSURLSessionTask._labSession
+3a228 _OBJC_IVAR_$_NSURLSessionTask._labOriginal
+3a22c _OBJC_IVAR_$_NSURLSessionTask._labIdentifier
+3a230 _OBJC_IVAR_$_NSURLSessionTask._labState
+3a234 _OBJC_IVAR_$_NSURLSessionTask._labResponse
+3a238 _OBJC_IVAR_$_NSURLSessionTask._labError
+3a23c _OBJC_IVAR_$_NSURLSessionTask._labData
+3a240 _OBJC_IVAR_$_NSURLSessionTask._labDone
+3a244 _OBJC_IVAR_$_NSURLSessionTask._labTransfer
+3a248 _OBJC_IVAR_$_NSURLSessionTask._labReceived
+3a24c _OBJC_IVAR_$_NSURLSessionTask._labExpected
+3a250 _OBJC_IVAR_$_NSURLSessionTask._labSent
+3a254 _OBJC_IVAR_$_NSURLSessionTask._labPriority
+3a258 _OBJC_IVAR_$_NSURLSessionTask._labDescription
+3a25c _OBJC_IVAR_$_NSURLSessionTask._labStarted
+3a260 _OBJC_IVAR_$_NSURLSessionTask._labDelegate
+3a264 _OBJC_IVAR_$_NSURLSessionTask._labDownloadPath
+3a268 _OBJC_IVAR_$_NSURLSessionTask._labDownloadFile
+3a26c _OBJC_IVAR_$_NSURLSessionTask._labResumeDataHandler
+3a270 _OBJC_IVAR_$_NSURLSessionTask._labAuthorization
+3a274 _OBJC_IVAR_$_NSURLSessionTask._labRedirectCount
+3a278 _OBJC_IVAR_$_NSURLSessionTask._labAuthFailures
+3a27c _OBJC_IVAR_$_NSURLSessionTask._labCacheCandidate
+3a280 _OBJC_IVAR_$_NSURLSessionTask._labCacheData
+3a284 _OBJC_IVAR_$_NSURLSessionTask._labProgress
+3a288 _OBJC_IVAR_$_NSURLSessionTask._labEarliest
+3a28c _OBJC_IVAR_$_NSURLSessionTask._labCurrent
+3a290 _OBJC_IVAR_$_NSURLSessionTask._labCarriedBody
+3a294 _OBJC_IVAR_$_NSURLSessionTask._labTransactions
+3a298 _OBJC_IVAR_$_NSURLSessionTask._labHops
+3a29c _OBJC_IVAR_$_NSURLSession._labConfiguration
+3a2a0 _OBJC_IVAR_$_NSURLSession._labDelegate
+3a2a4 _OBJC_IVAR_$_NSURLSession._labDelegateQueue
+3a2a8 _OBJC_IVAR_$_NSURLSession._labTasks
+3a2ac _OBJC_IVAR_$_NSURLSession._labNextTask
+3a2b0 _OBJC_IVAR_$_NSURLSession._labDescription
+3a2b4 _OBJC_IVAR_$_NSURLSession._labInvalid
+3a2b8 _OBJC_IVAR_$_NSURLSession._labFinishing
+3a2bc _OBJC_IVAR_$_NSURLSessionStreamTask._labHost
+3a2c0 _OBJC_IVAR_$_NSURLSessionStreamTask._labPort
+3a2c4 _OBJC_IVAR_$_NSURLSessionStreamTask._labReads
+3a2c8 _OBJC_IVAR_$_NSURLSessionStreamTask._labWrites
+3a2cc _OBJC_IVAR_$_NSURLSessionStreamTask._labConnected
+3a2d0 _OBJC_IVAR_$_NSURLSessionStreamTask._labFD
+3a2d4 _OBJC_IVAR_$_NSURLSessionStreamTask._labStreamError
+3a2d8 _OBJC_IVAR_$_NSURLSessionStreamTask._labPending
+3a2dc _OBJC_IVAR_$_NSURLSessionStreamTask._labEOF
+3a2e0 _OBJC_IVAR_$_NSURLSessionStreamTask._labEOFReported
+3a2e4 _OBJC_IVAR_$_NSURLSessionStreamTask._labReadClosed
+3a2e8 _OBJC_IVAR_$_NSURLSessionStreamTask._labWriteClosed
+3a2ec _OBJC_IVAR_$_NSURLSessionStreamTask._labFinished
+3a2f0 _OBJC_IVAR_$_NSURLSessionWebSocketMessage._labType
+3a2f4 _OBJC_IVAR_$_NSURLSessionWebSocketMessage._labData
+3a2f8 _OBJC_IVAR_$_NSURLSessionWebSocketMessage._labString
+3a2fc _OBJC_IVAR_$_NSURLSessionWebSocketTask._labMaximum
+3a300 _OBJC_IVAR_$_NSURLSessionWebSocketTask._labCloseCode
+3a304 _OBJC_IVAR_$_NSURLSessionWebSocketTask._labCloseReason
+3a308 _OBJC_IVAR_$_NSURLSessionWebSocketTask._labSocket
+3a30c _OBJC_IVAR_$_NSURLSessionWebSocketTask._labOpen
+3a310 _OBJC_IVAR_$_NSURLSessionWebSocketTask._labEnded
+3a314 _OBJC_IVAR_$_NSURLSessionWebSocketTask._labAppClosed
+3a318 _OBJC_IVAR_$_NSURLSessionWebSocketTask._labPlainCancel
+3a31c _OBJC_IVAR_$_NSURLSessionWebSocketTask._labEndError
+3a320 _OBJC_IVAR_$_NSURLSessionWebSocketTask._labQueuedSends
+3a324 _OBJC_IVAR_$_NSURLSessionWebSocketTask._labMessages
+3a328 _OBJC_IVAR_$_NSURLSessionWebSocketTask._labReceivers
+3ac40 __OBJC_PROTOCOL_$_NSObject
+3aca0 __OBJC_PROTOCOL_$_NSURLSessionDelegate
+3ad00 __OBJC_PROTOCOL_$_NSURLSessionTaskDelegate
+3ad60 __OBJC_PROTOCOL_$_NSURLSessionDataDelegate
+3adc0 __OBJC_PROTOCOL_$_NSCoding
+3ae20 __OBJC_PROTOCOL_$_NSSecureCoding
+3ae80 __OBJC_PROTOCOL_$_NSCopying
+3aee0 __OBJC_PROTOCOL_$_NSMutableCopying
+3af40 __OBJC_PROTOCOL_$_NSURLProtocolClient
+3afa0 __OBJC_PROTOCOL_$_NSProgressReporting
+3b000 _CFHTTPMessageGetTypeID.t
+3b008 _CFHTTPMessageGetTypeID.once
+3b010 _labReason.known
+3b018 _labReason.once
+3b020 _CFHostGetTypeID.t
+3b028 _CFHostGetTypeID.once
+3b030 _sharedHTTPCookieStorage.s
+3b038 _sharedHTTPCookieStorage.once
+3b040 _sharedCookieStorageForGroupContainerIdentifier:.groups
+3b048 _sharedCookieStorageForGroupContainerIdentifier:.once
+3b050 _gSharedCache
+3b058 _sharedCredentialStorage.s
+3b060 _sharedCredentialStorage.once
+3b068 _parseCookieDate.formats
+3b070 _parseCookieDate.once
+3b078 _labSec.sec.0
+3b080 _labSec.sec.1
+3b088 _labSec.sec.2
+3b090 _labSec.sec.3
+3b098 _labSec.ok
+3b0a0 _labSec.once
+3b0a8 _gLock
+3b0b0 _gRegistered
+3b0b8 _labInit.once
+3b0c0 _resume.once
+3b0c8 __labStart.cancelled
+3b0d0 __labStart.once
+3b0d8 __labTransportRedirectedTo:.once
+3b0e0 _sharedSession.s
+3b0e8 _sharedSession.once
+3b0f0 _sendPingWithPongReceiveHandler:.once
+3b0f8 _mimeForExtension.m
+3b100 _mimeForExtension.once

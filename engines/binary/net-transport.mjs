@@ -19,8 +19,8 @@
 // change port and scheme; the app still sees its own URL (response.url is reported as the URL the app asked for, rewritten back); every redirected request
 // shows where it went. The transport adds no request of its own (no retry, no prefetch) and sends cookies or credentials of this page to nobody (credentials: 'omit').
 
-import { compile, matchBlock, matchMockRecord, label, redirectFor } from '../../net-rules.mjs?b=77b5fd9d7b3e0ba8d8925935493f29ce772543b9';
-import { localRelayUrl } from '../../local-relay.mjs?b=77b5fd9d7b3e0ba8d8925935493f29ce772543b9';
+import { compile, matchBlock, matchMockRecord, label, redirectFor } from '../../net-rules.mjs?b=68bb3fc0a0be6dbaabadca78c6d760434236df1f';
+import { localRelayUrl } from '../../local-relay.mjs?b=68bb3fc0a0be6dbaabadca78c6d760434236df1f';
 
 // header names fetch refuses to send from a page (Fetch standard, forbidden request-header names) and the prefixes it refuses
 const FORBIDDEN = new Set(['accept-charset', 'accept-encoding', 'access-control-request-headers', 'access-control-request-method', 'connection', 'content-length', 'cookie', 'cookie2', 'date', 'dnt', 'expect', 'host', 'keep-alive', 'origin', 'referer', 'set-cookie', 'te', 'trailer', 'transfer-encoding', 'upgrade', 'via']);
@@ -99,8 +99,10 @@ export function createFetchTransport({ getSettings, log, now = () => performance
       if (rule) { target = rule.url; via = rule.origin; }
       const relay = localRelayUrl(s.relayOrigin, target);
       const headers = new Headers(), dropped = [];
+      let hasUserAgent = false;
       for (const [k, v] of Object.entries(request.headers ?? {})) {
         const lower = k.toLowerCase();
+        if (lower === 'user-agent') hasUserAgent = true;
         if (relay) {
           if (RELAY_HOP_BY_HOP.has(lower) || lower.startsWith('x-apkweb-')) { dropped.push(k); continue; }
           const outName = forbidden(k) || lower === 'user-agent' ? `x-apkweb-${lower}` : k;
@@ -110,6 +112,7 @@ export function createFetchTransport({ getSettings, log, now = () => performance
           try { headers.set(k, String(v)); } catch { dropped.push(k); }
         }
       }
+      if (relay && !hasUserAgent) headers.set('x-apkweb-user-agent', 'CFNetwork/1568 Darwin/27.2.0');
       const notes = [relay ? `through APK Lab Relay at ${relay.host}` : null, dropped.length ? `headers a browser does not send: ${dropped.join(', ')}` : null, s.connectivity === 'metered' ? 'constrained (cellular) network' : null].filter(Boolean);
       update({ via, ...(rule ? { redirectKey: rule.key, mappedUrl: target.href } : {}), ...(relay ? { relay: true } : {}), note: notes.join(' · ') || undefined });
       const controller = new AbortController(), timeout = Number(request.timeout) > 0 ? Number(request.timeout) : 60;
