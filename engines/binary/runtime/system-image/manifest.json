@@ -390,12 +390,12 @@
     "gzSize": 45511
    },
    "tcache": {
-    "size": 1179572,
-    "sha256": "9b0df5f8c084300863ffce27d17e19f224df18abfd36312d48c8821241452b92",
-    "regions": 347,
+    "size": 1176188,
+    "sha256": "793cded1efb49c17373fe0291f244d254f2400662ab233f76ae8d688eed0c360",
+    "regions": 346,
     "uuid": "475b34a5e98332bbad3c05f7f277b5ac",
     "tier": "macho-tier-7",
-    "gzSize": 196445
+    "gzSize": 195805
    },
    "gzSize": 696649
   },
@@ -677,12 +677,12 @@
     "gzSize": 829348
    },
    "tcache": {
-    "size": 166715,
-    "sha256": "bfa8cad5b70e99059e9e82b598598ea71c92a392fb2ae087c50e5653dced1b4d",
-    "regions": 164,
+    "size": 166479,
+    "sha256": "788a36b028a19c8d8ddca4b2dd5ba1f2bce4f0d6d4cee5d9379d67e1471f3af0",
+    "regions": 163,
     "uuid": "ac345a7ac4b434d3be00331e3bac3277",
     "tier": "macho-tier-7",
-    "gzSize": 23259
+    "gzSize": 23209
    },
    "gzSize": 3396325
   },
@@ -2090,12 +2090,12 @@
     "gzSize": 141179
    },
    "tcache": {
-    "size": 903620,
-    "sha256": "26bc6bb7c6f65b8e8184dbee6ef9e4d2e1c17922843303151456cbd8b04989a3",
+    "size": 904300,
+    "sha256": "6a38806d7d83c173335674acd9041cafae410a9cef1032256b27357fba2946c0",
     "regions": 236,
     "uuid": "190269a6939f349eaa9e5b67faa588b8",
     "tier": "macho-tier-7",
-    "gzSize": 152940
+    "gzSize": 153059
    },
    "gzSize": 3033180
   },
@@ -2115,12 +2115,12 @@
     "gzSize": 15831
    },
    "tcache": {
-    "size": 951113,
-    "sha256": "1a943e598b497b94650c8f93761622b09d2466a1de546962af3383522d90afb6",
-    "regions": 215,
+    "size": 954036,
+    "sha256": "854e781a881d4e0e1d7e19cf3d215d665db3c0f37cee71e9c0ae3371e42be9e4",
+    "regions": 216,
     "uuid": "3cbbf546ac213e6d9f92e33a5a897641",
     "tier": "macho-tier-7",
-    "gzSize": 153278
+    "gzSize": 153423
    },
    "gzSize": 119222
   },
@@ -2173,12 +2173,12 @@
     "gzSize": 265533
    },
    "tcache": {
-    "size": 4655346,
-    "sha256": "11dde53b85f5b17a344d913f584d99b769a758daed99d4b9f301126412272fe3",
-    "regions": 1288,
+    "size": 4694114,
+    "sha256": "a53dda6e0414f7c67fc66fda97862c33d279f0beeea00a63a10bdeab232a9c70",
+    "regions": 1289,
     "uuid": "2ed245b785613540b49202c212f7bb50",
     "tier": "macho-tier-7",
-    "gzSize": 789626
+    "gzSize": 797290
    },
    "gzSize": 2547354
   },
@@ -26581,22 +26581,22 @@
    "gzSize": 464554
   },
   "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics": {
-   "size": 540288,
-   "sha256": "f3b53ed6ff94928d8b5f63be87e1fc8d2ac6c304df8e9a9db630bf729c4bf258",
+   "size": 540280,
+   "sha256": "97f37b530a62fb6a27a331ffbbb6c099558af24ca0e951218c8cc14202b7d173",
    "symbols": {
     "size": 30061,
-    "sha256": "ffc6843301a072c07cb5caf43a8d9a4c9262f023346008a5e11facb78fe69b7c",
-    "gzSize": 7511
+    "sha256": "ab0712a95ff8338703a63ad01eadc305f20bf8ebcc00f93f439b47975c1e06bd",
+    "gzSize": 7504
    },
    "tcache": {
-    "size": 183975,
-    "sha256": "d9a294ef15c3cf776d4848d7b6abc64bfb921fadcdb70d4037b9c4a9d599623e",
-    "regions": 52,
-    "uuid": "78a4f79170f93b5ba210243e6b642392",
+    "size": 206425,
+    "sha256": "91fb62232bd231f5d56e5c7c3e8408674244d4b7351f26600016c9bc522d2689",
+    "regions": 53,
+    "uuid": "d6d646624ea83b0ea880eca4b41ccc7b",
     "tier": "macho-tier-7",
-    "gzSize": 26346
+    "gzSize": 29334
    },
-   "gzSize": 214703
+   "gzSize": 214779
   },
   "/System/Library/Frameworks/DeveloperToolsSupport.framework/DeveloperToolsSupport": {
    "size": 86672,
@@ -26610,7 +26610,7 @@
   },
   "/System/Library/Frameworks/QuartzCore.framework/QuartzCore": {
    "size": 334904,
-   "sha256": "e701bb580fdf1ed409d2556d2c47355ae81bf268a19aa768f0417212c265004d",
+   "sha256": "d52891d718253864e57c19e0094ccf9e29f67e568835717789529d3cea026b0b",
    "symbols": {
     "size": 64888,
     "sha256": "cd652ef071b2144ab9b2d87751a303b8cf550b43540568cdde590bee46b88699",
@@ -26627,12 +26627,12 @@
     "gzSize": 1979773
    },
    "tcache": {
-    "size": 11878540,
-    "sha256": "cdd4e056cbe632bb6c6b83291b7176e01cb0f8f201b97ddbdd81c0e2e9cf863d",
-    "regions": 3825,
+    "size": 11748493,
+    "sha256": "9ae7d97d4b81d093216af344208164e3031c8554b6e885019adacb5bd72afbde",
+    "regions": 3799,
     "uuid": "8e77ef6eebc1318886314fdb2750be55",
     "tier": "macho-tier-7",
-    "gzSize": 1929898
+    "gzSize": 1902153
    },
    "gzSize": 7652477
   },
@@ -26645,12 +26645,12 @@
     "gzSize": 8674
    },
    "tcache": {
-    "size": 332860,
-    "sha256": "836b852ca919b152f99d2176689ede2ef024f458eea3f13f97aefdf9f99c216b",
-    "regions": 64,
+    "size": 325746,
+    "sha256": "b645bf31086f6c552d0bd5fe7c070ba746bbd9211f42993934bf98a87906f55b",
+    "regions": 61,
     "uuid": "49cfc6895f543749a3018935e9bfe0c5",
     "tier": "macho-tier-7",
-    "gzSize": 51666
+    "gzSize": 50657
    },
    "gzSize": 82212
   }
