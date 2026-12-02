@@ -381,23 +381,23 @@
    "gzSize": 104312
   },
   "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation": {
-   "size": 2226824,
-   "sha256": "7f9a1c40987312e23cf15f93774e6ff1aa7aa32674cb1039a86c40c96bf83654",
+   "size": 2226832,
+   "sha256": "e75effcdda444e074ef0b3680835628c4424cdc19627bebb9fd3f1457d818d51",
    "installName": "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation",
    "symbols": {
-    "size": 199189,
-    "sha256": "935b1cfe9d3df243f860ba7d0be1260d576603ff30f214af3f7e3ca0e257d09c",
-    "gzSize": 45539
+    "size": 199265,
+    "sha256": "3e52432ecfc89f2799e48815fd0f8e8365e7ed790d1153a1ac5fb21ed746dd70",
+    "gzSize": 45511
    },
    "tcache": {
-    "size": 1249740,
-    "sha256": "6dc0c2e8d9cff25bd3e30b016e9519e04a7ad9ef56d099fc3fb6b66195ac4c78",
-    "regions": 367,
-    "uuid": "5ee2328889ab3e9e9cf7fea9cf7ddef6",
+    "size": 1178356,
+    "sha256": "ec619b703a979a55f06d37712f54c1d8ad1b71323c0f76693239010aa7739aa8",
+    "regions": 347,
+    "uuid": "475b34a5e98332bbad3c05f7f277b5ac",
     "tier": "macho-tier-7",
-    "gzSize": 206413
+    "gzSize": 196521
    },
-   "gzSize": 695711
+   "gzSize": 696649
   },
   "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics": {
    "installName": "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics",
@@ -677,12 +677,12 @@
     "gzSize": 829348
    },
    "tcache": {
-    "size": 174175,
-    "sha256": "32f2f1e0382344203be2d99049ede953214bb5bb7c82fe60a89e4367bf472952",
-    "regions": 172,
+    "size": 168403,
+    "sha256": "5604bb83919965fe1c818cc913f20b92159913b4741e76facc88ddfadc45093b",
+    "regions": 166,
     "uuid": "ac345a7ac4b434d3be00331e3bac3277",
     "tier": "macho-tier-7",
-    "gzSize": 24172
+    "gzSize": 23461
    },
    "gzSize": 3396325
   },
@@ -2090,12 +2090,12 @@
     "gzSize": 141179
    },
    "tcache": {
-    "size": 910996,
-    "sha256": "fe38db1e97b1e66b5397af234517467d5ec047c782f998311523d54bba4e4d85",
-    "regions": 236,
+    "size": 926051,
+    "sha256": "43c8495359066679cde2d2661633802ed1bd7f316cda333d82f284096ad4e1f3",
+    "regions": 241,
     "uuid": "190269a6939f349eaa9e5b67faa588b8",
     "tier": "macho-tier-7",
-    "gzSize": 154383
+    "gzSize": 157122
    },
    "gzSize": 3033180
   },
@@ -2115,12 +2115,12 @@
     "gzSize": 15831
    },
    "tcache": {
-    "size": 956928,
-    "sha256": "366d591a8eac1215bb85fd58bdeb8d9f371391c697569bacb2be94c15da62ea6",
-    "regions": 219,
+    "size": 952217,
+    "sha256": "6e7474be555a4a7c04dff4e59b20114bc34c06cdee7e16d1a14c4bb3ed32059f",
+    "regions": 216,
     "uuid": "3cbbf546ac213e6d9f92e33a5a897641",
     "tier": "macho-tier-7",
-    "gzSize": 154009
+    "gzSize": 153381
    },
    "gzSize": 119222
   },
@@ -2173,12 +2173,12 @@
     "gzSize": 265533
    },
    "tcache": {
-    "size": 4681004,
-    "sha256": "50999cdda6ac352ace0829f520adf27e0f189ac16691c51f2a9fc1d45ccb9e66",
-    "regions": 1288,
+    "size": 4651711,
+    "sha256": "c215238df3d9039b34f61c190558b18b5306c028ca30312e308055374e557417",
+    "regions": 1282,
     "uuid": "2ed245b785613540b49202c212f7bb50",
     "tier": "macho-tier-7",
-    "gzSize": 795468
+    "gzSize": 789784
    },
    "gzSize": 2547354
   },
@@ -2192,12 +2192,12 @@
     "gzSize": 2852
    },
    "tcache": {
-    "size": 4568,
-    "sha256": "4ed05a3f72bba96ee9982eedbf6eeae86692ccaf9fdd0153934ea5277a7fd932",
+    "size": 3134,
+    "sha256": "15172779a4c25103ae602e0806c9f8346ee60b315f391ec9d1053f74b824eb6b",
     "regions": 3,
     "uuid": "d550326c12c638a48436d8dd6c94af52",
     "tier": "macho-tier-7",
-    "gzSize": 1512
+    "gzSize": 1256
    },
    "gzSize": 21403
   },
@@ -26590,11 +26590,11 @@
    },
    "tcache": {
     "size": 183975,
-    "sha256": "d9a294ef15c3cf776d4848d7b6abc64bfb921fadcdb70d4037b9c4a9d599623e",
+    "sha256": "88c734bfcd1b608983249ec30d86c5729a96e1f159a5211fd1d1af3f7dfd7df2",
     "regions": 52,
     "uuid": "78a4f79170f93b5ba210243e6b642392",
     "tier": "macho-tier-7",
-    "gzSize": 26346
+    "gzSize": 26338
    },
    "gzSize": 214703
   },
@@ -26627,12 +26627,12 @@
     "gzSize": 1979773
    },
    "tcache": {
-    "size": 12427396,
-    "sha256": "a4f32c4fb4a9e463fbad70a25dde5f8a24614f4c11f11d29c3a4e8867368db3c",
-    "regions": 4021,
+    "size": 11944445,
+    "sha256": "4ad117c0c1469d7be5b7fcebc08c90427e23e206a7219435007269cf845d2138",
+    "regions": 3863,
     "uuid": "8e77ef6eebc1318886314fdb2750be55",
     "tier": "macho-tier-7",
-    "gzSize": 2017670
+    "gzSize": 1938902
    },
    "gzSize": 7652477
   },

@@ -5,8 +5,8 @@
 // or sleeps in host time). The embedder throttles; nothing here runs guest code, writes guest memory or changes what the guest sees.
 // Naming: an address in an image whose symbol table the run already read is named "symbol (image)"; the symbols of at most one more image are read per snapshot
 // (the first read of an image scans its table and may read its symbol sidecar, as the CPU profile does at the report), the rest are "image+0xoffset".
-import { HOST_BASE } from '../engine/cpu.js?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
-import { functionOf } from './profile.js?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
+import { HOST_BASE } from '../engine/cpu.js?b=b60aeb6b0c58de46e6203ea9eb8dc5f0930f9f9a';
+import { functionOf } from './profile.js?b=b60aeb6b0c58de46e6203ea9eb8dc5f0930f9f9a';
 
 const MAX_THREADS = 12, TOP = 5;
 /** A namer with a cache per process (names never change for a mapped address) and a budget of new images per snapshot. */
