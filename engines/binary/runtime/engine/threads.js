@@ -4,8 +4,8 @@
 // A thread at the top of its own run is suspended (its pc stays on the waiting call, retried later); code called synchronously from Java (a native method, a
 // JNI_OnLoad) cannot suspend the Java thread, so its wait runs the other native threads itself until the condition holds. When every thread waits and nothing
 // can wake one, the run fails naming the wait (a deadlock or a missing waker), never silently.
-import { APKError } from './apk-error.js?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
-import { Arm64Cpu, BLOCKED, RETURN_SENTINEL } from './cpu.js?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
+import { APKError } from './apk-error.js?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
+import { Arm64Cpu, BLOCKED, RETURN_SENTINEL } from './cpu.js?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
 const ART_BLOCKED = 0;   // macho adaptation: Darwin threads start with no signal blocked (the Android lab's ART mask does not apply); a 32-bit mask (libsystem/signals.js)
 
 // macho adaptation: a synchronous wait with nothing else to run sleeps until its time (Atomics.wait where the engine allows it, a Node main thread or a Worker; a clock
@@ -183,7 +183,9 @@ export class NativeThreads {
       if (thread === caller || thread.main || thread.state === 'done' || thread.suspendCount) continue;   // thread_suspend (libsystem/mach-host.js): no slice until thread_resume
       if (thread.state === 'running') continue;   // already running further up the JS stack (its wait drives this one): slicing it again would re-enter its interpreter in the middle of a call
       if (thread.state === 'waiting') { if (thread.ready() || this.now() >= thread.deadline || this.now() >= (thread.wakeAt?.() ?? Infinity) || this.signalFor(thread)) { thread.state = 'runnable'; thread.embedderWait = false; } else continue; }
-      progressed = this.slice(thread) || progressed;
+      const r = this.slice(thread);
+      if (r === 'debug') return 'debug';
+      progressed = r || progressed;
     }
     return progressed;
   }
@@ -224,10 +226,27 @@ export class NativeThreads {
     try {
       p.signals?.deliver(p, thread);   // a signal sent to this thread while it was not running: its handler runs first (src/arm64/signals.js)
       const outcome = thread.cpu.run(-1, nextSlice());
+      if (outcome === 'breakpoint' || outcome === 'step' || outcome === 'pause') {
+        thread.state = 'runnable'; this.debugStop = { reason: outcome, thread }; return 'debug';
+      }
       if (outcome === 'exited' || thread.state === 'done') { thread.state = 'done'; thread.cpu.tier?.detach(thread.cpu); return true; }   // its translation slot goes to the next thread (engine/translate.js detach)
       if (outcome === 'blocked') return true;   // state set to 'waiting' by wait()
       thread.state = 'runnable'; return true;
     } catch (error) {
+      if (error?.details?.kind === 'arm64-brk' && !thread.main) {
+        if (p.fatalTrapMode === 'park') {
+          thread.state = 'done'; thread.cpu.tier?.detach(thread.cpu);
+          const info = { tid: thread.tid, threadName: thread.name ?? null, pc: error.details.pc, imm: error.details.imm, where: p.describe(error.details.pc), caller: error.details.lr ? p.describe(error.details.lr - 4) : null, message: error.message };
+          (p.parkedTraps ??= []).push(info);
+          p.onTrapParked?.(info, error);
+          this.log(`ARM64 native thread ${thread.tid} parked after fatal trap BRK #${error.details.imm} at ${info.where}`);
+          return true;
+        }
+        if (p.fatalTrapMode === 'pause' && p.memory?.debugger?.onPause) {
+          thread.cpu.pc = error.details.pc; thread.state = 'runnable';
+          this.debugStop = { reason: 'fatal-trap', thread, error }; return 'debug';
+        }
+      }
       thread.state = 'done'; this.log(`ARM64 native thread ${thread.tid} stopped: ${error.message}`);
       throw error;   // a fault in any thread ends the process, as SIGSEGV / abort do on a device
     } finally { this.current = previous; p.activeCpu = previous.cpu; }

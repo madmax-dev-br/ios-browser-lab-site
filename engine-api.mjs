@@ -146,6 +146,9 @@ export class WorkerEngine extends Emitter {
   openURL(url) { return this.call('openURL', { url }); }   // a deep link for the running app (page/app.mjs, Open link)
   webReport(message) { this.post('webReport', message); }   // a web view's navigation (page/web-views.mjs): { id, code: 'start'|'commit'|'finish'|'fail'|'title', url, title, error }
   key(kind, key, code, modifiers, text) { this.post('key', { kind, key, code, modifiers, text }); }
+  debugSetBreakpoints(specs) { if (this.worker) this.post('debugSetBreakpoints', { specs }); }
+  debugCommand(cmd) { if (this.worker) this.post('debugCommand', { cmd }); }
+  debugSetFatalTrapMode(mode) { if (this.worker) this.post('debugSetFatalTrapMode', { mode }); }
   /**
    * Stop: the Worker is asked to stop (a flag on a SharedArrayBuffer when the page is cross-origin isolated, and always a message the Worker answers between slices of instructions).
    * A Worker that does not answer within `graceMs` (a host function that waits for long, a runaway loop of the engine itself) is terminated; `lastStop` says which path ran.

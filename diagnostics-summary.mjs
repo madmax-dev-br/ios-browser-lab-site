@@ -1,9 +1,9 @@
 // The text of Controls › Execution › Diagnostics summary: what the last run did and where it stopped, in one text the visitor copies and sends.
 // It names nothing of the visitor's machine beyond the browser's name and version, and any host path that reaches it is cut (scrubPaths).
 
-import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
-import { stallSentence, stallLines, stallThreadLines } from './engine-api.mjs?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
-import { shortSymbol, shortSwiftNamesIn } from './swift-names.mjs?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
+import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
+import { stallSentence, stallLines, stallThreadLines } from './engine-api.mjs?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
+import { shortSymbol, shortSwiftNamesIn } from './swift-names.mjs?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
 
 /** What an end message adds to the stop it repeats (the last line the app wrote to stderr before abort(), as the Worker appends it):
  *  printed after 'as in "stopped at" above', so the reason of an uncaught exception is never hidden. */
@@ -441,6 +441,8 @@ export function diagnosticsSummary({ rules = null, installed = null, info, repor
       L.push(`tolerant stubs that ran: ${dg.tolerantStubs?.length ? `${dg.tolerantStubs.length} functions, ${dg.tolerantStubCalls} answers: ${dg.tolerantStubs.slice(0, 30).map((t) => `${t.symbol} (${t.library}) x${t.count}`).join('; ')}` : 'none'}`);
       if (dg.tolerantClasses?.length) L.push(`tolerant: missing classes bound nil (${dg.tolerantClasses.length}): ${dg.tolerantClasses.slice(0, 16).map((t) => `${t.symbol} (${t.library})`).join('; ')}`);
       if (dg.missingHits?.length) L.push(`missing functions called (first ${dg.missingHits.length}, in order): ${dg.missingHits.slice(0, 24).map((h) => `${h.symbol} (${h.library})${h.caller ? ` from ${h.caller}` : ''}`).join('; ')}`);
+      const parked = dg.parkedTraps ?? report?.parkedTraps ?? [];
+      if (parked.length) L.push(`fatal traps (BRK) parked (${parked.length}, fatalTrapMode=${report?.fatalTrapMode ?? settings?.fatalTrapMode ?? 'park'}; not Apple's behavior): ${parked.slice(0, 12).map((t) => `thread ${t.tid}${t.threadName ? ` "${t.threadName}"` : ''} at ${t.where}${t.caller ? ` from ${t.caller}` : ''}`).join('; ')}`);
     }
     if (report?.diagnostics) { const d = report.diagnostics; L.push(`tolerated and named: ${d.tolerantStubs?.length ?? 0} functions answered zero/nil (${d.tolerantStubCalls ?? 0} calls), ${d.tolerantClasses?.length ?? 0} missing classes bound nil, ${d.ignoredClasses?.length ?? 0} classes ignored for a missing superclass, ${report.toleratedNotes?.length ?? 0} framework notes`); }
     if (ran && report?.toleratedNotes?.length) L.push(`answers the frameworks tolerated, as notes (${report.toleratedNotes.length}; not Apple's behavior): ${report.toleratedNotes.slice(0, 20).join('; ')}${report.toleratedNotes.length > 20 ? '; …' : ''}`);
@@ -501,7 +503,8 @@ export function diagnosticsSummary({ rules = null, installed = null, info, repor
   { const L = S.lab;
     L.push(`lab build: ${build?.revision ? `${build.revision}${build.built ? ` (${build.built})` : ''}` : 'local (no build-info.json)'}; browser: ${browserName()}; engine: ${settings?.engine ?? '—'}; mode: ${mode}`);
     if (buildNotes.length) L.push(...buildNotes.slice(0, 4));
-    L.push(`engine settings: mode ${mode}; guest clock ${report?.clock ?? settings?.clock ?? 'hybrid'}; SwiftUI image ${report?.swiftuiConfig ?? settings?.swiftuiConfig ?? 'release'}; translation cache ${settings?.translationCache === false ? 'off' : 'on'}; system translation cache ${report?.systcache?.enabled ?? settings?.systemTranslationCache === true ? 'on' : 'off'}; keep app data ${settings?.keepContainer === false ? 'off' : 'on'}; detailed crash report ${settings?.faultReport === true ? 'on' : 'off'}; translation ${report?.tierTuning ?? (settings?.arm64Translate === false ? 'off' : 'on')}`);
+    const trapMode = report?.fatalTrapMode ?? settings?.fatalTrapMode ?? 'stop';
+    L.push(`engine settings: mode ${mode}${trapMode !== 'stop' ? `; fatal traps ${trapMode}` : ''}; guest clock ${report?.clock ?? settings?.clock ?? 'hybrid'}; SwiftUI image ${report?.swiftuiConfig ?? settings?.swiftuiConfig ?? 'release'}; translation cache ${settings?.translationCache === false ? 'off' : 'on'}; system translation cache ${report?.systcache?.enabled ?? settings?.systemTranslationCache === true ? 'on' : 'off'}; keep app data ${settings?.keepContainer === false ? 'off' : 'on'}; detailed crash report ${settings?.faultReport === true ? 'on' : 'off'}; translation ${report?.tierTuning ?? (settings?.arm64Translate === false ? 'off' : 'on')}`);
     { const rt = swiftLoaded ?? swiftRuntimeOfImage(swiftcore); if (rt) L.push(swiftRuntimeLine(rt, { fromRun: !!swiftLoaded, choice: swiftcore?.choice })); }
     { const d = report?.deviceIdentity; if (d) { const gib = (n) => `${+(n / 1073741824).toFixed(2)} GiB`; L.push(`device identity (the same for every app): iOS ${d.osVersion} (${d.osBuild}), ${d.machine}, ${d.cpuCount} CPUs, memory ${gib(d.memoryBytes)}, app memory limit (appMemoryLimitBytes) ${gib(d.appMemoryLimitBytes)} (${d.appMemoryLimitBytes} bytes), page size ${d.pageSize}, disk ${gib(d.diskBytes)} (${gib(d.diskFreeBytes)} free)`); } }
     if (report) S.browser.push(`browser features: ${Object.entries(report.features ?? {}).map(([k, v]) => `${k} ${v ? 'yes' : 'no'}`).join(', ')}`);
@@ -666,6 +669,8 @@ export function priorityLines({ dg, failure, exit, reports = [], report, importA
     if (report?.tcache?.rejected) W.push(`translation cache rejected: ${report.tcache.rejected}`);
     for (const r of report?.refused ?? []) W.push(`refused: ${r}`);
     if (report?.pageEvents?.notDelivered?.length) W.push(`device events not delivered: ${report.pageEvents.notDelivered.join(', ')}`);
+    const parked = dg?.parkedTraps ?? report?.parkedTraps ?? [];
+    if (parked.length) W.push(`${parked.length} fatal trap(s) (BRK) parked: ${parked.slice(0, 2).map((t) => `thread ${t.tid} at ${t.where}`).join('; ')}`);
     const shown = [...new Set(W)].slice(0, 3);
     if (shown.length) { L.push(`WARNINGS (${new Set(W).size}):`); for (const w of shown) L.push(clip(`  ${shortSwiftNamesIn(w)}`)); }
   }

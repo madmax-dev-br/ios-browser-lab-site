@@ -152,10 +152,40 @@
 #boot-overlay .ios-boot-track{background:rgba(60,60,67,.28)}
 #boot-overlay.dark .ios-boot-track{background:rgba(235,235,245,.32)}
 
-/* Terminal follows the dock's height and keeps the prompt at the end of its scrollback. */
-.simctl-terminal[open] { display: flex; flex-direction: column; }
-.simctl-screen { flex: 1; min-height: 0; overflow: auto; padding: 10px 14px; font: 12px/1.6 var(--mono); }
-.simctl-terminal .simctl-screen pre { margin: 0; padding: 0; max-height: none; background: transparent; white-space: pre-wrap; overflow-wrap: anywhere; }
-.simctl-screen form { display: flex; align-items: center; gap: 8px; }
-.simctl-screen input[type=text] { flex: 1; min-width: 0; box-sizing: border-box; color: inherit; background: transparent; font: inherit; border: 1px solid transparent; border-radius: 3px; padding: 2px 4px; }
-.simctl-screen input[type=text]:focus-visible { outline: none; border-color: currentColor; }
+/* Terminal matches the Android lab's .adb-terminal (lab-theme.css): one black screen in both themes, bottom-anchored output, green prompt, borderless input. */
+#simctl-terminal[open] { display: flex; flex-direction: column; }
+#simctl-terminal .adb-screen pre.adb-output { margin: auto 0 0; padding: 0; max-height: none; background: transparent; color: inherit; font: inherit; border: 0; border-radius: 0; white-space: pre-wrap; word-break: break-word; }
+#simctl-terminal .adb-screen input.adb-input,
+#simctl-terminal .adb-screen input.adb-input:focus-visible { flex: 1; min-width: 0; background: transparent; border: 0; outline: 0; box-shadow: none; border-radius: 0; color: #f0f6fc; caret-color: #3fb950; font: inherit; padding: 0; margin: 0; height: auto; }
+#simctl-terminal .adb-screen input.adb-input::placeholder { color: #6e7681; }
+
+/* Code panel: breakpoint toggles and interactive ARM64 debugger */
+.cb-dbg-badge { background: #b91c1c; color: #fff; font: 700 10px/1.4 var(--font-sans, system-ui); padding: 1px 6px; border-radius: 999px; letter-spacing: .04em; }
+.cb-bp-btn { background: transparent; border: 0; padding: 0 4px; cursor: pointer; font: 13px/1 var(--font-mono, monospace); color: var(--muted, #8b949e); }
+.cb-bp-btn:hover { color: #ef4444; }
+.cb-bp-btn[data-active="true"] { color: #ef4444; }
+.cb-dbg { display: flex; flex-direction: column; gap: 8px; padding: 6px 0; }
+.cb-dbg-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.cb-dbg-bar button { padding: 3px 9px; font-size: 12px; }
+.cb-dbg-bar button:disabled { opacity: .45; cursor: default; }
+.cb-dbg-banner { padding: 6px 10px; border-radius: 6px; border: 1px solid rgba(239, 68, 68, .45); background: rgba(239, 68, 68, .12); font: 12px/1.45 var(--font-mono, monospace); word-break: break-word; }
+.cb-dbg-banner strong { color: #f87171; }
+.cb-dbg-add { display: flex; gap: 6px; align-items: center; }
+.cb-dbg-add input { flex: 1; min-width: 180px; font: 12px/1.4 var(--font-mono, monospace); padding: 4px 8px; }
+.cb-dbg-grid { display: grid; grid-template-columns: minmax(260px, 1.3fr) minmax(220px, 1fr) minmax(220px, 1fr); gap: 8px; align-items: start; }
+@media (max-width: 960px) { .cb-dbg-grid { grid-template-columns: 1fr; } }
+.cb-dbg-card { border: 1px solid var(--border, rgba(128,128,128,.25)); border-radius: 6px; overflow: hidden; background: var(--surface, transparent); }
+.cb-dbg-card h4 { margin: 0; padding: 5px 8px; font: 600 11px/1.3 var(--font-sans, system-ui); text-transform: uppercase; letter-spacing: .04em; border-bottom: 1px solid var(--border, rgba(128,128,128,.25)); opacity: .8; }
+.cb-dbg-list { max-height: 240px; overflow: auto; font: 11.5px/1.45 var(--font-mono, monospace); }
+.cb-disasm-row { display: grid; grid-template-columns: 20px 18px 94px 1fr; gap: 4px; padding: 2px 6px; align-items: center; }
+.cb-disasm-row.cur { background: rgba(59, 130, 246, .22); font-weight: 600; }
+.cb-disasm-addr { opacity: .72; }
+.cb-frame-row, .cb-reg-row, .cb-bp-row { display: flex; gap: 8px; padding: 3px 8px; border-bottom: 1px solid rgba(128,128,128,.12); align-items: center; }
+.cb-frame-row:last-child, .cb-reg-row:last-child, .cb-bp-row:last-child { border-bottom: 0; }
+.cb-reg-name { min-width: 68px; opacity: .75; }
+.cb-reg-val { font-weight: 500; }
+.cb-reg-note { opacity: .7; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cb-bp-row .cb-bp-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cb-bp-row .cb-bp-addr { opacity: .7; }
+.cb-bp-row button { background: transparent; border: 0; cursor: pointer; color: inherit; opacity: .7; padding: 0 4px; }
+.cb-bp-row button:hover { opacity: 1; color: #ef4444; }

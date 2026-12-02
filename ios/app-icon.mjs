@@ -2,8 +2,8 @@
 // Assets.car, through the lab's asset catalog reader; else the loose icon files it names (CFBundleIconFiles, CFBundleIcons's CFBundleIconFiles, or AppIcon*.png at
 // the top of the bundle), a plain PNG or Xcode's iPhone-optimized PNG (the CgBI form: BGRA, premultiplied, raw DEFLATE), decoded here. Returns a PNG Blob or null
 // (the home screen then draws the lab's placeholder). Never an Apple icon or artwork: only what the app ships.
-import { parsePlist } from './plist.mjs?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
-import { inflateRaw } from '../lib/inflate.js?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
+import { parsePlist } from './plist.mjs?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
+import { inflateRaw } from '../lib/inflate.js?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
 
 const SIZE = 180;   // the bitmap kept: 60 pt at 3x
 
@@ -64,7 +64,7 @@ export async function readAppIcon(bundle) {
   const { assetName, files } = iconNames(plist);
   if (assetName && bundle.has('Assets.car')) {
     try {
-      const { createCarAssets } = await import('../engines/binary/runtime/host/assets-car.mjs?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e');
+      const { createCarAssets } = await import('../engines/binary/runtime/host/assets-car.mjs?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c');
       const car = createCarAssets(await bundle.read('Assets.car')), hit = car.image(assetName, 3, false), bm = hit && car.bitmap(hit[0]);
       if (bm) { const c = new OffscreenCanvas(bm.width, bm.height); c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(bm.rgba.buffer, bm.rgba.byteOffset, bm.rgba.byteLength), bm.width, bm.height), 0, 0); return { blob: await toPng(c, bm.width, bm.height), from: `Assets.car ${assetName}` }; }
     } catch { /* the catalog has no readable bitmap for it: the loose files are tried */ }

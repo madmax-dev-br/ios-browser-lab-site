@@ -1,34 +1,34 @@
 // The iOS Browser Lab page: wires the controls, the device view, the dock panels, input of an .ipa / .app / folder, and the engines (engine-api.mjs).
 // Structure and behaviour follow the Android lab's src/app.js; everything runs in this browser and the page makes no request beyond its own origin.
-import { initCollapsibleSections } from './lib/panel-sections.js?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
-import { initHelpTips } from './lib/help-tips.js?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
-import { initControlPanelUI } from './lib/control-panel-ui.js?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
-import { DEFAULT_RELAY_ORIGIN, loopbackOrigin, probeLocalRelay } from './local-relay.mjs?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
-import { createToolDock } from './lib/tool-dock.js?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
-import { createDeviceZoom } from './lib/device-zoom.js?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
-import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
-import { createModalHost } from './lib/lab-modal.js?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
-import { DEVICES, deviceById, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
-import { createDeviceView } from './device-view.mjs?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
-import { createEngines, EngineUnavailable, PROTOCOL, stallSentence, stallLines } from './engine-api.mjs?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
-import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
-import { runSimctl } from './simctl.mjs?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
-import { createTerminal } from './terminal.mjs?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
-import { createAnalysisClient } from './analysis-client.mjs?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
-import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
-import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
-import { registerFontAlias, unregisterFontAlias, clearFontAliases, perEmMetrics } from './engines/source-dev/host/text-metrics.mjs?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
-import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
-import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
-import { diagnosticsSummary, diagnosticsSections, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
-import * as installedApps from './installed-apps.mjs?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
-import { createHomeScreen } from './home-screen.mjs?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
-import { createNetRulesPanel } from './net-rules-panel.mjs?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
-import { createWebViews } from './web-views.mjs?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
-import { createShareRequests } from './share-requests.mjs?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
-import { createServicesUI } from './services-ui.mjs?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
-import { createWebAuthSheet } from './web-auth-sheet.mjs?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
-import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
+import { initCollapsibleSections } from './lib/panel-sections.js?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
+import { initHelpTips } from './lib/help-tips.js?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
+import { initControlPanelUI } from './lib/control-panel-ui.js?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
+import { DEFAULT_RELAY_ORIGIN, loopbackOrigin, probeLocalRelay } from './local-relay.mjs?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
+import { createToolDock } from './lib/tool-dock.js?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
+import { createDeviceZoom } from './lib/device-zoom.js?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
+import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
+import { createModalHost } from './lib/lab-modal.js?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
+import { DEVICES, deviceById, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
+import { createDeviceView } from './device-view.mjs?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
+import { createEngines, EngineUnavailable, PROTOCOL, stallSentence, stallLines } from './engine-api.mjs?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
+import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
+import { runSimctl } from './simctl.mjs?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
+import { createTerminal } from './terminal.mjs?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
+import { createAnalysisClient } from './analysis-client.mjs?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
+import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
+import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
+import { registerFontAlias, unregisterFontAlias, clearFontAliases, perEmMetrics } from './engines/source-dev/host/text-metrics.mjs?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
+import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
+import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
+import { diagnosticsSummary, diagnosticsSections, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
+import * as installedApps from './installed-apps.mjs?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
+import { createHomeScreen } from './home-screen.mjs?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
+import { createNetRulesPanel } from './net-rules-panel.mjs?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
+import { createWebViews } from './web-views.mjs?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
+import { createShareRequests } from './share-requests.mjs?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
+import { createServicesUI } from './services-ui.mjs?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
+import { createWebAuthSheet } from './web-auth-sheet.mjs?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
+import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = 'iosweb-lab', PERMS_KEY = 'iosweb-permissions';
@@ -112,7 +112,12 @@ function renderDiagSummary() {
   renderDiagSections($('diag-summary'), text); state.diagText = text;
   const dg = state.lastReport?.diagnostics, stubs = dg?.tolerantStubs?.length ?? 0;
   $('diag-summary-badge').textContent = !state.lastReport && !state.lastExit ? 'no run' : state.lastExit ? state.lastExit.reason : 'running';
-  const tolerant = state.settings.tolerate === 'report'; $('mode-badge').hidden = !tolerant; $('mode-badge').textContent = tolerant ? `tolerant${state.lastReport ? ` · ${stubs} stub${stubs === 1 ? '' : 's'} ran` : ''}` : 'tolerant';
+  const tolerant = state.settings.tolerate === 'report', trapMode = state.settings.fatalTrapMode ?? 'stop';
+  const badgeParts = [];
+  if (tolerant) badgeParts.push(`tolerant${state.lastReport ? ` · ${stubs} stub${stubs === 1 ? '' : 's'} ran` : ''}`);
+  if (trapMode !== 'stop') badgeParts.push(`fatal: ${trapMode}`);
+  $('mode-badge').hidden = badgeParts.length === 0;
+  $('mode-badge').textContent = badgeParts.join(' · ') || 'tolerant';
 }
 /** The summary's sections as collapsible blocks: PRIORITY, RESULT, Stop details and the short Next likely stops open, the others closed; a block the visitor opened or closed stays so across updates.
  *  The box's text is the copied text, character for character (the headings' "==" are hidden, not left out), so a selection or a test reads the same text. */
@@ -153,7 +158,12 @@ const containerPanel = createContainerPanel({ root: $('container'), onDownload: 
   const url = URL.createObjectURL(new Blob([entry.data])), a = document.createElement('a'); a.href = url; a.download = node.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
 } });
 async function refreshContainer(info = state.info) { const id = info?.bundleId; const snap = id ? await loadContainer(id) : null; const kv = id ? await loadKV(id) : {}; containerPanel.set(snap || Object.keys(kv).length ? [...(snap ? treeOf(snap, HOME) : []), ...kvNode(kv)] : null); }
-const codePanel = createCodePanel({ root: $('code-browser'), getBundle: () => state.bundle });
+const codePanel = createCodePanel({
+  root: $('code-browser'),
+  getBundle: () => state.bundle,
+  onBreakpointsChange: (specs) => { state.engine?.debugSetBreakpoints?.(specs).catch(() => {}); },
+  onDebugCommand: (cmd) => { state.engine?.debugCommand?.(cmd).catch(() => {}); },
+});
 // tabs a published site may leave out (build-info.json "tabs"): hidden until build-info.json is read, so a tab the site leaves out is never shown
 const OPTIONAL_TABS = { examples: 'scenario-catalog', diagnostics: 'diagnostics' };
 for (const id of Object.values(OPTIONAL_TABS)) $(id).hidden = true;
@@ -250,6 +260,7 @@ const binds = [
   ['vm-engine', 'value', (s, v) => { s.engine = v; }, (s) => s.engine],
   ['vm-memory', 'num', (s, v) => { s.memoryMiB = v; }, (s) => s.memoryMiB],
   ['tolerate-missing', 'value', (s, v) => { s.tolerate = v; }, (s) => s.tolerate],
+  ['fatal-trap-mode', 'value', (s, v) => { s.fatalTrapMode = v; }, (s) => s.fatalTrapMode ?? 'stop'],
   ['fault-report', 'checked', (s, v) => { s.faultReport = v; }, (s) => s.faultReport === true],
   ['vm-event-time', 'num', (s, v) => { s.eventSeconds = v; }, (s) => s.eventSeconds],
   ['keep-app-data', 'checked', (s, v) => { s.keepContainer = v; }, (s) => s.keepContainer],
@@ -300,7 +311,7 @@ for (const [id, kind, set] of binds) {
   $(id)?.addEventListener(kind === 'value' && $(id).tagName !== 'SELECT' ? 'input' : 'change', () => {
     if (kind === 'num' && $(id).type === 'range') { /* handled by input below */ }
     set(state.settings, readControl($(id), kind)); state.settings = sanitizeSettings(state.settings); applySettings();
-    if (id === 'vm-engine') updateRunButton(); if (state.running && LAUNCH_SETTINGS.has(id)) { $('relaunch-note').hidden = false; $('relaunch-text').textContent = 'Settings changed that apply at launch.'; } if (id === 'tolerate-missing') renderDiagSummary();
+    if (id === 'vm-engine') updateRunButton(); if (state.running && LAUNCH_SETTINGS.has(id)) { $('relaunch-note').hidden = false; $('relaunch-text').textContent = 'Settings changed that apply at launch.'; } if (id === 'fatal-trap-mode') { state.engine?.debugSetFatalTrapMode?.(state.settings.fatalTrapMode).catch(() => {}); renderDiagSummary(); } if (id === 'tolerate-missing') renderDiagSummary();
   });
   if ($(id)?.type === 'range') $(id).addEventListener('input', () => { set(state.settings, readControl($(id), kind)); state.settings = sanitizeSettings(state.settings); applySettings(); });
 }
@@ -626,6 +637,16 @@ function bindEngine(engine) {
     if ((hit || e.redirectKey) && e.done) netRules.refreshHits();
   });
   on('images', (images) => { codePanel.setLoaded(images); state.swiftLoaded = swiftRuntimeOf(images, state.swiftcore); if (state.swiftLoaded) trace.append(swiftRuntimeLine(state.swiftLoaded, { choice: state.swiftcore?.choice })); queueMicrotask(renderDiagSummary); });
+  on('debug-breakpoints', (list) => { codePanel.setResolvedBreakpoints(list); });
+  on('debug-paused', (snap) => {
+    state.debugPaused = true;
+    codePanel.setPaused(snap);
+    toolDock.open('code');
+    setStatus(`Paused (${snap.reason}) at ${snap.where}`, 'warn');
+    trace.append(`debugger paused (${snap.reason}) on ${snap.main ? 'main thread' : `thread ${snap.tid}`} at ${snap.where}`);
+  });
+  on('debug-resumed', () => { state.debugPaused = false; codePanel.setResumed(); });
+  on('debug-trap-parked', () => { queueMicrotask(renderDiagSummary); });
   // run-time pixels for the painter's `bitmap` op: posted (transferred) before the frame that uses them, so the painter has them when the frame arrives; `release` frees them
   on('bitmap', (b) => { view.resourcesChanged(); if (b.release) { bitmapIds.delete(b.id); setBitmapPixels(b.id, null); } else { bitmapIds.add(b.id); setBitmapPixels(b.id, { width: b.width, height: b.height, bytesPerRow: b.bytesPerRow, data: b.data }); } });
   on('memory', (m) => { state.steadyMemory = m; const mib = (n) => `${(n / 1048576).toFixed(1)} MiB`; trace.append(`memory: guest mapped ${mib(m.first.mapped)} and guest heap ${mib(m.first.heapLive)} at the first frame; ${mib(m.steady.mapped)} and ${mib(m.steady.heapLive)} ${(m.afterMs / 1000).toFixed(1)} s later (the browser's own footprint is larger and not readable by a page)`); queueMicrotask(renderDiagSummary); });
@@ -678,7 +699,7 @@ function bindEngine(engine) {
     clearInterval(state.stallWatch); state.stallWatch = null;
     if (e.terminated) for (const line of stallLines(e.stall)) trace.append(line);   // the Worker was terminated: what its last heartbeat said
     state.lastExit = e; queueMicrotask(renderDiagSummary); if (e.reason !== 'stopped') trace.append(`diagnostics summary updated (Execution log › Summary)`);
-    state.running = false; state.exited = true; updateRunButton(); $('boot-overlay').hidden = true;
+    state.running = false; state.exited = true; state.debugPaused = false; codePanel.setRunning(false); updateRunButton(); $('boot-overlay').hidden = true;
     const bad = e.reason === 'crash' || e.reason === 'error';
     const stats = e.steps !== undefined ? ` · ${e.steps.toLocaleString('en-US')} instructions · ${Math.round(e.wallMs)} ms` : '';
     setStatus(bad ? `The app stopped: ${e.message ?? e.reason}` : e.reason === 'stopped' ? `Stopped${stats}` : `The app exited${e.code !== undefined ? ` with status ${e.code}` : ''}${stats}`, bad ? 'error' : '');
@@ -806,7 +827,7 @@ function watchStall(engine) {
 }
 async function stopEngine() {
   if (!state.engine) return;
-  const engine = state.engine; state.running = false;
+  const engine = state.engine; state.running = false; state.debugPaused = false; codePanel.setRunning(false);
   try { await engine.stop({ keep: engine === engines.binary && keepWorkerOn() }); } catch { /* already gone */ }   // events of the final report arrive before the answer: handlers stay bound until then
   state.engine = null; for (const off of offEvents) off(); offEvents = []; textEl?.remove(); textEl = null; webViews.clear(); shares.clear(); servicesUI.clear(); freeBitmaps(); for (const b of document.querySelectorAll('.open-url-request')) b.remove();
   $('ios-devmark')?.remove(); view.clearCanvas(); view.showApp(false); updateRunButton();
@@ -815,7 +836,7 @@ async function stopEngine() {
 /** Run: starts the selected engine. The binary engine says what is missing instead of pretending; the development engine is marked everywhere as not being the app. */
 async function run(launchURL) {
   if (state.running || state.busy) return;
-  hideError(); state.failure = null; state.watchdogFired = false; imageBitmaps.clear(); state.reports = []; state.sysfwEvents = []; state.importAnalysis = null; renderImports(); webAuth.reset(); state.launchFrames = 0; state.onLaunchScreen = false; state.realFrames = 0; state.swiftLoaded = null; state.steadyMemory = null; servicesUI.clear(); webViews.clear(); shares.reset(); freeBitmaps(); freeFonts(); state.sbNoted = false; view.resetStatus(); state.exited = false; state.lastReport = null; state.lastExit = null; trace.append(`Run: engine mode ${state.settings.tolerate === 'report' ? 'tolerant' : 'strict'}`); trace.append(rendererLine(view.renderer)); diagnostics.setApp(state.info); consolePanel.clear(); clearStop(); codePanel.setLoaded(null);
+  hideError(); state.failure = null; state.watchdogFired = false; state.debugPaused = false; imageBitmaps.clear(); state.reports = []; state.sysfwEvents = []; state.importAnalysis = null; renderImports(); webAuth.reset(); state.launchFrames = 0; state.onLaunchScreen = false; state.realFrames = 0; state.swiftLoaded = null; state.steadyMemory = null; servicesUI.clear(); webViews.clear(); shares.reset(); freeBitmaps(); freeFonts(); state.sbNoted = false; view.resetStatus(); state.exited = false; state.lastReport = null; state.lastExit = null; trace.append(`Run: engine mode ${state.settings.tolerate === 'report' ? 'tolerant' : 'strict'}`); trace.append(rendererLine(view.renderer)); diagnostics.setApp(state.info); consolePanel.clear(); clearStop(); codePanel.setLoaded(null); codePanel.setRunning(false);
   $('engine-report').textContent = 'Which tier ran, how the stop works and what the browser committed are reported here after Run.';
   const choice = state.settings.engine, engine = engines[choice];
   diagnostics.setEngine(engine.label);
@@ -828,9 +849,9 @@ async function run(launchURL) {
     if (keep) { state.engineWorker = engine.beginRun({ appKey: appKeyOf() }); trace.append(`engine Worker: ${state.engineWorker.text}`); }   // keepworker: a kept Worker is reused for the same app and build, else a fresh one says why
     state.engine = engine; bindEngine(engine); if (choice === 'binary') watchStall(engine);
     // a Worker that sends nothing for a long time while the app starts is reported, not waited for (the page's own clock; state.watchdogMs, 45 s)
-    clearTimeout(state.watchdog); const guard = () => { if (!state.busy || view.hasFrame) return; const quiet = performance.now() - (engine.lastMessageAt ?? performance.now()); if (quiet > (state.watchdogMs ?? 45000)) { state.watchdogFired = true; trace.append(`the engine sent nothing for ${(quiet / 1000).toFixed(0)} s while starting`); engine.stop().catch(() => {}); fail({ message: `The engine Worker sent nothing for ${(quiet / 1000).toFixed(0)} s while the app was starting (it died or never answered).`, phase: 'engine' }); state.busy = false; updateRunButton(); } else state.watchdog = setTimeout(guard, 1000); }; state.watchdog = setTimeout(guard, 1000);
+    clearTimeout(state.watchdog); const guard = () => { if (!state.busy || view.hasFrame) return; if (state.debugPaused) { state.watchdog = setTimeout(guard, 1000); return; } const quiet = performance.now() - (engine.lastMessageAt ?? performance.now()); if (quiet > (state.watchdogMs ?? 45000)) { state.watchdogFired = true; trace.append(`the engine sent nothing for ${(quiet / 1000).toFixed(0)} s while starting`); engine.stop().catch(() => {}); fail({ message: `The engine Worker sent nothing for ${(quiet / 1000).toFixed(0)} s while the app was starting (it died or never answered).`, phase: 'engine' }); state.busy = false; updateRunButton(); } else state.watchdog = setTimeout(guard, 1000); }; state.watchdog = setTimeout(guard, 1000);
     if (choice === 'source-dev') await runSourceDev(engine); else await runBinary(engine, launchURL);
-    state.running = !state.exited;   // a short program may already have ended while start() was answering
+    state.running = !state.exited; codePanel.setRunning(state.running);   // a short program may already have ended while start() was answering
   } catch (error) {
     state.engine = null; for (const off of offEvents) off(); offEvents = [];
     const unavailable = error instanceof EngineUnavailable;
@@ -873,7 +894,7 @@ async function runBinary(engine, launchURL) {
     const rel0 = state.bundle.paths()[0], first = state.openInput.find((f) => f.path === rel0 || f.path.endsWith(`/${rel0}`)), prefix = first ? first.path.slice(0, first.path.length - rel0.length) : '', byPath = new Map(state.openInput.map((f) => [f.path, f.file]));
     await engine.loadApp({ info: state.info, blobs: state.bundle.paths().map((path) => ({ path, blob: byPath.get(`${prefix}${path}`) })).filter((b) => b.blob) });
   } else { const files = []; for (const path of state.bundle.paths()) files.push({ path, bytes: await state.bundle.read(path) }); await engine.loadApp({ info: state.info, files }, files.map((f) => f.bytes.buffer)); }   // a bare program: one small file   // read() hands a fresh copy: transferred
-  showLaunchScreen(); state.lastDeviceSent = JSON.stringify(deviceConfigFor(state.settings)); await engine.start({ ...deviceConfigFor(state.settings), launchURL, network: environment().network, ...(state.engineWorker ? { engineWorker: state.engineWorker } : {}) }); engine.setEnvironment(environment());
+  showLaunchScreen(); state.lastDeviceSent = JSON.stringify(deviceConfigFor(state.settings)); await engine.start({ ...deviceConfigFor(state.settings), breakpoints: codePanel.getBreakpoints(), launchURL, network: environment().network, ...(state.engineWorker ? { engineWorker: state.engineWorker } : {}) }); engine.setEnvironment(environment());
 }
 async function runSourceDev(engine) {
   const s = state.settings, args = s.devSample ? ['--sample', String(s.devSample)] : [];

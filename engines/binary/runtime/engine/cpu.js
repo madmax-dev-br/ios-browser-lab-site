@@ -6,16 +6,16 @@
 // entry (a libc or JNI function the lab provides, src/arm64/libc.js, src/arm64/jni.js; code reaches it through the 16-byte stub src/arm64/process.js gives each one): branching there calls the JavaScript body with the AAPCS64 argument
 // registers and returns to X30. An encoding this interpreter does not implement stops the run with an Arm64Unsupported error naming the encoding: nothing is
 // emulated by approximation.
-import { APKError } from './apk-error.js?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
-import { executeNeon } from './neon.js?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
-import { fma, fmaf } from './fma.js?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
-import { halfToNumber, numberToHalf, convertNaN } from './half.js?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
+import { APKError } from './apk-error.js?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
+import { executeNeon } from './neon.js?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
+import { fma, fmaf } from './fma.js?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
+import { halfToNumber, numberToHalf, convertNaN } from './half.js?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
 const nudgeView = new DataView(new ArrayBuffer(8));
 /** the double next to v towards the sign of `toward` (one ulp: it cannot cross a single-precision boundary, only break a tie the way the exact value would) */
 const nudge = (v, toward) => { nudgeView.setFloat64(0, v); const b = nudgeView.getBigUint64(0); nudgeView.setBigUint64(0, (toward > 0) === (v > 0) ? b + 1n : b - 1n); return nudgeView.getFloat64(0); };
-import { executePrecise } from './fp-precise-exec.js?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
-import { ALL_FLAGS, FMT, FpState, minmax, fma as fmaBits } from './fp-precise.js?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
-import { DecodeCache, decodeTuning } from './decode-cache.js?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
+import { executePrecise } from './fp-precise-exec.js?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
+import { ALL_FLAGS, FMT, FpState, minmax, fma as fmaBits } from './fp-precise.js?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
+import { DecodeCache, decodeTuning } from './decode-cache.js?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
 
 export const M64 = (1n << 64n) - 1n, M32 = 0xffffffffn;
 // Top Byte Ignore (macho adaptation): Darwin arm64 user space runs with TCR_EL1.TBI0 set and, on the PAC hardware every iOS 17/18 device has, TBID0 (TBI for data
@@ -153,14 +153,16 @@ export class Arm64Cpu {
   }
   runInner(stopAt, budget = Infinity) {
     if (this.tierWanted === true && this.tier === undefined && this.exited !== true) { const t = this.mem.translationTier?.(); if (t && t.free.length) this.attachTier(t); }
-    const mem = this.mem, cache = mem.decodeCache ??= new DecodeCache(mem), tier = this.tier, blocks = decodeTuning.blocks; let left = budget;
+    const mem = this.mem, cache = mem.decodeCache ??= new DecodeCache(mem), tier = this.tier, blocks = decodeTuning.blocks, dbg = mem.debugger ?? null; let left = budget;
     while (this.pc !== stopAt) {
+      const dbgActive = dbg !== null && (dbg.breakpoints?.size > 0 || dbg.pauseRequested === true || this.singleStep === true);
       if (this.pc >= HOST_BASE) {
         const returnTo = Number(this.x[30]); if (this.host(this, (this.pc - HOST_BASE) / 16) === BLOCKED) return 'blocked'; if (this.exited) return 'exited'; if (this.jumpTo !== undefined) { this.pc = this.jumpTo; this.jumpTo = undefined; } else this.pc = returnTo;   // jumpTo: longjmp's target
-        if (tier !== undefined && this.pc < HOST_BASE && this.pc !== stopAt) left -= tier.enter(this, stopAt, left);
+        if (this.singleStep === true) { this.singleStep = false; return 'step'; }
+        if (!dbgActive && tier !== undefined && this.pc < HOST_BASE && this.pc !== stopAt) left -= tier.enter(this, stopAt, left);
         continue;
       }
-      if (blocks) {   // macho adaptation: one lookup per straight-line block (decode-cache.js block), each instruction with the same budget, heartbeat and pc as below
+      if (!dbgActive && blocks) {   // macho adaptation: one lookup per straight-line block (decode-cache.js block), each instruction with the same budget, heartbeat and pc as below
         const steps = cache.block(this, this.pc), epoch = cache.epoch;
         for (let i = 0, at = this.pc; i < steps.length; i++, at += 4) {
           if (--left < 0) return 'yield';
@@ -177,6 +179,13 @@ export class Arm64Cpu {
         }
         continue;
       }
+      if (dbgActive) {
+        if (dbg.pauseRequested === true) { dbg.pauseRequested = false; return 'pause'; }
+        if (dbg.breakpoints?.has(this.pc)) {
+          if (this.skipBreakpointAt === this.pc) this.skipBreakpointAt = -1;
+          else return 'breakpoint';
+        }
+      }
       if (--left < 0) return 'yield';
       if ((++this.steps & 0xfffff) === 0) {   // every 2^20 instructions: the progress report (the Worker's heartbeat names the native code while it runs; the monitor's limits), the runaway guard
         if (this.progress !== undefined) this.progress(this);
@@ -186,7 +195,8 @@ export class Arm64Cpu {
       this.pc += 4;
       step(this);
       if (this.svcBlocked) { this.svcBlocked = false; return 'blocked'; }
-      if (tier !== undefined && (this.pc !== at + 4 || at === this.tierResume) && this.pc < HOST_BASE && this.pc !== stopAt) { if (at === this.tierResume) this.tierResume = -1; left -= tier.enter(this, stopAt, left); }
+      if (this.singleStep === true) { this.singleStep = false; return 'step'; }
+      if (!dbgActive && tier !== undefined && (this.pc !== at + 4 || at === this.tierResume) && this.pc < HOST_BASE && this.pc !== stopAt) { if (at === this.tierResume) this.tierResume = -1; left -= tier.enter(this, stopAt, left); }
     }
     return 'done';
   }

@@ -12,10 +12,10 @@
 //  - a call that waits when a handler runs on its thread is resumed after it, as with SA_RESTART (named in the report when the action lacks SA_RESTART).
 // Darwin's layouts: sigset_t is 32 bits (bit n-1 is signal n); struct sigaction { handler @0; sa_mask @8 (u32); sa_flags @12 }; siginfo_t 104 bytes
 // { si_signo @0, si_errno @4, si_code @8, si_pid @12, si_uid @16, si_status @20, si_addr @24, si_value @32 }; si_code is 0 for raise, pthread_kill and kill.
-import { APKError } from '../engine/apk-error.js?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
-import { BLOCKED } from '../engine/cpu.js?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
-import { tolerate } from './tolerant.js?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
-import { n, s32, u32 } from './libc.js?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
+import { APKError } from '../engine/apk-error.js?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
+import { BLOCKED } from '../engine/cpu.js?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
+import { tolerate } from './tolerant.js?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
+import { n, s32, u32 } from './libc.js?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
 
 const SIG_DFL = 0, SIG_IGN = 1, SA_ONSTACK = 1, SA_RESTART = 2, SA_RESETHAND = 4, SA_NODEFER = 0x10, SA_SIGINFO = 0x40, SS_ONSTACK = 1, SS_DISABLE = 4, MINSIGSTKSZ = 32768;
 const EINVAL = 22, ESRCH = 3, EINTR = 4, EPERM = 1, ENOMEM = 12, SIGKILL = 9, SIGSTOP = 17, SIGPIPE = 13;

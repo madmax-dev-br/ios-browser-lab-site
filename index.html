@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en">
-<head><meta name="lab-build" content="7c1227922e1c6fdaf18c6bc31c49dccf2977644e">
+<head><meta name="lab-build" content="e65cc8420ebad029dba6629ea44b6cd91f85e04c">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="dark light">
@@ -206,6 +206,7 @@
               </section>
               <section class="cp-sub" id="cp-sub-errors" aria-labelledby="cp-sub-errors-title"><h4 class="cp-subtitle" id="cp-sub-errors-title">Errors and limits</h4>
                 <label class="cp-field" for="tolerate-missing"><span>Tolerant mode<small>Off (strict, the default): a missing function, class or selector stops the app by name where it is first used. On: a call to a missing function answers zero/nil and a missing class is nil, each one named and counted in the diagnostics summary ("tolerant stubs that ran"); never a value chosen to make a check pass. Applies at the next Run</small></span><select id="tolerate-missing"><option value="off">Off (strict)</option><option value="report">On (tolerant: zero/nil, reported)</option></select></label>
+                <label class="cp-field" for="fatal-trap-mode"><span>Fatal traps (BRK)<small>Stop (default): a Swift fatalError, failed precondition or BRK trap stops the app. Park background thread: parks a crashing background thread so the app stays running (main-thread traps pause in the debugger; every parked trap is recorded in the Console and Diagnostics summary). Pause in debugger: pauses any BRK trap in Code › Debugger so you can inspect registers, backtrace and step or skip. Applies immediately</small></span><select id="fatal-trap-mode"><option value="stop">Stop the app (default)</option><option value="park">Park background thread (keep running)</option><option value="pause">Pause in debugger</option></select></label>
                 <label class="cp-check" for="fault-report"><input id="fault-report" type="checkbox" role="switch"><span>Detailed crash report<small>Off by default; slower (every allocation is recorded). When a run stops with a segmentation fault, a bad free or a trap, the diagnostics summary adds the registers, the app's memory around each pointer register (a few words each: the app's own data), every thread's backtrace and the heap history of those blocks. "Copy without the app's name" removes the app's image names and paths but not those words of memory: read the report before you send it. Applies at the next Run</small></span></label>
                 <label class="cp-field" for="vm-event-time"><span>Maximum time per event<small>How long the engine runs one event before ending it with the report; applies immediately</small></span><select id="vm-event-time"><option value="25">25 s (default)</option><option value="60">60 s</option><option value="120">2 min</option><option value="300">5 min</option></select></label>
               </section>
@@ -223,7 +224,7 @@
               <section class="cp-sub" id="cp-sub-devopts" aria-labelledby="cp-sub-devopts-title"><h4 class="cp-subtitle" id="cp-sub-devopts-title">Developer options</h4>
                 <div class="cp-item" data-keywords="fps profile frames jank performance"><label for="dev-frame-graph" title="Shows the frames per second and the time of each frame on the screen">Show frame rate</label><input id="dev-frame-graph" type="checkbox" role="switch"></div>
                 <div class="cp-item" data-keywords="safe area insets overlay"><label for="dev-safe-area" title="Draws the safe area insets of the device over the screen">Show safe area</label><input id="dev-safe-area" type="checkbox" role="switch"></div>
-                <p class="cp-note">Breakpoints, symbol changes and view-bounds overlays arrive with the binary engine; none of them exists yet.</p>
+                <p class="cp-note">ARM64 breakpoints, stepping, registers and backtrace are in Code › Symbols and Code › Debugger in the bottom dock.</p>
               </section>
             </div></details>
             <details class="cp-group" id="cp-sec-ext" data-section="ext">
@@ -269,14 +270,12 @@
       <div class="tool-dock-handle" role="separator" aria-orientation="horizontal" aria-label="Tools panel height (arrow keys to adjust)" aria-valuemin="140" tabindex="0"></div>
       <button class="tool-dock-hide" type="button" aria-label="Hide the panel" title="Hide (Esc)">▾</button>
       <div class="tool-dock-slot">
-        <details id="simctl-terminal" class="trace simctl-terminal">
+        <details id="simctl-terminal" class="trace simctl-terminal adb-terminal">
           <summary><span>Terminal</span><span class="trace-chevron">⌄</span></summary>
-          <div class="simctl-screen">
-            <pre role="log" aria-live="polite">simctl help · ↑ ↓ history · clear
-Try: xcrun simctl openurl booted 'labprobe://item/42'
-</pre>
-            <form autocomplete="off"><span aria-hidden="true">$</span><input type="text" aria-label="simctl command" spellcheck="false" autocapitalize="off" placeholder="simctl help"></form>
-            <input type="file" hidden><button class="cp-button simctl-pick" type="button" hidden></button>
+          <div class="adb-screen simctl-screen" tabindex="-1">
+            <pre class="adb-output" role="log" aria-live="polite"></pre>
+            <form class="adb-form" autocomplete="off"><span class="adb-prompt" aria-hidden="true">$</span><input class="adb-input" type="text" aria-label="simctl command" spellcheck="false" autocapitalize="off" placeholder="simctl help"></form>
+            <input type="file" hidden><button class="adb-pick simctl-pick" type="button" hidden></button>
           </div>
         </details>
         <details id="trace" class="trace"><summary><span>Execution log</span><span id="trace-count">0 events</span><span class="trace-actions"><button id="trace-summary" type="button" title="Shows the diagnostics summary of the last run (what it did and where it stopped), with Copy and Download">Summary</button><button id="trace-copy" type="button" title="Copies the log">Copy</button><button id="trace-clear" type="button" title="Clears the log">Clear</button></span><span class="trace-chevron">⌄</span></summary><pre id="trace-output">The log of the lab (what it read from the app, what the engine reported) appears here.</pre></details>
@@ -301,7 +300,7 @@ Try: xcrun simctl openurl booted 'labprobe://item/42'
         <details id="compose-inspector" class="trace logcat compose-inspector"><summary><span>Layout</span><span class="ci-count">closed</span><span class="trace-chevron">⌄</span></summary>
           <div class="ci-body" aria-live="polite"><p class="cp-note">The view hierarchy of the screen. The engines that exist today return a paint list, not a view tree, so there is nothing to show: it needs the UIKit/SwiftUI runtime of the binary engine.</p></div></details>
         <details id="code-browser" class="trace logcat code-browser"><summary><span>Code</span><span class="cb-count">no app</span><span class="trace-chevron">⌄</span></summary>
-          <div class="logcat-bar"><button class="cb-tab" data-tab="images" type="button" aria-pressed="true">Images</button><button class="cb-tab" data-tab="symbols" type="button" aria-pressed="false">Symbols</button><input class="cb-filter" type="search" placeholder="Filter by name" aria-label="Filter by name"><select class="cb-symkind" aria-label="Which symbols" hidden><option value="undefined">Undefined (imports)</option><option value="defined">Defined</option><option value="all">All</option></select></div>
+          <div class="logcat-bar"><button class="cb-tab" data-tab="images" type="button" aria-pressed="true">Images</button><button class="cb-tab" data-tab="symbols" type="button" aria-pressed="false">Symbols</button><button class="cb-tab" data-tab="debugger" type="button" aria-pressed="false">Debugger</button><span class="cb-dbg-badge" hidden>PAUSED</span><input class="cb-filter" type="search" placeholder="Filter by name" aria-label="Filter by name"><select class="cb-symkind" aria-label="Which symbols" hidden><option value="undefined">Undefined (imports)</option><option value="defined">Defined</option><option value="all">All</option></select></div>
           <div class="cb-body"></div></details>
       </div>
     </div>
@@ -356,6 +355,6 @@ Try: xcrun simctl openurl booted 'labprobe://item/42'
   </div>
 </div>
   <!-- em-dialog:end -->
-  <script type="module" src="./app.mjs?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e"></script>
+  <script type="module" src="./app.mjs?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c"></script>
 </body>
 </html>

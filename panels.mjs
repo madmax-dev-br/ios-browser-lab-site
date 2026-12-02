@@ -1,9 +1,9 @@
 // The dock panels and the App summary: the iOS counterparts of the Android page's Execution log, Logcat, Network, Code and Examples tools.
-import { readContainer, parseMachO, readSymbols, libraryShortName } from './ios/macho.mjs?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
-import { formatBytes } from './ios/analyze.mjs?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
-import { scrubPaths } from './diagnostics-summary.mjs?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
-import { renderRequestDetails } from './lib/netlog-details.js?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
-import { REASONS } from './lib/http-reasons.js?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
+import { readContainer, parseMachO, readSymbols, libraryShortName } from './ios/macho.mjs?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
+import { formatBytes } from './ios/analyze.mjs?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
+import { scrubPaths } from './diagnostics-summary.mjs?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
+import { renderRequestDetails } from './lib/netlog-details.js?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
+import { REASONS } from './lib/http-reasons.js?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
 
 const el = (tag, className, text) => { const n = document.createElement(tag); if (className) n.className = className; if (text !== undefined) n.textContent = text; return n; };
 const pad = (n, w = 2) => String(n).padStart(w, '0');
@@ -167,18 +167,175 @@ export function createContainerPanel({ root, onDownload = null }) {
   return { set: render };
 }
 
-// ------------------------------------------------------------------------------------------------------------ images and symbols
-export function createCodePanel({ root, getBundle }) {
+// ------------------------------------------------------------------------------------------------------------ images, symbols and debugger
+/** Parses a breakpoint expression entered in Code › Debugger: `0x<addr>`, `<image>+0x<offset>`, or a symbol name. */
+export function parseBreakpointSpec(raw) {
+  const expr = String(raw ?? '').trim();
+  if (!expr) return null;
+  if (/^0x[0-9a-f]+$/i.test(expr)) {
+    const addr = parseInt(expr, 16);
+    if (!Number.isSafeInteger(addr) || addr <= 0) return null;
+    return { addr, label: `0x${addr.toString(16)}` };
+  }
+  const off = /^(.+?)\+0x([0-9a-f]+)$/i.exec(expr);
+  if (off) {
+    const offset = parseInt(off[2], 16);
+    if (!Number.isSafeInteger(offset) || offset < 0) return null;
+    return { imagePath: off[1].trim(), offset, label: `${off[1].trim()}+0x${offset.toString(16)}` };
+  }
+  return { symbol: expr, label: expr };
+}
+
+export function createCodePanel({ root, getBundle, onBreakpointsChange = null, onDebugCommand = null }) {
   const body = root.querySelector('.cb-body'), count = root.querySelector('.cb-count'), filter = root.querySelector('.cb-filter'), kind = root.querySelector('.cb-symkind');
+  const dbgBadge = root.querySelector('.cb-dbg-badge');
   const tabs = [...root.querySelectorAll('.cb-tab')];
-  let info = null, loaded = null, tab = 'images', symbolImage = null;
-  const table = (heads, rows) => { const t = el('table', 'cb-table'), h = el('tr'); for (const x of heads) h.append(el('th', '', x)); t.append(h); for (const r of rows) { const tr = el('tr'); r.forEach((c, i) => { const td = el('td', i === heads.length - 1 ? 'wrap' : '', String(c)); tr.append(td); }); t.append(tr); } return t; };
+  let info = null, loaded = null, tab = 'images', symbolImage = null, appKey = null;
+  let running = false, paused = null, nextBpId = 1;
+  let breakpoints = [];
+  const table = (heads, rows) => {
+    const t = el('table', 'cb-table'), h = el('tr');
+    for (const x of heads) h.append(el('th', '', x));
+    t.append(h);
+    for (const r of rows) {
+      const tr = el('tr');
+      r.forEach((c, i) => {
+        const td = el('td', i === heads.length - 1 ? 'wrap' : '');
+        if (c instanceof Node) td.append(c); else td.textContent = String(c);
+        tr.append(td);
+      });
+      t.append(tr);
+    }
+    return t;
+  };
+  const cleanSpecs = () => breakpoints.map(({ id, imagePath, symbol, vmaddr, offset, addr, label, enabled }) => ({ id, imagePath, symbol, vmaddr, offset, addr, label, enabled }));
+  const emitBreakpoints = () => onBreakpointsChange?.(cleanSpecs());
+  const findSymbolBp = (imagePath, vmaddr, symbol) => breakpoints.find((b) => b.imagePath === imagePath && ((Number.isFinite(vmaddr) && b.vmaddr === vmaddr) || (symbol && b.symbol === symbol)));
+  const toggleSymbolBp = (imagePath, symbol, vmaddr) => {
+    const existing = findSymbolBp(imagePath, vmaddr, symbol);
+    if (existing) breakpoints = breakpoints.filter((b) => b.id !== existing.id);
+    else breakpoints.push({ id: nextBpId++, imagePath, symbol, vmaddr, label: `${imagePath.split('/').pop()}:${symbol}`, enabled: true, resolvedAddr: null });
+    emitBreakpoints(); render();
+  };
+  const toggleAddrBp = (addrNum, label) => {
+    const hexAddr = `0x${addrNum.toString(16)}`;
+    const existing = breakpoints.find((b) => b.addr === addrNum || b.resolvedAddr === hexAddr);
+    if (existing) breakpoints = breakpoints.filter((b) => b.id !== existing.id);
+    else breakpoints.push({ id: nextBpId++, addr: addrNum, label: label || hexAddr, enabled: true, resolvedAddr: hexAddr });
+    emitBreakpoints(); render();
+  };
+  const updateHeader = () => {
+    if (dbgBadge) dbgBadge.hidden = !paused;
+    if (!info || info.notAnApp) { count.textContent = info?.notAnApp ? 'module' : 'no app'; return; }
+    const nImages = info.images.length + (loaded ?? []).filter((i) => i.system).length;
+    const bpText = breakpoints.length ? ` · ${breakpoints.length} bp` : '';
+    count.textContent = paused ? `PAUSED · ${nImages} img` : `${nImages} image${nImages === 1 ? '' : 's'}${bpText}`;
+  };
+  function renderDebugger() {
+    const wrap = el('div', 'cb-dbg');
+    const bar = el('div', 'cb-dbg-bar');
+    const mkBtn = (label, cmd, enabled, title) => {
+      const b = el('button', 'cp-button', label); b.type = 'button'; b.disabled = !enabled; if (title) b.title = title;
+      b.addEventListener('click', () => onDebugCommand?.(cmd));
+      return b;
+    };
+    bar.append(
+      mkBtn('Pause', 'pause', running && !paused, 'Pause the running app at the next instruction'),
+      mkBtn('Continue', 'continue', !!paused, 'Resume execution'),
+      mkBtn('Step', 'step', !!paused, 'Execute a single ARM64 instruction (step into calls)'),
+      mkBtn('Step Over', 'step-over', !!paused, 'Step over a bl/blr call to the next instruction'),
+      mkBtn('Skip (+4)', 'skip', !!paused, 'Advance PC by 4 bytes without executing the current instruction (use with care)'),
+      mkBtn('Park thread', 'park-thread', !!paused && paused.canParkThread, 'Permanently park this background thread and resume the rest of the app'),
+      mkBtn('Stop', 'stop', !!paused, 'Stop the app'),
+    );
+    wrap.append(bar);
+    if (paused) {
+      const banner = el('div', 'cb-dbg-banner');
+      const who = paused.main ? 'main thread' : `thread ${paused.tid}${paused.threadName ? ` "${paused.threadName}"` : ''}`;
+      banner.append(el('strong', '', `PAUSED (${paused.reason})`), ` on ${who} at ${paused.pc} · ${paused.where}`);
+      if (paused.error) banner.append(el('div', '', paused.error));
+      wrap.append(banner);
+    }
+    const addForm = el('form', 'cb-dbg-add');
+    const input = el('input'); input.type = 'text'; input.spellcheck = false; input.autocomplete = 'off';
+    input.placeholder = 'Breakpoint: 0x100004000, image+0x1234, or symbol name';
+    input.setAttribute('aria-label', 'Add breakpoint');
+    const addBtn = el('button', 'cp-button', 'Add breakpoint'); addBtn.type = 'submit';
+    addForm.append(input, addBtn);
+    addForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const parsed = parseBreakpointSpec(input.value);
+      if (!parsed) return;
+      breakpoints.push({ id: nextBpId++, ...parsed, enabled: true, resolvedAddr: parsed.addr ? `0x${parsed.addr.toString(16)}` : null });
+      input.value = '';
+      emitBreakpoints(); render();
+    });
+    wrap.append(addForm);
+
+    const bpCard = el('div', 'cb-dbg-card');
+    bpCard.append(el('h4', '', `Breakpoints (${breakpoints.length})`));
+    const bpList = el('div', 'cb-dbg-list');
+    if (!breakpoints.length) {
+      bpList.append(el('p', 'cp-note', 'No breakpoints set. Click ○ next to any defined symbol in Code › Symbols, or add an address / image+0xoffset / symbol above.'));
+    } else {
+      for (const bp of breakpoints) {
+        const row = el('div', 'cb-bp-row');
+        const chk = el('input'); chk.type = 'checkbox'; chk.checked = bp.enabled !== false; chk.setAttribute('aria-label', `Enable breakpoint ${bp.label}`);
+        chk.addEventListener('change', () => { bp.enabled = chk.checked; emitBreakpoints(); render(); });
+        const rm = el('button', '', '×'); rm.type = 'button'; rm.title = 'Remove breakpoint'; rm.setAttribute('aria-label', `Remove breakpoint ${bp.label}`);
+        rm.addEventListener('click', () => { breakpoints = breakpoints.filter((b) => b.id !== bp.id); emitBreakpoints(); render(); });
+        row.append(chk, el('span', 'cb-bp-label', bp.label), el('span', 'cb-bp-addr', bp.resolvedAddr ?? (loaded ? 'unresolved' : 'pending')), rm);
+        bpList.append(row);
+      }
+    }
+    bpCard.append(bpList);
+    wrap.append(bpCard);
+
+    if (paused) {
+      const grid = el('div', 'cb-dbg-grid');
+      const disCard = el('div', 'cb-dbg-card'); disCard.append(el('h4', '', 'Disassembly'));
+      const disList = el('div', 'cb-dbg-list');
+      for (const d of paused.disasm ?? []) {
+        const row = el('div', `cb-disasm-row${d.current ? ' cur' : ''}`);
+        const bpBtn = el('button', 'cb-bp-btn', d.hasBreakpoint || breakpoints.some((b) => b.resolvedAddr === d.addr || b.addr === d.num) ? '●' : '○');
+        bpBtn.type = 'button';
+        bpBtn.dataset.active = String(bpBtn.textContent === '●');
+        bpBtn.title = `Toggle breakpoint at ${d.addr}`;
+        bpBtn.addEventListener('click', () => toggleAddrBp(d.num, d.where || d.addr));
+        row.append(bpBtn, el('span', '', d.current ? '→' : ''), el('span', 'cb-disasm-addr', d.addr), el('span', '', d.text));
+        disList.append(row);
+      }
+      disCard.append(disList);
+
+      const btCard = el('div', 'cb-dbg-card'); btCard.append(el('h4', '', `Backtrace (${paused.backtrace?.length ?? 0})`));
+      const btList = el('div', 'cb-dbg-list');
+      for (const f of paused.backtrace ?? []) btList.append(el('div', 'cb-frame-row', `#${f.index} ${f.where}`));
+      btCard.append(btList);
+
+      const regCard = el('div', 'cb-dbg-card'); regCard.append(el('h4', '', 'Registers (ARM64)'));
+      const regList = el('div', 'cb-dbg-list');
+      for (const r of paused.registers ?? []) {
+        const row = el('div', 'cb-reg-row');
+        row.append(el('span', 'cb-reg-name', r.name), el('span', 'cb-reg-val', r.hex));
+        if (r.note) row.append(el('span', 'cb-reg-note', r.note));
+        regList.append(row);
+      }
+      regCard.append(regList);
+
+      grid.append(disCard, btCard, regCard);
+      wrap.append(grid);
+    } else {
+      wrap.append(el('p', 'cp-note', running ? 'App is running. Hit a breakpoint, click Pause, or set Controls › Execution › Fatal traps (BRK) to "Pause in debugger" to inspect disassembly, backtrace and registers.' : 'Not running. Set breakpoints now (they activate as soon as images load) or start the app and click Pause.'));
+    }
+    return wrap;
+  }
   async function render() {
     for (const t of tabs) t.setAttribute('aria-pressed', String(t.dataset.tab === tab));
     kind.hidden = tab !== 'symbols';
-    if (!info || info.notAnApp) { body.replaceChildren(el('p', 'cp-note', info?.notAnApp ? 'A source-built module has no Mach-O images.' : 'Open an app to see its Mach-O images and symbols.')); count.textContent = info?.notAnApp ? 'module' : 'no app'; return; }
-    const nImages = info.images.length + (loaded ?? []).filter((i) => i.system).length;
-    count.textContent = `${nImages} image${nImages === 1 ? '' : 's'}`;
+    filter.hidden = tab === 'debugger';
+    updateHeader();
+    if (!info || info.notAnApp) { body.replaceChildren(el('p', 'cp-note', info?.notAnApp ? 'A source-built module has no Mach-O images.' : 'Open an app to see its Mach-O images and symbols.')); return; }
+    if (tab === 'debugger') { body.replaceChildren(renderDebugger()); return; }
     const needle = filter.value.trim().toLowerCase();
     if (tab === 'images') {
       const runtime = new Map((loaded ?? []).map((i) => [i.path, i]));
@@ -198,8 +355,21 @@ export function createCodePanel({ root, getBundle }) {
       let shown = all.filter((s) => !s.stab && s.name);
       if (kind.value === 'undefined') shown = shown.filter((s) => s.undefined); else if (kind.value === 'defined') shown = shown.filter((s) => !s.undefined);
       if (needle) shown = shown.filter((s) => s.name.toLowerCase().includes(needle));
-      const rows = shown.slice(0, 500).map((s) => [s.undefined ? 'undefined' : s.typeName, s.undefined ? (dylibs[s.ordinal - 1] ? libraryShortName(dylibs[s.ordinal - 1].name) : '—') : hex(s.value), s.weak ? 'weak' : '', s.name]);
-      wrap.append(select, el('p', 'cp-note', `${shown.length} symbol${shown.length === 1 ? '' : 's'} (of ${image.symtab?.nsyms ?? 0} in the table)${shown.length > 500 ? ', the first 500 shown: filter to narrow' : ''}. Names are shown mangled (Swift $s… and Objective-C): demangling is a later item.`), table(['Kind', 'Library / address', '', 'Name (mangled)'], rows));
+      const rows = shown.slice(0, 500).map((s) => {
+        let bpCell = '';
+        if (!s.undefined && s.value) {
+          const vmaddr = Number(s.value);
+          const active = !!findSymbolBp(pathChoice, vmaddr, s.name);
+          const b = el('button', 'cb-bp-btn', active ? '●' : '○');
+          b.type = 'button'; b.dataset.active = String(active);
+          b.title = active ? `Remove breakpoint on ${s.name}` : `Set breakpoint on ${s.name}`;
+          b.setAttribute('aria-label', b.title);
+          b.addEventListener('click', () => toggleSymbolBp(pathChoice, s.name, vmaddr));
+          bpCell = b;
+        }
+        return [bpCell, s.undefined ? 'undefined' : s.typeName, s.undefined ? (dylibs[s.ordinal - 1] ? libraryShortName(dylibs[s.ordinal - 1].name) : '—') : hex(s.value), s.weak ? 'weak' : '', s.name];
+      });
+      wrap.append(select, el('p', 'cp-note', `${shown.length} symbol${shown.length === 1 ? '' : 's'} (of ${image.symtab?.nsyms ?? 0} in the table)${shown.length > 500 ? ', the first 500 shown: filter to narrow' : ''}. Switch to Defined or All and click ○ to place a breakpoint; inspect hits in Debugger.`), table(['BP', 'Kind', 'Library / address', '', 'Name (mangled)'], rows));
       body.replaceChildren(wrap);
     }
   }
@@ -207,7 +377,25 @@ export function createCodePanel({ root, getBundle }) {
   filter.addEventListener('input', () => render()); kind.addEventListener('change', () => render());
   root.addEventListener('toggle', () => { if (root.open) render(); });
   render();
-  return { setApp(i) { info = i; loaded = null; symbolImage = null; render(); }, setLoaded(images) { loaded = images; render(); } };
+  return {
+    setApp(i) {
+      const nextKey = i ? `${i.bundleId ?? ''}|${i.executableName ?? ''}` : null;
+      if (nextKey !== appKey) { breakpoints = []; appKey = nextKey; }
+      info = i; loaded = null; symbolImage = null; paused = null; running = false; render();
+    },
+    setLoaded(images) { loaded = images; render(); },
+    setRunning(v) { running = !!v; if (!running) paused = null; render(); },
+    setPaused(snap) { paused = snap; tab = 'debugger'; render(); },
+    setResumed() { paused = null; render(); },
+    setResolvedBreakpoints(list) {
+      if (!Array.isArray(list)) return;
+      const byId = new Map(list.map((b) => [b.id, b.resolvedAddr ?? null]));
+      for (const bp of breakpoints) if (byId.has(bp.id)) bp.resolvedAddr = byId.get(bp.id);
+      render();
+    },
+    getBreakpoints() { return cleanSpecs(); },
+    openDebugger() { tab = 'debugger'; render(); },
+  };
 }
 
 // ---------------------------------------------------------------------------------------------------------- the App summary

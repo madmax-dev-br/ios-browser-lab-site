@@ -5,21 +5,21 @@
 //   launchSliced(options)    async: main runs in slices of instructions with the embedder's turn between them (a browser Worker handles messages there); the
 //                            main thread is suspendable, so its waits (dispatch_main, a mutex, a join) return to the embedder, which runs the other threads
 //                            and sleeps (a timer, not a spin) until the wait can end. Same start-up code, same result record.
-import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
+import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
 export { formatInstructionScan };
-import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
-import { APKError } from '../engine/apk-error.js?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
-import { RETURN_SENTINEL } from '../engine/cpu.js?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
-import { MachProcess } from './process.js?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
-import { VirtualClock } from '../engine/clock.js?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
-import { Dyld, asBytes } from './dyld.js?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
-import { parseMachO } from './macho.js?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
-import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
-import { ProcessExit } from '../libsystem/libc.js?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
-import { provenance, threadsReport, threadsLines } from './provenance.js?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
-import { sampleProgress, recentRate, stallReport } from './stall.js?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
-import { Profiler, profileReport, profileLines } from './profile.js?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
-import { ApiAccounts, apiAccountsReport, apiAccountsLines } from './api-accounts.js?b=7c1227922e1c6fdaf18c6bc31c49dccf2977644e';
+import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
+import { APKError } from '../engine/apk-error.js?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
+import { RETURN_SENTINEL } from '../engine/cpu.js?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
+import { MachProcess } from './process.js?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
+import { VirtualClock } from '../engine/clock.js?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
+import { Dyld, asBytes } from './dyld.js?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
+import { parseMachO } from './macho.js?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
+import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
+import { ProcessExit } from '../libsystem/libc.js?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
+import { provenance, decode, threadsReport, threadsLines } from './provenance.js?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
+import { sampleProgress, recentRate, stallReport } from './stall.js?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
+import { Profiler, profileReport, profileLines } from './profile.js?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
+import { ApiAccounts, apiAccountsReport, apiAccountsLines } from './api-accounts.js?b=e65cc8420ebad029dba6629ea44b6cd91f85e04c';
 export { threadsLines, profileLines };
 
 /** The persistent translation cache provider for runs that do not pass one: { load(executable) -> Uint8Array | null, save(executable, Uint8Array) }. */
@@ -53,7 +53,7 @@ export function metadataVfs(vfs) {
   rec.meta = path => seen.get(path) ?? own?.(path) ?? null; rec.meta.labRecorder = true;
   return rec;
 }
-function prepare({ executable, args = [], env = {}, vfs, exists = null, release = () => {}, identity = null, isDir = () => false, write = () => {}, osLog = () => {}, osSignpost = null, log = () => {}, translate = true, extraHle = [], home = null, stopFlag = null, onLoaded = null, translationCache = defaultTranslationCache, systemTranslationCache = null, container = null, tolerant = false, network = null, clock = defaultClock, device = null, faultReport = false, apiAccounts = true, hostCrypto = true, heartbeat = null }, result) {
+function prepare({ executable, args = [], env = {}, vfs, exists = null, release = () => {}, identity = null, isDir = () => false, write = () => {}, osLog = () => {}, osSignpost = null, log = () => {}, translate = true, extraHle = [], home = null, stopFlag = null, onLoaded = null, translationCache = defaultTranslationCache, systemTranslationCache = null, container = null, tolerant = false, network = null, clock = defaultClock, device = null, faultReport = false, apiAccounts = true, hostCrypto = true, heartbeat = null, fatalTrapMode = 'stop', debugger: dbg = null, onTrapParked = null }, result) {
   // clock: 'virtual' (or { nsPerInstruction, readNs, startEpochMs }): guest time from the instructions run and the waits, not the host's (engine/clock.js);
   // a scripted run (tests, an embedder replaying events) is then the same at any host speed. Default: the host's clocks.
   // clock: 'hybrid': the same while a thread can run, host time 1:1 while every thread waits (engine/clock.js): proposed for a live app, not the default
@@ -68,6 +68,9 @@ function prepare({ executable, args = [], env = {}, vfs, exists = null, release 
   if (faultReport === true) { process.faultReportOn = true; process.heapHistoryOn = true; }   // the full fault report at a crash, and the heap history it shows (a debug setting, off by default: macho/process.js faultReport)
   process.hostCrypto = hostCrypto !== false;   // PBKDF2's iterations and SecKey's big numbers computed by the host (libsystem/host-crypto.js, host-bignum.js); false: the guest's own code (the page's ?disable=hostcrypto)
   process.tolerant = tolerant === true;   // missing functions answer zero and missing classes are nil, each named in the report (off by default: strict)
+  process.fatalTrapMode = fatalTrapMode === 'park' || fatalTrapMode === 'pause' ? fatalTrapMode : 'stop';
+  process.onTrapParked = typeof onTrapParked === 'function' ? onTrapParked : null;
+  if (dbg) process.memory.debugger = dbg;
   // the heartbeat (every 2^20 instructions of a thread, engine/cpu.js; created threads copy it): one CPU profile sample (macho/profile.js), then the embedder's stop flag
   if (apiAccounts !== false) process.apiAccounts = new ApiAccounts(process);   // expensive library calls counted by the lab's own libraries (macho/api-accounts.js); off: apiAccounts: false
   const profiler = process.profiler = new Profiler(process);
@@ -173,6 +176,7 @@ export function diagnostics(result, process, dyld, error) {
     ignoredClasses: dyld?.deferredClasses ? [...dyld.deferredClasses.values()].map(v => ({ class: v.name, image: v.image, missingSuperclass: v.missing.symbol, library: v.missing.library, via: v.via ?? null })) : [],   // objc ignores them (lookups by name answer nil)
     ignoredCategories: dyld?.deferredCategories ?? [],
     tolerantClasses: process ? [...process.tolerantClasses.values()] : [], tolerantStubs, tolerantStubCalls: tolerantStubs.reduce((a, t) => a + t.count, 0), tolerantStubsNotListed: process?.tolerantDropped ?? 0,
+    parkedTraps: process?.parkedTraps ?? [],
     stop, exitStatus: result.status ?? null, stoppedByEmbedder: !!result.stopped,
   };
 }
@@ -338,6 +342,75 @@ export function makeYield() {
   return () => new Promise(r => { resolve = r; port2.postMessage(0); });
 }
 
+/** Snapshot of a paused ARM64 thread for an interactive debugger (breakpoints, single-stepping, fatal traps). */
+export function debugSnapshot(process, dyld, thread, reason, error = null) {
+  const cpu = thread.cpu, mem = process.memory, pc = Number(cpu.pc), lr = Number(cpu.x[30]), fp = Number(cpu.x[29]);
+  const readCString = (addr) => {
+    if (!Number.isSafeInteger(addr) || addr < 0x10000 || addr >= 0x7f0000000000) return null;
+    try {
+      let s = '';
+      for (let i = 0; i < 64; i++) {
+        const b = mem.u8[addr + i];
+        if (b === undefined) return null;
+        if (b === 0) return s.length >= 2 ? s : null;
+        if (b < 0x20 || b > 0x7e) return null;
+        s += String.fromCharCode(b);
+      }
+      return s.length >= 2 ? `${s}…` : null;
+    } catch { return null; }
+  };
+  const annotate = (val) => {
+    const num = Number(val);
+    if (!Number.isSafeInteger(num) || num < 0x1000) return '';
+    if (dyld?.imageAt(num)) return process.describe(num);
+    const str = readCString(num);
+    return str ? JSON.stringify(str) : '';
+  };
+  const registers = [];
+  for (let i = 0; i <= 30; i++) {
+    const v = BigInt.asUintN(64, cpu.x[i]);
+    registers.push({ name: i === 29 ? 'x29 (fp)' : i === 30 ? 'x30 (lr)' : `x${i}`, hex: `0x${v.toString(16).padStart(16, '0')}`, note: annotate(v) });
+  }
+  const sp = BigInt.asUintN(64, BigInt(cpu.sp));
+  registers.push({ name: 'sp', hex: `0x${sp.toString(16).padStart(16, '0')}`, note: '' });
+  registers.push({ name: 'pc', hex: `0x${BigInt(pc).toString(16).padStart(16, '0')}`, note: process.describe(pc) });
+  const backtrace = [{ index: 0, addr: `0x${pc.toString(16)}`, where: process.describe(pc) }];
+  if (lr > 0x1000 && lr !== pc && dyld?.imageAt(lr)) backtrace.push({ index: 1, addr: `0x${(lr - 4).toString(16)}`, where: process.describe(lr - 4) });
+  let curFp = fp;
+  for (let i = 0; i < 16 && curFp > 0x1000; i++) {
+    let next, ret;
+    try { next = mem.readPtr(curFp); ret = mem.readPtr(curFp + 8); } catch { break; }
+    if (!ret || !dyld?.imageAt(ret)) break;
+    backtrace.push({ index: backtrace.length, addr: `0x${(ret - 4).toString(16)}`, where: process.describe(ret - 4) });
+    if (next <= curFp) break;
+    curFp = next;
+  }
+  const bps = mem.debugger?.breakpoints;
+  const disasm = [];
+  for (let at = pc - 16; at <= pc + 40; at += 4) {
+    if (at < 0) continue;
+    let w;
+    try { w = mem.readU32(at); } catch { continue; }
+    const isBrk = ((w & 0xffe0001f) >>> 0) === 0xd4200000;
+    const text = isBrk ? `brk #${(w >>> 5) & 0xffff}` : decode(w, at).text;
+    disasm.push({ addr: `0x${at.toString(16)}`, num: at, where: process.describe(at), text, current: at === pc, hasBreakpoint: !!bps?.has(at) });
+  }
+  return {
+    reason,
+    tid: thread.tid,
+    main: !!thread.main,
+    threadName: thread.name ?? null,
+    pc: `0x${pc.toString(16)}`,
+    pcNum: pc,
+    where: process.describe(pc),
+    error: error?.message ?? null,
+    canParkThread: !thread.main,
+    registers,
+    backtrace,
+    disasm,
+  };
+}
+
 /**
  * launch() with main running in slices: options as launch() plus yieldNow() (default makeYield(); in Node a setImmediate turn), shouldStop() -> boolean checked
  * between slices, onLoaded({ process, dyld, loadMs }) before any guest code runs, onProgress({ steps, wallMs }) at most every progressMs, stopFlag (Int32Array on a
@@ -359,9 +432,65 @@ async function launchSlicedInner(options) {
     const s = prepare(options, result); result.phase = null;
     const main = options.fetchImage ? await s.dyld.loadMainStreaming(options.executable, options.fetchImage) : s.dyld.loadMain(options.executable);
     const { entry, mainArgs } = finishStart(s, main, result);
-    const process = result.process, cpu = process.cpu, threads = process.threads, mainRecord = threads.current;
+    const process = result.process, dyld = result.dyld, cpu = process.cpu, threads = process.threads, mainRecord = threads.current;
     threads.mainSuspendable = true;   // engine/threads.js: a wait of the main thread at the top of its own run returns BLOCKED (retried) instead of driving the others itself
     result.entered = true; const saved = cpu.beginCall(entry, mainArgs, {});
+    const dbg = process.memory.debugger ?? null;
+    const tempBreakpoints = new Set();
+    const clearTempBreakpoints = () => { if (!dbg?.breakpoints || !tempBreakpoints.size) return; for (const a of tempBreakpoints) dbg.breakpoints.delete(a); tempBreakpoints.clear(); };
+    const handleDebugStop = async (thread, reason, error = null) => {
+      clearTempBreakpoints();
+      if (!dbg?.onPause) {
+        if (error) throw error;
+        return 'continue';
+      }
+      const action = await dbg.onPause(debugSnapshot(process, dyld, thread, reason, error));
+      if (shouldStop() || action?.cmd === 'stop') throw new StopRequested('debugger');
+      const tcpu = thread.cpu;
+      if (action?.cmd === 'park-thread' && !thread.main) {
+        thread.state = 'done'; tcpu.tier?.detach(tcpu);
+        const info = { tid: thread.tid, threadName: thread.name ?? null, pc: Number(tcpu.pc), imm: error?.details?.imm ?? null, where: process.describe(Number(tcpu.pc)), caller: Number(tcpu.x[30]) ? process.describe(Number(tcpu.x[30]) - 4) : null, message: error?.message ?? 'parked by debugger' };
+        (process.parkedTraps ??= []).push(info);
+        process.onTrapParked?.(info, error);
+        return 'parked';
+      }
+      if (action?.cmd === 'skip') {
+        tcpu.pc = Number(tcpu.pc) + 4;
+        tcpu.skipBreakpointAt = tcpu.pc;
+        return 'continue';
+      }
+      if (action?.cmd === 'step-over') {
+        let word = 0;
+        try { word = process.memory.readU32(Number(tcpu.pc)); } catch {}
+        const isCall = ((word & 0xfc000000) >>> 0) === 0x94000000 || ((word & 0xfffffc1f) >>> 0) === 0xd63f0000;
+        if (isCall && dbg.breakpoints) {
+          const nextPc = Number(tcpu.pc) + 4;
+          if (!dbg.breakpoints.has(nextPc)) { dbg.breakpoints.add(nextPc); tempBreakpoints.add(nextPc); }
+          tcpu.skipBreakpointAt = Number(tcpu.pc);
+          return 'continue';
+        }
+        tcpu.singleStep = true;
+        tcpu.skipBreakpointAt = Number(tcpu.pc);
+        return 'step';
+      }
+      if (action?.cmd === 'step') {
+        tcpu.singleStep = true;
+        tcpu.skipBreakpointAt = Number(tcpu.pc);
+        return 'step';
+      }
+      tcpu.skipBreakpointAt = Number(tcpu.pc);
+      return 'continue';
+    };
+    const drainBgDebug = async () => {
+      while (threads.debugStop) {
+        const stop = threads.debugStop; threads.debugStop = null;
+        const act = await handleDebugStop(stop.thread, stop.reason, stop.error ?? null);
+        if (act === 'step') {
+          const r = threads.slice(stop.thread);
+          if (r !== 'debug') break;
+        }
+      }
+    };
     let budget = 100000, lastProgress = performance.now(), lastYield = performance.now();
     const turn = async () => {
       await yieldNow(); lastYield = performance.now(); if (shouldStop()) throw new StopRequested('message');
@@ -370,17 +499,35 @@ async function launchSlicedInner(options) {
     for (;;) {
       sampleProgress(process, stepsOf(process));   // the recent instruction rate (macho/stall.js)
       process.signals?.deliver(process, mainRecord);   // a signal another thread sent to the main thread: its handler runs before the slice (libsystem/signals.js)
-      const s0 = performance.now(), outcome = cpu.run(RETURN_SENTINEL, budget), dt = performance.now() - s0;
+      let outcome, dt = 0;
+      const s0 = performance.now();
+      try {
+        outcome = cpu.run(RETURN_SENTINEL, budget);
+        dt = performance.now() - s0;
+      } catch (err) {
+        if (err?.details?.kind === 'arm64-brk' && (process.fatalTrapMode === 'pause' || process.fatalTrapMode === 'park') && dbg?.onPause) {
+          cpu.pc = err.details.pc;
+          await handleDebugStop(mainRecord, 'fatal-trap', err);
+          continue;
+        }
+        throw err;
+      }
       result.slices++; result.maxSliceMs = Math.max(result.maxSliceMs, dt);
       if (outcome === 'done') break;
+      if (outcome === 'breakpoint' || outcome === 'step' || outcome === 'pause') {
+        await handleDebugStop(mainRecord, outcome, null);
+        continue;
+      }
       if (outcome === 'blocked') {   // the main thread waits: the other threads run until its wait can end
         result.waits++;
         const due = () => threads.now() >= Math.min(mainRecord.deadline ?? Infinity, mainRecord.wakeAt?.() ?? Infinity) || mainRecord.ready?.() === true || threads.signalFor(mainRecord);
         for (let first = true; first || !due(); first = false) {   // the others get a turn at least once: a timer already due (wakeAt in the past) is served by another thread
           sampleProgress(process, stepsOf(process));
           const ran = threads.runOthers(mainRecord);
+          if (ran === 'debug') { await drainBgDebug(); continue; }
           if (due()) break;
           if (!ran) {
+            if (dbg?.pauseRequested) { dbg.pauseRequested = false; await handleDebugStop(mainRecord, 'pause', null); continue; }
             const timer = Math.min(mainRecord.deadline ?? Infinity, mainRecord.wakeAt?.() ?? Infinity, threads.nextTimer(mainRecord));
             // a thread waits for the embedder (process.waitForEmbedder: the main thread or any other, e.g. a dispatch worker in a host transport's next()): the
             // embedder gets the turn until it posts something, or until the next timer when one is due sooner; nothing is a deadlock while the embedder can wake a thread
@@ -422,7 +569,7 @@ async function launchSlicedInner(options) {
       if (outcome !== 'yield') throw new APKError(`ARM64 interpreter: the main thread's call ended as '${outcome}' (pc 0x${cpu.pc.toString(16)})`, { kind: 'arm64-threads' });
       if (!process.clock || process.clock.hybrid) budget = dt < sliceMs * 0.6 ? Math.min(budget * 2, 16e6) : dt > sliceMs * 1.6 ? Math.max(Math.floor(budget / 2), 20000) : budget;   // a virtual clock keeps the slice fixed: how the threads interleave then does not depend on the host's speed
       await turn();
-      threads.runOthers(mainRecord);   // the other threads get a turn between the main thread's slices too (a worker an embedder event just woke runs while main computes)
+      if (threads.runOthers(mainRecord) === 'debug') await drainBgDebug();   // the other threads get a turn between the main thread's slices too (a worker an embedder event just woke runs while main computes)
     }
     const status = Number(BigInt.asIntN(32, cpu.endCall(saved)));
     result.ctx.runExitHandlers(process);
