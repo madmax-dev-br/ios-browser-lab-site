@@ -390,12 +390,12 @@
     "gzSize": 45511
    },
    "tcache": {
-    "size": 1173328,
-    "sha256": "1a8440fb6fd82148e24fdf196b337c0027ed503d4297ff57863bc1edf8a23c9f",
+    "size": 1181615,
+    "sha256": "3f17673f74d398a44f4b72045ef774b34ae407de5ed4163fcbb7956ce7f87847",
     "regions": 340,
     "uuid": "d6695da11a153890a93db246f443940b",
     "tier": "macho-tier-7",
-    "gzSize": 194935
+    "gzSize": 196479
    },
    "gzSize": 696647
   },
@@ -677,12 +677,12 @@
     "gzSize": 829379
    },
    "tcache": {
-    "size": 169298,
-    "sha256": "39b5b2ce52e9294350873fcb95485516605a76fd94bda9fb45093782c34ca67d",
+    "size": 168180,
+    "sha256": "7cbe71bd34b98a23c77e75c58c85899692a0e6327009d41282ea4da690a8fecc",
     "regions": 167,
     "uuid": "f6d5c2c63f2933559f11edbfc6aadba5",
     "tier": "macho-tier-7",
-    "gzSize": 23571
+    "gzSize": 23308
    },
    "gzSize": 3396754
   },
@@ -1263,14 +1263,14 @@
   },
   "/System/Library/Frameworks/SafariServices.framework/SafariServices": {
    "size": 70000,
-   "sha256": "8aa3127bd95bc9de6beba5781e0f10fe73d655f53ed1c30e3f9af516245b006c",
+   "sha256": "cd92e14bf8028a929e827ecdb012e66053001f6d9b8c43a1127613e2fa94e38b",
    "installName": "/System/Library/Frameworks/SafariServices.framework/SafariServices",
    "symbols": {
     "size": 4109,
     "sha256": "d78b7c11b36525ce1f1c15b8f9adb776308ea397238539554723889a1aff6491",
     "gzSize": 1111
    },
-   "gzSize": 5831
+   "gzSize": 5832
   },
   "/System/Library/Frameworks/SafetyKit.framework/SafetyKit": {
    "size": 67608,
@@ -1513,22 +1513,22 @@
   },
   "/System/Library/Frameworks/UIKit.framework/UIKit": {
    "size": 3689400,
-   "sha256": "a0cd1bdd7c3f5f0c8d8e3e504c8d26204c13147a5c9fc1e0c80ada05b53b1e28",
+   "sha256": "556d8df9c959d18bc29bf4bf9215160ebbd2a3c3e102e85b1cd78f9f83f5da64",
    "installName": "/System/Library/Frameworks/UIKit.framework/UIKit",
    "symbols": {
-    "size": 769853,
-    "sha256": "5442883fcbd4e6836bad4a96d89b54e547de2fafbe5009c5896d54dec882884c",
-    "gzSize": 152312
+    "size": 769851,
+    "sha256": "bebc2b300621f773599811120d095d385fee8ae8fe8151cb3cf3bf52fcfc284f",
+    "gzSize": 152328
    },
    "tcache": {
-    "size": 28203,
-    "sha256": "c5380eaef90b9d85a3fc43de2771509d84d07485c775fee3272e62e99587ff25",
+    "size": 28202,
+    "sha256": "a289fee5740c246c45c460fa88af14fd9d49a72b4fb50d0b2af8de23b2d8f9b6",
     "regions": 19,
-    "uuid": "2ecd297862c13f8b86b60a2b7d202fae",
+    "uuid": "e7c45f336053381bb63058ae144ec16b",
     "tier": "macho-tier-7",
-    "gzSize": 4916
+    "gzSize": 4909
    },
-   "gzSize": 990221
+   "gzSize": 989930
   },
   "/System/Library/Frameworks/USDKit.framework/USDKit": {
    "size": 32848,
@@ -1538,7 +1538,7 @@
   },
   "/System/Library/Frameworks/UniformTypeIdentifiers.framework/UniformTypeIdentifiers": {
    "size": 127672,
-   "sha256": "69f6177c40db26a6ebf3dfbd7d1d374ade30afd68da48c29ce71f068ed3ae42f",
+   "sha256": "b38a87e31086d2aeea3cc5633d4fdec6159873f7a2de2f2dcad541f6111bc89c",
    "installName": "/System/Library/Frameworks/UniformTypeIdentifiers.framework/UniformTypeIdentifiers",
    "symbols": {
     "size": 5137,
@@ -1547,13 +1547,13 @@
    },
    "tcache": {
     "size": 56241,
-    "sha256": "77ce00ac2625a2c2115b590efc15761a2b9109050a2efa7ef3a7306f64593947",
+    "sha256": "76cf1ee817300366148713c0f62e9de54bd8041075843300c8f5ee1de3fac93e",
     "regions": 18,
-    "uuid": "78376e91fe01345eaa3dad506ba11e46",
+    "uuid": "8f2a36ed1be83c4284794b9f0d71bbad",
     "tier": "macho-tier-7",
-    "gzSize": 9393
+    "gzSize": 9395
    },
-   "gzSize": 23242
+   "gzSize": 23244
   },
   "/System/Library/Frameworks/UserNotifications.framework/UserNotifications": {
    "size": 129496,
@@ -1616,14 +1616,14 @@
   },
   "/System/Library/Frameworks/WebKit.framework/WebKit": {
    "size": 113184,
-   "sha256": "5b192277ccc5dd48c1b43a00b8e23b956266cdc10acb9d5014974650b9672cf6",
+   "sha256": "c68ebda3bf887614eb57934076a132c3c830cf4c28c98ac910994f8a62607001",
    "installName": "/System/Library/Frameworks/WebKit.framework/WebKit",
    "symbols": {
     "size": 21327,
     "sha256": "7d185364d0140d938db117517b60f116337da5596c49d43e3866f59e01bacb4c",
     "gzSize": 4854
    },
-   "gzSize": 25196
+   "gzSize": 25195
   },
   "/System/Library/Frameworks/WiFiAware.framework/WiFiAware": {
    "size": 32848,
@@ -2090,12 +2090,12 @@
     "gzSize": 141179
    },
    "tcache": {
-    "size": 913473,
-    "sha256": "1b5c4968ae03140d72229185d361141038224c9ea10f70327996d1ecda6fcdd7",
-    "regions": 238,
+    "size": 907547,
+    "sha256": "de34b70f854254b1bbe73f5362a3f1b2994358c588005073b84c3561d1f6f7e3",
+    "regions": 236,
     "uuid": "190269a6939f349eaa9e5b67faa588b8",
     "tier": "macho-tier-7",
-    "gzSize": 154534
+    "gzSize": 153651
    },
    "gzSize": 3033180
   },
@@ -2115,12 +2115,12 @@
     "gzSize": 15831
    },
    "tcache": {
-    "size": 953417,
-    "sha256": "b0311b5bce10d26f746d2fd567d67024f0629b2d0da94083b5d6b7e2b549b8ad",
+    "size": 955143,
+    "sha256": "aaa2a9e32c9f1a9b0e4f95ff529e134e786caa94664e93429011dae8c6d96f92",
     "regions": 216,
     "uuid": "f9b76a3e708b3a0e8bad582b9026fefa",
     "tier": "macho-tier-7",
-    "gzSize": 153510
+    "gzSize": 153722
    },
    "gzSize": 119222
   },
@@ -2173,12 +2173,12 @@
     "gzSize": 265533
    },
    "tcache": {
-    "size": 4617852,
-    "sha256": "c64406e9e4427cc3d4d704ad40b46d3533ea15e3708bcef699014000996d7949",
-    "regions": 1278,
+    "size": 4618983,
+    "sha256": "e0e508f60ebb48eddc5dc034affc9cf3773dd457b371f08a1744aa1f08eada96",
+    "regions": 1282,
     "uuid": "2ed245b785613540b49202c212f7bb50",
     "tier": "macho-tier-7",
-    "gzSize": 785076
+    "gzSize": 783804
    },
    "gzSize": 2547354
   },
@@ -2192,12 +2192,12 @@
     "gzSize": 2852
    },
    "tcache": {
-    "size": 2537,
-    "sha256": "65a48ba5e7f8a7e5aeafc6aa34169e82db76d52c1fe11ebc15ba447a999d953a",
-    "regions": 2,
+    "size": 4568,
+    "sha256": "37baf5c60406f7064bc42faa29e3f16a742f37eb562135a13deaddc09faf85b1",
+    "regions": 3,
     "uuid": "d550326c12c638a48436d8dd6c94af52",
     "tier": "macho-tier-7",
-    "gzSize": 1088
+    "gzSize": 1511
    },
    "gzSize": 21403
   },
@@ -26627,12 +26627,12 @@
     "gzSize": 1980194
    },
    "tcache": {
-    "size": 11945305,
-    "sha256": "cce72790c64af4f26f97930518772a1b6af61c09a2f92900c6305bb1f2340b5b",
-    "regions": 3834,
+    "size": 11931282,
+    "sha256": "e084daf541a46c8a7d078995edaabeb75f59e570761e5ab899c26dd9919225df",
+    "regions": 3829,
     "uuid": "e366351f85b53194977c544464b0da96",
     "tier": "macho-tier-7",
-    "gzSize": 1939238
+    "gzSize": 1936635
    },
    "gzSize": 7655645
   },

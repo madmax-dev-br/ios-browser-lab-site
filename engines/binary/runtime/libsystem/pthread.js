@@ -1,10 +1,10 @@
 // libpthread, os_unfair_lock and the once primitives of the lab's libSystem, over the engine's green threads (engine/threads.js).
 // Darwin layouts: pthread_mutex_t / pthread_cond_t / pthread_rwlock_t / pthread_once_t start with a 64-bit signature (the static initializers' values);
 // the lab keeps its state in the opaque bytes after it. pthread keys are TSD slots (TPIDRRO_EL0 + 8 * key), so inline TSD reads see the same values.
-import { tolerate } from './tolerant.js?b=2e7be0c3df74547ba067d67db682e896b81818b4';
-import { APKError } from '../engine/apk-error.js?b=2e7be0c3df74547ba067d67db682e896b81818b4';
-import { BLOCKED } from '../engine/cpu.js?b=2e7be0c3df74547ba067d67db682e896b81818b4';
-import { n, s32, u32, E } from './libc.js?b=2e7be0c3df74547ba067d67db682e896b81818b4';
+import { tolerate } from './tolerant.js?b=fedf1746b274e7731d312258c16a769d754221b0';
+import { APKError } from '../engine/apk-error.js?b=fedf1746b274e7731d312258c16a769d754221b0';
+import { BLOCKED } from '../engine/cpu.js?b=fedf1746b274e7731d312258c16a769d754221b0';
+import { n, s32, u32, E } from './libc.js?b=fedf1746b274e7731d312258c16a769d754221b0';
 
 const SIG = { MUTEX_INIT: 0x32AAABA7, RMUTEX_INIT: 0x32AAABA1, EMUTEX_INIT: 0x32AAABA2, FFMUTEX_INIT: 0x32AAABA3, MUTEX: 0x4D555458, COND_INIT: 0x3CB0B1BB, COND: 0x434F4E44, ONCE_INIT: 0x30B1BCBA, ONCE: 0x4F4E4345, RWLOCK_INIT: 0x2DA8B3B4, RWLOCK: 0x52574C4B };
 const TYPE = { NORMAL: 0, ERRORCHECK: 1, RECURSIVE: 2 };

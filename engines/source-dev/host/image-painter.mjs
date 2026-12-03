@@ -7,7 +7,10 @@
 //           an alpha mask: it is drawn into an offscreen canvas, filled with `rgba` through
 //           source-in, and that is drawn. `insets` (points) cut the bitmap into nine parts:
 //           the corners keep their size, the edges and the center stretch, or tile.
-// "symbolPlaceholder": a dashed outline box in `rgba` where an SF Symbol would be.
+// "symbolPlaceholder": an open geometric vector equivalent of the named SF Symbol in `rgba`
+//                      (sf-symbols.mjs).
+
+import { paintSymbol } from './sf-symbols.mjs?b=fedf1746b274e7731d312258c16a769d754221b0';
 
 let assets = null;
 
@@ -100,10 +103,7 @@ export function paintImageCommand(ctx, c, scale = 1) {
   ctx.globalAlpha *= c.opacity ?? 1;
   try {
     if (c.kind === 'symbolPlaceholder') {
-      ctx.strokeStyle = css(c.rgba);
-      ctx.lineWidth = 1;
-      ctx.setLineDash([3, 2]);
-      ctx.strokeRect(c.x + 0.5, c.y + 0.5, Math.max(c.w - 1, 0), Math.max(c.h - 1, 0));
+      paintSymbol(ctx, c, scale);
       return null;
     }
     if (!assets) return 'image (no image assets set)';
