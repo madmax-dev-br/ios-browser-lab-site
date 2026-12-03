@@ -34,7 +34,7 @@
 //   worker -> page   { event, data }    the events above; the worker also answers { id } requests
 //   A Worker engine is a module Worker (type: 'module'); it may import anything under its own directory. It receives files as ArrayBuffers (transferred).
 
-import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=fedf1746b274e7731d312258c16a769d754221b0';
+import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=ce6dc441356f881ab43b6e6017e2cd8e43c02044';
 
 export const PROTOCOL = 4;   // the page <-> Worker messages; the Worker answers `hello` with its own (worker.mjs PROTOCOL): a difference is a tab with an older copy of one of them
 export class EngineUnavailable extends Error {

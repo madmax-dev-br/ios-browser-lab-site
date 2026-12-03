@@ -1,34 +1,34 @@
 // The iOS Browser Lab page: wires the controls, the device view, the dock panels, input of an .ipa / .app / folder, and the engines (engine-api.mjs).
 // Structure and behaviour follow the Android lab's src/app.js; everything runs in this browser and the page makes no request beyond its own origin.
-import { initCollapsibleSections } from './lib/panel-sections.js?b=fedf1746b274e7731d312258c16a769d754221b0';
-import { initHelpTips } from './lib/help-tips.js?b=fedf1746b274e7731d312258c16a769d754221b0';
-import { initControlPanelUI } from './lib/control-panel-ui.js?b=fedf1746b274e7731d312258c16a769d754221b0';
-import { DEFAULT_RELAY_ORIGIN, loopbackOrigin, probeLocalRelay } from './local-relay.mjs?b=fedf1746b274e7731d312258c16a769d754221b0';
-import { createToolDock } from './lib/tool-dock.js?b=fedf1746b274e7731d312258c16a769d754221b0';
-import { createDeviceZoom } from './lib/device-zoom.js?b=fedf1746b274e7731d312258c16a769d754221b0';
-import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=fedf1746b274e7731d312258c16a769d754221b0';
-import { createModalHost } from './lib/lab-modal.js?b=fedf1746b274e7731d312258c16a769d754221b0';
-import { DEVICES, deviceById, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=fedf1746b274e7731d312258c16a769d754221b0';
-import { createDeviceView } from './device-view.mjs?b=fedf1746b274e7731d312258c16a769d754221b0';
-import { createEngines, EngineUnavailable, PROTOCOL, stallSentence, stallLines } from './engine-api.mjs?b=fedf1746b274e7731d312258c16a769d754221b0';
-import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=fedf1746b274e7731d312258c16a769d754221b0';
-import { runSimctl } from './simctl.mjs?b=fedf1746b274e7731d312258c16a769d754221b0';
-import { createTerminal } from './terminal.mjs?b=fedf1746b274e7731d312258c16a769d754221b0';
-import { createAnalysisClient } from './analysis-client.mjs?b=fedf1746b274e7731d312258c16a769d754221b0';
-import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=fedf1746b274e7731d312258c16a769d754221b0';
-import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=fedf1746b274e7731d312258c16a769d754221b0';
-import { registerFontAlias, unregisterFontAlias, clearFontAliases, perEmMetrics } from './engines/source-dev/host/text-metrics.mjs?b=fedf1746b274e7731d312258c16a769d754221b0';
-import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=fedf1746b274e7731d312258c16a769d754221b0';
-import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=fedf1746b274e7731d312258c16a769d754221b0';
-import { diagnosticsSummary, diagnosticsSections, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=fedf1746b274e7731d312258c16a769d754221b0';
-import * as installedApps from './installed-apps.mjs?b=fedf1746b274e7731d312258c16a769d754221b0';
-import { createHomeScreen } from './home-screen.mjs?b=fedf1746b274e7731d312258c16a769d754221b0';
-import { createNetRulesPanel } from './net-rules-panel.mjs?b=fedf1746b274e7731d312258c16a769d754221b0';
-import { createWebViews } from './web-views.mjs?b=fedf1746b274e7731d312258c16a769d754221b0';
-import { createShareRequests } from './share-requests.mjs?b=fedf1746b274e7731d312258c16a769d754221b0';
-import { createServicesUI } from './services-ui.mjs?b=fedf1746b274e7731d312258c16a769d754221b0';
-import { createWebAuthSheet } from './web-auth-sheet.mjs?b=fedf1746b274e7731d312258c16a769d754221b0';
-import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=fedf1746b274e7731d312258c16a769d754221b0';
+import { initCollapsibleSections } from './lib/panel-sections.js?b=ce6dc441356f881ab43b6e6017e2cd8e43c02044';
+import { initHelpTips } from './lib/help-tips.js?b=ce6dc441356f881ab43b6e6017e2cd8e43c02044';
+import { initControlPanelUI } from './lib/control-panel-ui.js?b=ce6dc441356f881ab43b6e6017e2cd8e43c02044';
+import { DEFAULT_RELAY_ORIGIN, loopbackOrigin, probeLocalRelay } from './local-relay.mjs?b=ce6dc441356f881ab43b6e6017e2cd8e43c02044';
+import { createToolDock } from './lib/tool-dock.js?b=ce6dc441356f881ab43b6e6017e2cd8e43c02044';
+import { createDeviceZoom } from './lib/device-zoom.js?b=ce6dc441356f881ab43b6e6017e2cd8e43c02044';
+import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=ce6dc441356f881ab43b6e6017e2cd8e43c02044';
+import { createModalHost } from './lib/lab-modal.js?b=ce6dc441356f881ab43b6e6017e2cd8e43c02044';
+import { DEVICES, deviceById, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=ce6dc441356f881ab43b6e6017e2cd8e43c02044';
+import { createDeviceView } from './device-view.mjs?b=ce6dc441356f881ab43b6e6017e2cd8e43c02044';
+import { createEngines, EngineUnavailable, PROTOCOL, stallSentence, stallLines } from './engine-api.mjs?b=ce6dc441356f881ab43b6e6017e2cd8e43c02044';
+import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=ce6dc441356f881ab43b6e6017e2cd8e43c02044';
+import { runSimctl } from './simctl.mjs?b=ce6dc441356f881ab43b6e6017e2cd8e43c02044';
+import { createTerminal } from './terminal.mjs?b=ce6dc441356f881ab43b6e6017e2cd8e43c02044';
+import { createAnalysisClient } from './analysis-client.mjs?b=ce6dc441356f881ab43b6e6017e2cd8e43c02044';
+import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=ce6dc441356f881ab43b6e6017e2cd8e43c02044';
+import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=ce6dc441356f881ab43b6e6017e2cd8e43c02044';
+import { registerFontAlias, unregisterFontAlias, clearFontAliases, perEmMetrics } from './engines/source-dev/host/text-metrics.mjs?b=ce6dc441356f881ab43b6e6017e2cd8e43c02044';
+import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=ce6dc441356f881ab43b6e6017e2cd8e43c02044';
+import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=ce6dc441356f881ab43b6e6017e2cd8e43c02044';
+import { diagnosticsSummary, diagnosticsSections, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=ce6dc441356f881ab43b6e6017e2cd8e43c02044';
+import * as installedApps from './installed-apps.mjs?b=ce6dc441356f881ab43b6e6017e2cd8e43c02044';
+import { createHomeScreen } from './home-screen.mjs?b=ce6dc441356f881ab43b6e6017e2cd8e43c02044';
+import { createNetRulesPanel } from './net-rules-panel.mjs?b=ce6dc441356f881ab43b6e6017e2cd8e43c02044';
+import { createWebViews } from './web-views.mjs?b=ce6dc441356f881ab43b6e6017e2cd8e43c02044';
+import { createShareRequests } from './share-requests.mjs?b=ce6dc441356f881ab43b6e6017e2cd8e43c02044';
+import { createServicesUI } from './services-ui.mjs?b=ce6dc441356f881ab43b6e6017e2cd8e43c02044';
+import { createWebAuthSheet } from './web-auth-sheet.mjs?b=ce6dc441356f881ab43b6e6017e2cd8e43c02044';
+import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=ce6dc441356f881ab43b6e6017e2cd8e43c02044';
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = 'iosweb-lab', PERMS_KEY = 'iosweb-permissions';
@@ -488,11 +488,17 @@ $('app-info').addEventListener('click', () => {
 
 /** Opening an app (drop, file, folder, a home-screen icon) installs it and launches it at once, as on a phone; `autoRun: false` only reads and summarises it. */
 async function openApp(input, options = {}) {
-  if (options.autoRun !== false && state.settings.engine !== 'source-dev') showLaunchScreen({ early: true, input, fromInstalled: options.fromInstalled });   // the splash is on screen at once, before anything is read
+  if (options.autoRun !== false && state.settings.engine !== 'source-dev') {
+    beginOpening('read');
+    showLaunchScreen({ early: true, input, fromInstalled: options.fromInstalled });   // the splash is on screen at once, before anything is read
+  }
   const info = await openAppOnly(input, options);
   if (info?.canRun && !info.notAnApp && options.autoRun !== false) {
     if (state.settings.engine !== 'binary') { state.settings.engine = 'binary'; applySettings({ pushToEngine: false }); }
+    setOpeningStage('open');
     state.launch = run(options.launchURL); state.launchFresh = true;   // a test's first launch() waits for this run instead of starting another
+  } else {
+    endOpening(); dropLaunchScreen();
   }
   return info;
 }
@@ -500,7 +506,7 @@ async function openAppOnly(input, { label = null, ref = null, fromInstalled = nu
   if (state.busy) return;
   state.busy = true; updateRunButton(); hideError(); setStatus('Reading the app…');
   if (state.availability) await state.availability.catch(() => {});
-  try { await stopEngine(); } catch { /* nothing running */ }
+  try { await stopEngine({ keepOpening: true }); } catch { /* nothing running */ }
   clearStop();
   try {
     const opened = await analysis.open(input), bundle = opened.bundle, info = opened.info; state.bundle = bundle; state.openInput = input;
@@ -508,7 +514,7 @@ async function openAppOnly(input, { label = null, ref = null, fromInstalled = nu
     for (const w of info.warnings) trace.append(`warning: ${w}`);
     for (const r of info.refusals) trace.append(`REFUSED ${r.code}: ${r.message}`);
     state.installed = fromInstalled; state.appIcon = fromInstalled?.icon ?? opened.icon?.blob ?? null; state.launchStyle = opened.styles ? (state.settings.dark ? opened.styles.dark : opened.styles.light) ?? null : null; state.launchStyles = opened.styles; showInfo(info); showReference(ref);
-    if (!$('boot-overlay').hidden) showLaunchScreen();   // the splash gets the app's own name and icon as soon as they are known
+    if (!$('boot-overlay').hidden) showLaunchScreen({ fadeIcon: true });   // the splash gets the app's own icon as soon as it is known
     // opening installs it (the bundle as given, kept in IndexedDB) unless it came from the home screen; a refused app is not installed
     if (!fromInstalled && !info.refusals.length && !info.notAnApp) {
       try {
@@ -519,10 +525,10 @@ async function openAppOnly(input, { label = null, ref = null, fromInstalled = nu
       } catch (error) { $('installed-status').textContent = error.message; trace.append(`Install: ${error.message}`); }
     } else if (fromInstalled) trace.append(`Opened the installed ${fromInstalled.name} (${fromInstalled.bundleId}, installed ${fromInstalled.installedAt.slice(0, 10)})`);
     setStatus(info.canRun ? `Opened ${info.displayName ?? bundle.name}` : `${info.displayName ?? bundle.name} cannot be run · see the report`, info.canRun ? 'ok' : 'error');
-    if (!info.canRun) { openDiagnostics(); }
+    if (!info.canRun) { endOpening(); dropLaunchScreen(); openDiagnostics(); }
     return info;
   } catch (error) {
-    state.bundle = null; showInfo(null); $('boot-overlay').hidden = true;
+    state.bundle = null; showInfo(null); endOpening(); dropLaunchScreen();
     const detail = error instanceof BundleError ? error.message : `${error?.name ?? 'Error'}: ${error?.message ?? error}`;
     setStatus('Could not open the file', 'error'); showError('Could not open the file', detail); trace.append(`Could not open the file: ${detail}`);
   } finally { state.busy = false; updateRunButton(); }
@@ -550,36 +556,117 @@ async function removeInstalled(bundleId, withData) {
   await refreshInstalled();
 }
 // ------------------------------------------------------------------------------------------------------- launching and home
-/** The app's UILaunchScreen background color (UIColorName from its Assets.car), or null. Storyboards are not interpreted. */
-/** Real progress on the splash while a large app is read: bytes of the file read, then what is being analysed (the helper Worker reports each step). */
-function showOpenProgress(p) {
-  if ($('boot-overlay').hidden) return; const mib = (n) => (n / 1048576).toFixed(0), box = $('boot-download'); box.hidden = false;
-  if (p.phase === 'read') { $('boot-download-bar').style.width = `${p.total ? Math.min(100, (100 * p.bytes) / p.total) : 0}%`; $('boot-download-text').textContent = `Reading the app: ${mib(p.bytes)} of ${mib(p.total)} MiB`; }
-  else if (p.phase === 'analyse') { $('boot-download-bar').style.width = '100%'; $('boot-download-text').textContent = `Reading ${p.files.toLocaleString('en-US')} files: looking at the executable and its libraries…`; }
-  else if (p.phase === 'start') { $('boot-download-bar').style.width = '0%'; $('boot-download-text').textContent = p.total ? `Reading the app: 0 of ${mib(p.total)} MiB` : 'Reading the app…'; }
+// Opening session & running clock (like apk-browser-lab): from the moment the app is chosen until its first real frame,
+// one clock runs in the status bar (#operation-panel: message, progress bar, elapsed seconds, Cancel) while the device
+// screen shows only the app's icon centred (#boot-overlay). Once running, the status bar shows "Running · <seconds>".
+const OPENING_MESSAGE = { read: 'Reading the app…', download: 'Downloading system image…', open: 'Opening the app…' };
+const formatElapsed = (ms) => `${Math.floor(Math.max(0, ms) / 1000)} s`;
+function beginOpening(stage = 'read') {
+  const panel = $('operation-panel'), msg = $('operation-message'), bar = $('operation-progress'), detail = $('operation-detail');
+  if (!state.opening) {
+    const startedAt = performance.now();
+    state.opening = { startedAt, stage };
+    const tick = () => { if (detail && state.opening) detail.textContent = formatElapsed(performance.now() - state.opening.startedAt); };
+    clearInterval(state.openingTimer); tick();
+    state.openingTimer = setInterval(tick, 1000);
+  } else {
+    state.opening.stage = stage;
+  }
+  if (msg) msg.textContent = OPENING_MESSAGE[stage] ?? stage;
+  if (bar) bar.removeAttribute('value');
+  if (panel) panel.hidden = false;
+  return state.opening;
 }
-let launchIconUrl = null;
-/** The launch screen while the app starts: its icon (the home screen's, or the placeholder letter) and name, the start status below; the first frame replaces it. */
-function showLaunchScreen({ early = false, input = null, fromInstalled = null } = {}) {
+function setOpeningStage(stage, { progress = null } = {}) {
+  if (!state.opening) beginOpening(stage);
+  state.opening.stage = stage;
+  const msg = $('operation-message'), bar = $('operation-progress');
+  if (msg) msg.textContent = OPENING_MESSAGE[stage] ?? stage;
+  if (bar) {
+    if (progress !== null && Number.isFinite(progress)) bar.value = Math.max(0, Math.min(1, progress));
+    else bar.removeAttribute('value');
+  }
+}
+function endOpening() {
+  clearInterval(state.openingTimer); state.openingTimer = null; state.opening = null;
+  const panel = $('operation-panel'), bar = $('operation-progress');
+  if (panel) panel.hidden = true;
+  if (bar) bar.removeAttribute('value');
+}
+function startRunClock() {
+  if (state.runClockTimer) return;
+  const startedAt = state.runClockStartedAt ?? performance.now();
+  state.runClockStartedAt = startedAt;
+  const tick = () => {
+    if (state.exited || !state.engine || state.debugPaused || state.stall || state.opening) return;
+    setStatus(`Running · ${formatElapsed(performance.now() - startedAt)}`, 'ok');
+  };
+  tick();
+  state.runClockTimer = setInterval(tick, 1000);
+}
+function stopRunClock() {
+  clearInterval(state.runClockTimer); state.runClockTimer = null; state.runClockStartedAt = null;
+}
+/** Real progress while a large app is read: updates the bottom operation progress bar (and keeps the screen-reader text in sync). */
+function showOpenProgress(p) {
+  const mib = (n) => (n / 1048576).toFixed(0);
+  if (!$('boot-overlay').hidden) {
+    const box = $('boot-download'); box.hidden = false;
+    if (p.phase === 'read') { $('boot-download-bar').style.width = `${p.total ? Math.min(100, (100 * p.bytes) / p.total) : 0}%`; $('boot-download-text').textContent = `Reading the app: ${mib(p.bytes)} of ${mib(p.total)} MiB`; }
+    else if (p.phase === 'analyse') { $('boot-download-bar').style.width = '100%'; $('boot-download-text').textContent = `Reading ${p.files.toLocaleString('en-US')} files: looking at the executable and its libraries…`; }
+    else if (p.phase === 'start') { $('boot-download-bar').style.width = '0%'; $('boot-download-text').textContent = p.total ? `Reading the app: 0 of ${mib(p.total)} MiB` : 'Reading the app…'; }
+  }
+  if (state.opening) {
+    if (p.phase === 'read' && p.total > 0) setOpeningStage('read', { progress: p.bytes / p.total });
+    else setOpeningStage('read');
+  }
+}
+let launchIconUrl = null, launchIconBlob = null;
+/** The launch screen while the app starts: only the app's icon centred (placeholder while reading / without an icon); the first frame fades it out. */
+function showLaunchScreen({ early = false, input = null, fromInstalled = null, fadeIcon = false } = {}) {
   const box = $('boot-overlay'), icon = $('launch-icon'), name = early ? (fromInstalled?.name ?? '') : (state.info?.displayName ?? state.info?.bundleDir ?? state.info?.executableName ?? 'App');
+  clearTimeout(state.bootTimer); state.bootTimer = null; box.classList.remove('fading');
   if (early) { state.appIcon = fromInstalled?.icon ?? null; state.launchStyle = null; }
-  if (launchIconUrl) { URL.revokeObjectURL(launchIconUrl); launchIconUrl = null; }
-  icon.replaceChildren();
-  if (state.appIcon) { const img = document.createElement('img'); launchIconUrl = img.src = URL.createObjectURL(state.appIcon); img.alt = ''; icon.append(img); }
-  else { const ph = document.createElement('span'); ph.className = 'sb-placeholder'; ph.textContent = name.trim().charAt(0).toUpperCase() || '?'; icon.append(ph); }
+  const hadImg = !!icon.querySelector('img');
+  if (state.appIcon) {
+    if (launchIconBlob !== state.appIcon || !hadImg) {
+      if (launchIconUrl) { URL.revokeObjectURL(launchIconUrl); launchIconUrl = null; }
+      launchIconBlob = state.appIcon;
+      icon.replaceChildren();
+      const img = document.createElement('img'); launchIconUrl = img.src = URL.createObjectURL(state.appIcon); img.alt = ''; icon.append(img);
+      if (fadeIcon) img.animate?.([{ opacity: 0, transform: 'scale(.92)' }, { opacity: 1, transform: 'scale(1)' }], { duration: 320, easing: 'ease-out' });
+    }
+  } else {
+    if (launchIconUrl) { URL.revokeObjectURL(launchIconUrl); launchIconUrl = null; }
+    launchIconBlob = null;
+    icon.replaceChildren();
+    const ph = document.createElement('span'); ph.className = 'sb-placeholder'; ph.textContent = name.trim().charAt(0).toUpperCase() || '?'; icon.append(ph);
+  }
   $('launch-name').textContent = name;
   const st = state.launchStyle; box.style.setProperty('--launch-bg', st?.bg ?? ''); box.style.setProperty('--launch-fg', st?.fg ?? ''); if (!st) { box.style.removeProperty('--launch-bg'); box.style.removeProperty('--launch-fg'); }
   box.classList.toggle('dark', !st && state.settings.dark);
+  box.classList.toggle('early', early && !state.appIcon);
   $('boot-caption').textContent = early ? 'Reading the app…' : 'Starting…'; $('boot-download').hidden = true; box.hidden = false;
   if (early && input) { const total = Array.isArray(input) ? 0 : input.size; showOpenProgress({ phase: 'start', bytes: 0, total }); }
 }
+function hideLaunchScreen({ immediate = false } = {}) {
+  const box = $('boot-overlay'); if (!box || box.hidden) return;
+  clearTimeout(state.bootTimer); state.bootTimer = null;
+  if (immediate) { box.hidden = true; box.classList.remove('fading', 'early'); return; }
+  box.classList.add('fading');
+  state.bootTimer = setTimeout(() => { state.bootTimer = null; box.hidden = true; box.classList.remove('fading', 'early'); }, 350);
+}
+function dropLaunchScreen() { hideLaunchScreen({ immediate: true }); }
 /** Home: leaves the app (its run is stopped, its container is kept) and shows the home screen. */
 async function goHome() {
-  if (state.busy && !state.running) return;
+  const wasOpening = !!state.opening;
+  if (state.busy && !state.running && !wasOpening) return;
+  endOpening(); stopRunClock();
   const was = state.running; if (was) { await Promise.race([state.engine?.lifecycle?.('background', 250, 'home').catch(() => {}), new Promise((r) => setTimeout(r, 600))]); }   // bounded: a Worker that does not answer must not hold Home   // the app leaves the foreground before it is closed, as on a device
-  await stopEngine(); clearStop(); $('boot-overlay').hidden = true; view.showApp(false);
+  await stopEngine(); clearStop(); dropLaunchScreen(); view.showApp(false);
   setStatus(was ? `Home · ${$('status-text').textContent} (its data is kept)` : 'Home'); if (was) trace.append('Home: the app was closed');
 }
+$('cancel-operation')?.addEventListener('click', () => goHome());
 /** Open again: the same app, from zero (a new run with the current settings). */
 async function relaunch() { if (state.settings.engine !== 'source-dev' && !state.info?.canRun) return; $('relaunch-note').hidden = true; await stopEngine(); clearStop(); state.launchFresh = false; state.launch = run(); await state.launch; }
 /** For tests and tools: makes sure the open app is started (the run its opening started, or a new one once it ended). */
@@ -605,7 +692,7 @@ function showReference(url) { const ref = $('ios-ref'); ref.hidden = !url; if (u
 $('app-file').addEventListener('change', () => { const f = $('app-file').files[0]; $('app-file').value = ''; if (f) openApp(f); });
 $('app-folder').addEventListener('change', async () => {
   // thousands of files: the list is collected in slices so that no single task holds the page (a long folder import used to stall it for 200 ms)
-  const list = $('app-folder').files, total = list.length, files = []; if (total) { showLaunchScreen({ early: true, input: [] }); }
+  const list = $('app-folder').files, total = list.length, files = []; if (total) { beginOpening('read'); showLaunchScreen({ early: true, input: [] }); }
   for (let i = 0; i < total; i++) { const file = list[i]; files.push({ path: file.webkitRelativePath || file.name, file }); if (i % 250 === 249) await new Promise((r) => setTimeout(r, 0)); }
   $('app-folder').value = '';
   if (files.length) openApp(files);
@@ -631,11 +718,14 @@ function bindEngine(engine) {
   for (const off of offEvents) off(); offEvents = [];
   const on = (name, fn) => offEvents.push(engine.on(name, fn));
   on('frame', (frame) => {
-    if (!view.setStatusFromFrame(frame) && !state.sbNoted) { state.sbNoted = true; const d = { unsupported: [{ kind: 'ui', name: 'status bar visibility (statusBarHidden) and style (statusBarStyle) are not reported by this engine: the bar is always shown and follows the device appearance' }], tolerated: [] }; state.reports.push(d); diagnostics.report(d); } if (!view.hasFrame) { view.showApp(true); $('boot-overlay').hidden = true; }
+    if (!view.setStatusFromFrame(frame) && !state.sbNoted) { state.sbNoted = true; const d = { unsupported: [{ kind: 'ui', name: 'status bar visibility (statusBarHidden) and style (statusBarStyle) are not reported by this engine: the bar is always shown and follows the device appearance' }], tolerated: [] }; state.reports.push(d); diagnostics.report(d); } if (!view.hasFrame) { view.showApp(true); hideLaunchScreen({ immediate: !!frame.launchScreen }); }
     // a frame marked "launchScreen": the app's own launch storyboard / UILaunchScreen laid out by UIKit before the application delegate exists: shown in place of the page's splash until the first real frame (the splash stays for apps without one)
     if (frame.launchScreen) { if (!state.launchFrames) { state.launchFrames = 0; trace.append('launch screen: the app\'s own (UIKit laid out its launch storyboard / UILaunchScreen), shown until its first frame'); } state.launchFrames++; state.onLaunchScreen = true; }
-    else if (state.onLaunchScreen) { state.onLaunchScreen = false; state.realFrames = 0; trace.append(`launch screen: replaced by the app's first frame after ${state.launchFrames} launch screen frame${state.launchFrames === 1 ? '' : 's'}`); }
-    if (!frame.launchScreen) state.realFrames = (state.realFrames ?? 0) + 1;
+    else {
+      if (state.onLaunchScreen) { state.onLaunchScreen = false; state.realFrames = 0; trace.append(`launch screen: replaced by the app's first frame after ${state.launchFrames} launch screen frame${state.launchFrames === 1 ? '' : 's'}`); }
+      if (!state.realFrames) { endOpening(); startRunClock(); }
+      state.realFrames = (state.realFrames ?? 0) + 1;
+    }
     view.paintFrame(frame); });
   on('inflated', (file) => { keptInflated()?.add(file); });   // a file this Run inflated from the app's archive: kept for the next Run of the same app
   on('log', (entry) => consolePanel.push(entry));
@@ -655,7 +745,7 @@ function bindEngine(engine) {
     setStatus(`Paused (${snap.reason}) at ${snap.where}`, 'warn');
     trace.append(`debugger paused (${snap.reason}) on ${snap.main ? 'main thread' : `thread ${snap.tid}`} at ${snap.where}`);
   });
-  on('debug-resumed', () => { state.debugPaused = false; codePanel.setResumed(); });
+  on('debug-resumed', () => { state.debugPaused = false; codePanel.setResumed(); if (state.runClockTimer && state.runClockStartedAt !== null && !state.opening) setStatus(`Running · ${formatElapsed(performance.now() - state.runClockStartedAt)}`, 'ok'); });
   on('debug-trap-parked', () => { scheduleDiagSummary(); });
   // run-time pixels for the painter's `bitmap` op: posted (transferred) before the frame that uses them, so the painter has them when the frame arrives; `release` frees them
   on('bitmap', (b) => { view.resourcesChanged(); if (b.release) { bitmapIds.delete(b.id); setBitmapPixels(b.id, null); } else { bitmapIds.add(b.id); setBitmapPixels(b.id, { width: b.width, height: b.height, bytesPerRow: b.bytesPerRow, data: b.data }); } });
@@ -677,11 +767,16 @@ function bindEngine(engine) {
   on('trace', (line) => { trace.append(line); if (/stored data:|app data storage is unavailable|build check:/.test(line)) scheduleDiagSummary(); });
   on('download', (d) => {   // the system image's download: bytes as transferred (compressed where the site serves compressed files)
     const box = $('boot-download'), mibs = (n) => (n / 1048576).toFixed(1);
-    if (d.finished) { box.hidden = true; if (d.transferBytes || d.cacheBytes) trace.append(`system image ready: ${mibs(d.transferBytes)} MiB downloaded, ${mibs(d.cacheBytes)} MiB from this browser's cache`); return; }
+    if (d.finished) { box.hidden = true; if (state.opening) setOpeningStage('open'); if (d.transferBytes || d.cacheBytes) trace.append(`system image ready: ${mibs(d.transferBytes)} MiB downloaded, ${mibs(d.cacheBytes)} MiB from this browser's cache`); return; }
     box.hidden = false; $('boot-download-bar').style.width = `${d.total ? Math.min(100, (100 * d.received) / d.total) : 0}%`;
     $('boot-download-text').textContent = `Downloading the system image: ${mibs(d.received)} of ${mibs(d.total)} MiB · ${d.done} of ${d.files} files`;
+    if (state.opening) setOpeningStage('download', { progress: d.total > 0 ? d.received / d.total : null });
   });
-  on('state', (s) => { setStatus(s.text ?? s.state, s.state === 'running' ? 'ok' : ''); if (!$('boot-overlay').hidden && s.text) $('boot-caption').textContent = s.text; });   // the boot overlay says the phase and the instruction count while the app starts
+  on('state', (s) => {
+    if (!$('boot-overlay').hidden && s.text) $('boot-caption').textContent = s.text;   // kept in the sr-only caption for screen readers
+    if (state.opening || state.runClockTimer) return;
+    setStatus(s.text ?? s.state, s.state === 'running' ? 'ok' : '');
+  });
   on('textinput', (m) => handleTextInput(m));
   on('webview', (m) => { webViews.handle(m); scheduleDiagSummary(); });
   on('openurl', (m) => showOpenRequest(m.url));
@@ -709,7 +804,7 @@ function bindEngine(engine) {
     clearInterval(state.stallWatch); state.stallWatch = null;
     if (e.terminated) for (const line of stallLines(e.stall)) trace.append(line);   // the Worker was terminated: what its last heartbeat said
     state.lastExit = e; scheduleDiagSummary({ immediate: true }); if (e.reason !== 'stopped') trace.append(`diagnostics summary updated (Execution log › Summary)`);
-    state.running = false; state.exited = true; state.debugPaused = false; codePanel.setRunning(false); updateRunButton(); $('boot-overlay').hidden = true;
+    state.running = false; state.exited = true; state.debugPaused = false; codePanel.setRunning(false); updateRunButton(); endOpening(); stopRunClock(); dropLaunchScreen();
     const bad = e.reason === 'crash' || e.reason === 'error';
     const stats = e.steps !== undefined ? ` · ${e.steps.toLocaleString('en-US')} instructions · ${Math.round(e.wallMs)} ms` : '';
     setStatus(bad ? `The app stopped: ${e.message ?? e.reason}` : e.reason === 'stopped' ? `Stopped${stats}` : `The app exited${e.code !== undefined ? ` with status ${e.code}` : ''}${stats}`, bad ? 'error' : '');
@@ -772,7 +867,7 @@ function sentenceOf({ message = '', kind, phase }) {
 function fail({ message, phase: rawPhase, kind, where, stack, image, sentence, step }) {
   const phase = phaseOf(rawPhase, message), failure = { sentence: sentence ?? sentenceOf({ message, kind, phase }), phase: PHASES[phase] ?? phase, kind, where, stack, image, step, detail: message };
   state.failure = failure; trace.append(`FAILED (${failure.phase}): ${failure.sentence}${message ? ` — ${String(message).split('\n')[0].slice(0, 200)}` : ''}`);
-  $('boot-overlay').hidden = true; clearTimeout(state.watchdog);
+  endOpening(); stopRunClock(); dropLaunchScreen(); clearTimeout(state.watchdog);
   const named = /unresolved symbol (\S+) from (\S+)/.exec(message ?? '');
   showStop(/^(run|initializers)$/.test(phase) || kind === 'crash' ? 'The app stopped' : 'Could not run', `Phase: ${failure.phase}\n\n${named ? `symbol  ${named[1]}\nlibrary ${named[2]}\n\n` : ''}${shortUrls(message ?? '')}${where ? `\n\nat ${shortUrls(where)}` : ''}${stack ? `\n\n${shortUrls(String(stack).split('\n').slice(0, 8).join('\n'))}` : ''}${isDataStop({ kind, message }) ? '\n\nA missing DATA symbol: tolerant mode cannot help with data imports (there is no neutral value to read); the library that defines it is what is missing.' : ''}`, { message: failure.sentence, failure: true });
   $('stop-copy').hidden = false; $('stop-copy-anon').hidden = false; $('stop-diagnostics').hidden = false; $('ios-stop').dataset.failure = '1';
@@ -835,7 +930,9 @@ function watchStall(engine) {
     } else if (noticed) { trace.append(`engine answering again after ${Math.round((performance.now() - noticed) / 1000 + (state.stallMs ?? 10000) / 1000)} s without an answer`); noticed = null; state.stall = null; }
   }, 2000);
 }
-async function stopEngine() {
+async function stopEngine({ keepOpening = false } = {}) {
+  stopRunClock();
+  if (!keepOpening) endOpening();
   if (!state.engine) return;
   const engine = state.engine; state.running = false; state.debugPaused = false; codePanel.setRunning(false);
   try { await engine.stop({ keep: engine === engines.binary && keepWorkerOn() }); } catch { /* already gone */ }   // events of the final report arrive before the answer: handlers stay bound until then
@@ -846,11 +943,12 @@ async function stopEngine() {
 /** Run: starts the selected engine. The binary engine says what is missing instead of pretending; the development engine is marked everywhere as not being the app. */
 async function run(launchURL) {
   if (state.running || state.busy) return;
-  hideError(); state.failure = null; state.watchdogFired = false; state.debugPaused = false; imageBitmaps.clear(); state.reports = []; state.sysfwEvents = []; state.importAnalysis = null; renderImports(); webAuth.reset(); state.launchFrames = 0; state.onLaunchScreen = false; state.realFrames = 0; state.swiftLoaded = null; state.steadyMemory = null; servicesUI.clear(); webViews.clear(); shares.reset(); freeBitmaps(); freeFonts(); state.sbNoted = false; view.resetStatus(); state.exited = false; state.lastReport = null; state.lastExit = null; trace.append(`Run: engine mode ${state.settings.tolerate === 'report' ? 'tolerant' : 'strict'}`); trace.append(rendererLine(view.renderer)); diagnostics.setApp(state.info); consolePanel.clear(); clearStop(); codePanel.setLoaded(null); codePanel.setRunning(false);
+  hideError(); stopRunClock(); state.runClockStartedAt = performance.now(); state.failure = null; state.watchdogFired = false; state.debugPaused = false; imageBitmaps.clear(); state.reports = []; state.sysfwEvents = []; state.importAnalysis = null; renderImports(); webAuth.reset(); state.launchFrames = 0; state.onLaunchScreen = false; state.realFrames = 0; state.swiftLoaded = null; state.steadyMemory = null; servicesUI.clear(); webViews.clear(); shares.reset(); freeBitmaps(); freeFonts(); state.sbNoted = false; view.resetStatus(); state.exited = false; state.lastReport = null; state.lastExit = null; trace.append(`Run: engine mode ${state.settings.tolerate === 'report' ? 'tolerant' : 'strict'}`); trace.append(rendererLine(view.renderer)); diagnostics.setApp(state.info); consolePanel.clear(); clearStop(); codePanel.setLoaded(null); codePanel.setRunning(false);
   $('engine-report').textContent = 'Which tier ran, how the stop works and what the browser committed are reported here after Run.';
   const choice = state.settings.engine, engine = engines[choice];
   diagnostics.setEngine(engine.label);
-  state.busy = true; updateRunButton(); setStatus(`Starting the ${engine.label}…`);
+  state.busy = true; updateRunButton();
+  if (choice !== 'source-dev') beginOpening('open'); else setStatus(`Starting the ${engine.label}…`);
   try {
     const avail = await engine.available();
     if (!avail.ok) throw new EngineUnavailable(engine.label, avail.missing, avail.unreachable);
