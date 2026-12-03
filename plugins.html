@@ -1,0 +1,1077 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark light">
+  <script>try { document.documentElement.dataset.theme = localStorage.getItem('iosweb-theme') === 'light' ? 'light' : 'dark'; } catch { document.documentElement.dataset.theme = 'dark'; }</script>
+  <title>Plugins · iOS Browser Lab</title>
+  <meta name="description" content="How to write and run plugins in iOS Browser Lab: live Swift/ObjC ViewModel inspection, the lab API, Plugin power, values and handles, limits, and ready-made examples to copy.">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-64 0 512 512'%3E%3Cpath fill='%238e8e93' d='M318.7 268.7c-.2-36.7 16.4-64.4 50-84.8-18.8-26.9-47.2-41.7-84.7-44.6-35.5-2.8-74.3 20.7-88.5 20.7-15 0-49.4-19.7-76.4-19.7C63.3 141.2 4 184.8 4 273.5q0 39.3 14.4 81.2c12.8 36.7 59 126.7 107.2 125.2 25.2-.6 43-17.9 75.8-17.9 31.8 0 48.3 17.9 76.4 17.9 48.6-.7 90.4-82.5 102.6-119.3-65.2-30.7-61.7-90-61.7-91.9zm-56.6-164.2c27.3-32.4 24.8-61.9 24-72.5-24.1 1.4-52 16.4-67.9 34.9-17.5 19.8-27.8 44.3-25.6 71.9 26.1 2 49.9-11.4 69.5-34.3z'/%3E%3C/svg%3E">
+  <style>@import url("./css/styles.css") layer(legacy);</style>
+  <link rel="stylesheet" href="./css/lab-tokens.css">
+  <link rel="stylesheet" href="./css/lab-theme.css">
+  <style>
+/* Same documentation layout and tokens as about.html and APK Browser Lab's plugins.html. */
+:root{--anchor:calc(var(--bar-h) + 20px);color-scheme:light;font-family:var(--sans);color:var(--ink);background:var(--bg);font-synthesis:none}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box}
+html{scroll-padding-top:var(--anchor)}
+body{margin:0;background:var(--bg);color:var(--ink);font-size:16px;line-height:1.65;-webkit-text-size-adjust:100%}
+[hidden]{display:none!important}
+a{color:var(--accent-ink);text-underline-offset:.18em;text-decoration-thickness:1px}
+a:hover{text-decoration-thickness:2px}
+a:focus-visible,button:focus-visible,summary:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible,pre:focus-visible,.table-scroll:focus-visible,.diagram-box:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
+code,pre,kbd{font-family:var(--mono);font-size:.875em}
+:not(pre)>code{background:var(--code-bg);color:var(--code-ink);padding:.1em .36em;border-radius:5px;overflow-wrap:anywhere}
+
+/* Top bar */
+.topbar{position:sticky;top:0;z-index:30;height:var(--bar-h);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:28px;padding:0 max(24px,calc((100% - 1272px)/2));background:color-mix(in srgb,var(--surface) 94%,transparent);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.brand{display:flex;gap:10px;align-items:center;font-size:16px;letter-spacing:-.4px;color:var(--ink);text-decoration:none;white-space:nowrap}
+.brand b{font-weight:500}
+.brand-icon{background:var(--accent);color:var(--on-accent);border-radius:9px;width:28px;height:30px;padding:4px;display:flex;align-items:center;justify-content:center}
+.topnav{display:flex;gap:4px;margin-left:auto;align-self:stretch;align-items:stretch}
+.topnav a{display:flex;align-items:center;padding:0 12px;font-size:14px;color:var(--soft);text-decoration:none;white-space:nowrap;border-bottom:2px solid transparent;border-top:2px solid transparent}
+.topnav a:hover{color:var(--ink)}
+.topnav a[aria-current=page]{color:var(--ink);font-weight:600;border-bottom-color:var(--accent)}
+.theme-toggle{flex:none;width:32px;height:32px;border-radius:50%;border:1px solid var(--line-strong);background:transparent;color:var(--soft);font-size:15px;line-height:1;cursor:pointer}
+.theme-toggle:hover{color:var(--accent-ink);border-color:var(--accent)}
+
+/* Layout */
+.page{display:grid;grid-template-columns:248px minmax(0,1fr);gap:0 64px;max-width:1320px;margin:0 auto;padding:0 24px}
+.doc{min-width:0;max-width:820px;padding:44px 0 96px}
+.toc{position:sticky;top:var(--bar-h);align-self:start;max-height:calc(100vh - var(--bar-h));overflow-y:auto;padding:44px 4px 40px 0;font-size:14px;line-height:1.4;scrollbar-width:thin}
+.toc-title{margin:0 0 14px;font-size:13px;font-weight:600;color:var(--muted)}
+.toc-group{margin:20px 0 6px;padding-left:12px;font-size:12.5px;font-weight:600;color:var(--muted)}
+.toc-body>.toc-group:first-child{margin-top:0}
+.toc ol{list-style:none;margin:0;padding:0}
+.toc li{margin:0;max-width:none}
+.toc a{display:block;padding:6px 12px;border-radius:7px;color:var(--soft);text-decoration:none}
+.toc a:hover{color:var(--ink);background:color-mix(in srgb,var(--line) 55%,transparent)}
+.toc a.is-current{color:var(--accent-ink);background:var(--accent-soft);font-weight:600}
+.toc a.is-parent{color:var(--ink);font-weight:600}
+.toc ol ol{margin:2px 0 6px 12px;padding-left:6px;border-left:1px solid var(--line)}
+.toc ol ol a{padding:4px 10px;font-size:13.5px}
+.js .toc li:not(.is-open)>ol{display:none}
+.toc-toggle{display:none}
+
+@media(max-width:1000px){
+  :root{--anchor:64px}
+  .topbar{position:static;height:auto;min-height:56px;padding:8px 16px;gap:6px 14px;flex-wrap:wrap}
+  .topnav{order:3;width:calc(100% + 32px);margin:0 -16px -8px;padding:0 6px;overflow-x:auto;scrollbar-width:none;border-top:1px solid var(--line)}
+  .topnav::-webkit-scrollbar{display:none}
+  .topnav a{padding:10px}
+  .theme-toggle{margin-left:auto}
+  .page{display:block;padding:0 16px}
+  .doc{max-width:760px;margin:0 auto;padding:28px 0 72px}
+  .toc{position:static;max-height:none;overflow:visible;padding:20px 0 0;max-width:760px;margin:0 auto}
+  .js .toc{position:sticky;top:0;z-index:20;max-width:none;margin:0 -16px;padding:0;background:color-mix(in srgb,var(--bg) 96%,transparent);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+  .js .toc-toggle{display:flex;align-items:center;gap:8px;width:100%;min-height:46px;padding:0 16px;border:0;background:none;color:var(--ink);font:600 14px/1.3 var(--sans);text-align:left;cursor:pointer}
+  .toc-toggle .toc-now{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:400;color:var(--soft)}
+  .toc-toggle::after{content:"";flex:none;width:8px;height:8px;border-right:2px solid var(--soft);border-bottom:2px solid var(--soft);transform:translateY(-2px) rotate(45deg)}
+  .toc.is-expanded .toc-toggle::after{transform:translateY(2px) rotate(225deg)}
+  .js .toc-body{display:none;position:absolute;left:0;right:0;top:100%;max-height:min(70vh,560px);overflow-y:auto;padding:12px 8px 16px;background:var(--bg);border-top:1px solid var(--line);border-bottom:1px solid var(--line);box-shadow:0 18px 30px -18px rgba(0,0,0,.45)}
+  .js .toc.is-expanded .toc-body{display:block}
+  .toc a{padding:8px 12px}
+}
+
+/* Reading column */
+.intro{padding:0 0 4px}
+.back{display:inline-block;font-size:14px;margin-bottom:18px;text-decoration:none;color:var(--muted)}
+.back:hover{color:var(--accent-ink)}
+h1{font-size:clamp(29px,4.4vw,40px);line-height:1.12;letter-spacing:-.028em;margin:0 0 18px;font-weight:700;text-wrap:balance}
+.lead{font-size:clamp(17px,2vw,18.5px);line-height:1.6;color:var(--soft);margin:0 0 22px;max-width:66ch}
+h2{font-size:clamp(23px,3vw,27px);letter-spacing:-.02em;line-height:1.22;margin:0 0 14px;font-weight:700;text-wrap:balance}
+h3{font-size:19px;letter-spacing:-.012em;line-height:1.3;margin:40px 0 10px;font-weight:650}
+h4{font-size:16px;line-height:1.4;margin:28px 0 8px;font-weight:650}
+.doc>section{margin-top:64px;padding-top:36px;border-top:1px solid var(--line);scroll-margin-top:-20px}
+p,li{max-width:72ch}
+p{margin:0 0 14px}
+ul,ol{padding-left:22px;margin:0 0 16px}
+li{margin:6px 0}
+.note{border:1px solid var(--line);border-left:3px solid var(--accent);background:var(--surface);border-radius:8px;padding:12px 16px;margin:20px 0;color:var(--soft)}
+.note.warn{border-left-color:var(--warn);background:var(--warn-soft);border-color:color-mix(in srgb,var(--warn) 30%,var(--line))}
+.heading-link{margin-left:.4em;font-weight:400;color:var(--muted);text-decoration:none;opacity:0}
+h2:hover>.heading-link,h3:hover>.heading-link,.api:hover .heading-link,.heading-link:focus-visible{opacity:1}
+
+/* Link grids */
+.jump,.see-also{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:0 28px;list-style:none;margin:26px 0 0;padding:0;border-top:1px solid var(--line)}
+.jump li{margin:0;max-width:none;display:contents}
+.jump a,.see-also a{display:block;padding:12px 0 13px;border-bottom:1px solid var(--line);text-decoration:none;color:var(--soft);font-size:14.5px;line-height:1.45}
+.jump b,.see-also b{display:block;color:var(--accent-ink);font-weight:600;font-size:15px}
+.jump b::after,.see-also b::after{content:"›";margin-left:6px;display:inline-block;transition:transform .15s}
+.jump a:hover b::after,.see-also a:hover b::after{transform:translateX(3px)}
+.jump span,.see-also span{display:block}
+.see-also{margin-top:72px}
+@media(min-width:600px){.jump{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Tables */
+.table-scroll{overflow-x:auto;margin:16px 0 24px;border:1px solid var(--line);border-radius:10px;background:var(--surface);-webkit-overflow-scrolling:touch}
+table{border-collapse:collapse;width:100%;font-size:14.5px;line-height:1.55}
+.table-scroll table{min-width:600px}
+th,td{text-align:left;vertical-align:top;padding:11px 16px;border-bottom:1px solid var(--line)}
+tbody tr:last-child>td{border-bottom:0}
+tbody tr:nth-child(even)>td{background:color-mix(in srgb,var(--code-bg) 45%,transparent)}
+th{font-weight:600;color:var(--soft);font-size:13.5px;background:var(--code-bg);white-space:nowrap}
+td:first-child{min-width:11em}
+td:first-child>code{white-space:nowrap}
+
+/* API reference blocks */
+.api-index{display:grid;grid-template-columns:repeat(auto-fill,minmax(178px,1fr));gap:22px 24px;margin:22px 0 8px;padding:20px 22px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.api-index>div{min-width:0}
+.api-index-group{display:block;margin-bottom:6px;font-size:14px;font-weight:650;color:var(--ink);text-decoration:none}
+.api-index-group:hover{color:var(--accent-ink)}
+.api-index ul{list-style:none;margin:0;padding:0}
+.api-index li{margin:0;max-width:none}
+.api-index li a{display:block;padding:2.5px 0;font-size:13.5px;line-height:1.45;color:var(--soft);text-decoration:none}
+.api-index li a:hover{color:var(--accent-ink)}
+.api-index code{background:none;padding:0;color:inherit;font-size:13px}
+.api{position:relative;margin:26px 0 0;padding:0 0 4px}
+.api+.api{padding-top:26px;border-top:1px solid var(--line)}
+.api-sig{position:relative;margin:0 0 12px;padding:11px 16px 11px 14px;border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:8px;background:var(--code-bg);color:var(--code-ink);font:600 14.5px/1.6 var(--mono);letter-spacing:0}
+.api-sig .heading-link{position:absolute;top:10px;right:100%;margin:0 7px 0 0;font:400 15px/1.6 var(--sans)}
+.api-sig code{display:block;font:inherit;background:none;padding:0 0 0 2ch;text-indent:-2ch;border-radius:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.api-sig code+code{margin-top:3px}
+.facts{margin:0;font-size:15px;line-height:1.6}
+.facts>div{display:grid;grid-template-columns:8.5rem minmax(0,1fr);gap:2px 20px;padding:9px 0;border-top:1px solid var(--line)}
+.facts dt{font-size:13.5px;font-weight:600;color:var(--muted);padding-top:1px}
+.facts dd{margin:0;min-width:0}
+.shape{display:block;margin:2px 0 4px;padding:8px 12px;border-radius:6px;font-size:13.5px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
+.ex-index{list-style:none;display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:0 24px;margin:18px 0 8px;padding:14px 20px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.ex-index li{margin:0;max-width:none}
+.ex-index a{display:block;padding:4px 0;font-size:14.5px;text-decoration:none;color:var(--soft)}
+.ex-index a:hover{color:var(--accent-ink)}
+@media(max-width:600px){.facts>div{grid-template-columns:minmax(0,1fr)}.api-sig{font-size:13.5px;padding:10px 12px}.api-index{padding:16px;gap:18px 16px;grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Code blocks with syntax highlighting + copy + expand */
+.code{position:relative;margin:16px 0 24px;border:1px solid var(--line);border-radius:10px;background:var(--code-bg);overflow:hidden;max-width:none}
+.code[data-name]:not(.has-bar)::before{content:attr(data-name);display:block;padding:9px 16px;border-bottom:1px solid var(--line);font:600 13px/1.4 var(--sans);color:var(--soft);background:var(--surface)}
+.code-bar{display:flex;align-items:center;gap:8px;min-height:40px;padding:5px 8px 5px 16px;border-bottom:1px solid var(--line);background:var(--surface)}
+.code-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 13px/1.4 var(--sans);color:var(--soft)}
+.code-bar button{flex:none;font:500 12.5px/1 var(--sans);padding:7px 10px;border-radius:6px;border:1px solid var(--line-strong);background:var(--surface);color:var(--soft);cursor:pointer}
+.code-bar button:hover{color:var(--accent-ink);border-color:var(--accent)}
+.code-bar .copy[data-done]{color:var(--ok);border-color:var(--ok)}
+.code pre{margin:0;padding:14px 16px 16px;overflow:auto;max-height:27.5rem;color:var(--code-ink);font-size:13.5px;line-height:1.62;tab-size:2;scrollbar-width:thin}
+.code pre code{font-size:inherit;background:none;padding:0}
+.code.is-open pre{max-height:none}
+.code.is-long:not(.is-open)::after{content:"";position:absolute;left:0;right:0;bottom:0;height:44px;pointer-events:none;background:linear-gradient(transparent,var(--code-bg))}
+.tk-c{color:var(--syn-comment);font-style:italic}.tk-s{color:var(--syn-string)}.tk-k{color:var(--syn-keyword)}.tk-n{color:var(--syn-number)}.tk-t{color:var(--syn-tag)}
+
+/* Diagrams */
+figure.diagram{margin:26px 0 30px}
+.diagram-box{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px;overflow-x:auto;-webkit-overflow-scrolling:touch}
+.diagram-box svg{display:block;width:100%;height:auto;min-width:var(--min,520px);max-width:var(--max,700px);margin:0 auto}
+figcaption{margin-top:12px;font-size:14.5px;color:var(--soft);max-width:72ch}
+figcaption strong{color:var(--ink)}
+.steps{margin:14px 0 0;padding:0;list-style:none;counter-reset:step;font-size:15px;color:var(--soft)}
+.steps li{position:relative;margin:0;padding:7px 0 7px 38px;counter-increment:step;border-top:1px solid var(--line)}
+.steps li::before{content:counter(step);position:absolute;left:0;top:8px;width:24px;height:24px;border-radius:50%;background:var(--accent-soft);color:var(--accent-ink);font:600 12.5px/24px var(--sans);text-align:center}
+.dg text{font-family:var(--sans);fill:var(--ink);font-size:13px}
+.dg .t-small{font-size:11.5px;fill:var(--muted)}
+.dg .t-lane{font-size:12.5px;font-weight:600}
+.dg .lane-page{fill:var(--lane-page-soft)} .dg .lane-vm{fill:var(--lane-vm-soft)}
+.dg .ink-page{fill:var(--lane-page)} .dg .ink-vm{fill:var(--lane-vm)}
+.dg .node{fill:var(--surface);stroke:var(--line);stroke-width:1.2}
+.dg .node.page{stroke:var(--lane-page)} .dg .node.vm{stroke:var(--lane-vm)}
+.dg .edge{fill:none;stroke:var(--muted);stroke-width:1.4;opacity:.75}
+.dg .arrow{fill:var(--muted)}
+.dg .packet{fill:none;stroke-width:3.2;stroke-linecap:round;stroke-dasharray:6 200;stroke-dashoffset:206}
+.dg .packet.page{stroke:var(--lane-page)} .dg .packet.vm{stroke:var(--lane-vm)}
+.dg .glow{fill:none;stroke:var(--accent);stroke-width:2.6;opacity:0}
+.anim .packet{animation:travel var(--dur,2.4s) linear infinite;animation-delay:var(--d,0s)}
+@keyframes travel{from{stroke-dashoffset:206}to{stroke-dashoffset:0}}
+.anim .glow{animation:beat var(--cycle,12s) ease-in-out infinite;animation-delay:var(--d,0s)}
+@keyframes beat{0%{opacity:0}3%{opacity:1}11%{opacity:1}15%,100%{opacity:0}}
+.diagram:not(.in-view) .anim *,.anim.paused *{animation-play-state:paused!important}
+@media(prefers-reduced-motion:reduce){.anim *{animation:none!important}.dg .packet{display:none}.dg .glow{opacity:0}.motion-control{display:none}}
+.motion-control{margin-top:10px;font:500 13px/1 var(--sans);background:var(--surface);border:1px solid var(--line-strong);color:var(--soft);border-radius:6px;padding:7px 11px;cursor:pointer}
+.motion-control:hover{border-color:var(--accent);color:var(--accent-ink)}
+
+/* Restore doc scrolling over lab-theme.css app shell lock */
+header.intro{display:block;position:static;height:auto;padding:0 0 4px;border:0;background:none}
+nav.toc{display:block;border:0;background:none;border-radius:0;padding:44px 4px 40px 0;margin:0;columns:auto}
+nav.see-also{display:grid}
+.doc{overflow-wrap:break-word}
+html,body{height:auto;min-height:100%;overflow:visible}
+body{display:block;overflow-y:auto}
+main{display:block;flex:none;min-height:0}
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <a href="./" class="brand" aria-label="iOS Browser Lab: back to the lab"><svg class="brand-icon" aria-hidden="true" viewBox="0 0 384 512" width="20" height="26"><path fill="currentColor" d="M318.7 268.7c-.2-36.7 16.4-64.4 50-84.8-18.8-26.9-47.2-41.7-84.7-44.6-35.5-2.8-74.3 20.7-88.5 20.7-15 0-49.4-19.7-76.4-19.7C63.3 141.2 4 184.8 4 273.5q0 39.3 14.4 81.2c12.8 36.7 59 126.7 107.2 125.2 25.2-.6 43-17.9 75.8-17.9 31.8 0 48.3 17.9 76.4 17.9 48.6-.7 90.4-82.5 102.6-119.3-65.2-30.7-61.7-90-61.7-91.9zm-56.6-164.2c27.3-32.4 24.8-61.9 24-72.5-24.1 1.4-52 16.4-67.9 34.9-17.5 19.8-27.8 44.3-25.6 71.9 26.1 2 49.9-11.4 69.5-34.3z"/></svg><span>iOS <b>Browser Lab</b></span></a>
+    <nav class="topnav" aria-label="Site pages">
+      <a href="./">Lab</a>
+      <a href="./about.html">Architecture</a>
+      <a href="./about.html#engines">Engines</a>
+      <a href="./plugins.html" aria-current="page">Plugins</a>
+      <a href="./licenses.html" id="licenses-nav" hidden>Licenses</a>
+    </nav>
+    <button type="button" id="theme-toggle" class="theme-toggle" aria-label="Switch between light and dark theme"><span aria-hidden="true">◐</span></button>
+  </header>
+
+  <div class="page">
+    <nav class="toc" aria-label="On this page">
+      <div class="toc-body">
+        <p class="toc-group">Getting started</p>
+        <ol>
+          <li><a href="#what-they-are">What they are</a></li>
+          <li><a href="#where-they-live">Where they live</a></li>
+          <li><a href="#adding">Adding a plugin</a></li>
+          <li><a href="#managing">Managing &amp; output cards</a></li>
+          <li><a href="#bundle-filter">Bundle id filter</a></li>
+          <li><a href="#export-import">Export &amp; import</a></li>
+        </ol>
+        <p class="toc-group">Reference</p>
+        <ol>
+          <li><a href="#api">The lab API</a>
+            <ol>
+              <li><a href="#api-events">Events</a></li>
+              <li><a href="#api-screen">Screen &amp; readiness</a></li>
+              <li><a href="#api-components">Components, highlight &amp; capture</a></li>
+              <li><a href="#api-objects">ViewModels &amp; app objects</a></li>
+              <li><a href="#api-heap">Classes, heap &amp; statics</a></li>
+              <li><a href="#api-buttons">Plugin buttons</a></li>
+              <li><a href="#api-actions">Acting on the lab</a></li>
+              <li><a href="#api-output">Output &amp; utilities</a></li>
+            </ol>
+          </li>
+          <li><a href="#values">Values, handles &amp; errors</a></li>
+        </ol>
+        <p class="toc-group">Limits &amp; architecture</p>
+        <ol>
+          <li><a href="#how-ios-works">How Swift/ObjC reading works</a></li>
+          <li><a href="#power">Plugin power &amp; limits</a></li>
+          <li><a href="#security">Security &amp; read-only rules</a></li>
+        </ol>
+        <p class="toc-group">Guides</p>
+        <ol>
+          <li><a href="#console-api">Console &amp; JSON outputs</a></li>
+          <li><a href="#examples">Ready-made examples</a></li>
+        </ol>
+      </div>
+    </nav>
+
+    <article class="doc">
+      <header class="intro">
+        <a class="back" href="./">‹ Back to the lab</a>
+        <h1>Plugins: inspect live ViewModels, Swift stores, and UI</h1>
+        <p class="lead">A plugin is a JavaScript script you run inside iOS Browser Lab. It inspects live Swift <code>@Observable</code> stores, Objective-C objects, ViewModels, screen elements, Console logs and Network requests, highlights components on the iPhone screen, and renders its output in the <b>Plugins</b> dock below the device — using the same <code>lab</code> API contracts as APK Browser Lab.</p>
+        <ul class="jump">
+          <li><a href="#adding"><b>First plugin</b><span>Where to click, templates, and how scripts run.</span></a></li>
+          <li><a href="#api"><b>API reference</b><span>Every <code>lab.*</code> call organized by topic.</span></a></li>
+          <li><a href="#values"><b>Values &amp; handles</b><span>How Swift structs, arrays, strings and objects decode.</span></a></li>
+          <li><a href="#examples"><b>Ready-made examples</b><span>Copy-and-paste recipes for ViewModels, watches and mocks.</span></a></li>
+        </ul>
+      </header>
+
+      <section id="what-they-are" aria-labelledby="h-what">
+        <h2 id="h-what">What they are</h2>
+        <p>Each enabled plugin runs in its own isolated module Web Worker, separate from the page UI and from the ARM64 engine Worker. A slow or looping plugin can only freeze its own Worker — <b>Stop</b> terminates it immediately and <b>Restart</b> launches a clean one.</p>
+        <figure class="diagram">
+          <div class="diagram-box">
+            <svg class="dg" viewBox="0 0 612 250" role="img" aria-labelledby="fig-plugins-cap">
+              <defs><marker id="ah-plugins" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="arrow" d="M0 0L10 5L0 10z"/></marker></defs>
+              <g class="anim">
+                <rect class="lane-page" x="0" y="0" width="300" height="250" rx="12"/>
+                <rect class="lane-vm" x="312" y="0" width="300" height="250" rx="12"/>
+                <text class="t-lane ink-page" x="14" y="26">Page</text>
+                <text class="t-lane ink-vm" x="326" y="26">Binary Engine Worker</text>
+                <rect class="glow" x="11" y="41" width="278" height="52" rx="11" style="--d:0s;--cycle:6s"/>
+                <rect class="node page" x="14" y="44" width="272" height="46" rx="8"/>
+                <text x="26" y="63" font-weight="600">Plugin Worker</text>
+                <text class="t-small" x="26" y="80">your code, one module Worker per plugin</text>
+                <rect class="glow" x="11" y="117" width="278" height="52" rx="11" style="--d:1.5s;--cycle:6s"/>
+                <rect class="node page" x="14" y="120" width="272" height="46" rx="8"/>
+                <text x="26" y="139" font-weight="600">Plugin Host</text>
+                <text class="t-small" x="26" y="156">screen, console, network, per-frame cache</text>
+                <rect class="glow" x="11" y="191" width="278" height="52" rx="11" style="--d:4.5s;--cycle:6s"/>
+                <rect class="node page" x="14" y="194" width="272" height="46" rx="8"/>
+                <text x="26" y="213" font-weight="600">Plugins Dock &amp; Overlays</text>
+                <text class="t-small" x="26" y="230">cards, buttons, highlights (max 10/s)</text>
+                <rect class="glow" x="323" y="117" width="278" height="52" rx="11" style="--d:3s;--cycle:6s"/>
+                <rect class="node vm" x="326" y="120" width="272" height="46" rx="8"/>
+                <text x="338" y="139" font-weight="600">Read-Only Query Queue</text>
+                <text class="t-small" x="338" y="156">between ARM64 slices · ObjC/Swift heap</text>
+                <path class="edge" d="M120 90 V118" marker-end="url(#ah-plugins)"/>
+                <path class="packet page" pathLength="200" d="M120 90 V118" style="--d:0s;--dur:0.8s"/>
+                <path class="edge" d="M180 118 V90" marker-end="url(#ah-plugins)"/>
+                <path class="packet page" pathLength="200" d="M180 118 V90" style="--d:4s;--dur:0.8s"/>
+                <path class="edge" d="M286 136 H324" marker-end="url(#ah-plugins)"/>
+                <path class="packet page" pathLength="200" d="M286 136 H324" style="--d:1.6s;--dur:0.8s"/>
+                <path class="edge" d="M326 152 H288" marker-end="url(#ah-plugins)"/>
+                <path class="packet vm" pathLength="200" d="M326 152 H288" style="--d:3.4s;--dur:0.8s"/>
+                <path class="edge" d="M150 166 V192" marker-end="url(#ah-plugins)"/>
+                <path class="packet page" pathLength="200" d="M150 166 V192" style="--d:4.6s;--dur:0.8s"/>
+              </g>
+            </svg>
+          </div>
+          <button type="button" class="motion-control" aria-pressed="false">Pause animation</button>
+          <figcaption id="fig-plugins-cap"><strong>Figure 1.</strong> Data flow between a Plugin Worker, the page host, and the binary engine Worker.</figcaption>
+          <ol class="steps">
+            <li>Your script runs inside its own Web Worker and calls methods on the global <code>lab</code> object.</li>
+            <li>The Plugin Host answers screen, layout bounds, highlight, screenshot, console, and network calls directly on the page — zero work on the engine.</li>
+            <li>Object inspection calls (<code>viewModels</code>, <code>inspect</code>, <code>field</code>, <code>instances</code>, <code>batch</code>) use a per-frame cache; misses go into the engine Worker's paced read-only queue between ARM64 execution slices.</li>
+            <li>Results return to your script; whatever you emit with <code>lab.ui.*</code> or <code>lab.highlight()</code> renders in the bottom <b>Plugins</b> dock and over the iPhone preview.</li>
+          </ol>
+        </figure>
+        <p>With no plugin enabled, zero plugin Workers, timers, or engine hooks run.</p>
+      </section>
+
+      <section id="where-they-live" aria-labelledby="h-where">
+        <h2 id="h-where">Where they live</h2>
+        <ul>
+          <li><b>Controls:</b> open <b>Controls › Extensions › Plugins</b> on the left rail. The badge shows total and running plugin counts.</li>
+          <li><b>Output dock:</b> once at least one plugin exists, the <b>⚡ Plugins</b> tab appears in the bottom tool dock alongside Terminal, Execution log, Console, Network, Container, and Code.</li>
+          <li><b>Toolbar buttons:</b> buttons registered with <code>placement: 'toolbar'</code> appear directly in the preview bar above the iPhone frame.</li>
+          <li><b>Persistence:</b> stored globally in this browser's <code>localStorage</code> (<code>iosweb.plugins.v1</code>) — up to <b>32 plugins</b> and <b>200,000 characters</b> of code per plugin.</li>
+        </ul>
+      </section>
+
+      <section id="adding" aria-labelledby="h-adding">
+        <h2 id="h-adding">Adding a plugin</h2>
+        <ol>
+          <li>Open <b>Controls › Extensions › Plugins</b> and click <b>Add plugin</b>.</li>
+          <li>Pick a starter template from the <b>Template</b> dropdown (<i>Blank</i>, <i>Observe ViewModel / Store</i>, <i>Screen components &amp; highlight</i>, or <i>Network &amp; Console monitor</i>) or paste one of the <a href="#examples">examples below</a>.</li>
+          <li>Give it a <b>Name</b>, adjust <b>Output display</b> if desired, and click <b>Save</b>.</li>
+        </ol>
+        <p>Your code runs as the body of an <code>async</code> function: top-level <code>await</code> works out of the box. Static <code>import</code> declarations are not supported inside the body, while dynamic <code>await import(url)</code> is. The editor supports <code>Tab</code> / <code>Shift+Tab</code> indentation, live JS syntax validation, and <code>Ctrl+M</code> to release Tab focus.</p>
+      </section>
+
+      <section id="managing" aria-labelledby="h-managing">
+        <h2 id="h-managing">Managing plugins &amp; output cards</h2>
+        <h3>In Controls › Extensions › Plugins</h3>
+        <ul>
+          <li><b>Switch:</b> toggles the plugin on or off (turning it off terminates its Worker and cleans up its modals and highlights).</li>
+          <li><b>Row menu (<code>⋯</code>):</b> <i>Edit…</i>, <i>Duplicate</i>, <i>Move up</i>, <i>Move down</i>, and <i>Remove</i>.</li>
+          <li><b>Expand row:</b> shows status, bundle filter, code line count, output settings, last error, and any plugin buttons.</li>
+        </ul>
+        <h3>In the Plugins output dock</h3>
+        <ul>
+          <li><b>Refresh:</b> fires <code>lab.on('refresh')</code> and flushes pending blocks in manual update mode.</li>
+          <li><b>⤢ Expand:</b> pops the plugin's live output blocks into a full-size modal that continues updating.</li>
+          <li><b>Stop / Restart:</b> terminates or recreates the plugin's Worker without changing its saved code.</li>
+          <li><b>In-place updates:</b> blocks written with an <code>id</code> update in place and preserve scroll position.</li>
+          <li><b>Updates &amp; height:</b> choose <i>Automatic</i> or <i>Manual</i> updates and <i>Limited (320 px)</i>, <i>Full content</i>, or <i>Fixed px</i> block height in the Edit dialog — changing display options never restarts the plugin.</li>
+        </ul>
+      </section>
+
+      <section id="bundle-filter" aria-labelledby="h-bundle">
+        <h2 id="h-bundle">Bundle id filter</h2>
+        <p>New plugins apply to any app. If a saved or imported plugin specifies <code>packageFilter</code> (matching the app's <code>CFBundleIdentifier</code>), it only runs when the open bundle matches; otherwise it stays stopped with reason <code>only for …</code>. Editing a filtered plugin displays a banner with an <b>Apply to any app</b> button to clear the filter.</p>
+        <p>Wildcards with <code>*</code> and comma/space-separated lists are supported (for example <code>com.example.*</code>). Inside a plugin, <code>lab.info.bundleId</code> (and its alias <code>lab.info.packageName</code>) returns the current app's bundle identifier.</p>
+      </section>
+
+      <section id="export-import" aria-labelledby="h-export">
+        <h2 id="h-export">Export &amp; import</h2>
+        <p>Use <b>Export JSON</b> and <b>Import JSON</b> in <b>Controls › Extensions › Plugins</b> to share just your plugins, or use <b>Configuration › Export / Import</b> at the top of Controls to include plugins alongside device settings, permissions, mocks, and blocked calls.</p>
+        <div class="code" data-name="ios-lab-plugins JSON format"><pre><code>{
+  "format": "ios-lab-plugins",
+  "version": 1,
+  "plugins": [
+    {
+      "name": "Observe ViewModel / Store",
+      "code": "const vms = (await lab.viewModels()).filter(v => !v.library);\nlab.ui.json(vms, { id: 'vms' });",
+      "enabled": true,
+      "packageFilter": "",
+      "updates": "auto",
+      "height": "wrap"
+    }
+  ]
+}</code></pre></div>
+        <p class="note">Import matches existing plugins by <code>id</code> or case-insensitive <code>name</code> (replacing them) and appends new ones up to 32 plugins. Raw JSON arrays of plugins are also accepted.</p>
+      </section>
+
+      <section id="api" aria-labelledby="h-api">
+        <h2 id="h-api">The <code>lab</code> API</h2>
+        <p>All interactions go through the global <code>lab</code> object inside the plugin Worker. Async calls return Promises and reject with a structured <code>error.code</code> when something cannot be read (see <a href="#values">Values, handles &amp; errors</a>).</p>
+
+        <nav class="api-index" aria-label="API index">
+          <div>
+            <a class="api-index-group" href="#api-events">Events</a>
+            <ul>
+              <li><a href="#api-on"><code>on(event, fn)</code></a></li>
+              <li><a href="#api-off"><code>off(event, fn?)</code></a></li>
+            </ul>
+          </div>
+          <div>
+            <a class="api-index-group" href="#api-screen">Screen &amp; readiness</a>
+            <ul>
+              <li><a href="#api-screen-fn"><code>screen()</code></a></li>
+              <li><a href="#api-waitready"><code>waitReady()</code></a></li>
+              <li><a href="#api-frame"><code>frame()</code></a></li>
+            </ul>
+          </div>
+          <div>
+            <a class="api-index-group" href="#api-components">Components &amp; capture</a>
+            <ul>
+              <li><a href="#api-layoutbounds"><code>layoutBounds()</code></a></li>
+              <li><a href="#api-find"><code>find(target)</code></a></li>
+              <li><a href="#api-highlight"><code>highlight(target)</code></a></li>
+              <li><a href="#api-screenshot"><code>screenshot()</code> / <code>capture()</code></a></li>
+            </ul>
+          </div>
+          <div>
+            <a class="api-index-group" href="#api-objects">ViewModels &amp; objects</a>
+            <ul>
+              <li><a href="#api-viewmodels"><code>viewModels()</code></a></li>
+              <li><a href="#api-activity"><code>activity()</code> / <code>fragments()</code></a></li>
+              <li><a href="#api-inspect"><code>inspect(handle)</code></a></li>
+              <li><a href="#api-field"><code>field(handle, path)</code></a></li>
+              <li><a href="#api-watch"><code>watch(handle, path, fn)</code></a></li>
+              <li><a href="#api-batch"><code>batch(items)</code></a></li>
+            </ul>
+          </div>
+          <div>
+            <a class="api-index-group" href="#api-heap">Classes, heap &amp; statics</a>
+            <ul>
+              <li><a href="#api-classes"><code>classes(match)</code></a></li>
+              <li><a href="#api-instances"><code>instances(className)</code></a></li>
+              <li><a href="#api-referrers"><code>referrers(handle)</code></a></li>
+              <li><a href="#api-statics"><code>statics()</code> / <code>staticField()</code></a></li>
+              <li><a href="#api-methods"><code>methods(target)</code></a></li>
+            </ul>
+          </div>
+          <div>
+            <a class="api-index-group" href="#api-buttons">Buttons</a>
+            <ul>
+              <li><a href="#api-button"><code>button(opts, onClick)</code></a></li>
+              <li><a href="#api-buttons-ctl"><code>buttons.list()</code> / <code>clear()</code></a></li>
+            </ul>
+          </div>
+          <div>
+            <a class="api-index-group" href="#api-actions">Acting on the lab</a>
+            <ul>
+              <li><a href="#api-mock"><code>mock()</code> / <code>unmock()</code> / <code>mocks()</code></a></li>
+              <li><a href="#api-modal"><code>modal.open()</code></a></li>
+              <li><a href="#api-reload"><code>reload()</code></a></li>
+              <li><a href="#api-simctl"><code>simctl()</code> / <code>adb()</code></a></li>
+            </ul>
+          </div>
+          <div>
+            <a class="api-index-group" href="#api-output">Output &amp; utilities</a>
+            <ul>
+              <li><a href="#api-ui"><code>lab.ui.*</code></a></li>
+              <li><a href="#api-utils"><code>dataUrl()</code> / <code>sleep()</code> / <code>info</code></a></li>
+            </ul>
+          </div>
+        </nav>
+
+        <h3 id="api-events">Events</h3>
+        <div class="api" id="api-on">
+          <h4 class="api-sig"><code>const off = lab.on(event, fn)</code></h4>
+          <p>Subscribes to live events from the page and returns an unsubscribe function.</p>
+          <dl class="facts">
+            <div><dt><code>'screen'</code></dt><dd>Fired when the active screen or frame changes. Receives the screen snapshot object (see <code>lab.screen()</code>).</dd></div>
+            <div><dt><code>'ready'</code></dt><dd>Fired when the app paints its first real frame past the launch screen.</dd></div>
+            <div><dt><code>'log'</code></dt><dd>Batched array of Console lines (every 250 ms): <code>{ seq, level, stream, tag, subsystem, category, message, time, wall }</code>.</dd></div>
+            <div><dt><code>'network'</code></dt><dd>Batched array of new or updated Network requests (every 250 ms).</dd></div>
+            <div><dt><code>'refresh'</code></dt><dd>Fired when the user clicks <b>Refresh</b> on this plugin's card.</dd></div>
+            <div><dt><code>'frame'</code></dt><dd>Fired when the device frame rectangle changes.</dd></div>
+            <div><dt><code>'modal'</code></dt><dd>Low-level messages/close events for open plugin modals.</dd></div>
+          </dl>
+        </div>
+        <div class="api" id="api-off">
+          <h4 class="api-sig"><code>lab.off(event, fn?)</code></h4>
+          <p>Removes listener <code>fn</code> for <code>event</code>, or all listeners for <code>event</code> when <code>fn</code> is omitted.</p>
+        </div>
+
+        <h3 id="api-screen">Screen &amp; readiness</h3>
+        <div class="api" id="api-screen-fn">
+          <h4 class="api-sig"><code>await lab.screen()</code></h4>
+          <p>Returns the current screen snapshot without touching the engine Worker.</p>
+          <dl class="facts">
+            <div><dt>Returns</dt><dd><code class="shape">{ activity, activityStack, windows, closed, packageName, bundleId, frame, width, height, ready: { ready, activity, readySince, waitingFor, network, onlyNetwork, fragments } }</code></dd></div>
+          </dl>
+        </div>
+        <div class="api" id="api-waitready">
+          <h4 class="api-sig"><code>await lab.waitReady({ timeoutMs = 15000 })</code></h4>
+          <p>Resolves as soon as <code>screen.ready.ready</code> is <code>true</code>. Rejects with <code>code: 'timeout'</code> if the app does not paint a real frame in time.</p>
+        </div>
+        <div class="api" id="api-frame">
+          <h4 class="api-sig"><code>await lab.frame()</code></h4>
+          <p>Returns the preview screen's page bounding box and logical iOS dimensions: <code>{ screen: { left, top, width, height, logicalWidth, logicalHeight, scale }, frame }</code>.</p>
+        </div>
+
+        <h3 id="api-components">Components, highlight &amp; capture</h3>
+        <div class="api" id="api-layoutbounds">
+          <h4 class="api-sig"><code>await lab.layoutBounds()</code></h4>
+          <p>Extracts visible text, image, and container components from the latest painted frame (zero work in the engine Worker).</p>
+          <dl class="facts">
+            <div><dt>Returns</dt><dd><code class="shape">[{ key, kind: 'text' | 'image' | 'view', name, id, bounds: { left, top, right, bottom }, size: { width, height }, texts, role, testTag, contentDescriptions, type, hasImage }]</code></dd></div>
+          </dl>
+        </div>
+        <div class="api" id="api-find">
+          <h4 class="api-sig"><code>await lab.find(target)</code></h4>
+          <p>Finds matching components from <code>layoutBounds()</code> in draw order. A <b>target</b> can be:</p>
+          <ul>
+            <li>A string or number: matches <code>key</code>, <code>testTag</code> / <code>accessibilityIdentifier</code>, numeric <code>id</code>, exact text, or case-insensitive substring of text/tag.</li>
+            <li>An object <code>{ key, testTag, kind, name, role, text, contentDescription, index }</code>: every provided property must match.</li>
+            <li>An element object previously returned by <code>lab.layoutBounds()</code> or <code>lab.find()</code>.</li>
+          </ul>
+        </div>
+        <div class="api" id="api-highlight">
+          <h4 class="api-sig"><code>const hl = await lab.highlight(target, { color, label, fill, width, style, id, required })</code><code>await lab.highlights.list()</code><code>await lab.highlights.clear()</code></h4>
+          <p>Draws a live highlight box over the iPhone screen (<code>#lab-highlight-layer</code>) that automatically re-matches on every painted frame as the user scrolls or navigates.</p>
+          <dl class="facts">
+            <div><dt>Handle</dt><dd><code>{ id, state, update(changes), remove() }</code>. Pass <code>required: false</code> to keep the highlight armed while the target is off-screen. Highlights disappear automatically when the plugin stops.</dd></div>
+          </dl>
+        </div>
+        <div class="api" id="api-screenshot">
+          <h4 class="api-sig"><code>await lab.screenshot({ key, target, bounds, padding, maxWidth, type })</code><code>await lab.capture(target, { padding, maxWidth, type })</code></h4>
+          <p>Captures the whole iPhone screen or crops a single component/rectangle from the composite canvas (no engine Worker work). Rate-limited to once every 500 ms per plugin.</p>
+          <dl class="facts">
+            <div><dt>Returns</dt><dd><code class="shape">{ blob, width, height, type, element?, matches? }</code> — pass directly to <code>lab.ui.image(shot)</code> or <code>await lab.dataUrl(shot)</code>.</dd></div>
+          </dl>
+        </div>
+
+        <h3 id="api-objects">ViewModels &amp; app objects</h3>
+        <div class="api" id="api-viewmodels">
+          <h4 class="api-sig"><code>await lab.viewModels()</code></h4>
+          <p>Discovers live ViewModels, Swift <code>@Observable</code> stores, <code>ObservableObject</code> holders, and view controller state objects on the ARM64 heap.</p>
+          <dl class="facts">
+            <div><dt>Returns</dt><dd><code class="shape">[{ handle, className, key, library, owner: { kind, label, className, handle } }]</code>. Filter with <code>.filter(v => !v.library)</code> to focus on the app's own classes.</dd></div>
+          </dl>
+        </div>
+        <div class="api" id="api-activity">
+          <h4 class="api-sig"><code>await lab.activity()</code><code>await lab.viewController()</code><code>await lab.fragments()</code></h4>
+          <p><code>activity()</code> (and its iOS alias <code>viewController()</code>) returns <code>{ handle, className }</code> of the active root/top view controller (or <code>null</code>). <code>fragments()</code> returns child view controllers in the same contract shape as APK Browser Lab.</p>
+        </div>
+        <div class="api" id="api-inspect">
+          <h4 class="api-sig"><code>await lab.inspect(handle, { depth = 2, maxFields = 200, maxItems = 20, maxString = 1000 })</code></h4>
+          <p>Decodes all ObjC ivars and Swift stored properties of an object into JSON (see <a href="#values">Values &amp; handles</a>). Accepts either a handle string or an object carrying <code>handle</code> / <code>$handle</code>.</p>
+        </div>
+        <div class="api" id="api-field">
+          <h4 class="api-sig"><code>await lab.field(handle, path, options?)</code></h4>
+          <p>Reads a nested value by dot-separated path (or an array of segments when a key contains dots).</p>
+          <dl class="facts">
+            <div><dt>Path rules</dt><dd>Matches exact ivar names or Swift underscore-prefixed backing storage (<code>'volume'</code> matches <code>_volume</code>), indexes arrays/sets (<code>'articles.0.title'</code>), reads collection counts (<code>'articles.size'</code> or <code>'articles.count'</code>), and unwraps <code>@Published</code> / <code>CurrentValueSubject</code>.</dd></div>
+          </dl>
+        </div>
+        <div class="api" id="api-watch">
+          <h4 class="api-sig"><code>const stop = lab.watch(handle | { static: 'Module.Class' }, path, fn, { intervalMs = 500, depth, onError })</code></h4>
+          <p>Polls <code>field</code> (or <code>staticField</code>) and invokes <code>fn(value, previous)</code> only when the decoded value changes. Stops automatically if the object is freed (<code>collected</code>). Minimum interval is enforced by <a href="#power">Plugin power</a> (250 ms Normal, 100 ms High, 50 ms Max).</p>
+        </div>
+        <div class="api" id="api-batch">
+          <h4 class="api-sig"><code>await lab.batch([[queryName, ...args], ...])</code></h4>
+          <p>Executes up to 50 read-only queries in one engine round-trip. Batchable queries: <code>activity</code>, <code>viewModels</code>, <code>fragments</code>, <code>inspect</code>, <code>field</code>, <code>statics</code>, <code>staticField</code>, <code>classes</code>, <code>methods</code>.</p>
+          <dl class="facts">
+            <div><dt>Returns</dt><dd>Array in the same order: <code>{ ok: true, value }</code> or <code>{ ok: false, error: { code, message } }</code>. A failed item never aborts the rest of the batch.</dd></div>
+          </dl>
+        </div>
+
+        <h3 id="api-heap">Classes, heap &amp; statics</h3>
+        <div class="api" id="api-classes">
+          <h4 class="api-sig"><code>await lab.classes(match?, { limit = 100 })</code></h4>
+          <p>Lists indexed ObjC/Swift classes across the app executable and loaded frameworks. <code>match</code> can be a substring or <code>'/regex/'</code>.</p>
+        </div>
+        <div class="api" id="api-instances">
+          <h4 class="api-sig"><code>await lab.instances(className, { subclasses = true, limit = 50, after, maxPages })</code></h4>
+          <p>Paginated heap scan over live allocations whose <code>isa</code> matches <code>className</code> (or subclasses). Returns <code>{ items: [{ handle, className }], scanned, done, next }</code>; pass <code>after: res.next</code> to continue scanning.</p>
+        </div>
+        <div class="api" id="api-referrers">
+          <h4 class="api-sig"><code>await lab.referrers(handle, { limit = 50, after })</code></h4>
+          <p>Scans live heap objects containing a pointer to <code>handle</code> to see what retains an instance.</p>
+        </div>
+        <div class="api" id="api-statics">
+          <h4 class="api-sig"><code>await lab.statics(className, options?)</code><code>await lab.staticField(className, path, options?)</code></h4>
+          <p>Reads static / global fields discovered for <code>className</code> without running any class initializers.</p>
+        </div>
+        <div class="api" id="api-methods">
+          <h4 class="api-sig"><code>await lab.methods(handle | className, { match, inherited = true, limit })</code></h4>
+          <p>Lists Objective-C selectors and Swift methods declared on the object's class (and optionally its superclass chain).</p>
+        </div>
+
+        <h3 id="api-buttons">Plugin buttons</h3>
+        <div class="api" id="api-button">
+          <h4 class="api-sig"><code>const btn = await lab.button({ id, label, icon, title, variant, disabled, placement }, onClick)</code></h4>
+          <p>Creates or updates a button rendered by the lab (up to 12 buttons per plugin). Shorthand: <code>lab.button('Refresh now', onClick)</code>.</p>
+          <dl class="facts">
+            <div><dt>Options</dt><dd><code>variant</code>: <code>'default'</code> | <code>'primary'</code> | <code>'danger'</code>. <code>placement</code>: <code>'plugin'</code> (inside the output card &amp; Controls row) or <code>'toolbar'</code> (in the preview bar above the iPhone).</dd></div>
+            <div><dt>Callback</dt><dd><code>onClick({ id, by: 'user' | 'page', button })</code> may be <code>async</code>; the button shows a busy spinner until the promise settles.</dd></div>
+            <div><dt>Handle</dt><dd><code>{ id, state, update(changes), remove(), onClick(fn) }</code>.</dd></div>
+          </dl>
+        </div>
+        <div class="api" id="api-buttons-ctl">
+          <h4 class="api-sig"><code>await lab.buttons.list()</code><code>await lab.buttons.clear()</code></h4>
+          <p>Lists or removes all buttons registered by the current plugin.</p>
+        </div>
+
+        <h3 id="api-actions">Acting on the lab</h3>
+        <div class="api" id="api-mock">
+          <h4 class="api-sig"><code>await lab.mock({ method, url, status, reason, headers, body, delayMs, query, id, name })</code><code>await lab.unmock(id)</code><code>await lab.mocks()</code></h4>
+          <p>Creates, updates, removes, or lists rules in <b>Controls › Network › Endpoint mocks</b> for the currently open app. Passing an object as <code>body</code> serializes it as JSON automatically. Changes apply live to the app's next <code>URLSession</code> request.</p>
+        </div>
+        <div class="api" id="api-modal">
+          <h4 class="api-sig"><code>const win = await lab.modal.open({ title, size = 'medium', html })</code></h4>
+          <p>Opens a modal dialog (<code>'small'</code> | <code>'medium'</code> | <code>'large'</code> | <code>'full'</code>) hosting your HTML inside an isolated <code>&lt;iframe sandbox="allow-scripts allow-forms"&gt;</code>.</p>
+          <dl class="facts">
+            <div><dt>Bridge</dt><dd>Inside the iframe, <code>window.lab.post(data)</code> sends data to the plugin and <code>window.lab.on(fn)</code> receives messages from <code>win.post(data)</code>. In the plugin: <code>win.update({ title, size, html })</code>, <code>win.post(data)</code>, <code>win.close()</code>, <code>win.onMessage(fn)</code>, <code>win.onClose(fn)</code>.</dd></div>
+          </dl>
+        </div>
+        <div class="api" id="api-reload">
+          <h4 class="api-sig"><code>await lab.reload()</code></h4>
+          <p>Relaunches the currently open app from zero with the current device settings and active mocks.</p>
+        </div>
+        <div class="api" id="api-simctl">
+          <h4 class="api-sig"><code>await lab.simctl(command)</code><code>await lab.adb(command)</code></h4>
+          <p>Runs a command through the lab's built-in <code>simctl</code> Terminal interpreter (for example <code>'ui appearance dark'</code> or <code>'openurl myapp://item/1'</code>) and returns <code>{ stdout, stderr, code }</code>. <code>lab.adb</code> is an alias for compatibility.</p>
+        </div>
+
+        <h3 id="api-output">Output &amp; utilities</h3>
+        <div class="api" id="api-ui">
+          <h4 class="api-sig"><code>lab.ui.text(str, { id? })</code><code>lab.ui.kv(objOrPairs, { id? })</code><code>lab.ui.table(rows, columns?, { id? })</code><code>lab.ui.json(value, { id? })</code><code>lab.ui.image(blobOrShot, { id?, caption? })</code><code>lab.ui.badge(str)</code><code>lab.ui.clear()</code></h4>
+          <p>Writes safe, text-only output blocks to the plugin's card in the bottom <b>Plugins</b> dock. Never injects raw HTML. Using the same <code>id</code> updates a block in place and exposes its structured value in <code>window.iosLabPlugins.outputs(idOrName)</code>.</p>
+        </div>
+        <div class="api" id="api-utils">
+          <h4 class="api-sig"><code>await lab.dataUrl(blobOrShot)</code><code>await lab.sleep(ms)</code><code>lab.info</code></h4>
+          <p><code>dataUrl()</code> encodes a <code>Blob</code> or screenshot into a <code>data:</code> URL. <code>sleep(ms)</code> waits inside the plugin Worker. <code>lab.info</code> holds <code>{ id, name, packageName, bundleId }</code>.</p>
+        </div>
+      </section>
+
+      <section id="values" aria-labelledby="h-values">
+        <h2 id="h-values">Values, handles &amp; error codes</h2>
+        <h3>Decoded Values</h3>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th>Swift / Objective-C type</th><th>JSON representation</th></tr></thead>
+            <tbody>
+              <tr><td><code>Bool</code>, <code>Int</code>, <code>UInt</code>, <code>Float</code>, <code>Double</code>, <code>NSNumber</code></td><td>JS boolean or number (64-bit integers outside safe JS range become strings)</td></tr>
+              <tr><td>Swift <code>String</code> (small inline &amp; heap), <code>NSString</code></td><td>JS string (truncated at <code>maxString</code>, default 1,000 chars)</td></tr>
+              <tr><td><code>nil</code> / <code>NSNull</code></td><td><code>null</code></td></tr>
+              <tr><td>Swift or ObjC class instance</td><td><code>{ $type, $handle, fields: { ... } }</code> down to <code>depth</code>; <code>{ $type, $handle }</code> beyond</td></tr>
+              <tr><td>Swift <code>struct</code> (inside arrays or fields)</td><td><code>{ $type: 'StructName', fields: { ... } }</code></td></tr>
+              <tr><td><code>Swift._ContiguousArrayStorage&lt;T&gt;</code>, <code>NSArray</code></td><td><code>{ $type, $handle, $kind: 'list', size, items, $more? }</code></td></tr>
+              <tr><td><code>Swift._SetStorage</code>, empty set</td><td><code>{ $type, $handle, $kind: 'set', size, items, $more? }</code></td></tr>
+              <tr><td><code>Swift._DictionaryStorage</code></td><td><code>{ $type, $handle, $kind: 'map', size, entries }</code></td></tr>
+              <tr><td><code>@Published</code> / <code>CurrentValueSubject</code></td><td><code>{ $type, $handle, $kind: 'Published', value }</code></td></tr>
+              <tr><td><code>CGRect</code>, <code>CGSize</code>, <code>CGPoint</code>, <code>UIEdgeInsets</code></td><td>Plain geometry object (<code>{ x, y, width, height }</code>, etc.)</td></tr>
+              <tr><td>Cycle / truncation</td><td><code>{ $type, $handle, $seen: true }</code> / <code>{ $truncated: true }</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>Handles</h3>
+        <p>Every live object handle has the form <code>"h&lt;hexAddress&gt;.&lt;epoch&gt;"</code> (e.g. <code>"h110acdde0.5owpsn"</code>). The epoch identifies the current app launch, so stale handles from an earlier run are rejected. Holding a handle never retains the object in the app — if the app deallocates it, future reads reject with <code>code: 'collected'</code>.</p>
+
+        <h3 id="error-codes">Error codes</h3>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th><code>error.code</code></th><th>Meaning</th></tr></thead>
+            <tbody>
+              <tr><td><code>no-app</code></td><td>No iOS app is currently running.</td></tr>
+              <tr><td><code>collected</code></td><td>The object was freed on the heap or the app restarted.</td></tr>
+              <tr><td><code>bad-handle</code></td><td>Malformed handle or pointer is not a valid ObjC/Swift object.</td></tr>
+              <tr><td><code>bad-path</code></td><td>Field, index, or nested property segment does not exist.</td></tr>
+              <tr><td><code>bad-query</code> / <code>bad-args</code></td><td>Unknown query name or invalid arguments.</td></tr>
+              <tr><td><code>not-found</code></td><td>Target component, highlight, modal, or button was not found.</td></tr>
+              <tr><td><code>no-frame</code></td><td>No painted frame available yet for screenshot/capture.</td></tr>
+              <tr><td><code>busy</code></td><td>Query queue is full or plugin exceeded 16 concurrent pending calls.</td></tr>
+              <tr><td><code>timeout</code></td><td><code>lab.waitReady()</code> timed out before the first real frame.</td></tr>
+              <tr><td><code>limit</code> / <code>stopped</code> / <code>unsupported</code></td><td>Resource cap reached, plugin stopped mid-call, or action unavailable.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="how-ios-works" aria-labelledby="h-how">
+        <h2 id="h-how">How Swift &amp; Objective-C reading works</h2>
+        <p>An iOS app runs compiled ARM64 machine code rather than bytecode. To inspect live instances without calling any guest code:</p>
+        <ul>
+          <li><b>Objective-C classes:</b> the inspector walks <code>__DATA,__objc_classlist</code> across loaded Mach-O images and decodes <code>class_ro_t</code> / <code>class_rw_t</code>, ivars, properties, and method lists.</li>
+          <li><b>Swift 5 reflection:</b> it reads <code>__TEXT,__swift5_types</code> and <code>__TEXT,__swift5_fieldmd</code>, follows <code>TargetClassMetadata</code> descriptors (at <code>cls + 64</code> on arm64 Darwin), merges Swift mangled field types (<code>Sb</code>, <code>Sd</code>, <code>Si</code>, <code>SS</code>…) onto ivar offsets, and decodes generic <code>Swift._ContiguousArrayStorage&lt;Element&gt;</code> buffers using the element's <code>TargetStructDescriptor</code>, <code>FieldOffsetVector</code>, and ValueWitnessTable stride.</li>
+          <li><b>Heap scanning:</b> live allocations in <code>malloc (arena)</code> and <code>malloc (large)</code> carry 16-byte headers marking used vs. freed blocks, allowing fast paginated scans for <code>viewModels()</code>, <code>instances()</code>, and <code>referrers()</code>.</li>
+        </ul>
+      </section>
+
+      <section id="power" aria-labelledby="h-power">
+        <h2 id="h-power">Plugin power &amp; limits</h2>
+        <p>Adjust <b>Controls › Extensions › Plugins › Advanced › Plugin power</b> at any time (takes effect immediately without restarting the app). Live serving metrics appear directly below the selector while a plugin runs.</p>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th>Level</th><th>Engine budget</th><th>Tap quiet window</th><th>Page VM gap</th><th>Min <code>watch</code></th><th>Heap scan page</th><th>Queue max</th></tr></thead>
+            <tbody>
+              <tr><td><b>Normal</b> (default)</td><td>40 ms / s (~4%)</td><td>120 ms</td><td>25 ms</td><td>250 ms</td><td>40 ms / 50 items</td><td>64</td></tr>
+              <tr><td><b>High</b></td><td>250 ms / s (~25%)</td><td>120 ms</td><td>5 ms</td><td>100 ms</td><td>50 ms / 100 items</td><td>128</td></tr>
+              <tr><td><b>Max</b></td><td>600 ms / s (~60%)</td><td>60 ms</td><td>0 ms</td><td>50 ms</td><td>60 ms / 200 items</td><td>256</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <ul>
+          <li><b>Per-frame cache:</b> identical queries on the same rendered frame are answered from the page cache without waking the engine Worker.</li>
+          <li><b>Bounded output:</b> max 50 blocks, 200 console lines, 20 recent errors, 12 buttons per plugin; max 500 rows × 20 columns per table, 10,000 chars per text block, 50,000 chars per JSON block, 8 MiB per image.</li>
+        </ul>
+      </section>
+
+      <section id="security" aria-labelledby="h-security">
+        <h2 id="h-security">Security &amp; read-only rules</h2>
+        <ul>
+          <li><b>No guest mutation:</b> plugin queries never write to guest memory or invoke app methods.</li>
+          <li><b>Origin awareness:</b> because a plugin Worker runs under the lab page's origin, it can make <code>fetch()</code> requests like any script on the page. Only run plugins you wrote or reviewed.</li>
+          <li><b>Sandboxed modals:</b> HTML passed to <code>lab.modal.open()</code> runs inside <code>&lt;iframe sandbox="allow-scripts allow-forms"&gt;</code> with an opaque origin — it cannot access the page DOM, <code>localStorage</code>, or the engine directly, and communicates only via <code>window.lab.post</code> / <code>window.lab.on</code>.</li>
+        </ul>
+      </section>
+
+      <section id="console-api" aria-labelledby="h-console">
+        <h2 id="h-console">Console &amp; JSON outputs</h2>
+        <p>Every block written with an <code>id</code> is also readable as structured JSON from browser DevTools or automation via <code>window.iosLabPlugins</code>:</p>
+        <div class="code" data-name="Browser DevTools console"><pre><code>// Read all id-tagged output blocks of a plugin as plain JSON
+window.iosLabPlugins.outputs('Observe ViewModel / Store');
+
+// Click a plugin button and wait for its handler to finish
+await window.iosLabPlugins.clickButton('Observe ViewModel / Store', 'inspect-now');
+
+// Run any read-only query directly against the running iOS app
+const vms = await window.iosLabPlugins.query('viewModels');
+await window.iosLabPlugins.query('field', { handle: vms[0].handle, path: 'articles.0.title' });</code></pre></div>
+      </section>
+
+      <section id="examples" aria-labelledby="h-examples">
+        <h2 id="h-examples">Ready-made examples</h2>
+        <p>Copy any example below into <b>Controls › Extensions › Plugins › Add plugin</b> and click <b>Save</b>.</p>
+        <ul class="ex-index">
+          <li><a href="#ex-vm">1. Observe ViewModel / Store</a></li>
+          <li><a href="#ex-watch">2. Watch a property &amp; run logic</a></li>
+          <li><a href="#ex-batch">3. Batch-read multiple fields</a></li>
+          <li><a href="#ex-highlight">4. Screen components &amp; highlight</a></li>
+          <li><a href="#ex-shot">5. Component screenshot on ready</a></li>
+          <li><a href="#ex-heap">6. Heap scan &amp; referrers</a></li>
+          <li><a href="#ex-modal">7. Network mock &amp; custom HTML modal</a></li>
+        </ul>
+
+        <h3 id="ex-vm">1. Observe ViewModel / Swift <code>@Observable</code> Store</h3>
+        <p>Finds every app-defined ViewModel / Store on screen, displays them in a table, inspects the first one's decoded fields, and adds a primary button to re-read on demand.</p>
+        <div class="code" data-name="Observe ViewModel / Store"><pre><code>async function refresh() {
+  const vms = (await lab.viewModels()).filter(item => !item.library);
+  if (!vms.length) {
+    lab.ui.badge('0');
+    lab.ui.text('Waiting for an app ViewModel / Store on screen…', { id: 'summary' });
+    return;
+  }
+  lab.ui.badge(String(vms.length));
+  lab.ui.table(
+    vms.map(v => ({ Class: v.className, Owner: v.owner?.label ?? '—', Handle: v.handle })),
+    ['Class', 'Owner', 'Handle'],
+    { id: 'list' },
+  );
+  const details = await lab.inspect(vms[0].handle, { depth: 2 });
+  lab.ui.json(details, { id: 'fields' });
+}
+
+await lab.button({ id: 'inspect-now', label: 'Inspect ViewModel', icon: '🔍', variant: 'primary' }, refresh);
+lab.on('refresh', refresh);
+lab.on('screen', refresh);
+await refresh();</code></pre></div>
+
+        <h3 id="ex-watch">2. Watch a property &amp; trigger custom logic</h3>
+        <p>Polls a nested ViewModel property and reacts whenever its value changes — useful for state assertions, logging transitions, or toggling mocks based on live app state.</p>
+        <div class="code" data-name="Watch ViewModel property"><pre><code>let stopWatch = null;
+
+async function attach() {
+  stopWatch?.();
+  const [vm] = (await lab.viewModels()).filter(v => !v.library);
+  if (!vm) {
+    lab.ui.text('No app ViewModel yet.', { id: 'status' });
+    return;
+  }
+  const firstTitle = await lab.field(vm.handle, 'articles.0.title').catch(() => '—');
+  lab.ui.kv({ ViewModel: vm.className, FirstArticle: firstTitle }, { id: 'info' });
+
+  const history = [];
+  stopWatch = lab.watch(vm.handle, 'favorites.size', (count, prev) => {
+    history.unshift({ Time: new Date().toLocaleTimeString(), Favorites: count, Previous: prev ?? '—' });
+    lab.ui.badge(`${count} fav`);
+    lab.ui.table(history.slice(0, 20), ['Time', 'Favorites', 'Previous'], { id: 'changes' });
+    if (count >= 3) console.log('Threshold reached: 3+ favorites!', count);
+  }, { intervalMs: 300 });
+}
+
+lab.on('ready', attach);
+lab.on('refresh', attach);
+await attach();</code></pre></div>
+
+        <h3 id="ex-batch">3. Batch-read multiple properties in one round-trip</h3>
+        <p>Reads several fields from a ViewModel in a single engine Worker turn using <code>lab.batch()</code>.</p>
+        <div class="code" data-name="Batch ViewModel snapshot"><pre><code>async function readSnapshot() {
+  const [vm] = (await lab.viewModels()).filter(v => !v.library);
+  if (!vm) return lab.ui.text('Waiting for ViewModel…', { id: 'snap' });
+
+  const results = await lab.batch([
+    ['field', vm.handle, 'volume'],
+    ['field', vm.handle, 'notifications'],
+    ['field', vm.handle, 'articles.size'],
+    ['field', vm.handle, 'articles.0.title'],
+  ]);
+  const [volume, notifications, totalArticles, firstTitle] = results.map(r => (r.ok ? r.value : `err:${r.error.code}`));
+  lab.ui.kv({ ViewModel: vm.className, volume, notifications, totalArticles, firstTitle }, { id: 'snap' });
+}
+
+await lab.button({ id: 'snap', label: 'Snapshot', placement: 'toolbar' }, readSnapshot);
+lab.on('refresh', readSnapshot);
+await readSnapshot();</code></pre></div>
+
+        <h3 id="ex-highlight">4. Screen components &amp; live highlight</h3>
+        <p>Lists visible text elements from the current frame and highlights the matching component directly over the iPhone preview.</p>
+        <div class="code" data-name="Screen components &amp; highlight"><pre><code>let activeHighlight = null;
+
+async function scan() {
+  const items = await lab.layoutBounds();
+  const texts = items.filter(el => el.texts.length > 0);
+  lab.ui.badge(String(texts.length));
+  lab.ui.table(
+    texts.slice(0, 40).map(el => ({
+      Text: el.texts.join(' '),
+      Kind: el.kind,
+      Bounds: `${Math.round(el.bounds.left)},${Math.round(el.bounds.top)} ${Math.round(el.size.width)}×${Math.round(el.size.height)}`,
+    })),
+    ['Text', 'Kind', 'Bounds'],
+    { id: 'elements' },
+  );
+  if (activeHighlight) { await activeHighlight.remove(); activeHighlight = null; }
+  if (texts[0]) activeHighlight = await lab.highlight(texts[0], { color: '#0a84ff', label: texts[0].texts[0] });
+}
+
+await lab.button({ id: 'scan', label: 'Scan screen', icon: '📐' }, scan);
+lab.on('screen', scan);
+lab.on('refresh', scan);
+await scan();</code></pre></div>
+
+        <h3 id="ex-shot">5. Capture a screen or component image when ready</h3>
+        <p>Waits for the app's first real frame, captures the screen (or a matched component), and renders it directly inside the Plugins dock.</p>
+        <div class="code" data-name="Capture screenshot when ready"><pre><code>async function snap() {
+  await lab.waitReady({ timeoutMs: 20000 });
+  const shot = await lab.screenshot({ maxWidth: 420 });
+  lab.ui.image(shot, { id: 'screen', caption: `${shot.width}×${shot.height} · ${new Date().toLocaleTimeString()}` });
+}
+
+await lab.button({ id: 'snap', label: 'Capture screen', icon: '📷' }, snap);
+lab.on('ready', snap);
+lab.on('refresh', snap);
+await snap();</code></pre></div>
+
+        <h3 id="ex-heap">6. Heap scan &amp; referrers for any class</h3>
+        <p>Finds live instances of a class by pattern, inspects the first match, and lists which objects retain it on the heap.</p>
+        <div class="code" data-name="Heap &amp; referrers"><pre><code>const pattern = 'Store';
+
+async function inspectHeap() {
+  const found = await lab.classes(pattern, { limit: 20 });
+  const appClasses = (found.items ?? []).filter(c => !c.library);
+  if (!appClasses.length) return lab.ui.text(`No app class matching "${pattern}".`, { id: 'out' });
+
+  const cls = appClasses[0].className;
+  const inst = await lab.instances(cls, { limit: 20 });
+  lab.ui.badge(`${inst.items.length} inst`);
+  lab.ui.kv({ Class: cls, LiveInstances: inst.items.length, ScannedBlocks: inst.scanned }, { id: 'meta' });
+
+  if (inst.items[0]) {
+    const [obj, refs] = await Promise.all([
+      lab.inspect(inst.items[0].handle, { depth: 2 }),
+      lab.referrers(inst.items[0].handle, { limit: 20 }),
+    ]);
+    lab.ui.json(obj, { id: 'instance' });
+    lab.ui.table(
+      (refs.items ?? []).map(r => ({ From: r.className, Via: r.via ?? '—', Handle: r.handle ?? '—' })),
+      ['From', 'Via', 'Handle'],
+      { id: 'refs' },
+    );
+  }
+}
+
+await lab.button({ id: 'scan-heap', label: 'Scan heap' }, inspectHeap);
+lab.on('refresh', inspectHeap);
+await inspectHeap();</code></pre></div>
+
+        <h3 id="ex-modal">7. Dynamic Endpoint Mock + Interactive HTML Modal</h3>
+        <p>Combines a toolbar button, live network monitoring, programmatic Endpoint Mocks, and a sandboxed HTML modal that communicates bidirectionally with your plugin.</p>
+        <div class="code" data-name="Mock toggle &amp; interactive modal"><pre><code>let mockId = null;
+const recent = [];
+
+lab.on('network', batch => {
+  for (const r of batch) recent.unshift({ Method: r.method, Status: r.status ?? '…', URL: r.url });
+  lab.ui.badge(String(recent.length));
+  lab.ui.table(recent.slice(0, 20), ['Method', 'Status', 'URL'], { id: 'net' });
+});
+
+async function openInspectorModal() {
+  const mocks = await lab.mocks();
+  const win = await lab.modal.open({
+    title: 'Quick Mock &amp; ViewModel Control',
+    size: 'medium',
+    html: `
+      &lt;style&gt;body{font:14px system-ui;margin:16px;color:#eee;background:#16181d}button{padding:8px 12px;border-radius:6px;border:1px solid #3a4050;background:#2563eb;color:#fff;cursor:pointer;margin-right:8px}pre{background:#0f1115;padding:12px;border-radius:8px;overflow:auto}&lt;/style&gt;
+      &lt;p&gt;Active endpoint mocks: &lt;b&gt;${mocks.length}&lt;/b&gt;&lt;/p&gt;
+      &lt;button id="toggle"&gt;${mockId ? 'Remove Demo Mock' : 'Install Demo Mock (/api/status)'}&lt;/button&gt;
+      &lt;button id="read-vm"&gt;Read ViewModels&lt;/button&gt;
+      &lt;pre id="out"&gt;Click a button above…&lt;/pre&gt;
+      &lt;script&gt;
+        document.getElementById('toggle').onclick = () =&gt; window.lab.post({ action: 'toggleMock' });
+        document.getElementById('read-vm').onclick = () =&gt; window.lab.post({ action: 'readVm' });
+        window.lab.on(msg =&gt; { document.getElementById('out').textContent = JSON.stringify(msg, null, 2); });
+      &lt;\/script&gt;
+    `,
+  });
+
+  win.onMessage(async msg => {
+    if (msg?.action === 'toggleMock') {
+      if (mockId) {
+        await lab.unmock(mockId);
+        mockId = null;
+        win.post({ mock: 'removed' });
+      } else {
+        const res = await lab.mock({ method: 'GET', url: '/api/status', status: 200, body: { ok: true, from: 'plugin' } });
+        mockId = res.id;
+        win.post({ mock: 'installed', id: mockId });
+      }
+    } else if (msg?.action === 'readVm') {
+      win.post(await lab.viewModels());
+    }
+  });
+}
+
+await lab.button({ id: 'open-ui', label: 'Plugin UI', icon: '⚡', placement: 'toolbar' }, openInspectorModal);</code></pre></div>
+      </section>
+
+      <nav class="see-also" aria-label="Keep reading">
+        <a href="./"><b>iOS Browser Lab</b><span>Open an app and enable your first plugin.</span></a>
+        <a href="./about.html"><b>Architecture</b><span>How iOS Browser Lab runs arm64 apps in the browser.</span></a>
+        <a href="./licenses.html" id="licenses-more"><b>Licenses</b><span>Third-party notices for served binaries.</span></a>
+      </nav>
+    </article>
+  </div>
+
+  <script>
+const root = document.documentElement;
+root.classList.add('js');
+document.getElementById('theme-toggle')?.addEventListener('click', () => {
+  const theme = root.dataset.theme === 'light' ? 'dark' : 'light';
+  root.dataset.theme = theme;
+  try { localStorage.setItem('iosweb-theme', theme); } catch { /* ignore */ }
+});
+
+// --- Code blocks: syntax highlighting, copy button, expand/collapse ---
+const escapeHtml = text => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const KEYWORDS = 'async|await|break|catch|class|const|continue|else|export|false|finally|for|from|function|if|import|in|let|new|null|of|return|throw|true|try|typeof|undefined|var|while';
+const GRAMMARS = {
+  js: new RegExp('(\\/\\/[^\\n]*|\\/\\*[\\s\\S]*?\\*\\/)|(`(?:\\\\[\\s\\S]|[^`\\\\])*`|\'(?:\\\\.|[^\'\\\\\\n])*\'|"(?:\\\\.|[^"\\\\\\n])*")|\\b(' + KEYWORDS + ')\\b|\\b(\\d+(?:\\.\\d+)?)\\b', 'g'),
+  json: /((?!))|("(?:\\.|[^"\\\n])*")|\b(true|false|null)\b|(-?\b\d+(?:\.\d+)?\b)/g,
+};
+const CLASSES = ['tk-c', 'tk-s', 'tk-k', 'tk-n', 'tk-t'];
+const grammarOf = text => (/^[{[]/.test(text.trimStart()) && !/=>|\bawait\b|\bconst\b/.test(text) ? 'json' : 'js');
+function colour(code, kind) {
+  const text = code.textContent, grammar = GRAMMARS[kind];
+  if (!grammar || text.length > 60000) return;
+  let html = '', last = 0;
+  for (const match of text.matchAll(grammar)) {
+    const group = match.slice(1).findIndex(g => g !== undefined);
+    if (group < 0 || !match[0]) continue;
+    html += escapeHtml(text.slice(last, match.index)) + `<span class="${CLASSES[group]}">${escapeHtml(match[0])}</span>`;
+    last = match.index + match[0].length;
+  }
+  code.innerHTML = html + escapeHtml(text.slice(last));
+  if (code.textContent !== text) code.textContent = text;
+}
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch { /* fallback */ }
+  const area = document.createElement('textarea'); area.value = text; area.setAttribute('readonly', ''); area.style.position = 'fixed'; area.style.opacity = '0'; document.body.append(area); area.select();
+  let done = false; try { done = document.execCommand('copy'); } catch { done = false; }
+  area.remove(); return done;
+}
+for (const block of document.querySelectorAll('.code')) {
+  const pre = block.querySelector('pre'), code = pre?.querySelector('code') ?? pre;
+  if (!pre) continue;
+  const text = code.textContent.replace(/\n$/, ''), name = block.dataset.name ?? '', grammar = grammarOf(text);
+  try { colour(code, grammar); } catch { /* plain fallback */ }
+  const bar = document.createElement('div'), label = document.createElement('span'), copy = document.createElement('button');
+  bar.className = 'code-bar'; label.className = 'code-name'; label.textContent = name || (grammar === 'json' ? 'JSON' : 'JavaScript');
+  copy.type = 'button'; copy.className = 'copy'; copy.textContent = 'Copy'; copy.setAttribute('aria-label', `Copy code${name ? ': ' + name : ''}`);
+  copy.addEventListener('click', async () => {
+    const done = await copyText(text);
+    copy.textContent = done ? 'Copied' : 'Select and copy'; if (done) copy.dataset.done = '';
+    setTimeout(() => { copy.textContent = 'Copy'; delete copy.dataset.done; }, 1800);
+  });
+  bar.append(label, copy); block.prepend(bar); block.classList.add('has-bar');
+  if (pre.scrollHeight > pre.clientHeight + 24) {
+    const expand = document.createElement('button'); expand.type = 'button'; expand.className = 'expand'; expand.textContent = 'Expand'; expand.setAttribute('aria-expanded', 'false');
+    expand.addEventListener('click', () => {
+      const open = block.classList.toggle('is-open');
+      expand.textContent = open ? 'Collapse' : 'Expand'; expand.setAttribute('aria-expanded', String(open));
+      if (!open && block.getBoundingClientRect().top < 0) block.scrollIntoView({ block: 'start' });
+    });
+    block.classList.add('is-long'); bar.insertBefore(expand, copy);
+  }
+}
+
+// --- Diagrams ---
+const figures = [...document.querySelectorAll('figure.diagram')];
+if ('IntersectionObserver' in globalThis) {
+  const watcher = new IntersectionObserver(entries => { for (const entry of entries) entry.target.classList.toggle('in-view', entry.isIntersecting); }, { rootMargin: '40px' });
+  figures.forEach(figure => watcher.observe(figure));
+} else figures.forEach(figure => figure.classList.add('in-view'));
+for (const button of document.querySelectorAll('.motion-control')) {
+  const anim = button.closest('figure')?.querySelector('.anim');
+  if (!anim) continue;
+  button.addEventListener('click', () => {
+    const paused = anim.classList.toggle('paused');
+    button.textContent = paused ? 'Resume animation' : 'Pause animation';
+    button.setAttribute('aria-pressed', String(paused));
+  });
+}
+
+// --- Heading anchor links ---
+for (const heading of document.querySelectorAll('.doc h2, .doc h3, .doc .api-sig')) {
+  const id = heading.classList.contains('api-sig') ? heading.parentElement?.id : (heading.matches('h2') && heading.closest('section')?.id) || heading.id;
+  if (!id) continue;
+  const link = document.createElement('a'); link.className = 'heading-link'; link.href = '#' + id; link.textContent = '#'; link.setAttribute('aria-label', 'Link to this section');
+  heading.append(link);
+}
+
+// --- Contents rail ---
+const toc = document.querySelector('.toc');
+if (toc) {
+  const links = [...toc.querySelectorAll('a[href^="#"]')], entries = links.map(link => ({ link, target: document.getElementById(decodeURIComponent(link.hash.slice(1))) })).filter(entry => entry.target);
+  const body = toc.querySelector('.toc-body') ?? toc, toggle = document.createElement('button'), now = document.createElement('span');
+  toggle.type = 'button'; toggle.className = 'toc-toggle'; toggle.setAttribute('aria-expanded', 'false'); toggle.append('On this page', now); now.className = 'toc-now';
+  if (!body.id) body.id = 'toc-body'; toggle.setAttribute('aria-controls', body.id);
+  toc.insertBefore(toggle, body);
+  const setExpanded = open => { toc.classList.toggle('is-expanded', open); toggle.setAttribute('aria-expanded', String(open)); };
+  toggle.addEventListener('click', () => setExpanded(!toc.classList.contains('is-expanded')));
+  toc.addEventListener('click', event => { if (event.target.closest('a')) setExpanded(false); });
+  document.addEventListener('keydown', event => { if (event.key === 'Escape' && toc.classList.contains('is-expanded')) { setExpanded(false); toggle.focus(); } });
+  document.addEventListener('click', event => { if (!toc.contains(event.target)) setExpanded(false); });
+
+  let current = null, queued = false;
+  const mark = () => {
+    queued = false;
+    const line = (parseFloat(getComputedStyle(root).scrollPaddingTop) || 80) + 8;
+    let found = null;
+    for (const entry of entries) { if (entry.target.getBoundingClientRect().top <= line) found = entry; else if (found) break; }
+    if (window.innerHeight + window.scrollY >= root.scrollHeight - 2 && entries.length) { const last = entries.at(-1); if (last.target.getBoundingClientRect().top < window.innerHeight) found = last; }
+    if (found === current) return;
+    current = found;
+    for (const { link } of entries) { link.classList.remove('is-current', 'is-parent'); link.removeAttribute('aria-current'); }
+    for (const item of toc.querySelectorAll('li.is-open')) item.classList.remove('is-open');
+    now.textContent = found ? found.link.textContent : '';
+    if (!found) return;
+    found.link.classList.add('is-current'); found.link.setAttribute('aria-current', 'location');
+    for (let item = found.link.closest('li'); item; item = item.parentElement.closest('li')) {
+      item.classList.add('is-open');
+      const own = item.querySelector(':scope > a'); if (own && own !== found.link) own.classList.add('is-parent');
+    }
+    if (getComputedStyle(toc).position === 'sticky' && toc.scrollHeight > toc.clientHeight) {
+      const box = toc.getBoundingClientRect(), at = found.link.getBoundingClientRect();
+      if (at.top < box.top + 40 || at.bottom > box.bottom - 40) toc.scrollTop += at.top - box.top - box.height / 2;
+    }
+  };
+  const queue = () => { if (!queued) { queued = true; requestAnimationFrame(mark); } };
+  addEventListener('scroll', queue, { passive: true }); addEventListener('resize', queue); addEventListener('hashchange', queue);
+  mark();
+}
+
+// --- Licenses nav (present on published site) ---
+fetch('./licenses.html', { method: 'HEAD' }).then(r => {
+  if (r.ok) { document.getElementById('licenses-nav')?.removeAttribute('hidden'); return; }
+  document.getElementById('licenses-more')?.remove();
+}).catch(() => {});
+  </script>
+</body>
+</html>
