@@ -5,17 +5,17 @@
 // as `imagebitmap` events before the frame that names them.
 // Waiting for input needs no SharedArrayBuffer: with an empty queue `events` answers `{ kind: 'wait', ms }`, the guest's main thread idles on a timer (a resumable work item), the sliced launcher
 // returns to the Worker's message loop, and the page's messages fill the queue meanwhile. The frame timer the graph asks for (`nextUpdate` seconds) is a `frame` event once it is due.
-import { swiftuiHost } from './runtime/host/swiftui-host.mjs?b=ce6dc441356f881ab43b6e6017e2cd8e43c02044';
-import { createHostServices } from './runtime/host/host-services.mjs?b=ce6dc441356f881ab43b6e6017e2cd8e43c02044';
-import { createCarAssets } from './runtime/host/assets-car.mjs?b=ce6dc441356f881ab43b6e6017e2cd8e43c02044';
-import { installLibSystemAdditions } from './runtime/host/libsystem-additions.mjs?b=ce6dc441356f881ab43b6e6017e2cd8e43c02044';
-import { installFoundationHost } from './runtime/host/foundation-host.mjs?b=ce6dc441356f881ab43b6e6017e2cd8e43c02044';
-import { installNetworkHost } from './runtime/host/network-host.mjs?b=ce6dc441356f881ab43b6e6017e2cd8e43c02044';
-import { installWebSocketHost } from './runtime/libsystem/websocket.js?b=ce6dc441356f881ab43b6e6017e2cd8e43c02044';
-import { resolveDocument, toPath } from './web-files.mjs?b=ce6dc441356f881ab43b6e6017e2cd8e43c02044';
+import { swiftuiHost } from './runtime/host/swiftui-host.mjs?b=24128c0dbc310a44ef74fd06f7c541880e3cc6e5';
+import { createHostServices } from './runtime/host/host-services.mjs?b=24128c0dbc310a44ef74fd06f7c541880e3cc6e5';
+import { createCarAssets } from './runtime/host/assets-car.mjs?b=24128c0dbc310a44ef74fd06f7c541880e3cc6e5';
+import { installLibSystemAdditions } from './runtime/host/libsystem-additions.mjs?b=24128c0dbc310a44ef74fd06f7c541880e3cc6e5';
+import { installFoundationHost } from './runtime/host/foundation-host.mjs?b=24128c0dbc310a44ef74fd06f7c541880e3cc6e5';
+import { installNetworkHost } from './runtime/host/network-host.mjs?b=24128c0dbc310a44ef74fd06f7c541880e3cc6e5';
+import { installWebSocketHost } from './runtime/libsystem/websocket.js?b=24128c0dbc310a44ef74fd06f7c541880e3cc6e5';
+import { resolveDocument, toPath } from './web-files.mjs?b=24128c0dbc310a44ef74fd06f7c541880e3cc6e5';
 // the UIKit host (../uikit/host-additions/uikit-host.mjs, copied by tools/sync-binary-engine.sh when that front has it): a UIKit-lifecycle app's main loop
 // (UIApplicationMain) asks it for events and presents through it; a SwiftUI-lifecycle app asks swiftui-host. Both read the one queue below.
-let uikitHle = null; try { ({ uikitHle } = await import('./runtime/host/uikit-host.mjs?b=ce6dc441356f881ab43b6e6017e2cd8e43c02044')); } catch { /* not in this runtime: a UIKit-lifecycle app stops at its first uikit_host_* call, by name */ }
+let uikitHle = null; try { ({ uikitHle } = await import('./runtime/host/uikit-host.mjs?b=24128c0dbc310a44ef74fd06f7c541880e3cc6e5')); } catch { /* not in this runtime: a UIKit-lifecycle app stops at its first uikit_host_* call, by name */ }
 export const UIKIT_HOST_AVAILABLE = () => !!uikitHle;
 
 const IDLE_WAIT_MS = 16;
@@ -49,10 +49,11 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
     send('webview', { op: 'file', id, html: r.html, url, kind, readAccess: r.allowed, served: r.served, refused: r.refused, links: r.links, notes: r.notes });
     return true;
   };
-  let networkCtx = null, closed = false, deadline, lastFrameAt = -Infinity, t0 = performance.now(), process = null, wake = null;
+  let networkCtx = null, closed = false, deadline, lastFrameAt = -Infinity, frameStartAt = 0, lastFrameDurMs = 0, t0 = performance.now(), process = null, wake = null;
   // UIKit's main loop draws on `frame` events and does not ask for one after input (uikit-basic.events.json sends one after each event); for a UIKit-lifecycle app the
   // page's input is followed by a frame event, as a display link would tick after the touch was handled. SwiftUI asks for its frames itself (nextUpdate).
   const push = (event) => { if (!closed) { if (event.kind === 'environment' && event.scheme && surface) { if (surface.scheme !== event.scheme) trace(`device: appearance ${event.scheme} sent to the app`); surface.scheme = event.scheme; }   // the UIKit host reads the screen's scheme from this object when it handles the event
+    if (event.kind === 'frame' && queue.length && queue[queue.length - 1].kind === 'frame') { queue[queue.length - 1] = event; onWake(); return; }
     queue.push(event); stats.events[event.kind] = (stats.events[event.kind] ?? 0) + 1; if (stats.lifecycle?.startsWith('UIKit') && event.kind !== 'frame' && event.kind !== 'wait') queue.push({ kind: 'frame', timeMs: performance.now() - t0 }); onWake(); } };
   let images = null; const sentBitmaps = new Set();
   if (carBytes) {
@@ -82,23 +83,27 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
     return out;
   };
   const pullEvent = ({ nextUpdate } = {}) => {
-    const e = coalesced(); if (e) { deadline = undefined; if (e.kind === 'frame') lastFrameAt = performance.now(); return e; }
+    const e = coalesced(); if (e) { deadline = undefined; if (e.kind === 'frame') { const now = performance.now(); lastFrameAt = now; frameStartAt = now; } return e; }
     if (closed) return { kind: 'quit' };
     const now = performance.now();
     if (nextUpdate >= 0) {
-      // Pace continuous animations / display-link ticks (nextUpdate === 0 after the first frame) to ~60 Hz so fast frames do not spin at 100% CPU; input events and slow frames still render immediately.
-      const paceAt = nextUpdate === 0 && stats.frames > 0 ? lastFrameAt + FRAME_INTERVAL_MS : 0;
+      // Adaptive frame pacing for continuous passive animations (nextUpdate === 0 after first frame): stays at ~60 Hz when frames are fast (<= 35 ms),
+      // and adds breathing room up to 80 ms when frames are heavy so pointer/scroll input is not starved behind back-to-back redraws.
+      const adaptiveInterval = Math.min(80, Math.max(FRAME_INTERVAL_MS, lastFrameDurMs * 0.45));
+      const paceAt = nextUpdate === 0 && stats.frames > 0 ? lastFrameAt + adaptiveInterval : 0;
       deadline ??= Math.max(now + nextUpdate * 1000, paceAt);
-      if (now >= deadline) { deadline = undefined; lastFrameAt = now; stats.events.frame++; return { kind: 'frame', timeMs: now - t0 }; }
+      if (now >= deadline) { deadline = undefined; lastFrameAt = now; frameStartAt = now; stats.events.frame++; return { kind: 'frame', timeMs: now - t0 }; }
     }
     stats.events.wait++;
     return { kind: 'wait', ms: Math.max(1, Math.min(IDLE_WAIT_MS, nextUpdate >= 0 && deadline !== undefined ? deadline - now : IDLE_WAIT_MS)) };
   };
   const form = frameFormat(frames), formSaid = new Set();
   const sayForm = (f, what) => { if (formSaid.has(f)) return; formSaid.add(f); if (f === 'binary' || form === 'binary' || frames) trace(`frames: ${f === 'binary' ? 'the binary draw list (written by the guest into a buffer, transferred to the page as bytes, decoded there; no JSON)' : 'JSON text'} from ${what}${f !== form ? ` (this page asked for ${form === 'binary' ? 'the binary draw list: the app\'s UI libraries do not offer it' : 'text'})` : ''}`); };
+  const recordFrameDuration = () => { if (frameStartAt > 0) { lastFrameDurMs = Math.max(0, performance.now() - frameStartAt); frameStartAt = 0; } };
   const presentFrame = (json, timeMs, p, what) => {
     let frame; try { frame = JSON.parse(json); } catch (error) { throw new Error(`${what}: the op stream is not JSON (${error.message}): ${json.slice(0, 80)}`); }
     if (Array.isArray(frame)) frame = { commands: frame };
+    recordFrameDuration();
     if (!stats.frames) { stats.firstFrameMs = performance.now() - t0; stats.firstFrameSteps = steps(p); onPhase('first frame', p); }
     sayForm('text', what); stats.frameFormat = 'text';
     stats.frames++; stats.lastFrameBytes = json.length;
@@ -107,6 +112,7 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
   };
   // the binary draw list: the bytes (a copy the host made) are transferred as they are; the page decodes them into the frame above
   const presentBinary = (bytes, timeMs, p, what) => {
+    recordFrameDuration();
     if (!stats.frames) { stats.firstFrameMs = performance.now() - t0; stats.firstFrameSteps = steps(p); onPhase('first frame', p); }
     sayForm('binary', what); stats.frameFormat = 'binary';
     stats.frames++; stats.lastFrameBytes = bytes.byteLength;

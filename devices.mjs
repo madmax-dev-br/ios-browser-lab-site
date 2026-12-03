@@ -5,7 +5,7 @@
 // Every other entry is marked `measured: false`: the size and scale are Apple's published logical resolutions, the insets and corner radius are estimates
 // until they are measured the same way. The page shows that mark next to the name.
 
-import { sanitizeHostMap, redirectsTextToHostMap } from './net-rules.mjs?b=ce6dc441356f881ab43b6e6017e2cd8e43c02044';
+import { sanitizeHostMap, redirectsTextToHostMap } from './net-rules.mjs?b=24128c0dbc310a44ef74fd06f7c541880e3cc6e5';
 /** The enabled Redirect hosts rules as "from = to" lines (the engine's trace names them). */
 export const hostMapText = (rules) => (rules ?? []).filter((r) => r.enabled !== false && r.from && r.to).map((r) => `${r.from} = ${r.to}`).join('\n');
 
@@ -58,7 +58,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   keepContainer: true, frameGraph: false, safeArea: false, camera: 'pattern',
   location: { enabled: false, latitude: '', longitude: '', accuracy: '' },
   devModule: '', devSample: 0,
-  swiftuiConfig: 'release', launchArgs: '', translationCache: true, systemTranslationCache: false, clock: 'hybrid', renderer: 'cpu',   // systemTranslationCache: the shipped cache of the system libraries (off by default, experimental)   // the optimized SwiftUI image by default; launch arguments (the guest's argv after the executable); the persistent translation cache
+  swiftuiConfig: 'release', launchArgs: '', translationCache: true, systemTranslationCache: true, clock: 'hybrid', renderer: 'cpu',   // systemTranslationCache: the shipped cache of the system libraries (on by default; opt out via Controls or ?engine-query=systcache=0)   // the optimized SwiftUI image by default; launch arguments (the guest's argv after the executable); the persistent translation cache
 });
 
 export const deviceById = (id) => DEVICES.find((d) => d.id === id) ?? DEVICES[0];

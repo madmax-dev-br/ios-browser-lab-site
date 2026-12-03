@@ -19,9 +19,9 @@
 // change port and scheme; the app still sees its own URL (response.url is reported as the URL the app asked for, rewritten back); every redirected request
 // shows where it went. The transport adds no request of its own (no retry, no prefetch) and sends cookies or credentials of this page to nobody (credentials: 'omit').
 
-import { compile, matchBlock, matchMockRecord, label, redirectFor } from '../../net-rules.mjs?b=ce6dc441356f881ab43b6e6017e2cd8e43c02044';
-import { localRelayUrl } from '../../local-relay.mjs?b=ce6dc441356f881ab43b6e6017e2cd8e43c02044';
-import { createRelayMuxPool } from './relay-mux.mjs?b=ce6dc441356f881ab43b6e6017e2cd8e43c02044';
+import { compile, matchBlock, matchMockRecord, label, redirectFor } from '../../net-rules.mjs?b=24128c0dbc310a44ef74fd06f7c541880e3cc6e5';
+import { localRelayUrl } from '../../local-relay.mjs?b=24128c0dbc310a44ef74fd06f7c541880e3cc6e5';
+import { createRelayMuxPool } from './relay-mux.mjs?b=24128c0dbc310a44ef74fd06f7c541880e3cc6e5';
 
 // header names fetch refuses to send from a page (Fetch standard, forbidden request-header names) and the prefixes it refuses
 const FORBIDDEN = new Set(['accept-charset', 'accept-encoding', 'access-control-request-headers', 'access-control-request-method', 'connection', 'content-length', 'cookie', 'cookie2', 'date', 'dnt', 'expect', 'host', 'keep-alive', 'origin', 'referer', 'set-cookie', 'te', 'trailer', 'transfer-encoding', 'upgrade', 'via']);
