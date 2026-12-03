@@ -1,9 +1,9 @@
 // The dock panels and the App summary: the iOS counterparts of the Android page's Execution log, Logcat, Network, Code and Examples tools.
-import { readContainer, parseMachO, readSymbols, libraryShortName } from './ios/macho.mjs?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { formatBytes } from './ios/analyze.mjs?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { scrubPaths } from './diagnostics-summary.mjs?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { renderRequestDetails } from './lib/netlog-details.js?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { REASONS } from './lib/http-reasons.js?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
+import { readContainer, parseMachO, readSymbols, libraryShortName } from './ios/macho.mjs?b=9639747';
+import { formatBytes } from './ios/analyze.mjs?b=9639747';
+import { scrubPaths } from './diagnostics-summary.mjs?b=9639747';
+import { renderRequestDetails } from './lib/netlog-details.js?b=9639747';
+import { REASONS } from './lib/http-reasons.js?b=9639747';
 
 const el = (tag, className, text) => { const n = document.createElement(tag); if (className) n.className = className; if (text !== undefined) n.textContent = text; return n; };
 const pad = (n, w = 2) => String(n).padStart(w, '0');
@@ -141,7 +141,7 @@ export function createNetwork({ root, openModal = null, createMock = null, redir
   filter.addEventListener('input', renderNow); category.addEventListener('change', renderNow); q('.netlog-clear').addEventListener('click', () => { entries = []; renderNow(); });
   renderNow();
   // an entry with an id that is already listed updates it (a request is sent at its start, then again with its status, size and end)
-  return { push(entry) { const at = entry.id !== undefined ? entries.findIndex((x) => x.id === entry.id && x.run === entry.run) : -1; if (at >= 0) entries[at] = { ...entries[at], ...entry }; else entries.push(entry); schedule(); }, clear() { entries = []; renderNow(); }, get entries() { return entries; } };
+  return { push(entry) { const at = entry.id !== undefined ? entries.findIndex((x) => x.id === entry.id && x.run === entry.run) : -1; if (at >= 0) entries[at] = { ...entries[at], ...entry }; else { entries.push(entry); if (entries.length > 500) entries = entries.slice(-500); } schedule(); }, clear() { entries = []; renderNow(); }, get entries() { return entries; } };
 }
 
 // ------------------------------------------------------------------------------------------------------------------ diagnostics

@@ -1,36 +1,36 @@
 // The iOS Browser Lab page: wires the controls, the device view, the dock panels, input of an .ipa / .app / folder, and the engines (engine-api.mjs).
 // Structure and behaviour follow the Android lab's src/app.js; everything runs in this browser and the page makes no request beyond its own origin.
-import { initCollapsibleSections } from './lib/panel-sections.js?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { initHelpTips } from './lib/help-tips.js?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { initControlPanelUI } from './lib/control-panel-ui.js?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { DEFAULT_RELAY_ORIGIN, loopbackOrigin, probeLocalRelay } from './local-relay.mjs?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { createToolDock } from './lib/tool-dock.js?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { createDeviceZoom } from './lib/device-zoom.js?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { createModalHost } from './lib/lab-modal.js?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { DEVICES, deviceById, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { createDeviceView } from './device-view.mjs?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { createEngines, EngineUnavailable, PROTOCOL, stallSentence, stallLines } from './engine-api.mjs?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { runSimctl } from './simctl.mjs?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { createTerminal } from './terminal.mjs?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { createAnalysisClient } from './analysis-client.mjs?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { registerFontAlias, unregisterFontAlias, clearFontAliases, perEmMetrics } from './engines/source-dev/host/text-metrics.mjs?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { diagnosticsSummary, diagnosticsSections, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import * as installedApps from './installed-apps.mjs?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { createHomeScreen } from './home-screen.mjs?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { createNetRulesPanel } from './net-rules-panel.mjs?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { createWebViews } from './web-views.mjs?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { createShareRequests } from './share-requests.mjs?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { createServicesUI } from './services-ui.mjs?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { createWebAuthSheet } from './web-auth-sheet.mjs?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { createPluginHost, layoutBoundsFromFrame, matchFrameTargets } from './plugins/plugin-host.mjs?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { createPluginsPanel } from './plugins/plugins-panel.mjs?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
+import { initCollapsibleSections } from './lib/panel-sections.js?b=9639747';
+import { initHelpTips } from './lib/help-tips.js?b=9639747';
+import { initControlPanelUI } from './lib/control-panel-ui.js?b=9639747';
+import { DEFAULT_RELAY_ORIGIN, loopbackOrigin, probeLocalRelay } from './local-relay.mjs?b=9639747';
+import { createToolDock } from './lib/tool-dock.js?b=9639747';
+import { createDeviceZoom } from './lib/device-zoom.js?b=9639747';
+import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=9639747';
+import { createModalHost } from './lib/lab-modal.js?b=9639747';
+import { DEVICES, deviceById, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=9639747';
+import { createDeviceView } from './device-view.mjs?b=9639747';
+import { createEngines, EngineUnavailable, PROTOCOL, stallSentence, stallLines } from './engine-api.mjs?b=9639747';
+import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=9639747';
+import { runSimctl } from './simctl.mjs?b=9639747';
+import { createTerminal } from './terminal.mjs?b=9639747';
+import { createAnalysisClient } from './analysis-client.mjs?b=9639747';
+import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=9639747';
+import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=9639747';
+import { registerFontAlias, unregisterFontAlias, clearFontAliases, perEmMetrics } from './engines/source-dev/host/text-metrics.mjs?b=9639747';
+import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=9639747';
+import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=9639747';
+import { diagnosticsSummary, diagnosticsSections, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=9639747';
+import * as installedApps from './installed-apps.mjs?b=9639747';
+import { createHomeScreen } from './home-screen.mjs?b=9639747';
+import { createNetRulesPanel } from './net-rules-panel.mjs?b=9639747';
+import { createWebViews } from './web-views.mjs?b=9639747';
+import { createShareRequests } from './share-requests.mjs?b=9639747';
+import { createServicesUI } from './services-ui.mjs?b=9639747';
+import { createWebAuthSheet } from './web-auth-sheet.mjs?b=9639747';
+import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=9639747';
+import { createPluginHost, layoutBoundsFromFrame, matchFrameTargets } from './plugins/plugin-host.mjs?b=9639747';
+import { createPluginsPanel } from './plugins/plugins-panel.mjs?b=9639747';
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = 'iosweb-lab', PERMS_KEY = 'iosweb-permissions';
@@ -83,7 +83,14 @@ const netRules = createNetRulesPanel({ $, onChange: () => pushEnvironment(), tra
   getHostMap: () => state.settings.network.hostMap,
   setHostMap: (rules) => { state.settings.network.hostMap = rules; state.settings = sanitizeSettings(state.settings); store.set(SETTINGS_KEY, state.settings); syncControls(); pushEnvironment(); } });
 const ruleHitsSeen = new Set(), bitmapIds = new Set();
-const freeBitmaps = () => { for (const id of bitmapIds) setBitmapPixels(id, null); bitmapIds.clear(); };
+const freeBitmaps = () => {
+  for (const id of bitmapIds) setBitmapPixels(id, null);
+  bitmapIds.clear();
+  if (typeof imageBitmaps !== 'undefined') {
+    for (const c of imageBitmaps.values()) { if (c && 'width' in c) { c.width = 0; c.height = 0; } }
+    imageBitmaps.clear();
+  }
+};
 // the web fonts of the fonts the running app registered (by PostScript name): removed when the next run starts
 const pageFonts = new Map();
 const freeFonts = () => { for (const faces of pageFonts.values()) for (const face of faces) document.fonts.delete(face); pageFonts.clear(); clearFontAliases(); };
@@ -998,19 +1005,25 @@ async function verifyBuild(engine) {
 /** The files this app's earlier Runs inflated from its archive, kept here between Runs (the engine Worker is stopped each time, so it cannot keep them): a Run of the same app (same file name, size, date, bundle id) gets them back and
  *  skips the inflate and CRC pass. One app at a time, at most KEEP_INFLATED_MAX bytes; a different app replaces them. A Run reports how many it was given (diagnostics summary "app files"). */
 const KEEP_INFLATED_MAX = 256 * 1048576;
+const KEEP_INFLATED_LARGE_APP_MAX = 32 * 1048576;
+function keepInflatedLimit() {
+  const exeSize = state.info?.executable?.size ?? 0, totalSize = state.info?.totalSize ?? 0;
+  return exeSize > 200 * 1048576 || totalSize > 384 * 1048576 ? KEEP_INFLATED_LARGE_APP_MAX : KEEP_INFLATED_MAX;
+}
 function keptInflated() {
   const input = state.openInput; if (!(input instanceof Blob) || state.keepInflated === false) return null;
+  const maxBytes = keepInflatedLimit();
   const key = `${input.name ?? ''}|${input.size}|${input.lastModified ?? 0}|${state.info?.bundleId ?? ''}`;
   if (state.inflatedKept?.key !== key) state.inflatedKept = { key, files: new Map(), bytes: 0, skipped: 0 };
   const k = state.inflatedKept;
-  return { key, list: () => [...k.files.entries()].map(([path, f]) => ({ path, ...f })), add(file) { if (k.files.has(file.path)) return; if (k.bytes + file.bytes.length > KEEP_INFLATED_MAX) { k.skipped++; return; } k.files.set(file.path, { crc: file.crc, size: file.size, bytes: file.bytes }); k.bytes += file.bytes.length; } };
+  return { key, maxBytes, list: () => [...k.files.entries()].map(([path, f]) => ({ path, ...f })), add(file) { if (k.files.has(file.path)) return; if (k.bytes + file.bytes.length > maxBytes) { k.skipped++; return; } k.files.set(file.path, { crc: file.crc, size: file.size, bytes: file.bytes }); k.bytes += file.bytes.length; } };
 }
 async function runBinary(engine, launchURL) {
   await verifyBuild(engine);
   state.runGeom = geometryFor(state.settings);
   if (state.bundle.handOver) {
     const { bytes, file, prefix, transfer } = await state.bundle.handOver(), kept = keptInflated();
-    await engine.loadApp({ info: state.info, archive: { bytes, file, prefix, preloaded: kept?.list(), keep: state.keepInflated !== false && !!kept, keepMax: KEEP_INFLATED_MAX } }, transfer);
+    await engine.loadApp({ info: state.info, archive: { bytes, file, prefix, preloaded: kept?.list(), keep: state.keepInflated !== false && !!kept, keepMax: kept?.maxBytes ?? KEEP_INFLATED_MAX } }, transfer);
   }   // the archive moves to the Worker, which reads each file from it when asked; the page reads the File again if it needs a file later
   else if (Array.isArray(state.openInput)) {   // a folder: the engine Worker reads each File itself (no byte passes through this thread)
     const rel0 = state.bundle.paths()[0], first = state.openInput.find((f) => f.path === rel0 || f.path.endsWith(`/${rel0}`)), prefix = first ? first.path.slice(0, first.path.length - rel0.length) : '', byPath = new Map(state.openInput.map((f) => [f.path, f.file]));

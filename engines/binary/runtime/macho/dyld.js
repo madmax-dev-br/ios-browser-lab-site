@@ -2,11 +2,11 @@
 // @rpath, @executable_path and @loader_path resolved inside the app bundle and the system image), applies chained fixups or the legacy rebase/bind opcodes, binds
 // two-level (flat fallback recorded), runs initializers and terminators, sets up thread-local variables, and answers the dyld API (macho/dyld-api.js).
 // Libraries the lab implements itself (libSystem) are "HLE images": their exports are lab functions and data objects.
-import { APKError } from '../engine/apk-error.js?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { parseMachO, LazyExports, symtabExports, cstr, decodeName, describeSlices, MH, S, EXPORT, VM_PROT } from './macho.js?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { chainedImports, walkChains, walkRebaseOpcodes, walkBindOpcodes, ORDINAL } from './fixups.js?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { PAGE, UNRESOLVED_BASE } from './process.js?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { tolerate } from '../libsystem/tolerant.js?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
+import { APKError } from '../engine/apk-error.js?b=9639747';
+import { parseMachO, LazyExports, symtabExports, cstr, decodeName, describeSlices, MH, S, EXPORT, VM_PROT } from './macho.js?b=9639747';
+import { chainedImports, walkChains, walkRebaseOpcodes, walkBindOpcodes, ORDINAL } from './fixups.js?b=9639747';
+import { PAGE, UNRESOLVED_BASE } from './process.js?b=9639747';
+import { tolerate } from '../libsystem/tolerant.js?b=9639747';
 const COMPLEX_NAMES = new Set(['cabs', 'cacos', 'cacosh', 'carg', 'casin', 'casinh', 'catan', 'catanh', 'ccos', 'ccosh', 'cexp', 'cimag', 'clog', 'conj', 'cpow', 'cproj', 'creal', 'csin', 'csinh', 'csqrt', 'ctan', 'ctanh'].flatMap(n => [`_${n}`, `_${n}f`, `_${n}l`]));
 const UNRESOLVED_HI = Math.floor(UNRESOLVED_BASE / 4294967296);
 
@@ -466,18 +466,28 @@ export class Dyld {
   noteZeroSlot(at, image, ordinal, name, weak) {
     if (this.zeroFound?.has(`${image.path}\0${ordinal}\0${name}`)) return;   // bound to an absolute 0 it exports: dyld binds the same, nothing is missing
     const lib = ordinal > 0 ? image.deps[ordinal - 1]?.name ?? `ordinal ${ordinal}` : 'flat lookup';
-    (this.zeroSlots ??= new Map()).set(at, { symbol: name, library: lib, ordinal, image: image.shortName, weak: !!weak, img: image, why: weak ? 'a weak import nobody provides, bound NULL' : 'a missing class, nil in tolerant mode' });
+    const key = `${image.path}\0${ordinal}\0${name}\0${weak ? 1 : 0}`;
+    let meta = this._zeroMeta?.get(key);
+    if (!meta) {
+      meta = { symbol: name, library: lib, ordinal, image: image.shortName, weak: !!weak, img: image, why: weak ? 'a weak import nobody provides, bound NULL' : 'a missing class, nil in tolerant mode' };
+      (this._zeroMeta ??= new Map()).set(key, meta);
+    }
+    (this.zeroSlots ??= new Map()).set(at, meta);
   }
-  note(kind, text) { (this.notes ??= { flat: [], weak: [] })[kind].push(text); }
+  note(kind, text) {
+    const notes = this.notes ??= { flat: [], weak: [] };
+    if (kind === 'weak' && notes.weak.length >= 4000) { notes.weakDropped = (notes.weakDropped ?? 0) + 1; return; }
+    notes[kind].push(text);
+  }
   // ---- fixups
   applyFixups(image) {
     image.fixed = true; this.at('fixups', image);
     const { m } = image, mem = this.process.memory, unslidBase = image.base - image.slide;
     const cache = new Map(), value = (ordinal, name, weak) => { const key = `${ordinal}\0${name}\0${weak}`; if (!cache.has(key)) cache.set(key, this.bindValue(image, ordinal, name, weak)); return cache.get(key); };
-    let rebases = 0, binds = 0;
+    let rebases = 0, binds = 0, hasComplex = false;
     if (m.chainedFixups) {
       const { imports } = chainedImports(m), resolved = imports.map(i => null);
-      image.imports = imports;
+      for (let i = 0; i < imports.length; i++) if (COMPLEX_NAMES.has(imports[i].name)) { hasComplex = true; break; }
       image.pointerFormats = walkChains(m, mem, image.base, unslidBase, {
         rebase: (at, target, high8) => { const v = image.base + target; mem.writeU32(at, v % 4294967296); mem.writeU32(at + 4, Math.floor(v / 4294967296) + high8 * 0x1000000); rebases++; },
         bind: (at, index, addend) => {
@@ -491,8 +501,7 @@ export class Dyld {
       const seg = i => image.m.segments[i];
       const at = (s, off) => { const sg = seg(s); if (!sg) throw new APKError(`${image.shortName}: fixup in segment ${s}, which does not exist`, { kind: 'macho-fixups' }); return sg.vmaddr + image.slide + off; };
       const [ro, rs] = m.dyldInfo.rebase; walkRebaseOpcodes(m, ro, rs, (s, off) => { const a = at(s, off); mem.write64(a, BigInt.asUintN(64, mem.read64(a) + BigInt(image.slide))); rebases++; });
-      image.imports = [];
-      const doBind = b => { image.imports.push({ ordinal: b.ordinal, name: b.name, weak: b.weak }); const v = value(b.ordinal, b.name, b.weak); if (v >= UNRESOLVED_BASE) (image.unresolvedSlots ??= []).push(at(b.seg, b.offset)); if (v === 0) this.noteZeroSlot(at(b.seg, b.offset), image, b.ordinal, b.name, b.weak); mem.write64(at(b.seg, b.offset), v === 0 && b.weak ? 0n : BigInt.asUintN(64, BigInt(v) + b.addend)); binds++; };
+      const doBind = b => { if (!hasComplex && COMPLEX_NAMES.has(b.name)) hasComplex = true; const v = value(b.ordinal, b.name, b.weak); if (v >= UNRESOLVED_BASE) (image.unresolvedSlots ??= []).push(at(b.seg, b.offset)); if (v === 0) this.noteZeroSlot(at(b.seg, b.offset), image, b.ordinal, b.name, b.weak); mem.write64(at(b.seg, b.offset), v === 0 && b.weak ? 0n : BigInt.asUintN(64, BigInt(v) + b.addend)); binds++; };
       const [bo, bs] = m.dyldInfo.bind; walkBindOpcodes(m, bo, bs, doBind);
       const [lo, ls] = m.dyldInfo.lazyBind; walkBindOpcodes(m, lo, ls, doBind, { lazy: true });   // lazy binds are bound at load (the result dyld_stub_binder would reach)
       const [wo, ws] = m.dyldInfo.weakBind;
@@ -502,7 +511,7 @@ export class Dyld {
     this.setupThreadLocals(image);
     // complex.h is served by FreeBSD msun (liblab_complex.dylib, complex/build-complex.sh), whose answers are not Apple's libm's in every case: named
     // ('complex math', libsystem/tolerant.js) when an image imports one of its functions
-    if (image.imports?.some(i => COMPLEX_NAMES.has(i.name)) && this.libSystemImages?.some(i => i.path === '/usr/lib/system/liblab_complex.dylib')) tolerate(this.process, 'complex math');
+    if (hasComplex && this.libSystemImages?.some(i => i.path === '/usr/lib/system/liblab_complex.dylib')) tolerate(this.process, 'complex math');
     image.fixupCounts = { rebases, binds };
     this.compact(image);
     this.log(`dyld: ${image.shortName}: ${rebases} rebases, ${binds} binds (${image.pointerFormats?.join(', ') ?? 'no fixups'})`);

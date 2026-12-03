@@ -20,11 +20,11 @@
 //  - Invalidation: a page's translations and decoded instructions go when the page is written by the interpreter or a lab function (src/arm64/decode-cache.js), when it is
 //    mprotect'ed or unmapped, and translated stores to such a page leave the translated code before storing, so the interpreter's write drops them first. Code written or
 //    unpacked at run time is decoded again before it runs.
-import { decodeBitMasks } from './cpu.js?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { DecodeCache } from './decode-cache.js?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF, VX } from './wasm-emit.js?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { buildWasmHost } from './wasm-host.js?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { fma as fmaJs, fmaf as fmafJs } from './fma.js?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
+import { decodeBitMasks } from './cpu.js?b=9639747';
+import { DecodeCache } from './decode-cache.js?b=9639747';
+import { Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF, VX } from './wasm-emit.js?b=9639747';
+import { buildWasmHost, WASM_HEAP_BYTES, HS } from './wasm-host.js?b=9639747';
+import { fma as fmaJs, fmaf as fmafJs } from './fma.js?b=9639747';
 
 const PAGE = 4096, SLOT = 1024, MAX_SLOTS = 4096, HEAT_ENTRIES = 1 << 20;
 // The constants of a region that depend on where things are in this process (macho adaptation, the system translation cache): a guest address (an i64 or f64
@@ -94,7 +94,7 @@ const EXIT = 0, TOP = 1;   // label positions
 const M32 = 0xffffffffn, M64 = (1n << 64n) - 1n, MIN64 = -(1n << 63n);
 // region shape and hotness (macho adaptation: tunable, see TUNING.md / tools/stats.mjs; the defaults are the Android lab's)
 export const TIER_VERSION = 'macho-tier-7';   // bump when the emitted code changes: a persistent cache from another version is never used (importCache names it)
-export const tierTuning = { chain: true, host: true, resume: true, threshold: 64, window: 32 * 1024, maxInsns: 1500, maxBlocks: 40, executedOnly: true, batch: 32,
+export const tierTuning = { chain: true, host: true, resume: true, threshold: 64, window: 32 * 1024, maxInsns: 1500, maxBlocks: 40, executedOnly: true, batch: 64,
   // macho-tier-7 (PERFORMANCE-STUDY.md rows 1, 5, 9; each measured, and each checked by the differential tests before its default went on; false / the old value gives the earlier tier):
   hashEntries: 1 << 18, hashWays: 2,   // the chain cache: entries (a power of two) and ways (1 direct-mapped, 2 two-way set-associative); was 65536 x 1. Measured (Node, showcase / 10-realistic): JS-to-wasm calls per entry 10.2 / 6.1 at 64K x 1, 5.1 / 2.5 at 256K x 1, 2.6 / 2.0 at 1M x 1, 1.9 / 1.2 at 256K x 2 (4 MiB)
   fpFused: true,         // FMADD / FMSUB / FNMADD / FNMSUB translated (one rounding, as engine/fma.js)
@@ -102,7 +102,13 @@ export const tierTuning = { chain: true, host: true, resume: true, threshold: 64
   heatTable: true,       // hotness counted in a fixed table of counters instead of a Map cleared at 200 000 addresses (a large app kept losing its counts)
   budgetHold: true,      // a stop at a block longer than what is left of the allowance (the slice's end, the heartbeat) hands the rest of the allowance to the interpreter instead of one entry and exit per instruction up to it (Arm64Tier.enter)
   fpPreciseTier: true,   // with the precise floating-point mode armed, only the floating-point arithmetic is the interpreter's (not every instruction of the SIMD and FP group), and the common scalar forms stay translated with FPSR's flags computed exactly while FPCR is the default
-  wasmLibc: true,        // pure-Wasm fast path for hot libSystem functions (memcpy, memmove, memset, bzero, memcmp, strlen, __chkstk_darwin, pthread_getspecific, uncontended os_unfair_lock)
+  wasmLibc: true,        // pure-Wasm fast path for hot libSystem functions (memcpy, memmove, memset, bzero, memcmp, strlen, malloc/calloc/free, pthread_mutex, __chkstk_darwin, pthread_getspecific, uncontended os_unfair_lock)
+  asyncCompile: true,    // compile batches and cache prefetches in parallel on V8's background WebAssembly thread pool (launchSliced only; sync launch stays synchronous)
+  warmThreshold: 64,     // runtime hotness threshold (keeps threshold: 64 in cacheKey/systemKey so shipped macho-tier-7 .tcache blobs stay valid)
+  prefetchBatches: 4,    // parallel WebAssembly.compile batches prefetched ahead in fromSystemCache / fromCache
+  maxRegions: 20000,     // soft cap on live compiled Wasm regions: resetting the code cache at a safe slice boundary lets V8 GC cold boot/initializer Wasm modules on huge apps (0 = unbounded)
+  maxCompiledBytes: 32 * 1024 * 1024,   // soft cap on live compiled Wasm bytecode bytes (0 = unbounded)
+  maxKeptBytes: 24 * 1024 * 1024,       // cap on raw function bodies retained in JS heap for persistent translation cache export
 };   // batch (macho adaptation): regions per wasm module (1: one module each)   // measured (tools/perf.mjs): the Android defaults were threshold 32, maxBlocks 160, executedOnly false   // executedOnly: a region takes only the blocks the interpreter already ran (their start is in the decode cache)
 
 const bit = (word, n) => (word >>> n) & 1, field = (word, lo, width) => (word >>> lo) & ((1 << width) - 1);
@@ -1539,7 +1545,9 @@ export class Arm64Tier {
   /** The tier of `memory` (src/arm64/memory.js), or null when the memory or the engine cannot run it. */
   static create(memory, options = {}) { if (!memory.wasmMemory || !tierSupported()) return null; return new Arm64Tier(memory, options); }
   constructor(memory, { threshold = tierTuning.threshold } = {}) {
-    this.memory = memory; this.base = BigInt(memory.base); this.baseN = memory.base; this.threshold = threshold;
+    this.memory = memory; this.base = BigInt(memory.base); this.baseN = memory.base; this.threshold = threshold; this.explicitThreshold = threshold !== tierTuning.threshold;
+    this.asyncCompile = false; this.readyModules = []; this.inFlightCompiles = 0; this.prefetchInFlight = 0;
+    this.liveRegions = 0; this.liveBytes = 0; this.activeCalls = 0;
     this.bitmapBytes = Math.ceil(memory.maxBytes / PAGE) + 16; this.slotsAt = Math.ceil(this.bitmapBytes / SLOT) * SLOT;
     this.chain = tierTuning.chain !== false && tailCallsSupported(); this.hashAt = this.slotsAt + MAX_SLOTS * SLOT;
     const entries = 2 ** Math.round(Math.log2(Math.max(1024, Number(tierTuning.hashEntries) || 65536))); this.hashWays = tierTuning.hashWays === 2 ? 2 : 1; this.hashSets = entries / this.hashWays;
@@ -1547,7 +1555,8 @@ export class Arm64Tier {
     this.hostKindAt = this.hashAt + entries * 16;
     this.lockWaitersAt = this.hostKindAt + 65536;
     this.defaultZoneAt = this.lockWaitersAt + 8;
-    const pages = Math.ceil((this.defaultZoneAt + 16) / 65536);
+    this.heapStateAt = this.defaultZoneAt + 16;
+    const pages = Math.ceil((this.heapStateAt + WASM_HEAP_BYTES + 16) / 65536);
     this.state = new WebAssembly.Memory({ initial: pages, maximum: pages });
     const buffer = this.state.buffer; this.bytes = new Uint8Array(buffer); this.i32 = new Int32Array(buffer); this.big = new BigUint64Array(buffer); this.f64 = new Float64Array(buffer);
     this.sizeGlobal = new WebAssembly.Global({ value: 'i64', mutable: true }, BigInt(memory.size));
@@ -1557,10 +1566,12 @@ export class Arm64Tier {
     this.host = tierTuning.host === false ? null : memory.hostFast ?? null; this.slotCpu = new Map(); this.lastSlot = -1; this.lastCpu = null;
     if (this.host) {
       const jsHost = (S, index) => this.fastHost(S, index);
-      const wasmHost = tierTuning.wasmLibc !== false ? buildWasmHost({ guestMemory: memory.wasmMemory, stateMemory: this.state, sizeGlobal: this.sizeGlobal, jsFallback: jsHost, baseN: this.baseN, bitmapLimit: this.bitmapBytes - 16, hostKindAt: this.hostKindAt, lockWaitersAt: this.lockWaitersAt, defaultZoneAt: this.defaultZoneAt }) : null;
+      const wasmHost = tierTuning.wasmLibc !== false ? buildWasmHost({ guestMemory: memory.wasmMemory, stateMemory: this.state, sizeGlobal: this.sizeGlobal, jsFallback: jsHost, baseN: this.baseN, bitmapLimit: this.bitmapBytes - 16, hostKindAt: this.hostKindAt, lockWaitersAt: this.lockWaitersAt, defaultZoneAt: this.defaultZoneAt, heapStateAt: this.heapStateAt }) : null;
       this.imports.m.h = wasmHost ?? jsHost;
       if (wasmHost && this.host.wasmKinds) for (let i = 0; i < this.host.wasmKinds.length; i++) if (this.host.wasmKinds[i]) this.bytes[this.hostKindAt + i] = this.host.wasmKinds[i];
-      if (this.host.defaultZone) this.big[this.defaultZoneAt >> 3] = BigInt(this.host.defaultZone);
+      if (this.host.defaultZone) { this.big[this.defaultZoneAt >> 3] = BigInt(this.host.defaultZone); this.big[(this.heapStateAt + HS.DEFAULT_ZONE) >> 3] = BigInt(this.host.defaultZone); }
+      if (this.host.heapZone) this.big[(this.heapStateAt + HS.HEAP_ZONE) >> 3] = BigInt(this.host.heapZone);
+      if (this.host.heapHistoryOn) this.i32[(this.heapStateAt + HS.HISTORY) >> 2] = 1;
     }
     this.entries = new Map(); this.heat = new Map(); this.pages = new Map(); this.free = []; this.nextSlot = 0; this.bailWords = new Map(); this.watchedPages = new Set();
     this.released = new FinalizationRegistry(index => this.free.push(index));
@@ -1605,16 +1616,44 @@ export class Arm64Tier {
    *  scalar floating-point and Advanced SIMD group to the interpreter; translated code running now leaves at its next host call (codeChanged). */
   setFpPrecise() {
     if (this.fpPrecise === true) return;
-    this.fpPrecise = true; this.codeChanged = true; this.persisted = undefined; this.sysPersisted = undefined;
+    this.fpPrecise = true; this.codeChanged = true; this.persisted = undefined; this.sysPersisted = undefined; this.readyModules.length = 0;
     for (const regions of [...this.pages.values()]) for (const region of [...regions]) this.kill(region);
     for (const [key, e] of [...this.entries]) if (!e.region) this.entries.delete(key);
     this.counters.fpPreciseAt = this.counters.executed;
   }
   kill(region) {
     if (!region.alive) return; region.alive = false; this.counters.invalidated++;
+    if (region.fn) { this.liveRegions = Math.max(0, (this.liveRegions ?? 1) - 1); this.liveBytes = Math.max(0, (this.liveBytes ?? 0) - (region.codeLen ?? 0)); }
     if (this.chain && region.fn) for (const pc of region.starts) this.hashClear(pc - this.baseN, region.tableIndex);
     for (const pc of region.starts) if (this.entries.get(pc - this.baseN)?.region === region) this.entries.delete(pc - this.baseN);
     for (const page of region.pages) this.pages.get(page)?.delete(region);
+    region.fn = null; region.bytes = null;
+  }
+  /** Drops all compiled Wasm modules and swaps in a fresh WebAssembly.Table at a safe top-level boundary so V8 can GC cold startup Wasm code on huge apps. */
+  resetCodeCache() {
+    if ((this.activeCalls ?? 0) !== 0 || this.recordRelocs) return false;
+    this.codeChanged = true;
+    for (const e of this.entries.values()) { if (e.region) { e.region.alive = false; e.region.fn = null; e.region.bytes = null; e.region.inFlight = false; e.region.inFlightGroup = null; } }
+    this.entries.clear();
+    this.pages.clear();
+    if (this.queue) this.queue.length = 0;
+    for (const item of this.readyModules) { if (item.group) { item.group.done = true; item.group.wasmBytes = null; item.group.units = null; } }
+    this.readyModules.length = 0;
+    if (this.chain) {
+      this.bytes.fill(0, this.hashAt, this.hashAt + this.hashSets * this.hashWays * 16);
+      this.table = new WebAssembly.Table({ element: 'anyfunc', initial: 0 });
+      this.imports.m.t = this.table;
+    }
+    this.liveRegions = 0; this.liveBytes = 0; this.keptBytes = 0;
+    this.counters.codeCacheResets = (this.counters.codeCacheResets ?? 0) + 1;
+    return true;
+  }
+  /** Checks whether live compiled Wasm regions/bytes have exceeded the soft cap and compacts at a safe slice boundary. */
+  maybeCompact() {
+    if ((this.activeCalls ?? 0) !== 0 || this.recordRelocs) return false;
+    const maxR = tierTuning.maxRegions ?? 0, maxB = tierTuning.maxCompiledBytes ?? 0;
+    if ((maxR > 0 && (this.liveRegions ?? 0) >= maxR) || (maxB > 0 && (this.liveBytes ?? 0) >= maxB)) return this.resetCodeCache();
+    return false;
   }
   hashSet(key, table, block) {
     const set = this.hashAt + ((Math.floor(key / 4) & (this.hashSets - 1)) * 16 * this.hashWays), tag = BigInt(key + 1), big = this.big, i32 = this.i32;
@@ -1631,7 +1670,13 @@ export class Arm64Tier {
   }
   setHostKind(index, kind) { if (index >= 0 && index < 65536) this.bytes[this.hostKindAt + index] = kind; }
   setLockWaiters(count) { this.i32[this.lockWaitersAt >> 2] = count | 0; }
-  setDefaultZone(addr) { this.big[this.defaultZoneAt >> 3] = BigInt(addr); }
+  setMutexWaiters(count) { this.i32[(this.heapStateAt + HS.MUTEX_WAITERS) >> 2] = count | 0; }
+  setDefaultZone(addr, heapAddr = 0) {
+    this.big[this.defaultZoneAt >> 3] = BigInt(addr);
+    this.big[(this.heapStateAt + HS.DEFAULT_ZONE) >> 3] = BigInt(addr);
+    if (heapAddr) this.big[(this.heapStateAt + HS.HEAP_ZONE) >> 3] = BigInt(heapAddr);
+  }
+  setHeapHistory(on) { this.i32[(this.heapStateAt + HS.HISTORY) >> 2] = on ? 1 : 0; }
   fastHost(S, index) {
     const h = this.host; if (!h.safe(index)) return 1;
     let cpu = S === this.lastSlot ? this.lastCpu : null;
@@ -1656,21 +1701,41 @@ export class Arm64Tier {
   noteBail(pc) { this.counters.bails = (this.counters.bails ?? 0) + 1; if (this.memory.contains(pc, 4)) { const word = this.memory.fetch32(pc); this.bailWords.set(word, (this.bailWords.get(word) ?? 0) + 1); if (this.bailWords.size > 4096) this.bailWords.clear(); } }
   bailReport(top = 10) { return [...this.bailWords].sort((a, b) => b[1] - a[1]).slice(0, top).map(([word, count]) => ({ word: '0x' + (word >>> 0).toString(16).padStart(8, '0'), count })); }
 
+  /** Enables background multi-threaded WebAssembly.compile() prefetch for async sliced runs (launchSliced); ignored when recording relocations. */
+  enableAsyncCompile() {
+    if (this.recordRelocs || tierTuning.asyncCompile === false) return;
+    this.asyncCompile = true;
+    // Kick off initial parallel background compilation of the first cache batches across V8's native thread pool.
+    if (this.persistedOrder?.length) this.prefetchCache(0);
+    if (this.sysOrder?.length) this.prefetchSystemCache(0);
+  }
   /** The entry at `pc`: a translation (fn set), a failed one (fn null), or undefined while the address is not hot yet. */
   entryAt(cpu, pc) {
+    if (this.readyModules.length) this.drainReady();
+    const effThreshold = this.explicitThreshold ? this.threshold : Math.min(this.threshold, tierTuning.warmThreshold ?? this.threshold);
     const key = pc - this.baseN, e = this.entries.get(key);
-    if (e !== undefined) { if (e.pending === true && ++e.hits >= Math.min(32, this.threshold)) { this.flush(); return this.entries.get(key); } return e; }   // keys are offsets from the memory's base (small integers: faster Map hashing; macho adaptation)
+    if (e !== undefined) {
+      if (e.pending === true) {
+        if (e.region.inFlight) {
+          // Prefetched region reached before its background WebAssembly.compile microtask drained: finish synchronously so hot code runs in Wasm immediately.
+          this.activateSyncGroup(e.region.inFlightGroup);
+          return this.entries.get(key);
+        }
+        if (++e.hits >= Math.min(32, effThreshold)) { this.flush(); return this.entries.get(key); }
+      }
+      return e;
+    }   // keys are offsets from the memory's base (small integers: faster Map hashing; macho adaptation)
     if (this.persisted !== undefined && this.memory.contains(pc, 4)) { const hit = this.fromCache(key); if (hit !== undefined) return hit; }   // the persistent cache: translated at first execution
-    if (this.sysPersisted !== undefined) { const hit = this.fromSystemCache(key); if (hit !== undefined) return hit; }   // the shipped cache of the system libraries (off by default)
+    if (this.sysPersisted !== undefined) { const hit = this.fromSystemCache(key); if (hit !== undefined) return hit; }   // the shipped cache of the system libraries
     if (!this.memory.contains(pc, 4)) return undefined;   // a lab function, the call sentinel, an unmapped address: the interpreter's
     const counts = this.heatCounts;
     if (counts !== null) {   // a fixed table of counters (macho adaptation, tierTuning.heatTable): no clearing, so a large app keeps its counts
       const slot = (key >>> 2) & (HEAT_ENTRIES - 1), h = counts[slot] + 1;
-      if (h < this.threshold) { counts[slot] = h; return undefined; }
+      if (h < effThreshold) { counts[slot] = h; return undefined; }
       counts[slot] = 0; return this.translate(pc);
     }
     const h = (this.heat.get(key) ?? 0) + 1;
-    if (h < this.threshold) { if (this.heat.size > 200000) { this.heat.clear(); this.counters.heatClears = (this.counters.heatClears ?? 0) + 1; } this.heat.set(key, h); return undefined; }
+    if (h < effThreshold) { if (this.heat.size > 200000) { this.heat.clear(); this.counters.heatClears = (this.counters.heatClears ?? 0) + 1; } this.heat.set(key, h); return undefined; }
     this.heat.delete(key);
     return this.translate(pc);
   }
@@ -1688,8 +1753,7 @@ export class Arm64Tier {
     this.prepare(region, writeMask, blocks.map(b => [b.start, b.insns.length]));
     const c = this.counters; c.regions++; c.blocks += blocks.length; c.instructions += blocks.reduce((s, b) => s + b.insns.length, 0); c.bytes += bytes.length;
     // batching (macho adaptation): a wasm module has a fixed cost in the engine (a code page and its metadata, about 16-20 KiB each), so regions wait in a queue
-    // and are compiled several to a module: when the queue is full, or when a queued region's entry is reached `threshold` more times (a hot loop waits at
-    // most that long). Until then the interpreter runs them, with the same results.
+    // and are compiled several to a module: when the queue is full, or when a queued region's entry is reached enough times.
     (this.queue ??= []).push({ region, body: bytes });
     this.register(region);
     if (this.queue.length >= Math.max(1, tierTuning.batch ?? 1)) this.flush();
@@ -1702,6 +1766,18 @@ export class Arm64Tier {
     region.writeMask = writeMask; region.spans = spans;
     for (const [start, len] of spans) { region.starts.push(start); for (let pc = start; pc < start + 4 * len; pc += 4) { region.pages.add(pageOf(pc)); cache.track(pc - mem.base); } }
   }
+  installRegion(region, body, fn) {
+    region.fn = fn;
+    region.codeLen = body.length;
+    this.liveRegions = (this.liveRegions ?? 0) + 1;
+    this.liveBytes = (this.liveBytes ?? 0) + body.length;
+    const maxKept = tierTuning.maxKeptBytes ?? (24 * 1048576);
+    if (this.keepBytes && (this.keptBytes ?? 0) + body.length <= maxKept) { region.bytes = body; this.keptBytes = (this.keptBytes ?? 0) + body.length; }
+    else region.bytes = null;   // the body is kept only for a persistent cache (exportCache), capped at maxKeptBytes
+    if (this.chain) { region.tableIndex = this.table.grow(1); this.table.set(region.tableIndex, region.fn); }
+    region.starts.forEach((pc, index) => { const key = pc - this.baseN, e = this.entries.get(key); if (e?.region === region) this.entries.set(key, { region, fn: region.fn, index, pc }); });
+    if (this.chain) region.starts.forEach((pc, index) => this.hashSet(pc - this.baseN, region.tableIndex, index));
+  }
   /** Compiles the queued regions that are still alive into one module and makes them live (entries, the chaining table and hash). */
   flush() {
     const units = (this.queue ?? []).filter(u => u.region.alive); this.queue = [];
@@ -1712,21 +1788,98 @@ export class Arm64Tier {
     const exports = new WebAssembly.Instance(new WebAssembly.Module(moduleBytesMany(LOCALS, units.map(u => u.body), { table: this.chain, host: !!this.host, fma: true })), this.imports).exports;
     this.counters.modules = (this.counters.modules ?? 0) + 1;
     units.forEach(({ region, body }, i) => {
-      region.fn = exports[`f${i}`];
-      if (this.keepBytes && (this.keptBytes ?? 0) + body.length <= 64 * 1048576) { region.bytes = body; this.keptBytes = (this.keptBytes ?? 0) + body.length; }
-      else region.bytes = null;   // the body is kept only for a persistent cache (exportCache), capped at 64 MiB
-      if (this.chain) { region.tableIndex = this.table.grow(1); this.table.set(region.tableIndex, region.fn); }
-      region.starts.forEach((pc, index) => { const key = pc - this.baseN, e = this.entries.get(key); if (e?.region === region) this.entries.set(key, { region, fn: region.fn, index, pc }); });
-      if (this.chain) region.starts.forEach((pc, index) => this.hashSet(pc - this.baseN, region.tableIndex, index));
+      region.inFlight = false; region.inFlightGroup = null;
+      if (!region.alive || region.fn) return;
+      this.installRegion(region, body, exports[`f${i}`]);
     });
     this.counters.compileMs += performance.now() - started;
+  }
+  /** Starts compiling a batch on V8's background thread pool via WebAssembly.compile(). */
+  startAsyncCompile(units, { isPrefetch = false, onError = null } = {}) {
+    const wasmBytes = moduleBytesMany(LOCALS, units.map(u => u.body), { table: this.chain, host: !!this.host, fma: true });
+    const group = { units, wasmBytes, done: false };
+    for (const u of units) { u.region.inFlight = true; u.region.inFlightGroup = group; }
+    this.inFlightCompiles++;
+    if (isPrefetch) this.prefetchInFlight++;
+    this.counters.asyncCompiles = (this.counters.asyncCompiles ?? 0) + 1;
+    WebAssembly.compile(wasmBytes).then(
+      mod => {
+        this.inFlightCompiles--;
+        if (isPrefetch) this.prefetchInFlight--;
+        group.wasmBytes = null;
+        if (!group.done) this.readyModules.push({ group, mod });
+        else group.units = null;
+      },
+      error => {
+        this.inFlightCompiles--;
+        if (isPrefetch) this.prefetchInFlight--;
+        group.wasmBytes = null;
+        if (!group.done) {
+          group.done = true;
+          for (const u of units) { u.region.inFlight = false; u.region.inFlightGroup = null; }
+          group.units = null;
+          onError?.(error);
+        }
+      },
+    );
+  }
+  flushAsync() {
+    const units = (this.queue ?? []).filter(u => u.region.alive); this.queue = [];
+    if (units.length) this.startAsyncCompile(units);
+  }
+  /** Synchronously activates an in-flight async batch if a tight loop hits it before the microtask drains. */
+  activateSyncGroup(group) {
+    if (!group || group.done) return;
+    group.done = true;
+    const started = performance.now(), units = group.units ?? [], wasmBytes = group.wasmBytes;
+    group.wasmBytes = null; group.units = null;
+    if (wasmBytes && units.some(u => u.region.alive && !u.region.fn)) {
+      const exports = new WebAssembly.Instance(new WebAssembly.Module(wasmBytes), this.imports).exports;
+      this.counters.modules = (this.counters.modules ?? 0) + 1;
+      units.forEach(({ region, body }, i) => {
+        region.inFlight = false; region.inFlightGroup = null;
+        if (!region.alive || region.fn) return;
+        this.installRegion(region, body, exports[`f${i}`]);
+      });
+    } else {
+      for (const u of units) { u.region.inFlight = false; u.region.inFlightGroup = null; }
+    }
+    this.counters.compileMs += performance.now() - started;
+  }
+  /** Instantiates and installs any background-compiled Wasm modules that have finished. O(1) when empty. */
+  drainReady() {
+    if (!this.readyModules.length) return 0;
+    const started = performance.now();
+    let installed = 0;
+    while (this.readyModules.length) {
+      const { group, mod } = this.readyModules.shift();
+      if (group.done) { group.wasmBytes = null; group.units = null; continue; }
+      group.done = true;
+      const units = group.units ?? [];
+      group.wasmBytes = null; group.units = null;
+      if (!units.some(u => u.region.alive && !u.region.fn)) {
+        for (const u of units) { u.region.inFlight = false; u.region.inFlightGroup = null; }
+        continue;
+      }
+      const exports = new WebAssembly.Instance(mod, this.imports).exports;
+      this.counters.modules = (this.counters.modules ?? 0) + 1;
+      this.counters.asyncInstalls = (this.counters.asyncInstalls ?? 0) + 1;
+      units.forEach(({ region, body }, i) => {
+        region.inFlight = false; region.inFlightGroup = null;
+        if (!region.alive || region.fn) return;
+        this.installRegion(region, body, exports[`f${i}`]);
+        installed++;
+      });
+    }
+    this.counters.compileMs += performance.now() - started;
+    return installed;
   }
   // ---- the persistent translation cache (macho adaptation): the regions of a run, as their function bodies plus the instruction spans they were made from, stamped
   // with a checksum of those instruction words. A later run of the same program finds a region when its entry is first reached (no warm-up, no emitting), after
   // checking that the guest memory holds the same instructions at the same addresses; a mismatch (other code, another layout) is ignored. The region is compiled
   // with the records that follow it in the blob (the order the earlier run translated them in), `batch` to a module. The key the embedder files it under names
   // the engine version, the tuning, the memory base and the lab-function stubs' base, so a blob is only ever offered to a tier that compiles the same way.
-  cacheKey() { const { batch, budgetHold, wasmLibc, ...tuning } = tierTuning; void batch; void budgetHold; void wasmLibc; return JSON.stringify({ v: TIER_VERSION, tuning, base: this.baseN, stubs: this.host?.stubsBase ?? 0, hashAt: this.hashAt, chain: this.chain, host: !!this.host }); }
+  cacheKey() { const { batch, budgetHold, wasmLibc, asyncCompile, warmThreshold, prefetchBatches, maxRegions, maxCompiledBytes, maxKeptBytes, ...tuning } = tierTuning; void batch; void budgetHold; void wasmLibc; void asyncCompile; void warmThreshold; void prefetchBatches; void maxRegions; void maxCompiledBytes; void maxKeptBytes; return JSON.stringify({ v: TIER_VERSION, tuning, base: this.baseN, stubs: this.host?.stubsBase ?? 0, hashAt: this.hashAt, chain: this.chain, host: !!this.host }); }
   spanSum(spans) { let a = 0x811c9dc5, b = 0x9e3779b9; const mem = this.memory; for (const [start, len] of spans) for (let pc = start; pc < start + 4 * len; pc += 4) { if (!mem.contains(pc, 4)) return null; const w = mem.fetch32(pc) ^ (pc - this.baseN); a = Math.imul(a ^ w, 0x01000193) >>> 0; b = (Math.imul(b ^ (w >>> 16 | w << 16), 0x85ebca6b) + a) >>> 0; } return a.toString(16) + b.toString(16); }
   /** Loads a blob made by exportCache (ArrayBuffer or Uint8Array) for this run. */
   // A blob this run cannot use (truncated, not JSON, another version's layout, a region record that is not one) is rejected whole: nothing of it is kept,
@@ -1760,6 +1913,7 @@ export class Arm64Tier {
   }
   /** The blob of every live region (compiled now or loaded): [u32 JSON length][JSON { key, regions: [{ spans, sum, writeMask, length }] }][the function bodies]. */
   exportCache() {
+    this.drainReady();
     const seen = new Set(), regions = [], parts = [];
     for (const e of this.entries.values()) { const r = e.region; if (!r.alive || !r.fn || !r.bytes || seen.has(r)) continue; seen.add(r); const sum = this.spanSum(r.spans); if (!sum) continue; regions.push({ spans: r.spans, sum, writeMask: r.writeMask, length: r.bytes.length }); parts.push(r.bytes); }
     const head = new TextEncoder().encode(JSON.stringify({ key: this.cacheKey(), regions })), total = 4 + head.length + parts.reduce((n, p) => n + p.length, 0), out = new Uint8Array(total);
@@ -1772,8 +1926,9 @@ export class Arm64Tier {
     take(rec);
     if (this.spanSum(rec.spans) !== rec.sum) { this.counters.cacheMisses = (this.counters.cacheMisses ?? 0) + 1; return undefined; }
     const group = [rec], batch = Math.max(1, tierTuning.batch ?? 1);
+    let lastOrder = rec.order;
     for (let i = rec.order + 1; i < this.persistedOrder.length && group.length < batch; i++) {
-      const r = this.persistedOrder[i]; if (!r) continue; take(r);
+      const r = this.persistedOrder[i]; if (!r) continue; take(r); lastOrder = i;
       if (this.spanSum(r.spans) === r.sum && !r.spans.some(([start]) => this.entries.has(start - this.baseN))) group.push(r); else this.counters.cacheMisses = (this.counters.cacheMisses ?? 0) + 1;
     }
     let units = [];
@@ -1785,7 +1940,37 @@ export class Arm64Tier {
       return undefined;
     }
     const c = this.counters; c.cacheHits = (c.cacheHits ?? 0) + group.length; c.cacheMs = (c.cacheMs ?? 0) + performance.now() - started;
+    if (this.asyncCompile) this.prefetchCache(lastOrder + 1);
     return this.entries.get(key);
+  }
+  prefetchCache(startOrder) {
+    const maxPrefetch = Math.max(0, tierTuning.prefetchBatches ?? 4);
+    if (!this.asyncCompile || !this.persistedOrder || this.prefetchInFlight >= maxPrefetch) return;
+    const batch = Math.max(1, tierTuning.batch ?? 1), c = this.counters;
+    const take = r => { for (const [start] of r.spans) this.persisted?.delete(start - this.baseN); this.persistedOrder[r.order] = null; };
+    let i = startOrder;
+    while (this.prefetchInFlight < maxPrefetch && i < this.persistedOrder.length) {
+      const group = [];
+      while (i < this.persistedOrder.length && group.length < batch) {
+        const r = this.persistedOrder[i++]; if (!r) continue; take(r);
+        if (this.spanSum(r.spans) === r.sum && !r.spans.some(([start]) => this.entries.has(start - this.baseN))) group.push(r);
+        else c.cacheMisses = (c.cacheMisses ?? 0) + 1;
+      }
+      if (!group.length) break;
+      let units = [];
+      try {
+        units = group.map(r => { const region = { alive: true, starts: [], pages: new Set(), fn: null, writeMask: 0 }; this.prepare(region, r.writeMask, r.spans); this.register(region); return { region, body: r.bytes }; });
+        c.cacheHits = (c.cacheHits ?? 0) + group.length;
+        c.prefetchBatches = (c.prefetchBatches ?? 0) + 1;
+        this.startAsyncCompile(units, {
+          isPrefetch: true,
+          onError: () => { for (const u of units) { this.kill(u.region); for (const pc of u.region.starts) this.entries.delete(pc - this.baseN); } },
+        });
+      } catch {
+        for (const u of units) { this.kill(u.region); for (const pc of u.region.starts) this.entries.delete(pc - this.baseN); }
+        break;
+      }
+    }
   }
   // ---- the system translation cache (macho adaptation; PERFORMANCE-STUDY.md 4.4; off by default: launch's systemTranslationCache): regions of the system
   // libraries, built when the site is built by running the lab's own apps (tools/build-system-tcache.mjs) and shipped beside each image. Position-independent:
@@ -1795,7 +1980,7 @@ export class Arm64Tier {
   // the mapped bytes (a checksum of words and offsets, sysSum) when its entry is first reached: a region of another build is never used. Before a region is
   // written out, its relocation is checked by compiling it again at another address and another layout and comparing the bytes with the relocated ones
   // (exportSystemCache): a region whose code depends on something the relocations do not name is left out, by reason.
-  systemKey() { const { batch, budgetHold, wasmLibc, ...tuning } = tierTuning; void batch; void budgetHold; void wasmLibc; return JSON.stringify({ v: TIER_VERSION, tuning, base: this.baseN, hostBase: this.host?.hostBase ?? 0, host: !!this.host, chain: this.chain, hashWays: this.hashWays, hashSets: this.hashSets }); }
+  systemKey() { const { batch, budgetHold, wasmLibc, asyncCompile, warmThreshold, prefetchBatches, maxRegions, maxCompiledBytes, maxKeptBytes, ...tuning } = tierTuning; void batch; void budgetHold; void wasmLibc; void asyncCompile; void warmThreshold; void prefetchBatches; void maxRegions; void maxCompiledBytes; void maxKeptBytes; return JSON.stringify({ v: TIER_VERSION, tuning, base: this.baseN, hostBase: this.host?.hostBase ?? 0, host: !!this.host, chain: this.chain, hashWays: this.hashWays, hashSets: this.hashSets }); }
   /** A position-independent checksum of the instructions of `spans` (absolute) as offsets from `imageBase` (null when one is not mapped). */
   sysSum(spans, imageBase) { let a = 0x811c9dc5, b = 0x9e3779b9; const mem = this.memory; for (const [start, len] of spans) for (let pc = start; pc < start + 4 * len; pc += 4) { if (!mem.contains(pc, 4)) return null; const w = mem.fetch32(pc) ^ (pc - imageBase); a = Math.imul(a ^ w, 0x01000193) >>> 0; b = (Math.imul(b ^ (w >>> 16 | w << 16), 0x85ebca6b) + a) >>> 0; } return a.toString(16) + b.toString(16); }
   /**
@@ -1881,8 +2066,9 @@ export class Arm64Tier {
     const c = this.counters, valid = r => { if (r.spans.some(([start]) => this.entries.has(start - this.baseN))) { c.sysCacheOverlaps = (c.sysCacheOverlaps ?? 0) + 1; return false; } if (this.sysSum(r.spans, r.imageBase) !== r.sum) { c.sysCacheMisses = (c.sysCacheMisses ?? 0) + 1; return false; } return true; };
     if (!valid(rec)) return undefined;
     const group = [rec], batch = Math.max(1, tierTuning.batch ?? 1);
+    let lastOrder = rec.order;
     for (let i = rec.order + 1; i < this.sysOrder.length && group.length < batch; i++) {
-      const r = this.sysOrder[i]; if (!r) continue; take(r);
+      const r = this.sysOrder[i]; if (!r) continue; take(r); lastOrder = i;
       if (valid(r)) group.push(r);
     }
     let units = [];
@@ -1898,7 +2084,39 @@ export class Arm64Tier {
       return undefined;
     }
     c.sysCacheHits = (c.sysCacheHits ?? 0) + group.length; c.sysCacheMs = (c.sysCacheMs ?? 0) + performance.now() - started;
+    if (this.asyncCompile) this.prefetchSystemCache(lastOrder + 1);
     return this.entries.get(key);
+  }
+  prefetchSystemCache(startOrder) {
+    const maxPrefetch = Math.max(0, tierTuning.prefetchBatches ?? 4);
+    if (!this.asyncCompile || !this.sysOrder || this.prefetchInFlight >= maxPrefetch) return;
+    const batch = Math.max(1, tierTuning.batch ?? 1), c = this.counters;
+    const take = r => { for (const [start] of r.spans) if (this.sysPersisted?.get(start - this.baseN) === r) this.sysPersisted.delete(start - this.baseN); this.sysOrder[r.order] = null; };
+    const valid = r => { if (r.spans.some(([start]) => this.entries.has(start - this.baseN))) { c.sysCacheOverlaps = (c.sysCacheOverlaps ?? 0) + 1; return false; } if (this.sysSum(r.spans, r.imageBase) !== r.sum) { c.sysCacheMisses = (c.sysCacheMisses ?? 0) + 1; return false; } return true; };
+    const value = r => (kind, v) => { if (kind === RELOC.I64 || kind === RELOC.F64) return r.imageBase + v; if (kind === RELOC.STUBS) { if (!this.host?.stubsBase) throw new Error('the lab functions\' stubs are not mapped'); return this.host.stubsBase; } return this.hashAt; };
+    let i = startOrder;
+    while (this.prefetchInFlight < maxPrefetch && i < this.sysOrder.length) {
+      const group = [];
+      while (i < this.sysOrder.length && group.length < batch) {
+        const r = this.sysOrder[i++]; if (!r) continue; take(r);
+        if (valid(r)) group.push(r);
+      }
+      if (!group.length) break;
+      let units = [];
+      try {
+        const bodies = group.map(r => relocateBody(r.record.subarray(0, r.code), decodeRelocs(r.record.subarray(r.code), r.spans[0][0] - r.imageBase), value(r)));
+        units = group.map((r, j) => { const region = { alive: true, starts: [], pages: new Set(), fn: null, writeMask: 0 }; this.prepare(region, r.writeMask, r.spans); this.register(region); return { region, body: bodies[j] }; });
+        c.sysCacheHits = (c.sysCacheHits ?? 0) + group.length;
+        c.prefetchBatches = (c.prefetchBatches ?? 0) + 1;
+        this.startAsyncCompile(units, {
+          isPrefetch: true,
+          onError: () => { for (const u of units) { this.kill(u.region); for (const pc of u.region.starts) this.entries.delete(pc - this.baseN); } },
+        });
+      } catch {
+        for (const u of units) { this.kill(u.region); for (const pc of u.region.starts) this.entries.delete(pc - this.baseN); }
+        break;
+      }
+    }
   }
   /** The region's entries (queued: fn null and `pending`, run by the interpreter until it is compiled; failed: fn null) and its pages. */
   register(region) {
@@ -1917,7 +2135,7 @@ export class Arm64Tier {
     if (cpu.steps < cpu.tierHold) return 0;   // a budget stop (below): what is left of the allowance is less than the block there, so translated code would stop again at once
     const S = cpu.tierSlot, i32 = this.i32, cntAt = (S + SCNT) >> 2, reasonAt = (S + SREASON) >> 2, dirtyAt = (S + SDIRTY) >> 2;
     let total = 0, mask = 0;
-    this.syncIn(cpu, S); this.counters.entries++;
+    this.syncIn(cpu, S); this.counters.entries++; this.activeCalls = (this.activeCalls ?? 0) + 1;
     try {
       for (;;) {
         const allowed = Math.min(left - total, 0xfffff - (cpu.steps & 0xfffff), 0x3fffffff);   // never past the instruction where the heartbeat falls
@@ -1937,7 +2155,7 @@ export class Arm64Tier {
         e = this.entryAt(cpu, npc);
         if (e === undefined || e.fn === null) break;
       }
-    } finally { this.syncOut(cpu, S, mask | i32[dirtyAt]); }
+    } finally { this.activeCalls--; this.syncOut(cpu, S, mask | i32[dirtyAt]); }
     this.counters.executed += total;
     return total;
   }

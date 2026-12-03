@@ -1,8 +1,8 @@
 // Describes an iOS app bundle without running it: Info.plist, the main executable's Mach-O, embedded frameworks and what the page shows in its "App" summary.
 // analyzeBundle(bundle) -> appInfo (plain data, structured-clone safe except for bigint addresses, which are kept as bigint).
 // Refusals are named: each is { code, title, message } and `canRun` is false while any is present.
-import { parsePlist, PlistError, urlSchemesFromPlist } from './plist.mjs?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { readContainer, parseMachO, readImports, importsByLibrary, readCodeSignature, sectionBytes, MachOError, CPU, PLATFORMS, libraryShortName } from './macho.mjs?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
+import { parsePlist, PlistError, urlSchemesFromPlist } from './plist.mjs?b=9639747';
+import { readContainer, parseMachO, readImports, importsByLibrary, readCodeSignature, sectionBytes, MachOError, CPU, PLATFORMS, libraryShortName } from './macho.mjs?b=9639747';
 
 export const REFUSALS = {
   'no-info-plist': (d) => ({ title: 'No Info.plist', message: `${d.bundle} has no Info.plist at its top: an iOS app bundle always has one, so this is not an app bundle the lab can open.` }),
@@ -101,7 +101,7 @@ async function analyzeMachOBytes(bytes, path, fullSize, { deep = false }) {
     textVmaddr: image.textVmaddr, vmsize: image.vmsize,
   });
   if (deep) {
-    try { const { source, imports, undefinedSymbols } = readImports(thin, image); result.importsSource = source; result.imports = imports; result.undefinedSymbols = undefinedSymbols; result.importsByLibrary = importsByLibrary(undefinedSymbols); result.boundImportCount = imports.length; } catch (error) { result.importsError = error.message; }
+    try { const { source, imports, undefinedSymbols } = readImports(thin, image); result.importsSource = source; result.importsByLibrary = importsByLibrary(undefinedSymbols); result.boundImportCount = imports.length; } catch (error) { result.importsError = error.message; }
     try { result.signature = readCodeSignature(thin, image); } catch (error) { result.signatureError = error.message; }
     try {
       const entitlementsSection = sectionBytes(thin, image, '__TEXT', '__entitlements');

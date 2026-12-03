@@ -5,21 +5,21 @@
 //   launchSliced(options)    async: main runs in slices of instructions with the embedder's turn between them (a browser Worker handles messages there); the
 //                            main thread is suspendable, so its waits (dispatch_main, a mutex, a join) return to the embedder, which runs the other threads
 //                            and sleeps (a timer, not a spin) until the wait can end. Same start-up code, same result record.
-import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
+import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=9639747';
 export { formatInstructionScan };
-import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { APKError } from '../engine/apk-error.js?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { RETURN_SENTINEL } from '../engine/cpu.js?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { MachProcess } from './process.js?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { VirtualClock } from '../engine/clock.js?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { Dyld, asBytes } from './dyld.js?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { parseMachO } from './macho.js?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { ProcessExit } from '../libsystem/libc.js?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { provenance, decode, threadsReport, threadsLines } from './provenance.js?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { sampleProgress, recentRate, stallReport } from './stall.js?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { Profiler, profileReport, profileLines } from './profile.js?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { ApiAccounts, apiAccountsReport, apiAccountsLines } from './api-accounts.js?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
+import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=9639747';
+import { APKError } from '../engine/apk-error.js?b=9639747';
+import { RETURN_SENTINEL } from '../engine/cpu.js?b=9639747';
+import { MachProcess } from './process.js?b=9639747';
+import { VirtualClock } from '../engine/clock.js?b=9639747';
+import { Dyld, asBytes } from './dyld.js?b=9639747';
+import { parseMachO } from './macho.js?b=9639747';
+import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=9639747';
+import { ProcessExit } from '../libsystem/libc.js?b=9639747';
+import { provenance, decode, threadsReport, threadsLines } from './provenance.js?b=9639747';
+import { sampleProgress, recentRate, stallReport } from './stall.js?b=9639747';
+import { Profiler, profileReport, profileLines } from './profile.js?b=9639747';
+import { ApiAccounts, apiAccountsReport, apiAccountsLines } from './api-accounts.js?b=9639747';
 export { threadsLines, profileLines };
 
 /** The persistent translation cache provider for runs that do not pass one: { load(executable) -> Uint8Array | null, save(executable, Uint8Array) }. */
@@ -49,7 +49,7 @@ export function metadataVfs(vfs) {
     return v;
   };
   Object.assign(rec, vfs);
-  for (const k of ['exists', 'list', 'release', 'identity']) if (typeof vfs[k] === 'function') rec[k] = vfs[k].bind(vfs);
+  for (const k of ['exists', 'list', 'release', 'identity', 'sizeOf']) if (typeof vfs[k] === 'function') rec[k] = vfs[k].bind(vfs);
   rec.meta = path => seen.get(path) ?? own?.(path) ?? null; rec.meta.labRecorder = true;
   return rec;
 }
@@ -61,7 +61,10 @@ function prepare({ executable, args = [], env = {}, vfs, exists = null, release 
   if (typeof vfs !== 'function') throw new APKError(`launch: no file system (options.vfs is ${typeof vfs})`, { kind: 'embedder', phase: 'prepare' });
   vfs = metadataVfs(vfs);   // stat and exists of a file already read answer from what was seen, without reading it again (the loader releases images)
   const vclock = clock === 'virtual' ? new VirtualClock() : clock === 'hybrid' ? new VirtualClock({ hybrid: true }) : clock && typeof clock === 'object' ? new VirtualClock(clock) : null;
-  const process = new MachProcess({ translate, log, clock: vclock }); vclock?.attach(process);
+  // Size the preferred-address reservation below the main stack to the executable: avoids colliding with the stack (and wasting 256 MiB) on >256 MiB executables, and shrinks initial WebAssembly.Memory on small apps.
+  const exeBytes = (typeof vfs.sizeOf === 'function' ? vfs.sizeOf(executable) : vfs.meta?.(executable)?.size) ?? 0;
+  const mainReserve = exeBytes > 0 ? Math.max(64 * 1024 * 1024, Math.min(2 * 1024 * 1024 * 1024, Math.ceil((exeBytes * 1.35 + 32 * 1024 * 1024) / (64 * 1024 * 1024)) * 64 * 1024 * 1024)) : 0x10000000;
+  const process = new MachProcess({ translate, log, clock: vclock, mainReserve }); vclock?.attach(process);
   // a run that builds the shipped system translation cache (tools/build-system-tcache.mjs: systemTranslationCache { record: true }): every region records its
   // relocations and keeps its body from the first one on (engine/translate.js exportSystemCache); nothing the guest sees changes
   if (translate && systemTranslationCache?.record === true) { const tier = process.memory.translationTier?.(); if (tier) { tier.recordRelocs = true; tier.keepBytes = true; } }
@@ -263,10 +266,12 @@ export const ENGINE_REPORT = 'macho-report-3';
  * Options as launch(): { executable, vfs, isDir, exists, identity, release, ... }. Returns { images: [{ image, inBundle, total, libraries: [{ library,
  * functions, data, classes }] }], total, unavailable } (unavailable: the libSystem families the lab does not provide by design, libsystem/unavailable.js).
  */
-export function analyzeImports(options) {
-  const result = { mode: 'analysis', steps: 0 };
-  const s = prepare({ ...options, translate: false }, result), dyld = s.dyld; dyld.loadMain(options.executable);
-  const p = s.process, kinds = dyld.unresolvedKinds(), main = dyld.main, bundle = main.path.slice(0, main.path.lastIndexOf('/'));
+/**
+ * Computes the pre-run import analysis directly from an already-loaded `process` and `dyld` (before initializers or guest code run), avoiding a second full
+ * process and gigabyte-scale Arm64Memory allocation on large apps. Works identically in strict and tolerant modes.
+ */
+export function analyzeLoadedImports(p, dyld, { executable = dyld.main?.path, scanInstructions: doScan = false } = {}) {
+  const kinds = dyld.unresolvedKinds(), main = dyld.main, bundle = main.path.slice(0, main.path.lastIndexOf('/'));
   const inBundle = short => { const img = dyld.images.find(i => i.shortName === short); return img ? img === main || img.path.startsWith(bundle + '/') : false; };
   const per = new Map();   // requester -> library -> { functions, data, classes }
   p.unresolved.forEach((u, i) => {
@@ -278,6 +283,15 @@ export function analyzeImports(options) {
       const how = u.lookups?.get(r); if (how) e.lookups[u.name] = how();   // how the loader looked it up: ordinal kind, library and file chosen, slice, export source, re-exports, symbol tables
     }
   });
+  // In tolerant mode, directly imported missing ObjC classes (references > 0) are bound nil in tolerantClasses instead of unresolved; include them so the analysis matches strict mode.
+  for (const t of p.tolerantClasses?.values() ?? []) {
+    if (!(t.references > 0)) continue;
+    const name = t.symbol.replace(/^_OBJC_(META)?CLASS_\$_/, '');
+    for (const r of t.importers ?? []) {
+      const libs = per.get(r) ?? per.set(r, new Map()).get(r), e = libs.get(t.library) ?? libs.set(t.library, { library: t.library, functions: [], data: [], classes: [], lookups: {} }).get(t.library);
+      if (!e.classes.includes(name)) e.classes.push(name);
+    }
+  }
   const images = [...per].map(([image, libs]) => { const libraries = [...libs.values()].map(l => ({ ...l, functions: l.functions.sort(), data: l.data.sort(), classes: l.classes.sort() })).sort((a, b) => (b.functions.length + b.data.length + b.classes.length) - (a.functions.length + a.data.length + a.classes.length));
     return { image, inBundle: inBundle(image), total: libraries.reduce((a, l) => a + l.functions.length + l.data.length + l.classes.length, 0), libraries }; })
     .sort((a, b) => (b.inBundle - a.inBundle) || (a.image === main.shortName ? -1 : b.image === main.shortName ? 1 : b.total - a.total));
@@ -286,8 +300,16 @@ export function analyzeImports(options) {
   const weakNull = [...dyld.weakNullImports(wantBundle, { explain: true })].map(([image, libs]) => { const libraries = [...libs.values()].map(l => ({ library: l.library, functions: [...l.functions].sort(), data: [...l.data].sort(), classes: [...l.classes].sort(), ...(l.how ? { example: l.example, how: l.how } : {}) })).sort((a, b) => (b.functions.length + b.data.length + b.classes.length) - (a.functions.length + a.data.length + a.classes.length));
     return { image, inBundle: true, total: libraries.reduce((a, l) => a + l.functions.length + l.data.length + l.classes.length, 0), libraries }; }).sort((a, b) => (a.image === main.shortName ? -1 : b.image === main.shortName ? 1 : b.total - a.total));
   // options.scanInstructions: also decode every word of the app's own code sections (macho/insn-scan.js): the instructions the engine does not execute
-  const instructions = options.scanInstructions ? scanInstructions(p, dyld.images.filter(i => i === main || i.path.startsWith(bundle + '/'))) : null;
-  return { executable: options.executable, images, total: images.filter(i => i.inBundle).reduce((a, i) => a + i.total, 0), weakNull, weakNullTotal: weakNull.reduce((a, i) => a + i.total, 0), libraries: dyld.libraryStates?.() ?? [], instructions, ...(options.keepLoader ? { dyld, process: p } : {}) };   // keepLoader: the loaded process too (tools/exports-diff.mjs --binds reads the bound slots)
+  const instructions = doScan ? scanInstructions(p, dyld.images.filter(i => i === main || i.path.startsWith(bundle + '/'))) : null;
+  dyld.symtabIndex = null;   // drop the transient symbol-table scan index once the analysis has been built
+  return { executable, images, total: images.filter(i => i.inBundle).reduce((a, i) => a + i.total, 0), weakNull, weakNullTotal: weakNull.reduce((a, i) => a + i.total, 0), libraries: dyld.libraryStates?.() ?? [], instructions };
+}
+export function analyzeImports(options) {
+  const result = { mode: 'analysis', steps: 0 };
+  const s = prepare({ ...options, translate: false }, result), dyld = s.dyld; dyld.loadMain(options.executable);
+  const p = s.process;
+  const out = analyzeLoadedImports(p, dyld, { executable: options.executable, scanInstructions: options.scanInstructions });
+  return { ...out, ...(options.keepLoader ? { dyld, process: p } : {}) };   // keepLoader: the loaded process too (tools/exports-diff.mjs --binds reads the bound slots)
 }
 /** The analysis as text lines for the diagnostics summary. */
 export function formatImportAnalysis(a, { limit = 12 } = {}) {
@@ -431,8 +453,11 @@ async function launchSlicedInner(options) {
     // next), so it need not hold every library before the launch; the loader maps each one and releases its bytes (NOTES-FOR-LAB-UI.md)
     const s = prepare(options, result); result.phase = null;
     const main = options.fetchImage ? await s.dyld.loadMainStreaming(options.executable, options.fetchImage) : s.dyld.loadMain(options.executable);
+    if (typeof options.systemTranslationCache?.ready === 'function') await options.systemTranslationCache.ready();
     const { entry, mainArgs } = finishStart(s, main, result);
     const process = result.process, dyld = result.dyld, cpu = process.cpu, threads = process.threads, mainRecord = threads.current;
+    const tier = process.memory.tier;
+    tier?.enableAsyncCompile?.();
     threads.mainSuspendable = true;   // engine/threads.js: a wait of the main thread at the top of its own run returns BLOCKED (retried) instead of driving the others itself
     result.entered = true; const saved = cpu.beginCall(entry, mainArgs, {});
     const dbg = process.memory.debugger ?? null;
@@ -493,10 +518,11 @@ async function launchSlicedInner(options) {
     };
     let budget = 100000, lastProgress = performance.now(), lastYield = performance.now();
     const turn = async () => {
-      await yieldNow(); lastYield = performance.now(); if (shouldStop()) throw new StopRequested('message');
+      await yieldNow(); tier?.drainReady?.(); tier?.maybeCompact?.(); lastYield = performance.now(); if (shouldStop()) throw new StopRequested('message');
       if (lastYield - lastProgress >= progressMs) { lastProgress = lastYield; onProgress({ steps: stepsOf(process), wallMs: lastYield - result.t0 }); }
     };
     for (;;) {
+      tier?.drainReady?.();
       sampleProgress(process, stepsOf(process));   // the recent instruction rate (macho/stall.js)
       process.signals?.deliver(process, mainRecord);   // a signal another thread sent to the main thread: its handler runs before the slice (libsystem/signals.js)
       let outcome, dt = 0;

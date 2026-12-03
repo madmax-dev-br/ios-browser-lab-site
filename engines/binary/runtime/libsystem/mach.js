@@ -1,11 +1,11 @@
 // The kernel-facing part of the lab's libSystem: clocks, virtual memory (mmap / vm_allocate / mach_vm_*), sysctl for the keys runtimes read, sysconf, sleeps.
 // The device it answers for: an arm64 iPhone-class machine with 16 KiB pages and the CPU features the interpreter executes (FP, AdvSIMD, LSE atomics);
 // optional extensions it does not execute (crypto, CRC32, FP16, dot product, PAC) are reported absent so code takes its portable paths.
-import * as MACH_ERRORS from './mach-errors.js?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { APKError } from '../engine/apk-error.js?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { BLOCKED } from '../engine/cpu.js?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { n, s32, u32, setErrno, E } from './libc.js?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { tolerate, refuse } from './tolerant.js?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
+import * as MACH_ERRORS from './mach-errors.js?b=9639747';
+import { APKError } from '../engine/apk-error.js?b=9639747';
+import { BLOCKED } from '../engine/cpu.js?b=9639747';
+import { n, s32, u32, setErrno, E } from './libc.js?b=9639747';
+import { tolerate, refuse } from './tolerant.js?b=9639747';
 
 const KERN_SUCCESS = 0, KERN_INVALID_ARGUMENT = 4, KERN_NO_SPACE = 3;
 const MAP_ANON = 0x1000, MAP_FIXED = 0x10, MAP_SHARED = 1, PROT_NONE = 0, PROT_WRITE = 2;
@@ -42,12 +42,12 @@ export function addMach(lib, data, ctx) {
       const r = p.regionAt(addr); if (!r || addr + len > r.end) throw new APKError(`mmap(MAP_FIXED) at 0x${addr.toString(16)} outside a range the process reserved`, { kind: 'libsystem-vm' });
       p.memory.zero(addr, pageRound(len)); if (!(flags & MAP_ANON)) copyFile(p, fd, off, addr, len); return addr;
     }
-    const at = p.mapRegion(pageRound(len), 0x4000, flags & MAP_ANON ? 'mmap (anonymous)' : `mmap (fd ${fd})`, prot);
+    const at = p.mapRegion(pageRound(len), 0x4000, flags & MAP_ANON ? 'mmap (anonymous)' : `mmap (fd ${fd})`, prot, { reusable: true });
     if (!(flags & MAP_ANON)) copyFile(p, fd, off, at, len);
     return at;
   };
   const copyFile = (p, fd, off, at, len) => { const d = ctx.fds.get(fd); if (!d || d.kind !== 'file') throw new APKError(`mmap of descriptor ${fd}, which is not a file`, { kind: 'libsystem-vm' }); const bytes = d.data.subarray(off, Math.min(d.data.length, off + len)); if (bytes.length) p.memory.copyIn(at, bytes); };
-  lib.munmap = (p, c) => { p.memory.invalidateCode(n(c, 0), n(c, 1)); tolerate(p, 'munmap'); return 0; };   // the address space is never reused (libsystem/tolerant.js)
+  lib.munmap = (p, c) => { const addr = n(c, 0), len = n(c, 1); p.memory.invalidateCode(addr, len); p.unmapRegion?.(addr, len); tolerate(p, 'munmap'); return 0; };
   // protections: recorded on the range (vm_remap reads them), not enforced (libsystem/tolerant.js); a change on an alias-tracked range is checked against its alias
   const protect = (p, at, len, prot) => { const r = p.regionAt(at); if (r) r.prot = prot; (ctx.protections ??= []).push({ start: at, end: at + len, prot }); p.memory.invalidateCode(at, len); if (prot !== 7 && prot !== 3) tolerate(p, 'mprotect'); };
   lib.mprotect = (p, c) => { protect(p, n(c, 0), n(c, 1), s32(c, 2)); return 0; };
@@ -57,12 +57,12 @@ export function addMach(lib, data, ctx) {
   const vmAllocate = (p, c, addrPtr, size, flags) => {
     const mem = p.memory;
     if (!(flags & 1)) { const want = mem.readPtr(addrPtr); if (want) { const r = p.regionAt(want); if (!r) return KERN_NO_SPACE; mem.zero(want, pageRound(size)); return KERN_SUCCESS; } }   // VM_FLAGS_FIXED inside a reservation
-    mem.writePtr(addrPtr, p.mapRegion(pageRound(size), 0x4000, 'vm_allocate')); return KERN_SUCCESS;
+    mem.writePtr(addrPtr, p.mapRegion(pageRound(size), 0x4000, 'vm_allocate', 3, { reusable: true })); return KERN_SUCCESS;
   };
   lib.vm_allocate = lib.mach_vm_allocate = (p, c) => vmAllocate(p, c, n(c, 1), n(c, 2), s32(c, 3));
-  lib.vm_deallocate = lib.mach_vm_deallocate = (p, c) => { p.memory.invalidateCode(n(c, 1), n(c, 2)); tolerate(p, 'munmap'); return KERN_SUCCESS; };
+  lib.vm_deallocate = lib.mach_vm_deallocate = (p, c) => { const addr = n(c, 1), len = n(c, 2); p.memory.invalidateCode(addr, len); p.unmapRegion?.(addr, len); tolerate(p, 'munmap'); return KERN_SUCCESS; };
   lib.vm_protect = lib.mach_vm_protect = (p, c) => { if (!s32(c, 3)) protect(p, n(c, 1), n(c, 2), s32(c, 4)); return KERN_SUCCESS; };   // (task, address, size, set_maximum, new_protection)
-  lib.mach_vm_map = lib.vm_map = (p, c) => { const addrPtr = n(c, 1), size = n(c, 2), mask = n(c, 3), flags = s32(c, 4); if (n(c, 5)) { refuse(p, 'mach_vm_map object', `object port 0x${n(c, 5).toString(16)}`); throw new APKError('mach_vm_map of a memory object is not supported (it needs two mappings that share pages)', { kind: 'libsystem-vm' }); } const align = Math.max(0x4000, mask + 1); if (!(flags & 1)) return vmAllocate(p, c, addrPtr, size, flags); p.memory.writePtr(addrPtr, p.mapRegion(pageRound(size), align, 'mach_vm_map')); return KERN_SUCCESS; };
+  lib.mach_vm_map = lib.vm_map = (p, c) => { const addrPtr = n(c, 1), size = n(c, 2), mask = n(c, 3), flags = s32(c, 4); if (n(c, 5)) { refuse(p, 'mach_vm_map object', `object port 0x${n(c, 5).toString(16)}`); throw new APKError('mach_vm_map of a memory object is not supported (it needs two mappings that share pages)', { kind: 'libsystem-vm' }); } const align = Math.max(0x4000, mask + 1); if (!(flags & 1)) return vmAllocate(p, c, addrPtr, size, flags); p.memory.writePtr(addrPtr, p.mapRegion(pageRound(size), align, 'mach_vm_map', 3, { reusable: true })); return KERN_SUCCESS; };
   lib.mach_task_self = () => 0x103;
   data.mach_task_self_ = p => { const v = p.malloc(8); p.memory.writeU32(v, 0x103); return v; };
   data.vm_page_size = p => { const v = p.malloc(8); p.memory.write64(v, 0x4000n); return v; };
@@ -168,7 +168,7 @@ export function addMach(lib, data, ctx) {
       if ((srcProt | dstProt) & PROT_WRITE) { refuse(p, 'vm_remap share writable', `${size} bytes at 0x${src.toString(16)}`); return KERN_INVALID_ARGUMENT; }
     }
     let at;
-    if (flags & 1) at = p.mapRegion(pageRound(size), Math.max(0x4000, mask + 1), 'vm_remap');   // VM_FLAGS_ANYWHERE
+    if (flags & 1) at = p.mapRegion(pageRound(size), Math.max(0x4000, mask + 1), 'vm_remap', 3, { reusable: copy });   // VM_FLAGS_ANYWHERE (only copies are reusable; read-only aliases keep watch tracking)
     else { at = mem.readPtr(addrPtr); if (!p.regionAt(at)) throw new APKError(`vm_remap to 0x${at.toString(16)}, which is not mapped`, { kind: 'libsystem-vm' }); }
     if (size) mem.copyIn(at, mem.bytes(src, size).slice());
     if (!copy && size) { (ctx.aliases ??= []).push({ a: src, b: at, size }); watchAliases(p); mem.watch(src, size); mem.watch(at, size); tolerate(p, 'vm_remap share read-only', `${size} bytes at 0x${src.toString(16)}`); }

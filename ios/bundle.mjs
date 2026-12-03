@@ -8,9 +8,9 @@
 //   bundle.paths()     every file path, sorted
 //   bundle.has(path), bundle.size(path), await bundle.read(path) -> Uint8Array
 //   bundle.warnings    notes (a second .app in the archive, ...)
-import { parsePlist, urlSchemesFromPlist } from './plist.mjs?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { ZipArchive } from '../lib/zip-archive.js?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { FileZipArchive, rangeReadingAvailable } from '../lib/zip-file.js?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
+import { parsePlist, urlSchemesFromPlist } from './plist.mjs?b=9639747';
+import { ZipArchive } from '../lib/zip-archive.js?b=9639747';
+import { FileZipArchive, rangeReadingAvailable } from '../lib/zip-file.js?b=9639747';
 
 export class BundleError extends Error { constructor(message, code = 'bad-input') { super(message); this.name = 'BundleError'; this.code = code; } }
 
@@ -162,7 +162,7 @@ export async function readFileBytes(file, onProgress = null) {
   for (;;) { const { done, value } = await reader.read(); if (done) break; out.set(value, at); at += value.length; if (at - reported >= 8 * 1048576) { reported = at; onProgress({ phase: 'read', bytes: at, total: file.size }); } }
   onProgress({ phase: 'read', bytes: at, total: file.size }); return at === out.length ? out : out.subarray(0, at);
 }
-let RANGE_THRESHOLD = 512 * 1024 * 1024;   // above this an archive is read by range (below it, one buffer is faster)
+let RANGE_THRESHOLD = 16 * 1024 * 1024;   // above 16 MiB an archive is read by range via FileReaderSync (zero whole-archive RAM buffer in Workers)
 export const setRangeThreshold = (n) => { RANGE_THRESHOLD = n; };   // tests force the range path on a small archive
 export async function openInput(input, { onProgress = null } = {}) {
   if (Array.isArray(input)) return bundleFromFiles(input, { name: input[0]?.path.split('/')[0] ?? 'folder', size: 0 });

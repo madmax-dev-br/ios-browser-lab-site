@@ -3,12 +3,12 @@
 // Layout: the window starts 1 MiB below 0x100000000 (so everything below 4 GiB, __PAGEZERO, faults as on a device), images and regions are placed upward from
 // 0x100000000 (the main executable lands at its preferred address), the per-thread TSD block (what TPIDRRO_EL0 points at) sits above each thread's stack.
 // No process.* (Node) here: the module runs in a browser Worker too.
-import { missingLibSystemSymbol } from '../libsystem/unavailable.js?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { APKError } from '../engine/apk-error.js?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { Arm64Cpu, HOST_BASE, BLOCKED } from '../engine/cpu.js?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { Arm64Memory } from '../engine/memory.js?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { NativeThreads } from '../engine/threads.js?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
-import { WASM_HOST_KIND } from '../engine/wasm-host.js?b=5abcca30d0cc3a46259a18fa0c016a33510e90d6';
+import { missingLibSystemSymbol } from '../libsystem/unavailable.js?b=9639747';
+import { APKError } from '../engine/apk-error.js?b=9639747';
+import { Arm64Cpu, HOST_BASE, BLOCKED } from '../engine/cpu.js?b=9639747';
+import { Arm64Memory } from '../engine/memory.js?b=9639747';
+import { NativeThreads } from '../engine/threads.js?b=9639747';
+import { WASM_HOST_KIND, WASM_HEAP_MAX, HS } from '../engine/wasm-host.js?b=9639747';
 
 export const WINDOW_BASE = 0x100000000 - 0x100000;
 export const IMAGE_BASE = 0x100000000;
@@ -21,7 +21,7 @@ const MISSING_HITS = 64, TOLERANT_STUBS = 2000;   // the report's bounds: hits k
 export const UNRESOLVED_BASE = HOST_BASE + 16 * 0x40000000;   // unresolved imports: addresses with no memory, so a call or a data access stops by name
 
 export class MachProcess {
-  constructor({ translate = true, log = () => {}, maxSteps = 5e10, stdout = () => {}, stderr = () => {}, now = () => performance.now(), wallMs = () => Date.now(), clock = null } = {}) {
+  constructor({ translate = true, log = () => {}, maxSteps = 5e10, stdout = () => {}, stderr = () => {}, now = () => performance.now(), wallMs = () => Date.now(), clock = null, mainReserve = 0x10000000 } = {}) {
     if (clock) { now = () => clock.peek(); wallMs = () => clock.wall(); }   // a virtual clock (engine/clock.js): guest time independent of the host's speed
     this.memory = new Arm64Memory(64 * 1024 * 1024, { base: WINDOW_BASE, translate });
     // lab functions the translated code may call directly (engine/translate.js emitHostCall): they never call back into guest code, jump, end a thread or exit
@@ -36,6 +36,7 @@ export class MachProcess {
     this.wasmKinds = [];
     this.memory.hostFast = { hostBase: HOST_BASE, stubsBase: 0, BLOCKED, safe: index => this.fastIndex[index] === true, wasmKinds: this.wasmKinds, dispatch: (cpu, index) => this.dispatchHost(cpu, index) };
     this.cpu = new Arm64Cpu(this.memory, { host: (cpu, index) => this.dispatchHost(cpu, index), maxSteps });
+    this._ensureHeap();
     this.translate = translate; this.log = log; this.stdout = stdout; this.stderr = stderr; this.now = now; this.wallMs = wallMs; this.clock = clock;
     // the guest's explicit clock reads (mach_absolute_time, clock_gettime, ...): with a virtual clock each read costs its readNs; otherwise the same clocks
     this.readClock = clock ? () => clock.read() : now; this.readWall = clock ? () => clock.wallRead() : wallMs; this.readWallNs = clock?.wallReadNs ? () => clock.wallReadNs() : () => BigInt(Math.floor(this.readWall() * 1e6)); this.cpu.clockMs = this.readClock;
@@ -50,9 +51,11 @@ export class MachProcess {
     // missingHits: the first MISSING_HITS calls to missing functions in order (both modes); tolerantStubs: per symbol { symbol, library, count, firstCaller }
     this.hostSeq = 0; this.zeroReturns = new Array(32).fill(null); this.zeroAt = 0;   // the last 32 lab calls that returned 0 (provenance of a NULL)
     this.tolerant = false; this.missingHits = []; this.tolerantStubs = new Map(); this.tolerantDropped = 0; this.tolerantClasses = new Map();   // tolerantClasses: missing classes bound nil at load (tolerant mode)
-    this.regions = []; this.nextMap = IMAGE_BASE + 0x10000000; this.reservedHigh = 0; this.lastReservationFresh = false;   // reservedHigh: the end of the highest range ever reserved (ranges are never handed out again)   // regions from 256 MiB above the executable's preferred address
+    const reserve = Math.max(0x1000000, Math.min(0x80000000, Math.ceil((Number(mainReserve) || 0x10000000) / PAGE) * PAGE));
+    this.regions = []; this.freeRegions = []; this.nextMap = IMAGE_BASE + reserve; this.reservedHigh = 0; this.lastReservationFresh = false;   // reservedHigh: the end of the highest range ever reserved (reused regions have lastReservationFresh = false and are zeroed)
     this.hostLibrary = { __wallMs: wallMs };
-    this.pid = 501; this.activeCpu = this.cpu; this.faultReportOn = globalThis.process?.env?.LAB_FAULT_REPORT === '1'; this.heapHistoryOn = this.faultReportOn || globalThis.process?.env?.LAB_HEAP_HISTORY === '1';
+    this.pid = 501; this.activeCpu = this.cpu; this.faultReportOn = globalThis.process?.env?.LAB_FAULT_REPORT === '1'; this._heapHistoryOn = this.faultReportOn || globalThis.process?.env?.LAB_HEAP_HISTORY === '1';
+    if (this._heapHistoryOn) { this.memory.hostFast.heapHistoryOn = true; this.memory.tier?.setHeapHistory?.(true); }
     this.tolerated = [];   // tolerant stubs that ran: listed in the report (libsystem/tolerant.js)
     this.refused = [];   // calls refused by name at the call (libsystem/tolerant.js): listed in the report
     // the main thread: 8 MiB stack, its TSD block above
@@ -74,13 +77,73 @@ export class MachProcess {
   tidOfThreadPort(name) { return name >= 0x100000 && (name & 3) === 0 ? (name - 0x100000) / 4 : -1; }
   setThreadSelf(tp, tid) { this.memory.write64(tp + 0x18, BigInt(this.threadSelfPort(tid))); }
   // ---- address space
-  mapRegion(size, align = PAGE, name = '', prot = 3) {
-    const at = Math.ceil(this.nextMap / align) * align, end = at + Math.ceil(size / PAGE) * PAGE;
+  mapRegion(size, align = PAGE, name = '', prot = 3, { reusable = false } = {}) {
+    const rounded = Math.ceil(size / PAGE) * PAGE;
+    align = Math.max(PAGE, align);
+    // Reuse a previously unmapped (munmap / vm_deallocate) range when one fits: avoids monotonic WebAssembly.Memory growth on large apps with heavy mmap/munmap churn.
+    let bestIdx = -1, bestSlack = Infinity, bestAt = 0;
+    for (let i = 0; i < this.freeRegions.length; i++) {
+      const f = this.freeRegions[i], at = Math.ceil(f.start / align) * align, end = at + rounded;
+      if (end <= f.end) {
+        const slack = (f.end - f.start) - rounded;
+        if (slack < bestSlack) { bestIdx = i; bestSlack = slack; bestAt = at; if (slack === 0) break; }
+      }
+    }
+    if (bestIdx >= 0) {
+      const f = this.freeRegions[bestIdx], at = bestAt, end = at + rounded;
+      const before = at > f.start ? { start: f.start, end: at } : null;
+      const after = end < f.end ? { start: end, end: f.end } : null;
+      if (before && after) this.freeRegions.splice(bestIdx, 1, before, after);
+      else if (before) this.freeRegions[bestIdx] = before;
+      else if (after) this.freeRegions[bestIdx] = after;
+      else this.freeRegions.splice(bestIdx, 1);
+      this.memory.zero(at, rounded);
+      this.lastReservationFresh = false;
+      this.regions.push({ start: at, end, name, prot, reusable });
+      return at;
+    }
+    const at = Math.ceil(this.nextMap / align) * align, end = at + rounded;
     if (end > ADDRESS_LIMIT) throw new APKError(`the process address space is full: a ${size}-byte mapping would end at 0x${end.toString(16)}, above 0x${ADDRESS_LIMIT.toString(16)} (the 36-bit range objc4's isa masks allow)`, { kind: 'macho-out-of-memory' });
     this.memory.ensure(end + 0x10000); this.nextMap = end;
     this.lastReservationFresh = at >= this.reservedHigh; this.reservedHigh = Math.max(this.reservedHigh, end);   // above every earlier reservation: never written, reads as zero
-    this.regions.push({ start: at, end, name, prot });
+    this.regions.push({ start: at, end, name, prot, reusable });
     return at;
+  }
+  /** Reclaims any `reusable` VM mapping overlapping [address, address+size) into `freeRegions` (coalescing adjacent intervals). Never touches images, stacks, or malloc arenas. */
+  unmapRegion(address, size) {
+    if (!(size > 0) || address < IMAGE_BASE) return 0;
+    const uStart = Math.floor(address / PAGE) * PAGE, uEnd = Math.ceil((address + size) / PAGE) * PAGE;
+    let freed = 0;
+    for (let i = this.regions.length - 1; i >= 0; i--) {
+      const r = this.regions[i];
+      if (!r.reusable || r.end <= uStart || r.start >= uEnd) continue;
+      const cutStart = Math.max(r.start, uStart), cutEnd = Math.min(r.end, uEnd);
+      if (cutEnd <= cutStart) continue;
+      const left = cutStart > r.start ? { ...r, end: cutStart } : null;
+      const right = cutEnd < r.end ? { ...r, start: cutEnd } : null;
+      if (left && right) this.regions.splice(i, 1, left, right);
+      else if (left) this.regions[i] = left;
+      else if (right) this.regions[i] = right;
+      else this.regions.splice(i, 1);
+      this._insertFreeRegion(cutStart, cutEnd);
+      freed += cutEnd - cutStart;
+    }
+    return freed;
+  }
+  _insertFreeRegion(start, end) {
+    const list = this.freeRegions;
+    let lo = 0, hi = list.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (list[mid].start < start) lo = mid + 1; else hi = mid; }
+    list.splice(lo, 0, { start, end });
+    // Coalesce with next and previous adjacent free intervals.
+    if (lo + 1 < list.length && list[lo].end >= list[lo + 1].start) {
+      list[lo].end = Math.max(list[lo].end, list[lo + 1].end);
+      list.splice(lo + 1, 1);
+    }
+    if (lo > 0 && list[lo - 1].end >= list[lo].start) {
+      list[lo - 1].end = Math.max(list[lo - 1].end, list[lo].end);
+      list.splice(lo, 1);
+    }
   }
   /** Reserve [address, address+size) exactly (an image at its preferred address); false when it is not free. */
   mapFixed(address, size, name, prot = 3) {
@@ -162,6 +225,26 @@ export class MachProcess {
     report.text = lines.join('\n');
     return report;
   }
+  get heapHistoryOn() { return this._heapHistoryOn; }
+  set heapHistoryOn(v) { this._heapHistoryOn = !!v; if (this.memory?.hostFast) this.memory.hostFast.heapHistoryOn = this._heapHistoryOn; this.memory?.tier?.setHeapHistory?.(this._heapHistoryOn); }
+  _ensureHeap() {
+    if (this.heap) return this.heap;
+    const tier = this.memory.tier, hs = tier?.heapStateAt;
+    if (hs) {
+      const big = tier.big, iLive = (hs + HS.LIVE) >> 3, iPeak = (hs + HS.PEAK) >> 3, iBlocks = (hs + HS.BLOCKS) >> 3, iArena = (hs + HS.ARENA) >> 3, iEnd = (hs + HS.ARENA_END) >> 3;
+      this.heap = {
+        classes: [], large: new Map(), largeRegions: new Map(), aligned: new Map(), alignedOf: new Map(),
+        get arena() { return Number(big[iArena]); }, set arena(v) { big[iArena] = BigInt(v); },
+        get arenaEnd() { return Number(big[iEnd]); }, set arenaEnd(v) { big[iEnd] = BigInt(v); },
+        get live() { return Number(big[iLive]); }, set live(v) { big[iLive] = BigInt(Math.max(0, v)); },
+        get peak() { return Number(big[iPeak]); }, set peak(v) { big[iPeak] = BigInt(Math.max(0, v)); },
+        get blocks() { return Number(big[iBlocks]); }, set blocks(v) { big[iBlocks] = BigInt(Math.max(0, v)); },
+      };
+    } else {
+      this.heap = { classes: [], large: new Map(), largeRegions: new Map(), aligned: new Map(), alignedOf: new Map(), arena: 0, arenaEnd: 0, live: 0, peak: 0, blocks: 0 };
+    }
+    return this.heap;
+  }
   malloc(size, align = 16) {
     size = Math.max(16, Math.ceil(Number(size) / 16) * 16);
     align = Math.max(16, Number(align) || 16);
@@ -171,41 +254,61 @@ export class MachProcess {
       const step = Math.max(PAGE, 1 << Math.max(14, 31 - Math.clz32(Math.min(size, 0x7fffffff)) - 2));
       size = Math.ceil(size / step) * step;
     }
-    const heap = this.heap ??= { classes: [], large: new Map(), aligned: new Map(), alignedOf: new Map(), arena: 0, arenaEnd: 0, live: 0, peak: 0 }, mem = this.memory;
-    let block;
+    const heap = this._ensureHeap(), mem = this.memory, tier = mem.tier, hs = tier?.heapStateAt;
+    let block, specialFlag = 0;
     if (isLarge) {
       // Every large block placed with align <= PAGE is PAGE-aligned, so any align <= PAGE request reuses the same bucket.
       if (align <= PAGE) block = heap.large.get(size)?.pop();
-      else block = heap.aligned.get(`${align}:${size}`)?.pop();
+      else { block = heap.aligned.get(`${align}:${size}`)?.pop(); specialFlag = 1; }
     } else if (align <= 16) {
-      block = heap.classes[size >> 4]?.pop();
+      if (hs && size <= WASM_HEAP_MAX) {
+        const slot = ((hs + HS.FREELISTS) >> 3) + ((size >> 4) - 1), head = Number(tier.big[slot]);
+        if (head) { tier.big[slot] = BigInt(mem.readPtr(head)); block = head; }
+      } else {
+        block = heap.classes[size >> 4]?.pop();
+      }
     } else {
       block = heap.aligned.get(`${align}:${size}`)?.pop();
+      specialFlag = 1;
     }
     if (block === undefined) {
       if (isLarge || align > 16) {
         const effAlign = isLarge ? Math.max(PAGE, align) : align;
-        const region = this.mapRegion(size + effAlign + 32, Math.max(PAGE, effAlign), 'malloc (large)');
+        const rawSize = size + effAlign + 32, reclaimable = isLarge && align <= PAGE && size >= (1 << 20);
+        const region = this.mapRegion(rawSize, Math.max(PAGE, effAlign), 'malloc (large)', 3, { reusable: reclaimable });
         block = Math.ceil((region + 16) / effAlign) * effAlign;
-        if (!isLarge || align > PAGE) heap.alignedOf.set(block, `${align}:${size}`);
+        if (reclaimable) heap.largeRegions.set(block, [region, Math.ceil(rawSize / PAGE) * PAGE]);
+        if (!isLarge || align > PAGE) { heap.alignedOf.set(block, `${align}:${size}`); specialFlag = 1; }
       } else {
         if (heap.arena + size + 16 > heap.arenaEnd) { heap.arena = this.mapRegion(1 << 20, PAGE, 'malloc (arena)'); heap.arenaEnd = heap.arena + (1 << 20); }
         block = heap.arena + 16; heap.arena += size + 16;
       }
     }
-    mem.writeU32(block - 16, size % 4294967296); mem.writeU32(block - 12, Math.floor(size / 4294967296)); mem.writeU32(block - 8, HEAP_USED);
+    mem.writeU32(block - 16, size % 4294967296); mem.writeU32(block - 12, Math.floor(size / 4294967296)); mem.writeU32(block - 8, HEAP_USED); mem.writeU32(block - 4, specialFlag);
     heap.live += size; heap.blocks = (heap.blocks ?? 0) + 1; if (heap.live > heap.peak) heap.peak = heap.live;
-    if (this.heapHistoryOn) this.heapEvent('malloc', block, size);
+    if (this._heapHistoryOn) this.heapEvent('malloc', block, size);
     return block;
   }
   free(ptr) {
-    ptr = Number(ptr); if (!ptr) return; const heap = this.heap, mem = this.memory;
-    if (!heap || !mem.contains(ptr - 16, 16) || mem.readU32(ptr - 8) !== HEAP_USED) { const hist = this.heapHistory?.get(ptr); throw new APKError(`free() of 0x${ptr.toString(16)}, which malloc did not return (or freed twice), called from ${this.describe(Number(this.activeCpu.x[30]) - 4)}\nguest threads at the bad free:\n${this.allThreadsBacktrace()}\n${hist ? `the history of 0x${ptr.toString(16)} (LAB_HEAP_HISTORY):\n${hist.map(e => `  ${e.op}${e.size ? ` (${e.size} bytes)` : ''} by ${e.thread} at instruction ${e.steps}, from ${e.caller}${e.frames.map(f => ` < ${f}`).join('')}`).join('\n')}` : this.heapHistoryOn ? `no malloc or free of 0x${ptr.toString(16)} was recorded` : 'run with LAB_HEAP_HISTORY=1 to record the history of every address'}`, { kind: 'macho-heap' }) }
+    ptr = Number(ptr); if (!ptr) return; const heap = this._ensureHeap(), mem = this.memory, tier = mem.tier, hs = tier?.heapStateAt;
+    if (!heap || !mem.contains(ptr - 16, 16) || mem.readU32(ptr - 8) !== HEAP_USED) { const hist = this.heapHistory?.get(ptr); throw new APKError(`free() of 0x${ptr.toString(16)}, which malloc did not return (or freed twice), called from ${this.describe(Number(this.activeCpu.x[30]) - 4)}\nguest threads at the bad free:\n${this.allThreadsBacktrace()}\n${hist ? `the history of 0x${ptr.toString(16)} (LAB_HEAP_HISTORY):\n${hist.map(e => `  ${e.op}${e.size ? ` (${e.size} bytes)` : ''} by ${e.thread} at instruction ${e.steps}, from ${e.caller}${e.frames.map(f => ` < ${f}`).join('')}`).join('\n')}` : this._heapHistoryOn ? `no malloc or free of 0x${ptr.toString(16)} was recorded` : 'run with LAB_HEAP_HISTORY=1 to record the history of every address'}`, { kind: 'macho-heap' }) }
     const size = mem.readU32(ptr - 16) + mem.readU32(ptr - 12) * 4294967296; mem.writeU32(ptr - 8, HEAP_FREE); heap.live -= size; heap.blocks--;
-    if (this.heapHistoryOn) this.heapEvent('free', ptr, size);
+    if (this._heapHistoryOn) this.heapEvent('free', ptr, size);
     const alignKey = heap.alignedOf?.get(ptr);
     if (alignKey !== undefined) { (heap.aligned.get(alignKey) ?? heap.aligned.set(alignKey, []).get(alignKey)).push(ptr); return; }
-    if (size < HEAP_LARGE) (heap.classes[size >> 4] ??= []).push(ptr); else (heap.large.get(size) ?? heap.large.set(size, []).get(size)).push(ptr);
+    if (hs && size <= WASM_HEAP_MAX) {
+      const slot = ((hs + HS.FREELISTS) >> 3) + ((size >> 4) - 1);
+      mem.writePtr(ptr, Number(tier.big[slot]));
+      tier.big[slot] = BigInt(ptr);
+      return;
+    }
+    if (size < HEAP_LARGE) (heap.classes[size >> 4] ??= []).push(ptr);
+    else {
+      const bucket = heap.large.get(size), reg = heap.largeRegions?.get(ptr);
+      // Keep up to 2 cached multi-MiB blocks per size bucket for instant reuse; return excess >= 1 MiB blocks to freeRegions so mmap / other large allocations can reuse the pages.
+      if (reg && bucket && bucket.length >= 2) { heap.largeRegions.delete(ptr); this.unmapRegion(reg[0], reg[1]); }
+      else (bucket ?? heap.large.set(size, []).get(size)).push(ptr);
+    }
   }
   usableSize(ptr) { ptr = Number(ptr); const mem = this.memory; if (!this.heap || !mem.contains(ptr - 16, 16) || mem.readU32(ptr - 8) !== HEAP_USED) return 0; return mem.readU32(ptr - 16) + mem.readU32(ptr - 12) * 4294967296; }
   allocString(text) { const bytes = new TextEncoder().encode(text), ptr = this.malloc(bytes.length + 1); this.memory.copyIn(ptr, bytes); this.memory.setByte(ptr + bytes.length, 0); return ptr; }
