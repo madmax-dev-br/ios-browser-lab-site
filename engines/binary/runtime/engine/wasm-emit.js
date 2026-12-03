@@ -23,6 +23,13 @@ export const OP = {
   i32_extend8_s: 0xc0, i32_extend16_s: 0xc1, i64_extend8_s: 0xc2, i64_extend16_s: 0xc3, i64_extend32_s: 0xc4,
 };
 export const SAT = { i32_f32_s: 0, i32_f32_u: 1, i32_f64_s: 2, i32_f64_u: 3, i64_f32_s: 4, i64_f32_u: 5, i64_f64_s: 6, i64_f64_u: 7 };   // 0xfc prefix: trunc_sat
+export const ATOMIC = {
+  fence: 0x03,
+  i32_load: 0x10, i64_load: 0x11, i32_store: 0x17, i64_store: 0x18,
+  i32_rmw_add: 0x1e, i64_rmw_add: 0x1f, i32_rmw_sub: 0x25, i64_rmw_sub: 0x26,
+  i32_rmw_and: 0x2c, i64_rmw_and: 0x2d, i32_rmw_or: 0x33, i64_rmw_or: 0x34, i32_rmw_xor: 0x3a, i64_rmw_xor: 0x3b,
+  i32_rmw_xchg: 0x41, i64_rmw_xchg: 0x42, i32_rmw_cmpxchg: 0x48, i64_rmw_cmpxchg: 0x49,
+};
 export const SIMD = { v128_load: 0x00, v128_store: 0x0b, v128_const: 0x0c };
 // SIMD operators by lane size (8, 16, 32, 64 bits); null where WebAssembly has none
 export const V = {
@@ -87,6 +94,9 @@ export class Code {
   global(index) { this.b.push(OP.global_get); uleb(this.b, index); return this; }
   /** A load or store with an explicit memory index (multi-memory memarg: bit 6 of the alignment field). */
   mem(code, memory, offset, align = 0) { this.b.push(code); if (memory === 0) uleb(this.b, align); else { uleb(this.b, align | 0x40); uleb(this.b, memory); } uleb(this.b, offset); return this; }
+  /** An atomic load, store, or RMW (0xfe prefix) with explicit natural alignment and memory index. */
+  atomic(code, memory, offset, align = 2) { this.b.push(0xfe, code); if (memory === 0) uleb(this.b, align); else { uleb(this.b, align | 0x40); uleb(this.b, memory); } uleb(this.b, offset); return this; }
+  fence() { this.b.push(0xfe, ATOMIC.fence, 0x00); return this; }
   simd(code, memory, offset, align = 0) { this.b.push(0xfd); uleb(this.b, code); if (memory === 0) uleb(this.b, align); else { uleb(this.b, align | 0x40); uleb(this.b, memory); } uleb(this.b, offset); return this; }
   simdOp(code) { this.b.push(0xfd); uleb(this.b, code); return this; }   // a SIMD instruction without immediates
   lane(code, index) { this.b.push(0xfd); uleb(this.b, code); this.b.push(index); return this; }   // extract_lane / replace_lane
@@ -118,10 +128,15 @@ export function moduleBytesMany(locals, bodies, options = {}) { return modulesOf
 // fma (macho adaptation): also import m.fm and m.ff (f64 f64 f64) -> f64, functions (host ? 1 : 0) and +1: engine/fma.js's fma and fmaf, which the fused multiply-adds
 // call for the operands their inline path leaves (NaN, infinity, zero, the far ranges), so those answers are the interpreter's own.
 export const importedFunctions = ({ host = false, fma = false } = {}) => (host ? 1 : 0) + (fma ? 2 : 0);
-function modulesOf(locals, bodies, { table = false, host = false, fma = false } = {}, many) {   // host: also import m.h (i32 i32) -> i32, function 0 (the fast host-call path; macho adaptation)   // table: also import m.t, the tier's function table (region chaining; macho adaptation)
+function modulesOf(locals, bodies, { table = false, host = false, fma = false, shared = false, maxGuestPages = 0, maxStatePages = 0 } = {}, many) {   // host: also import m.h (i32 i32) -> i32, function 0 (the fast host-call path; macho adaptation)   // table: also import m.t, the tier's function table (region chaining; macho adaptation)
   const prefix = [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
   section(prefix, 1, [3, 0x60, 3, T.i32, T.i32, T.i32, 1, T.f64, 0x60, 2, T.i32, T.i32, 1, T.i32, 0x60, 3, T.f64, T.f64, T.f64, 1, T.f64]);
-  const imports = [(table ? 4 : 3) + (host ? 1 : 0) + (fma ? 2 : 0)]; name(imports, 'm'); name(imports, 'g'); imports.push(0x02, 0x04, 0x00); name(imports, 'm'); name(imports, 's'); imports.push(0x02, 0x00, 0x00); name(imports, 'm'); name(imports, 'z'); imports.push(0x03, T.i64, 0x01);
+  const imports = [(table ? 4 : 3) + (host ? 1 : 0) + (fma ? 2 : 0)];
+  name(imports, 'm'); name(imports, 'g');
+  if (shared) { imports.push(0x02, 0x07, 0x00); uleb(imports, maxGuestPages); } else imports.push(0x02, 0x04, 0x00);
+  name(imports, 'm'); name(imports, 's');
+  if (shared) { imports.push(0x02, 0x03, 0x00); uleb(imports, maxStatePages); } else imports.push(0x02, 0x00, 0x00);
+  name(imports, 'm'); name(imports, 'z'); imports.push(0x03, T.i64, 0x01);
   if (table) { name(imports, 'm'); name(imports, 't'); imports.push(0x01, 0x70, 0x00, 0x00); }   // table funcref, min 0
   if (host) { name(imports, 'm'); name(imports, 'h'); imports.push(0x00, 0x01); }   // function of type 1
   if (fma) { name(imports, 'm'); name(imports, 'fm'); imports.push(0x00, 0x02); name(imports, 'm'); name(imports, 'ff'); imports.push(0x00, 0x02); }   // functions of type 2

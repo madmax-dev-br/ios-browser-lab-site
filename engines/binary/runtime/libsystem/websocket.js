@@ -21,8 +21,8 @@
 //   void lab_ws_close(int64_t id, int32_t closeCode, const char *reason)
 //       closeCode 0: close without a code (a cancel). The close (or failed) event still arrives through lab_ws_next.
 // With no transport (an embedder without one), every socket fails with -1009 and says why: nothing leaves the page.
-import { APKError } from '../engine/apk-error.js?b=9639747';
-import { n } from './libc.js?b=9639747';
+import { APKError } from '../engine/apk-error.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { n } from './libc.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
 
 const KIND = { open: 1, text: 2, binary: 3, close: 4, failed: 5 }, SEND = { 1: 'text', 2: 'binary', 3: 'ping' }, EVENT_SIZE = 40;
 

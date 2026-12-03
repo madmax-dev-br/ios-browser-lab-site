@@ -20,10 +20,11 @@ export const FONT_STACKS = {
 // The Worker that measures and the page that paints each keep their own (one per realm), filled by registerFontAlias.
 const customFonts = new Map();
 export function registerFontAlias(names, family, metrics) {
+  cssCache.clear();
   for (const n of names) if (n && !customFonts.has(n)) customFonts.set(n, { family, metrics });
 }
-export function unregisterFontAlias(names) { for (const n of names) customFonts.delete(n); }
-export function clearFontAliases() { customFonts.clear(); }
+export function unregisterFontAlias(names) { cssCache.clear(); for (const n of names) customFonts.delete(n); }
+export function clearFontAliases() { cssCache.clear(); customFonts.clear(); }
 export function customFont(name) { return customFonts.get(name) ?? null; }
 // the vertical metrics of a registered font at a spec's size, or null (desc: the font manager's description, in font units)
 export function perEmMetrics(desc) {
@@ -46,7 +47,10 @@ export function parseSpec(spec) {
 }
 
 // The CSS font shorthand of a spec, sizes in CSS px (1 point = 1 px at scale 1).
+const cssCache = new Map();
 export function fontCSS(spec) {
+  let cached = cssCache.get(spec);
+  if (cached !== undefined) return cached;
   const f = parseSpec(spec);
   const custom = f.family.startsWith('custom:') ? customFonts.get(f.family.slice(7)) : null;
   const stack = custom
@@ -54,7 +58,10 @@ export function fontCSS(spec) {
     : f.family.startsWith('custom:')
     ? `"${f.family.slice(7).replace(/"/g, '')}", ${FONT_STACKS.system}`
     : FONT_STACKS[f.family] ?? FONT_STACKS.system;
-  return `${f.italic ? 'italic' : 'normal'} ${f.weight} ${f.size}px ${stack}`;
+  cached = `${f.italic ? 'italic' : 'normal'} ${f.weight} ${f.size}px ${stack}`;
+  if (cssCache.size > 512) cssCache.clear();
+  cssCache.set(spec, cached);
+  return cached;
 }
 
 // Deterministic metrics for tests: every grapheme cluster advances 0.5 x size (0.6 x size
@@ -95,10 +102,28 @@ export function canvasTextMetrics() {
   // the font set measureText resolves families in: the Worker's (self.fonts) or the document's
   const fontSet = typeof self !== 'undefined' && self.fonts ? self.fonts : typeof document !== 'undefined' ? document.fonts : null;
   const ownFaces = new Set();
+  const widthCache = new Map();
+  let lastSpec = null;
+  const setFontFast = (spec) => {
+    if (spec === lastSpec) return;
+    lastSpec = spec;
+    const css = fontCSS(spec);
+    if (ctx.font !== css) ctx.font = css;
+  };
   return {
     name: 'canvas measureText',
     measure(spec, text) {
-      setFont(spec);
+      if (text.length <= 256) {
+        const key = `${spec}\0${text}`;
+        const hit = widthCache.get(key);
+        if (hit !== undefined) return hit;
+        setFontFast(spec);
+        const w = ctx.measureText(text).width;
+        if (widthCache.size >= 4096) widthCache.clear();
+        widthCache.set(key, w);
+        return w;
+      }
+      setFontFast(spec);
       return ctx.measureText(text).width;
     },
     // A font an app registered (desc: { postscript, full, family, unitsPerEm, ascent, descent, leading, capHeight }
@@ -107,6 +132,7 @@ export function canvasTextMetrics() {
     // { status: 'loaded' | 'loading' | 'error' | 'unavailable', family, error, face }. The vertical metrics are the
     // font's own in every case; when the browser refuses the bytes the glyphs fall back to the system stack.
     registerFont(desc, bytes) {
+      widthCache.clear(); lastSpec = null;
       const names = [desc.postscript, desc.full, desc.family], metrics = perEmMetrics(desc);
       if (!fontSet || typeof FontFace === 'undefined') { registerFontAlias(names, null, metrics); return { status: 'unavailable', error: 'this context has no FontFace or font set' }; }
       const family = `lab-font-${++labFamilies}`;
@@ -119,12 +145,13 @@ export function canvasTextMetrics() {
       return handle;
     },
     unregisterFont(names) {
+      widthCache.clear(); lastSpec = null;
       const f = customFonts.get(names[0]);
       if (f?.family) for (const face of ownFaces) if (face.family === f.family || face.family === `"${f.family}"`) { fontSet.delete(face); ownFaces.delete(face); }
       unregisterFontAlias(names);
     },
     // a new run: the fonts the previous one registered are gone
-    resetFonts() { for (const face of ownFaces) fontSet?.delete(face); ownFaces.clear(); clearFontAliases(); },
+    resetFonts() { widthCache.clear(); lastSpec = null; for (const face of ownFaces) fontSet?.delete(face); ownFaces.clear(); clearFontAliases(); },
     metrics(spec) {
       const own = customMetrics(spec); if (own) return own;
       setFont(spec);

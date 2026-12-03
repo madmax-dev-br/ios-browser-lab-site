@@ -4,8 +4,22 @@
 // the thread stacks by src/arm64/process.js. An access outside it (the first page of the window included, so NULL plus a small offset) is a segmentation fault: it
 // stops the run with an error naming the address and the instruction, as SIGSEGV would end the process.
 // `u8` and `dv` are views of the buffer itself, indexed by address - base: code outside this file uses the methods, which take addresses.
-import { APKError } from './apk-error.js?b=9639747';
-import { Arm64Tier, tierSupported } from './translate.js?b=9639747';
+import { APKError } from './apk-error.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { Arm64Tier, tierSupported } from './translate.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+
+let sharedMem64Cache;
+/** True when this engine supports shared WebAssembly memory64 + growable SharedArrayBuffer views (requires COOP/COEP in browsers). */
+export function sharedMemory64Supported() {
+  if (sharedMem64Cache !== undefined) return sharedMem64Cache;
+  try {
+    if (typeof SharedArrayBuffer !== 'function') return (sharedMem64Cache = false);
+    const m = new WebAssembly.Memory({ address: 'i64', initial: 1n, maximum: 2n, shared: true });
+    const b = m.toResizableBuffer?.();
+    return (sharedMem64Cache = !!(b instanceof SharedArrayBuffer && b.growable === true));
+  } catch {
+    return (sharedMem64Cache = false);
+  }
+}
 
 export class Arm64Memory {
   // The address space is one resizable ArrayBuffer grown in place: the operating system backs its pages only when they are touched, so a large reservation (a runtime that
@@ -14,13 +28,23 @@ export class Arm64Memory {
   // With the translation tier (src/arm64/translate.js, `translate` true, the default) the buffer is a WebAssembly memory64's resizable view: the same buffer, grown in
   // place, that translated code reads and writes directly. Where the engine lacks memory64 or resizable views of it, the memory is a plain resizable buffer and the
   // interpreter runs alone.
-  constructor(bytes = 64 * 1024 * 1024, { maxBytes = 16 * 1024 * 1024 * 1024, base = 0, translate = true } = {}) {
+  constructor(bytes = 64 * 1024 * 1024, { maxBytes = 16 * 1024 * 1024 * 1024, base = 0, translate = true, shared = false } = {}) {
     this.cpu = null;   // set by the process: names the faulting instruction
     this.base = base;   // the lowest address the buffer holds (the process's window, src/arm64/process.js; 0 for a bare memory)
     this.tier = undefined;   // the translation tier, made by the first CPU that asks (translationTier)
+    this.shared = false;   // true when backed by a shared WebAssembly.Memory (SharedArrayBuffer) for parallel guest Workers
     this.watchLow = Infinity; this.watchHigh = -Infinity;   // the span of the watched ranges (watch)
     if (translate && bytes % 65536 === 0 && tierSupported()) {
+      const wantShared = shared === true && sharedMemory64Supported();
       for (const limit of [maxBytes, 4 * 1024 ** 3, 2 * 1024 ** 3]) {
+        if (wantShared) {
+          try {
+            const memory = new WebAssembly.Memory({ address: 'i64', initial: BigInt(bytes / 65536), maximum: BigInt(Math.floor(limit / 65536)), shared: true }), buffer = memory.toResizableBuffer();
+            if (buffer instanceof SharedArrayBuffer) {
+              this.wasmMemory = memory; this.shared = true; this.maxBytes = Math.floor(limit / 65536) * 65536; this.resizable = buffer; this.u8 = new Uint8Array(buffer); this.dv = new DataView(buffer); this.size = bytes; return;
+            }
+          } catch { /* try next smaller reservation or unshared */ }
+        }
         try {
           const memory = new WebAssembly.Memory({ address: 'i64', initial: BigInt(bytes / 65536), maximum: BigInt(Math.floor(limit / 65536)) }), buffer = memory.toResizableBuffer();
           this.wasmMemory = memory; this.maxBytes = Math.floor(limit / 65536) * 65536; this.resizable = buffer; this.u8 = new Uint8Array(buffer); this.dv = new DataView(buffer); this.size = bytes; return;

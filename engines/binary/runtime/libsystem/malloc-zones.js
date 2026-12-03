@@ -7,8 +7,8 @@
 //   reader, or print the heap's internals, which the lab's heap has not got).
 // Blocks of a created zone are its own: the default zone's size() of one is 0, malloc_zone_from_ptr finds the zone, and malloc_destroy_zone frees them.
 // malloc_get_all_zones lists the zones that hold memory (the heap's own zone and the created ones), not the default-zone wrapper, as macOS does.
-import { APKError } from '../engine/apk-error.js?b=9639747';
-import { n, u32 } from './libc.js?b=9639747';
+import { APKError } from '../engine/apk-error.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { n, u32 } from './libc.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
 
 const VERSION = 10, ZONE_BYTES = 200, INTROSPECT_BYTES = 8 * 16 + 8;
 const ZONE = { reserved1: 0, reserved2: 8, size: 16, malloc: 24, calloc: 32, valloc: 40, free: 48, realloc: 56, destroy: 64, zone_name: 72, batch_malloc: 80, batch_free: 88, introspect: 96, version: 104, memalign: 112, free_definite_size: 120, pressure_relief: 128, claimed_address: 136 };
@@ -22,10 +22,10 @@ export function addMallocZones(lib, data, ctx) {
   let registered = null;       // malloc_get_all_zones' list: the heap zone, then created and registered zones
   const goodSize = size => Math.max(16, Math.ceil(size / 16) * 16);
   const isOwn = (zone, ptr) => (owner.get(ptr) ?? ctx.mallocHeapZone) === (created.has(zone) ? zone : ctx.mallocHeapZone);
-  const alloc = (p, zone, size, align = 16, clear = false) => { const a = p.malloc(size, align); if (clear && size) p.memory.fill(a, 0, size); if (created.has(zone)) owner.set(a, zone); return a; };
+  const alloc = (p, zone, size, align = 16, clear = false) => { const a = p.malloc(size, align); if (clear && size) p.memory.fill(a, 0, size); if (created.has(zone)) { owner.set(a, zone); p.memory.writeU32(a - 4, 1); } return a; };
   const release = (p, ptr) => { if (!ptr) return; owner.delete(ptr); p.free(ptr); };
   const sizeIn = (p, zone, ptr) => p.usableSize(ptr) && isOwn(zone, ptr) ? p.usableSize(ptr) : 0;
-  const reallocIn = (p, zone, ptr, size) => { const was = owner.get(ptr); const r = realloc(p, ptr, size); if (r !== ptr) owner.delete(ptr); if (r && (created.has(zone) || was)) owner.set(r, was ?? zone); return r; };
+  const reallocIn = (p, zone, ptr, size) => { const was = owner.get(ptr); const r = realloc(p, ptr, size); if (r !== ptr) owner.delete(ptr); if (r && (created.has(zone) || was)) { owner.set(r, was ?? zone); p.memory.writeU32(r - 4, 1); } return r; };
   const fns = {
     size: (p, c) => sizeIn(p, n(c, 0), n(c, 1)),
     malloc: (p, c) => alloc(p, n(c, 0), n(c, 1)),
@@ -67,8 +67,8 @@ export function addMallocZones(lib, data, ctx) {
   const zones = p => {
     if (!ctx.mallocDefaultZone) {
       ctx.mallocHeapZone = makeZone(p, 'DefaultMallocZone'); ctx.mallocDefaultZone = makeZone(p, 'DefaultMallocZone'); registered = [ctx.mallocHeapZone];
-      if (p.memory.hostFast) p.memory.hostFast.defaultZone = ctx.mallocDefaultZone;
-      p.memory.tier?.setDefaultZone?.(ctx.mallocDefaultZone);
+      if (p.memory.hostFast) { p.memory.hostFast.defaultZone = ctx.mallocDefaultZone; p.memory.hostFast.heapZone = ctx.mallocHeapZone; }
+      p.memory.tier?.setDefaultZone?.(ctx.mallocDefaultZone, ctx.mallocHeapZone);
     }
     return ctx.mallocDefaultZone;
   };

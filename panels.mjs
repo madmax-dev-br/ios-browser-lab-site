@@ -1,9 +1,9 @@
 // The dock panels and the App summary: the iOS counterparts of the Android page's Execution log, Logcat, Network, Code and Examples tools.
-import { readContainer, parseMachO, readSymbols, libraryShortName } from './ios/macho.mjs?b=9639747';
-import { formatBytes } from './ios/analyze.mjs?b=9639747';
-import { scrubPaths } from './diagnostics-summary.mjs?b=9639747';
-import { renderRequestDetails } from './lib/netlog-details.js?b=9639747';
-import { REASONS } from './lib/http-reasons.js?b=9639747';
+import { readContainer, parseMachO, readSymbols, libraryShortName } from './ios/macho.mjs?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { formatBytes } from './ios/analyze.mjs?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { scrubPaths } from './diagnostics-summary.mjs?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { renderRequestDetails } from './lib/netlog-details.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { REASONS } from './lib/http-reasons.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
 
 const el = (tag, className, text) => { const n = document.createElement(tag); if (className) n.className = className; if (text !== undefined) n.textContent = text; return n; };
 const pad = (n, w = 2) => String(n).padStart(w, '0');

@@ -3,12 +3,12 @@
 // Layout: the window starts 1 MiB below 0x100000000 (so everything below 4 GiB, __PAGEZERO, faults as on a device), images and regions are placed upward from
 // 0x100000000 (the main executable lands at its preferred address), the per-thread TSD block (what TPIDRRO_EL0 points at) sits above each thread's stack.
 // No process.* (Node) here: the module runs in a browser Worker too.
-import { missingLibSystemSymbol } from '../libsystem/unavailable.js?b=9639747';
-import { APKError } from '../engine/apk-error.js?b=9639747';
-import { Arm64Cpu, HOST_BASE, BLOCKED } from '../engine/cpu.js?b=9639747';
-import { Arm64Memory } from '../engine/memory.js?b=9639747';
-import { NativeThreads } from '../engine/threads.js?b=9639747';
-import { WASM_HOST_KIND, WASM_HEAP_MAX, HS } from '../engine/wasm-host.js?b=9639747';
+import { missingLibSystemSymbol } from '../libsystem/unavailable.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { APKError } from '../engine/apk-error.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { Arm64Cpu, HOST_BASE, BLOCKED } from '../engine/cpu.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { Arm64Memory } from '../engine/memory.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { NativeThreads } from '../engine/threads.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { WASM_HOST_KIND, WASM_HEAP_MAX, HS } from '../engine/wasm-host.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
 
 export const WINDOW_BASE = 0x100000000 - 0x100000;
 export const IMAGE_BASE = 0x100000000;
@@ -21,9 +21,9 @@ const MISSING_HITS = 64, TOLERANT_STUBS = 2000;   // the report's bounds: hits k
 export const UNRESOLVED_BASE = HOST_BASE + 16 * 0x40000000;   // unresolved imports: addresses with no memory, so a call or a data access stops by name
 
 export class MachProcess {
-  constructor({ translate = true, log = () => {}, maxSteps = 5e10, stdout = () => {}, stderr = () => {}, now = () => performance.now(), wallMs = () => Date.now(), clock = null, mainReserve = 0x10000000 } = {}) {
+  constructor({ translate = true, log = () => {}, maxSteps = 5e10, stdout = () => {}, stderr = () => {}, now = () => performance.now(), wallMs = () => Date.now(), clock = null, mainReserve = 0x10000000, shared = false } = {}) {
     if (clock) { now = () => clock.peek(); wallMs = () => clock.wall(); }   // a virtual clock (engine/clock.js): guest time independent of the host's speed
-    this.memory = new Arm64Memory(64 * 1024 * 1024, { base: WINDOW_BASE, translate });
+    this.memory = new Arm64Memory(64 * 1024 * 1024, { base: WINDOW_BASE, translate, shared });
     // lab functions the translated code may call directly (engine/translate.js emitHostCall): they never call back into guest code, jump, end a thread or exit
     this.fastHost = new Set(['malloc', 'calloc', 'realloc', 'reallocf', 'free', 'malloc_size', 'malloc_usable_size', 'malloc_good_size', 'posix_memalign', 'aligned_alloc', 'malloc_zone_malloc', 'malloc_zone_calloc', 'malloc_zone_free', 'malloc_zone_realloc', 'malloc_zone_malloc_with_options', 'malloc_zone_from_ptr', 'malloc_zone_valloc', 'malloc_zone_memalign', 'malloc_type_malloc', 'malloc_type_calloc', 'malloc_type_free', 'malloc_type_realloc', 'malloc_type_posix_memalign', 'malloc_type_aligned_alloc', 'malloc_zone.size', 'malloc_zone.malloc', 'malloc_zone.calloc', 'malloc_zone.free', 'malloc_zone.realloc', 'malloc_zone.free_definite_size', 'malloc_introspection.good_size',
       'memcpy', 'memmove', '__memcpy_chk', '__memmove_chk', 'bcopy', 'memset', '__memset_chk', 'bzero', '__bzero', 'memcmp', 'bcmp', 'memchr', 'strlen', 'strnlen', 'strcmp', 'strncmp', 'strcasecmp', 'strncasecmp', 'strchr', 'strrchr', 'strchrnul', 'strstr', 'strnstr', 'strcpy', '__strcpy_chk', 'stpcpy', 'strncpy', '__strncpy_chk', 'stpncpy', '__stpncpy_chk', 'strlcpy', '__strlcpy_chk', 'strcat', '__strcat_chk', 'strlcat', '__strlcat_chk', 'strdup', 'strndup', 'wcscmp', 'wcsncmp', 'wcslen',
@@ -34,7 +34,7 @@ export class MachProcess {
       '__chkstk_darwin', 'malloc_default_zone', 'wmemchr', 'os_signpost_enabled', 'os_signpost_id_generate', 'dyld_program_sdk_at_least']);   // __chkstk_darwin: every function with a frame over a page probes through it (64k calls in a push transition, tools/push-profile.mjs)
     this.fastIndex = [];
     this.wasmKinds = [];
-    this.memory.hostFast = { hostBase: HOST_BASE, stubsBase: 0, BLOCKED, safe: index => this.fastIndex[index] === true, wasmKinds: this.wasmKinds, dispatch: (cpu, index) => this.dispatchHost(cpu, index) };
+    this.memory.hostFast = { hostBase: HOST_BASE, stubsBase: 0, BLOCKED, mainThreadPort: this.threadSelfPort(this.pid), safe: index => this.fastIndex[index] === true, wasmKinds: this.wasmKinds, dispatch: (cpu, index) => this.dispatchHost(cpu, index) };
     this.cpu = new Arm64Cpu(this.memory, { host: (cpu, index) => this.dispatchHost(cpu, index), maxSteps });
     this._ensureHeap();
     this.translate = translate; this.log = log; this.stdout = stdout; this.stderr = stderr; this.now = now; this.wallMs = wallMs; this.clock = clock;
@@ -245,7 +245,17 @@ export class MachProcess {
     }
     return this.heap;
   }
+  _withHeapLock(fn) {
+    const tier = this.memory.tier, hs = tier?.heapStateAt;
+    if (!this.memory.shared || !hs) return fn();
+    const lockIdx = (hs + HS.HEAP_LOCK) >> 2, i32 = tier.i32;
+    while (Atomics.compareExchange(i32, lockIdx, 0, 1) !== 0) { /* wait for parallel Wasm worker to finish short heap op */ }
+    try { return fn(); } finally { Atomics.store(i32, lockIdx, 0); }
+  }
   malloc(size, align = 16) {
+    return this._withHeapLock(() => this._mallocUnlocked(size, align));
+  }
+  _mallocUnlocked(size, align = 16) {
     size = Math.max(16, Math.ceil(Number(size) / 16) * 16);
     align = Math.max(16, Number(align) || 16);
     // Bucket large allocations (>= 256 KiB) to a 1/4-power-of-two step (at least PAGE) so varying large buffers reuse freed regions instead of growing WebAssembly.Memory forever.
@@ -290,6 +300,9 @@ export class MachProcess {
     return block;
   }
   free(ptr) {
+    return this._withHeapLock(() => this._freeUnlocked(ptr));
+  }
+  _freeUnlocked(ptr) {
     ptr = Number(ptr); if (!ptr) return; const heap = this._ensureHeap(), mem = this.memory, tier = mem.tier, hs = tier?.heapStateAt;
     if (!heap || !mem.contains(ptr - 16, 16) || mem.readU32(ptr - 8) !== HEAP_USED) { const hist = this.heapHistory?.get(ptr); throw new APKError(`free() of 0x${ptr.toString(16)}, which malloc did not return (or freed twice), called from ${this.describe(Number(this.activeCpu.x[30]) - 4)}\nguest threads at the bad free:\n${this.allThreadsBacktrace()}\n${hist ? `the history of 0x${ptr.toString(16)} (LAB_HEAP_HISTORY):\n${hist.map(e => `  ${e.op}${e.size ? ` (${e.size} bytes)` : ''} by ${e.thread} at instruction ${e.steps}, from ${e.caller}${e.frames.map(f => ` < ${f}`).join('')}`).join('\n')}` : this._heapHistoryOn ? `no malloc or free of 0x${ptr.toString(16)} was recorded` : 'run with LAB_HEAP_HISTORY=1 to record the history of every address'}`, { kind: 'macho-heap' }) }
     const size = mem.readU32(ptr - 16) + mem.readU32(ptr - 12) * 4294967296; mem.writeU32(ptr - 8, HEAP_FREE); heap.live -= size; heap.blocks--;

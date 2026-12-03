@@ -1,36 +1,36 @@
 // The iOS Browser Lab page: wires the controls, the device view, the dock panels, input of an .ipa / .app / folder, and the engines (engine-api.mjs).
 // Structure and behaviour follow the Android lab's src/app.js; everything runs in this browser and the page makes no request beyond its own origin.
-import { initCollapsibleSections } from './lib/panel-sections.js?b=9639747';
-import { initHelpTips } from './lib/help-tips.js?b=9639747';
-import { initControlPanelUI } from './lib/control-panel-ui.js?b=9639747';
-import { DEFAULT_RELAY_ORIGIN, loopbackOrigin, probeLocalRelay } from './local-relay.mjs?b=9639747';
-import { createToolDock } from './lib/tool-dock.js?b=9639747';
-import { createDeviceZoom } from './lib/device-zoom.js?b=9639747';
-import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=9639747';
-import { createModalHost } from './lib/lab-modal.js?b=9639747';
-import { DEVICES, deviceById, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=9639747';
-import { createDeviceView } from './device-view.mjs?b=9639747';
-import { createEngines, EngineUnavailable, PROTOCOL, stallSentence, stallLines } from './engine-api.mjs?b=9639747';
-import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=9639747';
-import { runSimctl } from './simctl.mjs?b=9639747';
-import { createTerminal } from './terminal.mjs?b=9639747';
-import { createAnalysisClient } from './analysis-client.mjs?b=9639747';
-import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=9639747';
-import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=9639747';
-import { registerFontAlias, unregisterFontAlias, clearFontAliases, perEmMetrics } from './engines/source-dev/host/text-metrics.mjs?b=9639747';
-import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=9639747';
-import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=9639747';
-import { diagnosticsSummary, diagnosticsSections, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=9639747';
-import * as installedApps from './installed-apps.mjs?b=9639747';
-import { createHomeScreen } from './home-screen.mjs?b=9639747';
-import { createNetRulesPanel } from './net-rules-panel.mjs?b=9639747';
-import { createWebViews } from './web-views.mjs?b=9639747';
-import { createShareRequests } from './share-requests.mjs?b=9639747';
-import { createServicesUI } from './services-ui.mjs?b=9639747';
-import { createWebAuthSheet } from './web-auth-sheet.mjs?b=9639747';
-import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=9639747';
-import { createPluginHost, layoutBoundsFromFrame, matchFrameTargets } from './plugins/plugin-host.mjs?b=9639747';
-import { createPluginsPanel } from './plugins/plugins-panel.mjs?b=9639747';
+import { initCollapsibleSections } from './lib/panel-sections.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { initHelpTips } from './lib/help-tips.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { initControlPanelUI } from './lib/control-panel-ui.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { DEFAULT_RELAY_ORIGIN, loopbackOrigin, probeLocalRelay } from './local-relay.mjs?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { createToolDock } from './lib/tool-dock.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { createDeviceZoom } from './lib/device-zoom.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { createModalHost } from './lib/lab-modal.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { DEVICES, deviceById, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { createDeviceView } from './device-view.mjs?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { createEngines, EngineUnavailable, PROTOCOL, stallSentence, stallLines } from './engine-api.mjs?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { runSimctl } from './simctl.mjs?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { createTerminal } from './terminal.mjs?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { createAnalysisClient } from './analysis-client.mjs?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { registerFontAlias, unregisterFontAlias, clearFontAliases, perEmMetrics } from './engines/source-dev/host/text-metrics.mjs?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { diagnosticsSummary, diagnosticsSections, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import * as installedApps from './installed-apps.mjs?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { createHomeScreen } from './home-screen.mjs?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { createNetRulesPanel } from './net-rules-panel.mjs?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { createWebViews } from './web-views.mjs?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { createShareRequests } from './share-requests.mjs?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { createServicesUI } from './services-ui.mjs?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { createWebAuthSheet } from './web-auth-sheet.mjs?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { createPluginHost, layoutBoundsFromFrame, matchFrameTargets } from './plugins/plugin-host.mjs?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { createPluginsPanel } from './plugins/plugins-panel.mjs?b=488e56b6317495d78dc34da9574eb903e4f79db6';
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = 'iosweb-lab', PERMS_KEY = 'iosweb-permissions';
@@ -275,6 +275,8 @@ const binds = [
   ['dev-battery', 'num', (s, v) => { s.battery = v; }, (s) => s.battery],
   ['dev-charging', 'checked', (s, v) => { s.charging = v; }, (s) => s.charging],
   ['dev-arm64-translate', 'checked', (s, v) => { s.arm64Translate = v; }, (s) => s.arm64Translate],
+  ['vm-compiler-workers', 'checked', (s, v) => { s.compilerWorkers = v; }, (s) => s.compilerWorkers !== false],
+  ['vm-parallel-threads', 'checked', (s, v) => { s.parallelThreads = v; }, (s) => s.parallelThreads !== false],
   ['dev-network', 'value', (s, v) => { s.network.connectivity = v; }, (s) => s.network.connectivity],
   ['dev-hosts-all', 'checked', (s, v) => { s.network.allowAll = v; }, (s) => s.network.allowAll],
   ['dev-hosts', 'value', (s, v) => { s.network.hosts = v; }, (s) => s.network.hosts],
@@ -299,7 +301,7 @@ const binds = [
   ['dev-sample', 'num', (s, v) => { s.devSample = v; }, (s) => s.devSample],
 ];
 // settings read when the app starts: changed while it runs, they offer Relaunch (the others reach the running app at once)
-const LAUNCH_SETTINGS = new Set(['vm-clock', 'vm-swiftui', 'vm-args', 'vm-tcache', 'vm-systcache', 'dev-arm64-translate', 'tolerate-missing', 'keep-app-data', 'vm-memory', 'dev-locale', 'dev-region', 'dev-tz', 'vm-engine']);
+const LAUNCH_SETTINGS = new Set(['vm-clock', 'vm-swiftui', 'vm-args', 'vm-tcache', 'vm-systcache', 'dev-arm64-translate', 'vm-compiler-workers', 'vm-parallel-threads', 'tolerate-missing', 'keep-app-data', 'vm-memory', 'dev-locale', 'dev-region', 'dev-tz', 'vm-engine']);
 const readControl = (el, kind) => (kind === 'checked' ? el.checked : kind === 'num' ? Number(el.value) : el.value);
 function syncControls() {
   const s = state.settings;
@@ -816,7 +818,9 @@ function bindEngine(engine) {
   on('report', (r) => {
     state.lastReport = r; scheduleDiagSummary({ immediate: true });
     const mem = r.memory, mib = (n) => `${(n / 1048576).toFixed(0)} MiB`;
-    const tc = r.tcache; $('engine-report').textContent = `SwiftUI: ${r.swiftuiConfig ?? '—'}. Translation cache: ${tc ? (tc.enabled ? (tc.warm ? `warm (${tc.regionsImported} regions imported)` : 'cold') : 'off') : '—'}. Tier: ${r.tier ?? 'not started'}${r.tierReason ? ` (${r.tierReason})` : ''}${r.counters ? ` · ${r.counters.regions} regions translated, ${r.counters.executed} instructions run translated` : ''}. Stop: ${r.stopPath}. ${mem ? `Guest memory: ${mem.kind}, ${mib(mem.sizeBytes)} grown, ${mib(mem.mappedBytes)} mapped by the guest${mem.touchedBytes === null ? '' : `, ${mib(mem.touchedBytes)} touched`}, ${mib(mem.reservedBytes)} reserved.` : ''} System image: ${r.stats.networkFiles} files fetched (${mib(r.stats.networkBytes)}), ${r.stats.cacheFiles} from the cache (${mib(r.stats.cacheBytes)}).`;
+    const tc = r.tcache, mt = r.multithreading;
+    const mtText = mt ? ` Multithreading: compiler Workers ${mt.compilerWorkers ? `${mt.compilerWorkers.workers} (${mt.compilerWorkers.completed} jobs)` : 'off'}; parallel guest threads ${mt.parallelThreads ? `${mt.parallelThreads.workers} (${mt.parallelThreads.completed} slices, ${mt.parallelThreads.instructions} insns)` : 'off'}.` : '';
+    $('engine-report').textContent = `SwiftUI: ${r.swiftuiConfig ?? '—'}. Translation cache: ${tc ? (tc.enabled ? (tc.warm ? `warm (${tc.regionsImported} regions imported)` : 'cold') : 'off') : '—'}. Tier: ${r.tier ?? 'not started'}${r.tierReason ? ` (${r.tierReason})` : ''}${r.counters ? ` · ${r.counters.regions} regions translated, ${r.counters.executed} instructions run translated` : ''}.${mtText} Stop: ${r.stopPath}. ${mem ? `Guest memory: ${mem.kind}, ${mib(mem.sizeBytes)} grown, ${mib(mem.mappedBytes)} mapped by the guest${mem.touchedBytes === null ? '' : `, ${mib(mem.touchedBytes)} touched`}, ${mib(mem.reservedBytes)} reserved.` : ''} System image: ${r.stats.networkFiles} files fetched (${mib(r.stats.networkBytes)}), ${r.stats.cacheFiles} from the cache (${mib(r.stats.cacheBytes)}).`;
     for (const line of r.text.split('\n')) trace.append(`report: ${line}`);
   });
   on('exit', (e) => {
@@ -1425,6 +1429,78 @@ pluginsPanel = createPluginsPanel({
     }, () => {});
   }, 2000);
   powerPoller?.unref?.();
+}
+
+{
+  // Cross-origin isolation (COOP/COEP) toggle:
+  // - Off by default on GitHub Pages (*.github.io) and static hosts without COI headers.
+  // - Automatically active when served locally (serve-local.mjs / serve.mjs).
+  // - Toggling ON registers ./coi-sw.js (COOP: same-origin + COEP: credentialless) and reloads; toggling OFF unregisters it and reloads.
+  const COI_KEY = 'iosweb-coi-sw';
+  const coiEl = $('vm-coi'), coiStatus = $('vm-coi-status');
+  const isGhPages = /\.github\.io$/i.test(location.hostname);
+  const canSw = typeof navigator !== 'undefined' && 'serviceWorker' in navigator && window.isSecureContext;
+  const findCoiReg = async () => {
+    if (!canSw) return null;
+    try {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      return regs.find((r) => /coi-sw\.js(?:\?|$)/.test(r.active?.scriptURL || r.installing?.scriptURL || r.waiting?.scriptURL || '')) ?? null;
+    } catch { return null; }
+  };
+  const refreshCoiUi = async () => {
+    if (!coiEl || !coiStatus) return;
+    const reg = await findCoiReg();
+    const isolated = window.crossOriginIsolated === true;
+    const swControls = !!(reg && navigator.serviceWorker.controller && /coi-sw\.js(?:\?|$)/.test(navigator.serviceWorker.controller.scriptURL || ''));
+    if (isolated && !swControls) {
+      coiEl.checked = true;
+      coiEl.disabled = true;
+      coiStatus.textContent = 'Active (provided by local server) — SharedArrayBuffer and parallel guest threads are available automatically.';
+    } else if (isolated && swControls) {
+      coiEl.checked = true;
+      coiEl.disabled = false;
+      coiStatus.textContent = 'Active (via coi-sw.js Service Worker) — SharedArrayBuffer and parallel guest threads are unlocked. Turn off to unregister and reload.';
+    } else if (!canSw) {
+      coiEl.checked = false;
+      coiEl.disabled = true;
+      coiStatus.textContent = 'Unavailable in this browser context (requires HTTPS/localhost with Service Workers, or a local server sending COOP/COEP headers such as node serve-local.mjs).';
+    } else {
+      coiEl.checked = false;
+      coiEl.disabled = false;
+      coiStatus.textContent = `Off${isGhPages ? ' (default on GitHub Pages)' : ''}. Background compiler Workers still run in parallel; turn on to enable COOP/COEP via coi-sw.js and unlock SharedArrayBuffer parallel guest threads (reloads the page).`;
+    }
+  };
+  refreshCoiUi();
+  coiEl?.addEventListener('change', async () => {
+    if (!canSw) return;
+    coiEl.disabled = true;
+    try {
+      if (coiEl.checked) {
+        store.set(COI_KEY, true);
+        if (coiStatus) coiStatus.textContent = 'Enabling Cross-origin isolation (registering coi-sw.js)…';
+        const swUrl = new URL('./coi-sw.js?b=488e56b6317495d78dc34da9574eb903e4f79db6', import.meta.url);
+        const reg = await navigator.serviceWorker.register(swUrl.href, { scope: './' });
+        const worker = reg.installing || reg.waiting || reg.active;
+        if (worker && worker.state !== 'activated') {
+          await new Promise((resolve) => {
+            const done = () => resolve();
+            worker.addEventListener('statechange', () => { if (worker.state === 'activated' || worker.state === 'redundant') done(); });
+            setTimeout(done, 2500);
+          });
+        }
+        location.reload();
+      } else {
+        store.set(COI_KEY, false);
+        if (coiStatus) coiStatus.textContent = 'Disabling Cross-origin isolation (unregistering coi-sw.js)…';
+        const reg = await findCoiReg();
+        if (reg) await reg.unregister();
+        location.reload();
+      }
+    } catch (error) {
+      if (coiStatus) coiStatus.textContent = `Could not toggle Cross-origin isolation: ${error?.message ?? error}`;
+      await refreshCoiUi();
+    }
+  });
 }
 
 window.iosLabPlugins = pluginHost;

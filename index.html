@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en">
-<head><meta name="lab-build" content="9639747">
+<head><meta name="lab-build" content="488e56b6317495d78dc34da9574eb903e4f79db6">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="dark light">
@@ -188,6 +188,13 @@
                 <fieldset class="cp-core" id="vm-core" data-keywords="memory address space">
                   <legend>Memory <em id="vm-core-hint" class="vm-memory-hint" role="status" hidden>reopen the app to apply</em></legend>
                   <label class="cp-field cp-core-mode" for="vm-memory"><span>Address space<small>how much memory the emulated 64-bit address space may back</small></span><select id="vm-memory"><option value="0">Dynamic (default)</option><option value="512">512 MiB</option><option value="1024">1 GiB</option><option value="2048">2 GiB</option><option value="4096">4 GiB</option></select></label>
+                </fieldset>
+                <fieldset class="cp-core" id="vm-threading" data-keywords="multithreading threads workers sharedarraybuffer coop coep isolation github pages performance">
+                  <legend>Multithreading &amp; isolation</legend>
+                  <label class="cp-check" for="vm-compiler-workers"><input id="vm-compiler-workers" type="checkbox" role="switch" checked><span>Background compiler Workers<small>On by default everywhere (no COOP/COEP needed). Translates and compiles hot ARM64 regions on parallel CPU cores using small code slices. Applies at the next Run</small></span></label>
+                  <label class="cp-check" for="vm-parallel-threads"><input id="vm-parallel-threads" type="checkbox" role="switch" checked><span>Parallel guest threads (SharedArrayBuffer)<small>Runs background pthreads and libdispatch workers on separate CPU cores over shared Wasm memory when Cross-origin isolation is active (enabled automatically when run locally; falls back cleanly otherwise). Applies at the next Run</small></span></label>
+                  <label class="cp-check" for="vm-coi"><input id="vm-coi" type="checkbox" role="switch"><span>Cross-origin isolation (COOP/COEP)<small>Off by default on GitHub Pages; active automatically when served locally (<code>node serve-local.mjs</code> or <code>serve.mjs</code>). Turning this on registers a local Service Worker (<code>coi-sw.js</code>) with <code>COEP: credentialless</code> and reloads the page to unlock <code>SharedArrayBuffer</code></small></span></label>
+                  <p id="vm-coi-status" class="cp-note" role="status" aria-live="polite"></p>
                 </fieldset>
                 <p id="engine-report" class="cp-note" role="status">Which tier ran, how the stop works and what the browser committed are reported here after Run.</p>
                 <details class="cp-advanced"><summary>Advanced</summary>
@@ -393,6 +400,6 @@
       </form>
     </div>
   </div>
-  <script type="module" src="./app.mjs?b=9639747"></script>
+  <script type="module" src="./app.mjs?b=488e56b6317495d78dc34da9574eb903e4f79db6"></script>
 </body>
 </html>

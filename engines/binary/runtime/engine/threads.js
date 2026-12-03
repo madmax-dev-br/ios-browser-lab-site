@@ -4,8 +4,8 @@
 // A thread at the top of its own run is suspended (its pc stays on the waiting call, retried later); code called synchronously from Java (a native method, a
 // JNI_OnLoad) cannot suspend the Java thread, so its wait runs the other native threads itself until the condition holds. When every thread waits and nothing
 // can wake one, the run fails naming the wait (a deadlock or a missing waker), never silently.
-import { APKError } from './apk-error.js?b=9639747';
-import { Arm64Cpu, BLOCKED, RETURN_SENTINEL } from './cpu.js?b=9639747';
+import { APKError } from './apk-error.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { Arm64Cpu, BLOCKED, RETURN_SENTINEL } from './cpu.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
 const ART_BLOCKED = 0;   // macho adaptation: Darwin threads start with no signal blocked (the Android lab's ART mask does not apply); a 32-bit mask (libsystem/signals.js)
 
 // macho adaptation: a synchronous wait with nothing else to run sleeps until its time (Atomics.wait where the engine allows it, a Node main thread or a Worker; a clock
@@ -42,6 +42,7 @@ export class NativeThreads {
     this.process = process; this.queueTask = queueTask; this.now = now; this.log = log;
     const main = { tid: process.pid, cpu: process.cpu, state: 'running', tp: process.tp, errno: process.errnoAddressMain, keys: new Map(), main: true };
     this.threads = new Map([[main.tid, main]]); this.current = main; this.nextTid = process.pid + 1; this.pumpQueued = false;
+    this.parallelPool = null;
     process.setThreadSelf?.(process.tp, main.tid);   // macho adaptation: __TSD_MACH_THREAD_SELF of the main thread (macho/process.js)
     this.exitEntry = process.hostEntry('pthread:exit', (p, cpu) => { const t = this.current, v = cpu.x[0]; p.ctx?.threadExit?.(p, t); this.finish(t, v); cpu.exited = true; });   // macho adaptation: the thread's exit destructors first (libsystem/pthread.js)
   }
@@ -176,13 +177,18 @@ export class NativeThreads {
   embedderWaiting() { for (const t of this.threads.values()) if (t.state === 'waiting' && t.embedderWait) return t; return undefined; }
   /** The earliest time a waiting thread other than `caller` is woken by time alone (its deadline or timer). */
   nextTimer(caller) { let at = Math.min(this.process.kernelNextTimer?.() ?? Infinity, this.process.timerDeadline?.() ?? Infinity); for (const t of this.threads.values()) if (t !== caller && !t.main && t.state === 'waiting') at = Math.min(at, t.deadline, t.wakeAt?.() ?? Infinity); return at; }
-  /** Runs one slice of every other thread that can run; true when any of them ran. */
+  setParallelPool(pool) { this.parallelPool = pool ?? null; }
+  /** Runs one slice of every other thread that can run; true when any of them ran (or is actively running on a parallel Worker). */
   runOthers(caller) {
     let progressed = this.process.kernelPump?.() === true;   // the other processes (src/process-kernel.js): a child this thread waits for, or that writes the pipe it reads
+    const pool = this.parallelPool;
+    if (pool?.pollCompleted?.()) progressed = true;
     for (const thread of [...this.threads.values()]) {
       if (thread === caller || thread.main || thread.state === 'done' || thread.suspendCount) continue;   // thread_suspend (libsystem/mach-host.js): no slice until thread_resume
       if (thread.state === 'running') continue;   // already running further up the JS stack (its wait drives this one): slicing it again would re-enter its interpreter in the middle of a call
+      if (thread.state === 'parallel') { progressed = true; continue; }   // actively executing in Wasm on a background Worker core over SharedArrayBuffer
       if (thread.state === 'waiting') { if (thread.ready() || this.now() >= thread.deadline || this.now() >= (thread.wakeAt?.() ?? Infinity) || this.signalFor(thread)) { thread.state = 'runnable'; thread.embedderWait = false; } else continue; }
+      if (pool && !this.signalFor(thread) && !this.process.memory.debugger?.breakpoints?.size && pool.dispatch(thread)) { progressed = true; continue; }
       const r = this.slice(thread);
       if (r === 'debug') return 'debug';
       progressed = r || progressed;

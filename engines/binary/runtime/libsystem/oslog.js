@@ -2,26 +2,35 @@
 // bytes } } and calls _os_log_impl(dso, log, type, format, buffer, size). The lab decodes it as the unified log shows it on a device (privacy, masks, value
 // annotations: below) and hands it to the runner's log channel, the way a device sends it to the unified log (not to stdout). Signposts go to the same
 // channel, typed signpost-event / -begin / -end, with their name and id.
-import { formatC, slots, varargs } from './format.js?b=9639747';
-import { APKError } from '../engine/apk-error.js?b=9639747';
-import { tolerate } from './tolerant.js?b=9639747';
-import { n, s32, u32 } from './libc.js?b=9639747';
+import { formatC, slots, varargs } from './format.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { APKError } from '../engine/apk-error.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { tolerate } from './tolerant.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { n, s32, u32 } from './libc.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
 
 export const LOG_RECORDS_KEPT = 256;   // log records kept in the process (ctx.logRecords): the last ones, for abort()'s message; all go to ctx.osLog
 const TYPE_NAME = { 0: 'default', 1: 'info', 2: 'debug', 16: 'error', 17: 'fault' };
 
 export function addOsLog(lib, data, ctx) {
   const logs = new Map();
-  const newLog = (p, subsystem, category) => { const h = p.malloc(64); p.memory.fill(h, 0, 64); logs.set(h, { subsystem, category }); return ctx.osObject(p, h, 'OS_os_log'); };   // an Objective-C object of class OS_os_log (libsystem/os-objects.js)
-  data._os_log_default = p => newLog(p, '', '');
-  data._os_log_disabled = p => { const h = newLog(p, '', ''); logs.get(h).disabled = true; return h; };
-  lib.os_log_create = (p, c) => newLog(p, p.readString(n(c, 0)), p.readString(n(c, 1)));
-  lib._os_log_create = (p, c) => newLog(p, p.readString(n(c, 1)), p.readString(n(c, 2)));   // _os_log_create(dso, subsystem, category): what os_log_create calls
   // the device's logging configuration (device.js `logging`): a subsystem whose levels are off records nothing and answers 0 for every type; elsewhere
   // debug is off and default, info, error and fault are on (as macOS answers)
   const config = l => { const c = ctx.device?.logging?.[l?.subsystem ?? ''] ?? null; return c ? { ...c, ...(c.categories?.[l.category] ?? {}) } : null; };
   const levelOn = (l, t) => !l?.disabled && config(l)?.levels !== false && t !== 2;
   ctx.signpostsOn = l => !l?.disabled && config(l)?.signposts !== false;
+  const newLog = (p, subsystem, category, disabled = false) => {
+    const h = p.malloc(64); p.memory.fill(h, 0, 64);
+    const entry = disabled ? { subsystem, category, disabled: true } : { subsystem, category };
+    logs.set(h, entry);
+    // Stamp fast-path header at +56/+60 for wasm-host.js (magic 'LOG!', bit 0 = levels enabled, bit 1 = signposts enabled).
+    const flags = (!disabled && config(entry)?.levels !== false ? 1 : 0) | (ctx.signpostsOn(entry) ? 2 : 0);
+    p.memory.writeU32(h + 56, 0x4c4f4721);
+    p.memory.writeU32(h + 60, flags);
+    return ctx.osObject(p, h, 'OS_os_log');
+  };   // an Objective-C object of class OS_os_log (libsystem/os-objects.js)
+  data._os_log_default = p => newLog(p, '', '');
+  data._os_log_disabled = p => newLog(p, '', '', true);
+  lib.os_log_create = (p, c) => newLog(p, p.readString(n(c, 0)), p.readString(n(c, 1)));
+  lib._os_log_create = (p, c) => newLog(p, p.readString(n(c, 1)), p.readString(n(c, 2)));   // _os_log_create(dso, subsystem, category): what os_log_create calls
   lib.os_log_type_enabled = (p, c) => levelOn(logs.get(n(c, 0)), u32(c, 1) & 0xff) ? 1 : 0;
   // ---- the message as the unified log shows it on a device without a debugger attached (macOS's `log show` is the oracle: foundation/tests/logs):
   // the buffer's items are { descriptor = kind << 4 | flags, size, bytes }: kind 0 scalar, 1 count (a '*' width or precision, or the byte count of a 3),

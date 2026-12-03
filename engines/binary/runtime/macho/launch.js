@@ -5,21 +5,21 @@
 //   launchSliced(options)    async: main runs in slices of instructions with the embedder's turn between them (a browser Worker handles messages there); the
 //                            main thread is suspendable, so its waits (dispatch_main, a mutex, a join) return to the embedder, which runs the other threads
 //                            and sleeps (a timer, not a spin) until the wait can end. Same start-up code, same result record.
-import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=9639747';
+import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
 export { formatInstructionScan };
-import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=9639747';
-import { APKError } from '../engine/apk-error.js?b=9639747';
-import { RETURN_SENTINEL } from '../engine/cpu.js?b=9639747';
-import { MachProcess } from './process.js?b=9639747';
-import { VirtualClock } from '../engine/clock.js?b=9639747';
-import { Dyld, asBytes } from './dyld.js?b=9639747';
-import { parseMachO } from './macho.js?b=9639747';
-import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=9639747';
-import { ProcessExit } from '../libsystem/libc.js?b=9639747';
-import { provenance, decode, threadsReport, threadsLines } from './provenance.js?b=9639747';
-import { sampleProgress, recentRate, stallReport } from './stall.js?b=9639747';
-import { Profiler, profileReport, profileLines } from './profile.js?b=9639747';
-import { ApiAccounts, apiAccountsReport, apiAccountsLines } from './api-accounts.js?b=9639747';
+import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { APKError } from '../engine/apk-error.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { RETURN_SENTINEL } from '../engine/cpu.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { MachProcess } from './process.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { VirtualClock } from '../engine/clock.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { Dyld, asBytes } from './dyld.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { parseMachO } from './macho.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { ProcessExit } from '../libsystem/libc.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { provenance, decode, threadsReport, threadsLines } from './provenance.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { sampleProgress, recentRate, stallReport } from './stall.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { Profiler, profileReport, profileLines } from './profile.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { ApiAccounts, apiAccountsReport, apiAccountsLines } from './api-accounts.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
 export { threadsLines, profileLines };
 
 /** The persistent translation cache provider for runs that do not pass one: { load(executable) -> Uint8Array | null, save(executable, Uint8Array) }. */
@@ -53,7 +53,7 @@ export function metadataVfs(vfs) {
   rec.meta = path => seen.get(path) ?? own?.(path) ?? null; rec.meta.labRecorder = true;
   return rec;
 }
-function prepare({ executable, args = [], env = {}, vfs, exists = null, release = () => {}, identity = null, isDir = () => false, write = () => {}, osLog = () => {}, osSignpost = null, log = () => {}, translate = true, extraHle = [], home = null, stopFlag = null, onLoaded = null, translationCache = defaultTranslationCache, systemTranslationCache = null, container = null, tolerant = false, network = null, clock = defaultClock, device = null, faultReport = false, apiAccounts = true, hostCrypto = true, heartbeat = null, fatalTrapMode = 'stop', debugger: dbg = null, onTrapParked = null }, result) {
+function prepare({ executable, args = [], env = {}, vfs, exists = null, release = () => {}, identity = null, isDir = () => false, write = () => {}, osLog = () => {}, osSignpost = null, log = () => {}, translate = true, extraHle = [], home = null, stopFlag = null, onLoaded = null, translationCache = defaultTranslationCache, systemTranslationCache = null, container = null, tolerant = false, network = null, clock = defaultClock, device = null, faultReport = false, apiAccounts = true, hostCrypto = true, heartbeat = null, fatalTrapMode = 'stop', debugger: dbg = null, onTrapParked = null, sharedMemory = false, compilerPool = null }, result) {
   // clock: 'virtual' (or { nsPerInstruction, readNs, startEpochMs }): guest time from the instructions run and the waits, not the host's (engine/clock.js);
   // a scripted run (tests, an embedder replaying events) is then the same at any host speed. Default: the host's clocks.
   // clock: 'hybrid': the same while a thread can run, host time 1:1 while every thread waits (engine/clock.js): proposed for a live app, not the default
@@ -64,7 +64,8 @@ function prepare({ executable, args = [], env = {}, vfs, exists = null, release 
   // Size the preferred-address reservation below the main stack to the executable: avoids colliding with the stack (and wasting 256 MiB) on >256 MiB executables, and shrinks initial WebAssembly.Memory on small apps.
   const exeBytes = (typeof vfs.sizeOf === 'function' ? vfs.sizeOf(executable) : vfs.meta?.(executable)?.size) ?? 0;
   const mainReserve = exeBytes > 0 ? Math.max(64 * 1024 * 1024, Math.min(2 * 1024 * 1024 * 1024, Math.ceil((exeBytes * 1.35 + 32 * 1024 * 1024) / (64 * 1024 * 1024)) * 64 * 1024 * 1024)) : 0x10000000;
-  const process = new MachProcess({ translate, log, clock: vclock, mainReserve }); vclock?.attach(process);
+  const process = new MachProcess({ translate, log, clock: vclock, mainReserve, shared: sharedMemory === true }); vclock?.attach(process);
+  if (translate && compilerPool) process.memory.translationTier?.()?.setCompilerPool?.(compilerPool);
   // a run that builds the shipped system translation cache (tools/build-system-tcache.mjs: systemTranslationCache { record: true }): every region records its
   // relocations and keeps its body from the first one on (engine/translate.js exportSystemCache); nothing the guest sees changes
   if (translate && systemTranslationCache?.record === true) { const tier = process.memory.translationTier?.(); if (tier) { tier.recordRelocs = true; tier.keepBytes = true; } }
@@ -457,6 +458,7 @@ async function launchSlicedInner(options) {
     const { entry, mainArgs } = finishStart(s, main, result);
     const process = result.process, dyld = result.dyld, cpu = process.cpu, threads = process.threads, mainRecord = threads.current;
     const tier = process.memory.tier;
+    if (options.compilerPool) tier?.setCompilerPool?.(options.compilerPool);
     tier?.enableAsyncCompile?.();
     threads.mainSuspendable = true;   // engine/threads.js: a wait of the main thread at the top of its own run returns BLOCKED (retried) instead of driving the others itself
     result.entered = true; const saved = cpu.beginCall(entry, mainArgs, {});
@@ -518,6 +520,7 @@ async function launchSlicedInner(options) {
     };
     let budget = 100000, lastProgress = performance.now(), lastYield = performance.now();
     const turn = async () => {
+      tier?.flushBgQueue?.();
       await yieldNow(); tier?.drainReady?.(); tier?.maybeCompact?.(); lastYield = performance.now(); if (shouldStop()) throw new StopRequested('message');
       if (lastYield - lastProgress >= progressMs) { lastProgress = lastYield; onProgress({ steps: stepsOf(process), wallMs: lastYield - result.t0 }); }
     };
