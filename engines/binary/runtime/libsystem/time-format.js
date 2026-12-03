@@ -3,7 +3,7 @@
 // against macOS by tests/src/strftime.c: unknown conversions print their letter, E and O modifiers are accepted and ignored, the - _ 0 flags pick the padding,
 // %z prints the zone's offset from tm_isdst (not tm_gmtoff) as Apple's build does, %Z prints tm_zone or tzname[tm_isdst]; strptime's %z and %s and a "GMT"
 // %Z convert the parsed time to the local zone at the end, its %n and %t need at least one white-space character, and it has no %G.
-import { n, s32, u32, setErrno, E } from './libc.js?b=3bb048e049c5cd475b2c9db78b9b11ec1a63338f';
+import { n, s32, u32, setErrno, E } from './libc.js?b=2e7be0c3df74547ba067d67db682e896b81818b4';
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];

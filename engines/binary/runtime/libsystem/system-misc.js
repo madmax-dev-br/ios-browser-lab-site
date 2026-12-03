@@ -1,10 +1,10 @@
 // Smaller parts of the lab's libSystem that the lab's libraries bind: the account database (getpw*_r, getgr*), getattrlist for the common attributes the
 // libraries ask for, quotactl, vm_copy, vm_purgable_control, the message catalogs (catopen / catgets / catclose), named POSIX semaphores, ioctl on the
 // lab's descriptors, sysdir's search paths, NXFindBestFatArch, _dyld_is_objc_constant and backtrace_image_offsets. What is not modelled fails by name.
-import { APKError } from '../engine/apk-error.js?b=3bb048e049c5cd475b2c9db78b9b11ec1a63338f';
-import { BLOCKED } from '../engine/cpu.js?b=3bb048e049c5cd475b2c9db78b9b11ec1a63338f';
-import { n, s32, u32, setErrno, E } from './libc.js?b=3bb048e049c5cd475b2c9db78b9b11ec1a63338f';
-import { SYSDIR_PATHS } from './sysdir-table.js?b=3bb048e049c5cd475b2c9db78b9b11ec1a63338f';
+import { APKError } from '../engine/apk-error.js?b=2e7be0c3df74547ba067d67db682e896b81818b4';
+import { BLOCKED } from '../engine/cpu.js?b=2e7be0c3df74547ba067d67db682e896b81818b4';
+import { n, s32, u32, setErrno, E } from './libc.js?b=2e7be0c3df74547ba067d67db682e896b81818b4';
+import { SYSDIR_PATHS } from './sysdir-table.js?b=2e7be0c3df74547ba067d67db682e896b81818b4';
 
 const ERANGE = 34, ENAMETOOLONG = 63, KERN_SUCCESS = 0, KERN_INVALID_ADDRESS = 1, KERN_INVALID_ARGUMENT = 4;
 
@@ -51,11 +51,11 @@ export function addSystemMisc(lib, data, ctx) {
   lib.getlogin = p => (ctx.loginName ??= p.allocString(U.name));
   lib.getlogin_r = (p, c) => { const b = enc(U.name), len = Number(n(c, 1)); if (b.length + 1 > len) return ERANGE; p.memory.copyIn(n(c, 0), b); p.memory.setByte(n(c, 0) + b.length, 0); return 0; };
 
-  // ---- getattrlist / fgetattrlist: the common attributes NAME, OBJTYPE, MODTIME, FILEID, FULLPATH, DATA_PROTECT_FLAGS and RETURNED_ATTRS; any other
-  // attribute (or a volume, directory, file or fork attribute) fails by name. The data protection class of a file is the one it was created with
-  // (open_dprotected_np) or given (F_SETPROTECTIONCLASS), else C (3, "until first user
-  // authentication"), the class iOS gives an app's files by default; the lab encrypts nothing.
-  const CMN = { NAME: 0x1, OBJTYPE: 0x8, MODTIME: 0x400, FILEID: 0x2000000, FULLPATH: 0x8000000, DATA_PROTECT_FLAGS: 0x40000000, RETURNED_ATTRS: 0x80000000 };
+  // ---- getattrlist / fgetattrlist / getattrlistat: the common attributes NAME, OBJTYPE, CRTIME, MODTIME, FILEID, FULLPATH, DATA_PROTECT_FLAGS and
+  // RETURNED_ATTRS; any other attribute (or a volume, directory, file or fork attribute) fails by name. The data protection class of a file is the one it
+  // was created with (open_dprotected_np) or given (F_SETPROTECTIONCLASS), else C (3, "until first user authentication"), the class iOS gives an app's
+  // files by default; the lab encrypts nothing.
+  const CMN = { NAME: 0x1, OBJTYPE: 0x8, CRTIME: 0x200, MODTIME: 0x400, FILEID: 0x2000000, FULLPATH: 0x8000000, DATA_PROTECT_FLAGS: 0x40000000, RETURNED_ATTRS: 0x80000000 };
   const SUPPORTED = Object.values(CMN).reduce((a, b) => (a | b) >>> 0, 0);
   const statBuf = p => ctx.attrStat ??= p.malloc(144);
   const attrs = (p, path, follow, alist, buf, size, options) => {
@@ -63,7 +63,7 @@ export function addSystemMisc(lib, data, ctx) {
     if (bitmapcount !== 5) return setErrno(p, E.INVAL);
     if ((common & ~SUPPORTED) || others.some(v => v)) throw new APKError(`getattrlist: attributes common 0x${(common & ~SUPPORTED).toString(16)} vol 0x${others[0].toString(16)} dir 0x${others[1].toString(16)} file 0x${others[2].toString(16)} fork 0x${others[3].toString(16)} are not implemented`, { kind: 'libsystem-getattrlist' });
     const b = statBuf(p); if (call(p, follow ? 'stat' : 'lstat', path, b) !== 0) return -1;
-    const mode = m.uint16(b + 4), ino = m.read64(b + 8), mtime = m.read64(b + 48), mtimeNs = m.read64(b + 56);
+    const mode = m.uint16(b + 4), ino = m.read64(b + 8), mtime = m.read64(b + 48), mtimeNs = m.read64(b + 56), birthtime = m.read64(b + 80), birthtimeNs = m.read64(b + 88);
     const canonical = follow ? ctx.absPath(path) : (() => { const abs = path.startsWith('/') ? path : `${ctx.cwd ?? '/'}/${path}`, cut = abs.replace(/\/+$/, ''), i = cut.lastIndexOf('/'); return (ctx.absPath(cut.slice(0, i) || '/') + '/' + cut.slice(i + 1)).replace(/^\/\//, '/'); })();
     const name = canonical === '/' ? '/' : canonical.slice(canonical.lastIndexOf('/') + 1);
     const fixedParts = [], variable = [];   // each fixed part: { bytes, ref?: index of a variable item }
@@ -72,6 +72,7 @@ export function addSystemMisc(lib, data, ctx) {
     if (common & CMN.RETURNED_ATTRS) { const a = new Uint8Array(20); new DataView(a.buffer).setUint32(0, common >>> 0, true); fixedParts.push({ bytes: a }); }
     if (common & CMN.NAME) { variable.push(enc(name + '\0')); fixedParts.push({ bytes: new Uint8Array(8), ref: variable.length - 1 }); }
     if (common & CMN.OBJTYPE) { const t = mode & 0o170000; fixedParts.push({ bytes: u32b(t === 0o040000 ? 2 : t === 0o120000 ? 5 : t === 0o100000 ? 1 : 0) }); }
+    if (common & CMN.CRTIME) { const a = new Uint8Array(16); a.set(u64b(birthtime), 0); a.set(u64b(birthtimeNs), 8); fixedParts.push({ bytes: a }); }
     if (common & CMN.MODTIME) { const a = new Uint8Array(16); a.set(u64b(mtime), 0); a.set(u64b(mtimeNs), 8); fixedParts.push({ bytes: a }); }
     if (common & CMN.FILEID) fixedParts.push({ bytes: u64b(ino) });
     if (common & CMN.FULLPATH) { variable.push(enc(canonical + '\0')); fixedParts.push({ bytes: new Uint8Array(8), ref: variable.length - 1 }); }
@@ -88,6 +89,22 @@ export function addSystemMisc(lib, data, ctx) {
   lib.getattrlist = (p, c) => attrs(p, p.readString(n(c, 0)), !(u32(c, 4) & 0x1), n(c, 1), n(c, 2), n(c, 3), u32(c, 4));   // FSOPT_NOFOLLOW 0x1
   lib.fgetattrlist = (p, c) => { const d = ctx.fds.get(s32(c, 0)); if (!d?.path) return setErrno(p, E.BADF); return attrs(p, d.path, true, n(c, 1), n(c, 2), n(c, 3), u32(c, 4)); };
   lib.getattrlistat = (p, c) => { const path = ctx.relPath(p, s32(c, 0), n(c, 1)); if (path === null) return -1; return attrs(p, path, !(Number(c.x[5]) & 0x1), n(c, 2), n(c, 3), n(c, 4), Number(c.x[5])); };
+  // ---- setattrlist / fsetattrlist / setattrlistat: CRTIME and MODTIME; any other attribute fails by name
+  const SET_SUPPORTED = (CMN.CRTIME | CMN.MODTIME) >>> 0;
+  const parseSetAttrs = (p, alist, buf, size) => {
+    const m = p.memory, bitmapcount = m.uint16(alist), common = m.readU32(alist + 4) >>> 0, others = [8, 12, 16, 20].map(o => m.readU32(alist + o));
+    if (bitmapcount !== 5) { setErrno(p, E.INVAL); return null; }
+    if ((common & ~SET_SUPPORTED) || others.some(v => v)) throw new APKError(`setattrlist: attributes common 0x${(common & ~SET_SUPPORTED).toString(16)} vol 0x${others[0].toString(16)} dir 0x${others[1].toString(16)} file 0x${others[2].toString(16)} fork 0x${others[3].toString(16)} are not implemented`, { kind: 'libsystem-setattrlist' });
+    const need = ((common & CMN.CRTIME) ? 16 : 0) + ((common & CMN.MODTIME) ? 16 : 0);
+    if (size < need) { setErrno(p, E.INVAL); return null; }
+    let off = 0, crtime = null, modtime = null;
+    if (common & CMN.CRTIME) { crtime = [BigInt.asIntN(64, m.read64(buf + off)), BigInt.asIntN(64, m.read64(buf + off + 8))]; off += 16; }
+    if (common & CMN.MODTIME) { modtime = [BigInt.asIntN(64, m.read64(buf + off)), BigInt.asIntN(64, m.read64(buf + off + 8))]; off += 16; }
+    return { crtime, modtime };
+  };
+  lib.setattrlist = (p, c) => { const t = parseSetAttrs(p, n(c, 1), n(c, 2), n(c, 3)); return t ? ctx.setAttrTimes(p, p.readString(n(c, 0)), !(u32(c, 4) & 0x1), t.crtime, t.modtime) : -1; };
+  lib.fsetattrlist = (p, c) => { const t = parseSetAttrs(p, n(c, 1), n(c, 2), n(c, 3)); return t ? ctx.setFdAttrTimes(p, s32(c, 0), t.crtime, t.modtime) : -1; };
+  lib.setattrlistat = (p, c) => { const path = ctx.relPath(p, s32(c, 0), n(c, 1)); if (path === null) return -1; const t = parseSetAttrs(p, n(c, 2), n(c, 3), n(c, 4)); return t ? ctx.setAttrTimes(p, path, !(Number(c.x[5]) & 0x1), t.crtime, t.modtime) : -1; };
   // quotactl: the data volume is APFS, which has no quotas
   lib.quotactl = p => setErrno(p, E.NOTSUP);
 
