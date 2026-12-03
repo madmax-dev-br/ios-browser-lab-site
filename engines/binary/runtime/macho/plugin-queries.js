@@ -1,0 +1,1512 @@
+// Read-only runtime inspector for page plugins (matching apk-browser-lab's src/plugin-queries.js contract).
+// Reads guest ARM64 memory, Mach-O ObjC class metadata (__objc_classlist, class_ro_t, ivar_list_t, property_list_t,
+// method_list_t), Swift 5 reflection metadata (__swift5_types, __swift5_fieldmd, ClassMetadata FieldOffsetVector),
+// and MachProcess heap blocks (16-byte header with HEAP_USED = 0x4d42414c) without ever executing a guest instruction,
+// mutating guest memory, or calling any ObjC/Swift method.
+//
+// Handles: "h<hexAddr>.<epoch>" (e.g. "h1102a4000.k4f1z"). Keeping a handle does not retain the object; if the
+// address is freed (HEAP_FREE) or belongs to an earlier process epoch, queries reject with code 'collected'.
+
+const HEAP_USED = 0x4d42414c;
+const HEAP_FREE = 0x4642414c;
+const ISA_MASK = 0x0000000ffffffff8n;   // objc4 non-pointer isa mask on arm64 (36-bit ADDRESS_LIMIT in process.js)
+const ISA_MASK_WIDE = 0x00007ffffffffff8n;
+const FAST_DATA_MASK = 0x00007ffffffffff8n;
+const RW_REALIZED = 0x80000000;
+const SWIFT_FLAG_MASK = 0x3n;   // FAST_IS_SWIFT_LEGACY (1) | FAST_IS_SWIFT_STABLE (2)
+
+export const QUERY_LIMITS = {
+  depth: 2, maxDepth: 6,
+  maxFields: 200, maxFieldsLimit: 2000,
+  maxItems: 20, maxItemsLimit: 500,
+  maxString: 1000, maxStringLimit: 20000,
+  maxNodes: 4000, budgetMs: 30,
+};
+
+export class PluginQueryError extends Error {
+  constructor(code, message) { super(message); this.name = 'PluginQueryError'; this.code = code; }
+}
+
+const epochs = new WeakMap();
+export function handleEpoch(process) {
+  let epoch = epochs.get(process);
+  if (!epoch) {
+    epoch = (Math.floor(Math.random() * 0x7fffffff) || 1).toString(36);
+    epochs.set(process, epoch);
+  }
+  return epoch;
+}
+export const handleOf = (process, addr) => `h${BigInt(addr).toString(16)}.${handleEpoch(process)}`;
+export function parseHandle(process, handle) {
+  const match = /^h([0-9a-f]{1,16})\.([0-9a-z]{1,8})$/i.exec(String(handle ?? ''));
+  if (!match) throw new PluginQueryError('bad-handle', `Invalid handle: ${String(handle).slice(0, 40)}`);
+  if (match[2] !== handleEpoch(process)) {
+    throw new PluginQueryError('collected', `object collected: ${String(handle)} is from an earlier run`);
+  }
+  const addr = parseInt(match[1], 16);
+  if (!Number.isSafeInteger(addr) || addr < 0x1000) {
+    throw new PluginQueryError('bad-handle', `Invalid handle address: ${String(handle).slice(0, 40)}`);
+  }
+  return addr;
+}
+
+export function limits(options = {}) {
+  const bounded = (v, fb, max, min = 0) => {
+    const n = Number(v);
+    return Number.isFinite(n) ? Math.max(min, Math.min(max, Math.floor(n))) : fb;
+  };
+  return {
+    depth: bounded(options.depth, QUERY_LIMITS.depth, QUERY_LIMITS.maxDepth),
+    maxFields: bounded(options.maxFields, QUERY_LIMITS.maxFields, QUERY_LIMITS.maxFieldsLimit, 1),
+    maxItems: bounded(options.maxItems, QUERY_LIMITS.maxItems, QUERY_LIMITS.maxItemsLimit),
+    maxString: bounded(options.maxString, QUERY_LIMITS.maxString, QUERY_LIMITS.maxStringLimit, 16),
+    maxNodes: QUERY_LIMITS.maxNodes,
+    budgetMs: bounded(options.budgetMs, QUERY_LIMITS.budgetMs, 150, 1),
+  };
+}
+
+const f32Buf = new DataView(new ArrayBuffer(8));
+const bitsToF32 = (u32) => { f32Buf.setUint32(0, u32 >>> 0, true); return f32Buf.getFloat32(0, true); };
+const bitsToF64 = (u64) => { f32Buf.setBigUint64(0, BigInt.asUintN(64, u64), true); return f32Buf.getFloat64(0, true); };
+const safeInt64 = (big) => {
+  const s = BigInt.asIntN(64, big);
+  return s >= BigInt(Number.MIN_SAFE_INTEGER) && s <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(s) : String(s);
+};
+const safeUInt64 = (big) => {
+  const u = BigInt.asUintN(64, big);
+  return u <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(u) : String(u);
+};
+const jsonNum = (n) => (Number.isFinite(n) ? n : String(n));
+const clip = (text, max) => (text.length > max ? `${text.slice(0, max)}… (+${text.length - max})` : text);
+const utf8Dec = new TextDecoder('utf-8', { fatal: false });
+const utf16Dec = new TextDecoder('utf-16le', { fatal: false });
+
+/** Simplifies Swift mangled ObjC class names (_TtC6MyApp14HomeViewModel -> MyApp.HomeViewModel). */
+export function demangleClassName(raw) {
+  if (!raw || typeof raw !== 'string') return '';
+  if (raw.startsWith('_TtC') || raw.startsWith('_TtGC')) {
+    let i = raw.startsWith('_TtGC') ? 5 : 4;
+    const parts = [];
+    while (i < raw.length) {
+      if (raw[i] === 's' && i === 4) { parts.push('Swift'); i++; continue; }
+      const m = /^(\d+)/.exec(raw.slice(i));
+      if (!m) break;
+      const len = Number(m[1]);
+      i += m[1].length;
+      if (len <= 0 || i + len > raw.length) break;
+      parts.push(raw.slice(i, i + len));
+      i += len;
+    }
+    if (parts.length) return parts.join('.');
+  }
+  return raw;
+}
+
+const SYSTEM_PREFIXES = ['/System/', '/usr/lib/', '/Library/'];
+const isSystemImage = (img) => !img || img.main !== true && SYSTEM_PREFIXES.some((p) => (img.path ?? '').startsWith(p));
+
+// ---- Safe memory reader helpers -----------------------------------------------------------------------------------
+function makeMem(process) {
+  const mem = process.memory;
+  const ok = (addr, len = 8) => Number.isSafeInteger(addr) && addr >= 0x10000000 && mem.contains(addr, len);
+  const u8 = (addr) => (ok(addr, 1) ? mem.byte(addr) : 0);
+  const u16 = (addr) => (ok(addr, 2) ? (mem.byte(addr) | (mem.byte(addr + 1) << 8)) : 0);
+  const u32 = (addr) => (ok(addr, 4) ? mem.readU32(addr) : 0);
+  const i32 = (addr) => (u32(addr) | 0);
+  const u64 = (addr) => (ok(addr, 8) ? BigInt.asUintN(64, mem.read64(addr)) : 0n);
+  const ptr = (addr) => {
+    if (!ok(addr, 8)) return 0;
+    const raw = u64(addr);
+    const stripped = Number(raw & 0x00ffffffffffffffn);
+    return stripped >= 0x10000000 ? stripped : 0;
+  };
+  const cstr = (addr, maxLen = 256) => {
+    if (!ok(addr, 1)) return '';
+    const bytes = [];
+    for (let i = 0; i < maxLen && ok(addr + i, 1); i++) {
+      const b = mem.byte(addr + i);
+      if (b === 0) break;
+      bytes.push(b);
+    }
+    return utf8Dec.decode(Uint8Array.from(bytes));
+  };
+  const bytesAt = (addr, len) => {
+    if (len <= 0 || !ok(addr, len)) return new Uint8Array(0);
+    return mem.bytes(addr, len).slice();
+  };
+  const relPtr = (addr) => {
+    if (!ok(addr, 4)) return 0;
+    const off = i32(addr);
+    if (off === 0) return 0;
+    const target = addr + off;
+    return ok(target, 4) ? target : 0;
+  };
+  const isFreedHeap = (addr) => {
+    if (!Number.isSafeInteger(addr) || addr < 0x10000010 || (addr & 15) !== 0) return false;
+    return mem.contains(addr - 16, 16) && mem.readU32(addr - 8) === HEAP_FREE;
+  };
+  const isUsedHeap = (addr) => {
+    if (!Number.isSafeInteger(addr) || addr < 0x10000010 || (addr & 15) !== 0) return false;
+    return mem.contains(addr - 16, 16) && mem.readU32(addr - 8) === HEAP_USED;
+  };
+  return { mem, ok, u8, u16, u32, i32, u64, ptr, cstr, bytesAt, relPtr, isFreedHeap, isUsedHeap };
+}
+
+// ---- ObjC + Swift Class & Reflection Metadata Index ---------------------------------------------------------------
+function getClassIndex(process) {
+  const dyld = process.dyld;
+  const imgCount = dyld?.images?.length ?? 0;
+  if (process._pluginClassIndex && process._pluginClassIndex.imgCount === imgCount) {
+    return process._pluginClassIndex;
+  }
+  const m = makeMem(process);
+  const byAddr = new Map();     // clsAddr -> ClassInfo
+  const byName = new Map();     // rawName | demangledName -> ClassInfo[]
+  const swiftDescs = new Map(); // descAddr -> SwiftDescriptorInfo
+
+  const imageOf = (addr) => dyld?.imageAt?.(addr) ?? null;
+
+  function parseSwiftFieldDescriptor(fdAddr) {
+    if (!m.ok(fdAddr, 16)) return [];
+    const recSize = m.u16(fdAddr + 10);
+    const numFields = m.u32(fdAddr + 12);
+    if (!recSize || recSize > 64 || numFields > 512) return [];
+    const fields = [];
+    for (let i = 0; i < numFields; i++) {
+      const rec = fdAddr + 16 + i * recSize;
+      if (!m.ok(rec, recSize)) break;
+      const flags = m.u32(rec);
+      const typePtr = m.relPtr(rec + 4);
+      const namePtr = m.relPtr(rec + 8);
+      const name = namePtr ? m.cstr(namePtr, 160) : '';
+      const mangledType = typePtr ? readSwiftMangledType(typePtr) : '';
+      if (name) fields.push({ name, mangledType, isVar: (flags & 2) !== 0, index: i });
+    }
+    return fields;
+  }
+
+  function readSwiftMangledType(addr) {
+    if (!m.ok(addr, 1)) return '';
+    // Swift symbolic references start with 0x01..0x1f; read printable ASCII prefix/suffix when present
+    const out = [];
+    for (let i = 0; i < 96 && m.ok(addr + i, 1); i++) {
+      const b = m.u8(addr + i);
+      if (b === 0) break;
+      if (b >= 0x01 && b <= 0x17) {
+        // Symbolic reference: 1 byte kind + 4 byte relative offset
+        const symTarget = m.relPtr(addr + i + 1);
+        if (symTarget && m.ok(symTarget, 12)) {
+          const symNamePtr = m.relPtr(symTarget + 8);
+          const symName = symNamePtr ? m.cstr(symNamePtr, 80) : '';
+          if (symName) out.push(`@${symName}`);
+        }
+        i += 4;
+        continue;
+      }
+      if (b >= 0x20 && b < 0x7f) out.push(String.fromCharCode(b));
+    }
+    return out.join('');
+  }
+
+  function parseSwiftDescriptor(descAddr) {
+    if (!m.ok(descAddr, 44)) return null;
+    if (swiftDescs.has(descAddr)) return swiftDescs.get(descAddr);
+    const flags = m.u32(descAddr);
+    const kind = flags & 0x1f;   // 16 = Class, 17 = Struct, 18 = Enum
+    if (kind !== 16 && kind !== 17 && kind !== 18) return null;
+    const namePtr = m.relPtr(descAddr + 8);
+    const shortName = namePtr ? m.cstr(namePtr, 160) : '';
+    if (!shortName || !/^[\x20-\x7e]+$/.test(shortName)) return null;
+    // Walk parent chain for module / enclosing type name
+    const parts = [shortName];
+    let cur = descAddr;
+    for (let guard = 0; guard < 8; guard++) {
+      const parentAddr = m.relPtr(cur + 4);
+      if (!parentAddr || parentAddr === cur) break;
+      const pFlags = m.u32(parentAddr);
+      const pKind = pFlags & 0x1f;
+      if (pKind === 0 || pKind === 16 || pKind === 17 || pKind === 18) {   // 0 = Module
+        const pNamePtr = m.relPtr(parentAddr + 8);
+        const pName = pNamePtr ? m.cstr(pNamePtr, 120) : '';
+        if (pName && /^[\x20-\x7e]+$/.test(pName)) parts.unshift(pName);
+        if (pKind === 0) break;
+      } else break;
+      cur = parentAddr;
+    }
+    const fdAddr = m.relPtr(descAddr + 16);
+    const fields = fdAddr ? parseSwiftFieldDescriptor(fdAddr) : [];
+    const fieldOffsetVectorOffset = kind === 16 ? m.u32(descAddr + 40) : 0;
+    const numFields = kind === 16 ? m.u32(descAddr + 36) : fields.length;
+    const info = {
+      descAddr, kind, name: parts.join('.'), shortName,
+      fields, numFields, fieldOffsetVectorOffset,
+      image: imageOf(descAddr),
+    };
+    swiftDescs.set(descAddr, info);
+    return info;
+  }
+
+  function resolveRo(clsAddr) {
+    const bits = m.u64(clsAddr + 32);
+    const dataPtr = Number(bits & FAST_DATA_MASK);
+    if (!m.ok(dataPtr, 32)) return { ro: 0, isSwift: false, bits };
+    const isSwift = (bits & SWIFT_FLAG_MASK) !== 0n;
+    const flags = m.u32(dataPtr);
+    if ((flags & RW_REALIZED) !== 0) {
+      const roOrRwe = m.u64(dataPtr + 8);
+      if (!roOrRwe) return { ro: 0, isSwift, bits };
+      if ((roOrRwe & 1n) !== 0n) {
+        const rwe = Number(roOrRwe & ~1n & 0x00ffffffffffffffn);
+        const ro = m.ok(rwe, 8) ? m.ptr(rwe) : 0;
+        return { ro, isSwift, bits };
+      }
+      return { ro: Number(roOrRwe & 0x00ffffffffffffffn), isSwift, bits };
+    }
+    return { ro: dataPtr, isSwift, bits };
+  }
+
+  function readObjcIvars(ro) {
+    const ivarsPtr = m.ptr(ro + 48);
+    if (!ivarsPtr || !m.ok(ivarsPtr, 8)) return [];
+    const entsize = m.u32(ivarsPtr) & 0xffff;
+    const count = m.u32(ivarsPtr + 4);
+    if (entsize < 24 || entsize > 64 || count > 1024) return [];
+    const out = [];
+    for (let i = 0; i < count; i++) {
+      const e = ivarsPtr + 8 + i * entsize;
+      if (!m.ok(e, entsize)) break;
+      const offPtr = m.ptr(e);
+      const namePtr = m.ptr(e + 8);
+      const typePtr = m.ptr(e + 16);
+      const size = m.u32(e + 28);
+      const name = namePtr ? m.cstr(namePtr, 160) : '';
+      const type = typePtr ? m.cstr(typePtr, 160) : '';
+      const offset = offPtr && m.ok(offPtr, 4) ? m.u32(offPtr) : -1;
+      if (name && offset >= 0 && offset < 0x100000) out.push({ name, type, offset, size, source: 'objc' });
+    }
+    return out;
+  }
+
+  function readObjcProperties(ro) {
+    const propPtr = m.ptr(ro + 64);
+    if (!propPtr || !m.ok(propPtr, 8)) return [];
+    const entsize = m.u32(propPtr) & 0xffff;
+    const count = m.u32(propPtr + 4);
+    if (entsize < 16 || entsize > 64 || count > 1024) return [];
+    const out = [];
+    for (let i = 0; i < count; i++) {
+      const e = propPtr + 8 + i * entsize;
+      if (!m.ok(e, entsize)) break;
+      const name = m.cstr(m.ptr(e), 160);
+      const attrs = m.cstr(m.ptr(e + 8), 200);
+      if (name) out.push({ name, attrs });
+    }
+    return out;
+  }
+
+  function readObjcMethods(ro) {
+    const listPtr = m.ptr(ro + 32);
+    if (!listPtr || !m.ok(listPtr, 8)) return [];
+    const entsizeAndFlags = m.u32(listPtr);
+    const isSmall = (entsizeAndFlags & 0x80000000) !== 0;
+    const entsize = entsizeAndFlags & 0xffff;
+    const count = m.u32(listPtr + 4);
+    if (count > 2048 || entsize < 12 || entsize > 64) return [];
+    const out = [];
+    for (let i = 0; i < count; i++) {
+      const e = listPtr + 8 + i * entsize;
+      if (!m.ok(e, entsize)) break;
+      let name = '', types = '';
+      if (isSmall) {
+        const selRef = m.relPtr(e);
+        // small method: relative offset to selref pointer or direct char*
+        if (selRef) {
+          const maybePtr = m.ptr(selRef);
+          name = maybePtr && m.ok(maybePtr, 1) ? m.cstr(maybePtr, 160) : m.cstr(selRef, 160);
+        }
+        const typesPtr = m.relPtr(e + 4);
+        if (typesPtr) types = m.cstr(typesPtr, 120);
+      } else {
+        name = m.cstr(m.ptr(e), 160);
+        types = m.cstr(m.ptr(e + 8), 120);
+      }
+      if (name && /^[\x20-\x7e]+$/.test(name)) out.push({ name, signature: types });
+    }
+    return out;
+  }
+
+  function inspectClass(clsAddr) {
+    if (!clsAddr || !m.ok(clsAddr, 40)) return null;
+    if (byAddr.has(clsAddr)) return byAddr.get(clsAddr);
+    const { ro, isSwift } = resolveRo(clsAddr);
+    let rawName = '', instanceSize = 0, ivars = [], properties = [], methods = [], swiftDesc = null;
+    if (ro && m.ok(ro, 72)) {
+      instanceSize = m.u32(ro + 8);
+      const namePtr = m.ptr(ro + 24);
+      if (namePtr) rawName = m.cstr(namePtr, 200);
+      ivars = readObjcIvars(ro);
+      properties = readObjcProperties(ro);
+      methods = readObjcMethods(ro);
+    }
+    // Check Swift ClassMetadata descriptor at +64 (and fallback +80) on arm64 Darwin
+    if (m.ok(clsAddr, 72)) {
+      const descPtr = m.ptr(clsAddr + 64) || (m.ok(clsAddr, 88) ? m.ptr(clsAddr + 80) : 0);
+      if (descPtr) {
+        const desc = parseSwiftDescriptor(descPtr);
+        if (desc && desc.kind === 16) {
+          swiftDesc = desc;
+          if (!rawName) rawName = desc.name;
+          if (!instanceSize) instanceSize = m.u32(clsAddr + 48);
+          // Enrich ObjC ivars by name first, then fill any missing Swift stored properties via FieldOffsetVector
+          const fov = desc.fieldOffsetVectorOffset;
+          const vecAddr = fov > 0 && fov < 4096 ? clsAddr + fov * 8 : 0;
+          const seenOffsets = new Set(ivars.map((iv) => iv.offset));
+          for (let i = 0; i < desc.fields.length; i++) {
+            const f = desc.fields[i];
+            const byNameMatch = ivars.find((iv) => iv.name === f.name);
+            if (byNameMatch) {
+              if (!byNameMatch.mangledType && f.mangledType) byNameMatch.mangledType = f.mangledType;
+              continue;
+            }
+            const off = vecAddr && m.ok(vecAddr + i * 8, 8) ? Number(m.u64(vecAddr + i * 8)) : -1;
+            if (off >= 16 && off < Math.max(instanceSize, 0x10000) && !seenOffsets.has(off)) {
+              seenOffsets.add(off);
+              ivars.push({ name: f.name, type: f.mangledType || '@', offset: off, size: 8, source: 'swift', mangledType: f.mangledType });
+            } else if (off >= 16) {
+              const existing = ivars.find((iv) => iv.offset === off);
+              if (existing && !existing.mangledType && f.mangledType) existing.mangledType = f.mangledType;
+            }
+          }
+        }
+      }
+    }
+    if (!rawName || !/^[\x20-\x7e]+$/.test(rawName)) return null;
+    const superAddr = m.ptr(clsAddr + 8);
+    const img = swiftDesc?.image ?? imageOf(clsAddr) ?? imageOf(ro);
+    const name = swiftDesc ? swiftDesc.name : demangleClassName(rawName);
+    const info = {
+      addr: clsAddr,
+      rawName,
+      name,
+      superAddr: superAddr && superAddr !== clsAddr ? superAddr : 0,
+      instanceSize,
+      isSwift: isSwift || !!swiftDesc || rawName.startsWith('_Tt'),
+      swiftDesc,
+      ivars,
+      properties,
+      methods,
+      image: img?.shortName ?? null,
+      imagePath: img?.path ?? null,
+      library: isSystemImage(img),
+    };
+    byAddr.set(clsAddr, info);
+    for (const key of new Set([name, rawName])) {
+      let arr = byName.get(key);
+      if (!arr) byName.set(key, (arr = []));
+      if (!arr.includes(info)) arr.push(info);
+    }
+    return info;
+  }
+
+  // Index all __objc_classlist classes across mapped Mach-O images
+  for (const img of dyld?.images ?? []) {
+    try {
+      const ptrs = dyld.sectionPointers(img, '__objc_classlist');
+      for (const clsAddr of ptrs) inspectClass(clsAddr);
+    } catch { /* unreadable section */ }
+    // Also index __swift5_types descriptors for name lookup
+    for (const sect of img.m?.sections ?? []) {
+      if (sect.name === '__swift5_types' && sect.size > 0) {
+        const base = sect.addr + img.slide;
+        const count = Math.min(4096, Math.floor(sect.size / 4));
+        for (let i = 0; i < count; i++) {
+          const descAddr = m.relPtr(base + i * 4);
+          if (descAddr) parseSwiftDescriptor(descAddr);
+        }
+      }
+    }
+  }
+
+  function resolveIsa(rawIsa) {
+    if (!rawIsa || rawIsa === 0n) return null;
+    // Direct class pointer or arm64 non-pointer isa
+    let clsAddr = Number(rawIsa & ISA_MASK);
+    if (byAddr.has(clsAddr)) return byAddr.get(clsAddr);
+    if ((rawIsa & 1n) === 0n) {
+      const direct = Number(rawIsa & ISA_MASK_WIDE);
+      if (byAddr.has(direct)) return byAddr.get(direct);
+      if (m.ok(direct, 40)) {
+        const info = inspectClass(direct);
+        if (info) return info;
+      }
+    }
+    if (clsAddr >= 0x10000000 && m.ok(clsAddr, 40)) {
+      return inspectClass(clsAddr);
+    }
+    return null;
+  }
+
+  function allIvars(cls) {
+    const out = [], seen = new Set();
+    let cur = cls;
+    for (let guard = 0; cur && guard < 32; guard++) {
+      for (const iv of cur.ivars) {
+        const key = `${iv.offset}:${iv.name}`;
+        if (!seen.has(key)) { seen.add(key); out.push({ ...iv, owner: cur.name }); }
+      }
+      cur = cur.superAddr ? inspectClass(cur.superAddr) : null;
+    }
+    return out;
+  }
+
+  function isSubclassOf(cls, targetName) {
+    let cur = cls;
+    const want = targetName.toLowerCase();
+    for (let guard = 0; cur && guard < 32; guard++) {
+      if (cur.name === targetName || cur.rawName === targetName || cur.name.toLowerCase() === want || cur.name.split('.').pop()?.toLowerCase() === want) return true;
+      cur = cur.superAddr ? inspectClass(cur.superAddr) : null;
+    }
+    return false;
+  }
+
+  const index = { imgCount, byAddr, byName, swiftDescs, inspectClass, resolveIsa, allIvars, isSubclassOf };
+  process._pluginClassIndex = index;
+  return index;
+}
+
+// ---- Value Decoders (ObjC NSString/NSNumber/Collections + Swift String/Array/Wrappers) ----------------------------
+function createReader(process, { now = () => performance.now() } = {}) {
+  const m = makeMem(process);
+  const idx = getClassIndex(process);
+
+  /** Reads an ObjC NSString / __NSCFString / __NSCFConstantString or Swift String object pointer. */
+  function readNSString(addr, maxLen = 1000) {
+    if (!addr || !m.ok(addr, 16)) return null;
+    const cls = idx.resolveIsa(m.u64(addr));
+    if (!cls) return null;
+    const cn = cls.rawName;
+    if (!cn.includes('String') && !idx.isSubclassOf(cls, 'NSString')) return null;
+
+    // 1. __NSCFConstantString: { isa (+0), flags (+8), char *ptr (+16), length (+24) }
+    if (cn === '__NSCFConstantString' || cn === 'NSConstantString') {
+      const flags = m.u32(addr + 8);
+      const dataPtr = m.ptr(addr + 16);
+      const len = Number(m.u64(addr + 24));
+      if (!dataPtr || len > 1000000) return '';
+      const isUtf16 = (flags & 0x10) !== 0;
+      const take = Math.min(len, maxLen);
+      const raw = m.bytesAt(dataPtr, isUtf16 ? take * 2 : take);
+      const text = isUtf16 ? utf16Dec.decode(raw) : utf8Dec.decode(raw);
+      return len > take ? `${text}… (+${len - take})` : text;
+    }
+
+    // 2. __NSCFString / CFString (CoreFoundation 64-bit layout):
+    //    +0: isa (8), +8: cfinfo (8: low byte flags: bit 4 = unicode, bit 5 = hasLengthByte, bit 6 = hasNullByte, bit 7 = notInline)
+    if (cn === '__NSCFString' || cn === 'NSCFString') {
+      const cfinfo = m.u32(addr + 8);
+      const isUnicode = (cfinfo & 0x10) !== 0;
+      const hasLenByte = (cfinfo & 0x20) !== 0;
+      const isNotInline = (cfinfo & 0x80) !== 0;
+      if (!isNotInline) {
+        if (hasLenByte) {
+          const len = m.u8(addr + 16);
+          const raw = m.bytesAt(addr + 17, Math.min(len, maxLen));
+          return utf8Dec.decode(raw);
+        }
+        const len = Number(m.u64(addr + 16));
+        if (len >= 0 && len < 1000000) {
+          const take = Math.min(len, maxLen);
+          const raw = m.bytesAt(addr + 24, isUnicode ? take * 2 : take);
+          const text = isUnicode ? utf16Dec.decode(raw) : utf8Dec.decode(raw);
+          return len > take ? `${text}… (+${len - take})` : text;
+        }
+      } else {
+        // Out-of-line CFString: +16 = contents ptr, +24 = length
+        const dataPtr = m.ptr(addr + 16);
+        const len = Number(m.u64(addr + 24));
+        if (dataPtr && len >= 0 && len < 1000000) {
+          const take = Math.min(len, maxLen);
+          const raw = m.bytesAt(dataPtr, isUnicode ? take * 2 : take);
+          const text = isUnicode ? utf16Dec.decode(raw) : utf8Dec.decode(raw);
+          return len > take ? `${text}… (+${len - take})` : text;
+        }
+      }
+    }
+
+    // 3. Swift __StringStorage / _SwiftNativeNSString / __SharedStringStorage:
+    //    +0: isa, +8: refCounts, +16: _countAndFlags (low 48 bits = byte count), +24: capacity, +32: UTF-8 bytes
+    if (cn.includes('StringStorage') || cn.includes('SwiftNativeNSString')) {
+      const countAndFlags = m.u64(addr + 16);
+      const len = Number(countAndFlags & 0x0000ffffffffffffn);
+      if (len >= 0 && len < 1000000 && m.ok(addr + 32, Math.min(len, maxLen))) {
+        const take = Math.min(len, maxLen);
+        const text = utf8Dec.decode(m.bytesAt(addr + 32, take));
+        return len > take ? `${text}… (+${len - take})` : text;
+      }
+    }
+    return null;
+  }
+
+  /** Decodes a 16-byte inline Swift String struct at `addr` ([countAndFlags, object]). */
+  function readSwiftString(addr, maxLen = 1000) {
+    if (!m.ok(addr, 16)) return null;
+    const lo = m.u64(addr);
+    const hi = m.u64(addr + 8);
+    if (lo === 0n && hi === 0n) return '';
+    // Swift 5 64-bit small string: bit 61 of hi (0x2000_0000_0000_0000) is set; length in bits 56..59
+    if ((hi & 0x2000000000000000n) !== 0n) {
+      const len = Number((hi >> 56n) & 0x0fn);
+      if (len > 15) return null;
+      const buf = new Uint8Array(len);
+      for (let i = 0; i < len; i++) {
+        buf[i] = i < 8 ? Number((lo >> BigInt(i * 8)) & 0xffn) : Number((hi >> BigInt((i - 8) * 8)) & 0xffn);
+      }
+      return utf8Dec.decode(buf);
+    }
+    // Bridged ObjC NSString: bit 62 (0x4000_0000_0000_0000) set
+    if ((hi & 0x4000000000000000n) !== 0n) {
+      const obj = Number(hi & 0x00ffffffffffffffn);
+      return readNSString(obj, maxLen);
+    }
+    // Native or immortal UTF-8 string: bit 63 set (immortal) or bit 63=0 & object pointer to __StringStorage
+    const len = Number(lo & 0x0000ffffffffffffn);
+    if (len > 1000000) return null;
+    if (len === 0) return '';
+    const ptrBits = Number(hi & 0x00ffffffffffffffn);
+    if (ptrBits < 0x10000000) return null;
+    // In Swift 5 ABI, _StringObject stores (utf8Start - 32) for immortal/small-header strings AND __StringStorage has UTF-8 at +32!
+    const dataPtr = ptrBits + 32;
+    if (m.ok(dataPtr, Math.min(len, maxLen))) {
+      const take = Math.min(len, maxLen);
+      const raw = m.bytesAt(dataPtr, take);
+      const text = utf8Dec.decode(raw);
+      return len > take ? `${text}… (+${len - take})` : text;
+    }
+    return null;
+  }
+
+  /** Decodes an ObjC NSNumber / NSConstant*Number / __NSCFNumber. */
+  function readNSNumber(addr) {
+    if (!addr || !m.ok(addr, 16)) return undefined;
+    const cls = idx.resolveIsa(m.u64(addr));
+    if (!cls) return undefined;
+    const cn = cls.rawName;
+    if (cn === 'NSConstantIntegerNumber') {
+      const enc = m.cstr(m.ptr(addr + 8), 4);
+      const v = m.u64(addr + 16);
+      if (enc === 'B' || enc === 'c') return v !== 0n;
+      if (enc === 'Q' || enc === 'I' || enc === 'S' || enc === 'C') return safeUInt64(v);
+      return safeInt64(v);
+    }
+    if (cn === 'NSConstantFloatNumber') return jsonNum(bitsToF32(m.u32(addr + 8)));
+    if (cn === 'NSConstantDoubleNumber') return jsonNum(bitsToF64(m.u64(addr + 8)));
+    if (cn === '__NSCFBoolean') return addr === process.dyld?.flatLookup?.('___kCFBooleanTrue')?.value;
+    if (cn === '__NSCFNumber') {
+      const cfinfo = m.u32(addr + 8);
+      const numType = cfinfo & 0x1f;
+      if (numType === 1) return (m.u8(addr + 16) << 24) >> 24;
+      if (numType === 2) return (m.u16(addr + 16) << 16) >> 16;
+      if (numType === 3) return m.i32(addr + 16);
+      if (numType === 4) return safeInt64(m.u64(addr + 16));
+      if (numType === 5) return jsonNum(bitsToF32(m.u32(addr + 16)));
+      if (numType === 6) return jsonNum(bitsToF64(m.u64(addr + 16)));
+      return safeInt64(m.u64(addr + 16));
+    }
+    return undefined;
+  }
+
+  /** Reads an NSArray / __NSCFArray / Swift _ContiguousArrayStorage into { kind, size, items }. */
+  function readCollection(addr, maxItems) {
+    if (!addr || !m.ok(addr, 24)) return null;
+    const cls = idx.resolveIsa(m.u64(addr));
+    if (!cls) return null;
+    const cn = cls.rawName;
+
+    // Swift _ContiguousArrayStorage / __EmptyArrayStorage / _SetStorage / _DictionaryStorage
+    if (cn.includes('EmptyArrayStorage')) return { kind: 'list', size: 0, items: [] };
+    if (cn.includes('EmptySetSingleton')) return { kind: 'set', size: 0, items: [] };
+    if (cn.includes('EmptyDictionarySingleton')) return { kind: 'map', size: 0, entries: [] };
+    if (cn.includes('ContiguousArrayStorage')) {
+      const count = Number(m.u64(addr + 16));
+      if (count < 0 || count > 1000000) return null;
+      const take = Math.min(count, maxItems);
+      // Read Element Swift metadata from generic argument slot (+144 on arm64 _ContiguousArrayStorage metadata, with bounded scan fallback)
+      let elemMeta = 0;
+      for (const off of [144, 152, 136, 128, 120, 112, 104, 96, 88, 80]) {
+        if (!m.ok(cls.addr + off, 8)) continue;
+        const cand = m.ptr(cls.addr + off);
+        if (!cand || !m.ok(cand - 8, 24)) continue;
+        const k = Number(m.u64(cand));
+        if (k === 0x200 || k === 0x201 || k === 0x202 || idx.resolveIsa(BigInt(cand))) { elemMeta = cand; break; }
+      }
+      let elemStride = 8, elemKind = 'ptr', elemDesc = null;
+      if (elemMeta && m.ok(elemMeta - 8, 16)) {
+        const vwt = m.ptr(elemMeta - 8);
+        if (vwt && m.ok(vwt + 80, 8)) {
+          const st = Number(m.u64(vwt + 72));
+          if (st > 0 && st <= 4096) elemStride = st;
+        }
+        const metaKind = Number(m.u64(elemMeta));
+        if (metaKind === 0x200) {
+          // Struct metadata: +8 is TargetStructDescriptor
+          const sdPtr = m.ptr(elemMeta + 8);
+          if (sdPtr && m.ok(sdPtr, 28)) {
+            const flags = m.u32(sdPtr);
+            if ((flags & 0x1f) === 17) {
+              const namePtr = m.relPtr(sdPtr + 8);
+              const sName = namePtr ? m.cstr(namePtr, 120) : '';
+              if (sName === 'String') elemKind = 'swift-string';
+              else if (sName === 'Int' || sName === 'Int64') elemKind = 'int64';
+              else if (sName === 'Double' || sName === 'CGFloat') elemKind = 'double';
+              else if (sName === 'Bool') elemKind = 'bool';
+              else {
+                const fdPtr = m.relPtr(sdPtr + 16);
+                const fov = m.u32(sdPtr + 24);
+                const sFields = [];
+                if (fdPtr && m.ok(fdPtr, 16)) {
+                  const rs = m.u16(fdPtr + 10), nf = m.u32(fdPtr + 12);
+                  for (let k = 0; k < Math.min(nf, 64); k++) {
+                    const r = fdPtr + 16 + k * rs;
+                    const fnPtr = m.relPtr(r + 8), ftPtr = m.relPtr(r + 4);
+                    const fn = fnPtr ? m.cstr(fnPtr, 100) : '';
+                    let ft = '';
+                    if (ftPtr && m.ok(ftPtr, 1)) {
+                      for (let j = 0; j < 48 && m.ok(ftPtr + j, 1); j++) {
+                        const b = m.u8(ftPtr + j); if (b === 0) break;
+                        if (b >= 0x01 && b <= 0x17) { j += 4; continue; }
+                        if (b >= 0x20 && b < 0x7f) ft += String.fromCharCode(b);
+                      }
+                    }
+                    const fOff = fov > 0 && fov < 256 && m.ok(elemMeta + fov * 8 + k * 4, 4) ? m.u32(elemMeta + fov * 8 + k * 4) : -1;
+                    if (fn && fOff >= 0 && fOff < elemStride) sFields.push({ name: fn, mangledType: ft, offset: fOff });
+                  }
+                }
+                if (sFields.length) { elemKind = 'struct'; elemDesc = { name: sName, fields: sFields }; }
+              }
+            }
+          }
+        }
+      }
+      const items = [];
+      for (let i = 0; i < take; i++) {
+        const elAddr = addr + 32 + i * elemStride;
+        if (!m.ok(elAddr, Math.min(elemStride, 8))) break;
+        if (elemKind === 'swift-string') items.push({ decoded: readSwiftString(elAddr, 500) });
+        else if (elemKind === 'int64') items.push({ decoded: safeInt64(m.u64(elAddr)) });
+        else if (elemKind === 'double') items.push({ decoded: jsonNum(bitsToF64(m.u64(elAddr))) });
+        else if (elemKind === 'bool') items.push({ decoded: m.u8(elAddr) !== 0 });
+        else if (elemKind === 'struct' && elemDesc) items.push({ structAddr: elAddr, structDesc: elemDesc });
+        else items.push({ rawPtr: m.ptr(elAddr), rawU64: m.u64(elAddr) });
+      }
+      return { kind: 'list', size: count, items };
+    }
+    if (cn.includes('_SetStorage') || cn.includes('_DictionaryStorage')) {
+      const count = Number(m.u64(addr + 16));
+      if (count >= 0 && count < 1000000) return { kind: cn.includes('Set') ? 'set' : 'map', size: count, items: [] };
+    }
+
+    // CoreFoundation __NSCFArray (64-bit CFArray): +16 = count, +24 = store ptr (deque: +0 offset, +8 capacity, +16 list[])
+    if (cn === '__NSCFArray' || cn === 'NSCFArray') {
+      const count = Number(m.u64(addr + 16));
+      const store = m.ptr(addr + 24);
+      if (count < 0 || count > 1000000) return null;
+      if (count === 0) return { kind: 'list', size: 0, items: [] };
+      const items = [];
+      const take = Math.min(count, maxItems);
+      if (store && m.ok(store, 24)) {
+        // Check if deque store (mutable) or flat array (immutable)
+        const cfinfo = m.u32(addr + 8);
+        const isDeque = (cfinfo & 3) === 2;
+        if (isDeque) {
+          const offset = Number(m.u64(store));
+          const listPtr = m.ptr(store + 16);
+          if (listPtr && m.ok(listPtr + offset * 8, take * 8)) {
+            for (let i = 0; i < take; i++) items.push({ rawPtr: m.ptr(listPtr + (offset + i) * 8) });
+          }
+        } else if (m.ok(store, take * 8)) {
+          for (let i = 0; i < take; i++) items.push({ rawPtr: m.ptr(store + i * 8) });
+        }
+      }
+      return { kind: 'list', size: count, items };
+    }
+
+    // Constant NSArray (__NSArrayI / NSConstantArray): try ivars _count / _objects
+    if (cn === 'NSConstantArray' || cn === '__NSArrayI' || cn === '__NSArray0__') {
+      if (cn === '__NSArray0__') return { kind: 'list', size: 0, items: [] };
+      const count = Number(m.u64(addr + 8));
+      if (count >= 0 && count <= 100000) {
+        const take = Math.min(count, maxItems);
+        const base = cn === 'NSConstantArray' ? m.ptr(addr + 16) : addr + 16;
+        const items = [];
+        if (base && m.ok(base, take * 8)) {
+          for (let i = 0; i < take; i++) items.push({ rawPtr: m.ptr(base + i * 8) });
+        }
+        return { kind: 'list', size: count, items };
+      }
+    }
+
+    return null;
+  }
+
+  /** Reads an ivar / stored property value at `fieldAddr` according to its ObjC encoding or Swift mangled type. */
+  function readTypedValue(fieldAddr, typeEnc, mangledType, depth, o, state, fieldSize = 8) {
+    if (!m.ok(fieldAddr, 1)) return null;
+    const mt = mangledType ?? '';
+    const enc = (typeEnc ?? '').replace(/^[rnNoORV]+/, '');
+
+    // Swift-specific inline value types
+    if (mt === 'SS' || mt === 'SSS' || mt.endsWith('String')) {
+      const s = readSwiftString(fieldAddr, o.maxString);
+      if (s !== null) return clip(s, o.maxString);
+    }
+    if (mt === 'Sb') return m.u8(fieldAddr) !== 0;
+    if (mt === 'Si' || mt === 's5Int64V') return safeInt64(m.u64(fieldAddr));
+    if (mt === 'Su' || mt === 's6UInt64V') return safeUInt64(m.u64(fieldAddr));
+    if (mt === 's5Int32V') return m.i32(fieldAddr);
+    if (mt === 's6UInt32V') return m.u32(fieldAddr);
+    if (mt === 'Sf') return jsonNum(bitsToF32(m.u32(fieldAddr)));
+    if (mt === 'Sd' || mt.includes('CGFloat')) return jsonNum(bitsToF64(m.u64(fieldAddr)));
+    // Swift Optional<String> (16B): if high tag byte indicates nil (0xe0..0xef) return null, else readSwiftString
+    if (mt === 'SSSg') {
+      const hi = m.u64(fieldAddr + 8);
+      if (hi === 0n && m.u64(fieldAddr) === 0n) return null;
+      const s = readSwiftString(fieldAddr, o.maxString);
+      return s !== null ? clip(s, o.maxString) : null;
+    }
+    // Swift 1-byte Bool / small enum without ObjC encoding
+    if (enc === '' && fieldSize === 1) {
+      const b = m.u8(fieldAddr);
+      return mt === 'Sb' ? b !== 0 : b;
+    }
+    // Swift 16-byte inline String without ObjC encoding
+    if (enc === '' && fieldSize === 16 && !mt.includes('Optional')) {
+      const s = readSwiftString(fieldAddr, o.maxString);
+      if (s !== null) return clip(s, o.maxString);
+    }
+
+    // Swift @Published / State / StateObject / ObservedObject wrappers stored inline
+    if (mt.includes('Published') || mt.includes('StateObject') || mt.includes('ObservedObject') || mt.includes('State') && !mt.includes('UIControl')) {
+      const innerPtr = m.ptr(fieldAddr);
+      const innerObj = innerPtr ? describeObject(innerPtr, depth, o, state) : null;
+      const kind = mt.includes('Published') ? 'Published' : mt.includes('StateObject') ? 'StateObject' : mt.includes('ObservedObject') ? 'ObservedObject' : 'State';
+      if (innerObj !== null) return { $kind: kind, value: innerObj };
+    }
+
+    // ObjC type encodings
+    switch (enc[0]) {
+      case 'B': return m.u8(fieldAddr) !== 0;
+      case 'c': {
+        const v = (m.u8(fieldAddr) << 24) >> 24;
+        return v === 0 || v === 1 ? Boolean(v) : v;
+      }
+      case 'C': return m.u8(fieldAddr);
+      case 's': return (m.u16(fieldAddr) << 16) >> 16;
+      case 'S': return m.u16(fieldAddr);
+      case 'i': return m.i32(fieldAddr);
+      case 'I': return m.u32(fieldAddr);
+      case 'l': case 'q': return safeInt64(m.u64(fieldAddr));
+      case 'L': case 'Q': return safeUInt64(m.u64(fieldAddr));
+      case 'f': return jsonNum(bitsToF32(m.u32(fieldAddr)));
+      case 'd': return jsonNum(bitsToF64(m.u64(fieldAddr)));
+      case '*': {
+        const p = m.ptr(fieldAddr);
+        return p ? clip(m.cstr(p, o.maxString), o.maxString) : null;
+      }
+      case ':': {
+        const p = m.ptr(fieldAddr);
+        return p ? `@selector(${m.cstr(p, 160)})` : null;
+      }
+      case '#': {
+        const p = m.ptr(fieldAddr);
+        const cls = p ? idx.inspectClass(p) : null;
+        return cls ? { $kind: 'class', name: cls.name } : null;
+      }
+      case '{': {
+        // Common Geometry structs: CGRect, CGSize, CGPoint, UIEdgeInsets
+        if (enc.startsWith('{CGRect=')) {
+          return { x: jsonNum(bitsToF64(m.u64(fieldAddr))), y: jsonNum(bitsToF64(m.u64(fieldAddr + 8))), width: jsonNum(bitsToF64(m.u64(fieldAddr + 16))), height: jsonNum(bitsToF64(m.u64(fieldAddr + 24))) };
+        }
+        if (enc.startsWith('{CGSize=')) {
+          return { width: jsonNum(bitsToF64(m.u64(fieldAddr))), height: jsonNum(bitsToF64(m.u64(fieldAddr + 8))) };
+        }
+        if (enc.startsWith('{CGPoint=')) {
+          return { x: jsonNum(bitsToF64(m.u64(fieldAddr))), y: jsonNum(bitsToF64(m.u64(fieldAddr + 8))) };
+        }
+        if (enc.startsWith('{UIEdgeInsets=')) {
+          return { top: jsonNum(bitsToF64(m.u64(fieldAddr))), left: jsonNum(bitsToF64(m.u64(fieldAddr + 8))), bottom: jsonNum(bitsToF64(m.u64(fieldAddr + 16))), right: jsonNum(bitsToF64(m.u64(fieldAddr + 24))) };
+        }
+        return { $kind: 'struct', type: enc.slice(1, enc.indexOf('=') > 0 ? enc.indexOf('=') : 40) };
+      }
+      case '@':
+      default: {
+        const raw = m.u64(fieldAddr);
+        if (raw === 0n) return null;
+        // Try object pointer first
+        const p = Number(raw & 0x00ffffffffffffffn);
+        if (p >= 0x10000000 && m.ok(p, 8)) {
+          const obj = describeObject(p, depth, o, state);
+          if (obj !== undefined) return obj;
+        }
+        // Fallback: if Swift field with unknown encoding, check if it looks like a small Swift String or integer
+        if (mt === '' && m.ok(fieldAddr, 16)) {
+          const hi = m.u64(fieldAddr + 8);
+          if ((hi & 0x2000000000000000n) !== 0n && Number((hi >> 56n) & 0x0fn) <= 15) {
+            const s = readSwiftString(fieldAddr, o.maxString);
+            if (s !== null && /^[\x09\x0a\x0d\x20-\x7e\u00a0-\uffff]*$/.test(s)) return s;
+          }
+        }
+        return safeInt64(raw);
+      }
+    }
+  }
+
+  /** Describes an ObjC/Swift heap or static object at `addr` in the apk-browser-lab Values JSON format. */
+  function describeObject(addr, depth, o, state) {
+    if (!addr || !m.ok(addr, 8)) return null;
+    if (++state.nodes > o.maxNodes || (state.nodes % 64 === 0 && now() > state.deadline)) {
+      state.truncated = true;
+      return { $truncated: true };
+    }
+    if (m.isFreedHeap(addr)) return { $handle: handleOf(process, addr), $collected: true };
+    const cls = idx.resolveIsa(m.u64(addr));
+    if (!cls) return undefined;
+
+    if (cls.rawName === 'NSNull') return null;
+
+    // Strings
+    const str = readNSString(addr, o.maxString);
+    if (str !== null) return str;
+
+    // Numbers
+    const num = readNSNumber(addr);
+    if (num !== undefined) return num;
+
+    const base = { $type: cls.name, $handle: handleOf(process, addr) };
+
+    // Collections
+    const col = readCollection(addr, o.maxItems);
+    if (col) {
+      if (col.kind === 'map') {
+        return { ...base, $kind: 'map', size: col.size, entries: col.entries ?? [] };
+      }
+      const items = col.items.map((it) => {
+        if ('decoded' in it) return it.decoded;
+        if (it.structDesc) {
+          if (depth <= 0) return { $type: it.structDesc.name };
+          const sf = {};
+          for (const f of it.structDesc.fields) {
+            sf[f.name] = readTypedValue(it.structAddr + f.offset, '', f.mangledType, depth - 1, o, state, 8);
+          }
+          return { $type: it.structDesc.name, fields: sf };
+        }
+        if (it.rawPtr && m.ok(it.rawPtr, 8)) {
+          const d = describeObject(it.rawPtr, depth, o, state);
+          if (d !== undefined) return d;
+        }
+        return it.rawU64 !== undefined ? safeInt64(it.rawU64) : null;
+      });
+      return { ...base, $kind: col.kind, size: col.size, items, ...(col.size > items.length ? { $more: col.size - items.length } : {}) };
+    }
+
+    // Swift Observable/Published/Subject box classes
+    if (cls.name.includes('Published.Publisher') || cls.name.includes('CurrentValueSubject')) {
+      const valIvar = idx.allIvars(cls).find((iv) => iv.name === 'currentValue' || iv.name === '_value' || iv.name === 'value');
+      if (valIvar) {
+        return { ...base, $kind: 'Published', value: readTypedValue(addr + valIvar.offset, valIvar.type, valIvar.mangledType, depth, o, state, valIvar.size) };
+      }
+    }
+
+    if (depth <= 0) return base;
+    if (state.expanded.has(addr)) return { ...base, $seen: true };
+    state.expanded.add(addr);
+
+    const out = { ...base, fields: {} };
+    const ivars = idx.allIvars(cls);
+    let shown = 0;
+    for (const iv of ivars) {
+      if (iv.name === 'isa' || iv.name === 'refCounts' || iv.name === '_$observationRegistrar') continue;
+      if (state.fields >= o.maxFields) { out.$more = ivars.length - shown; state.truncated = true; break; }
+      const fieldName = iv.name;
+      if (fieldName in out.fields) continue;
+      state.fields++;
+      shown++;
+      out.fields[fieldName] = readTypedValue(addr + iv.offset, iv.type, iv.mangledType, depth - 1, o, state, iv.size);
+    }
+    return out;
+  }
+
+  function viewObject(addr, options = {}) {
+    const o = limits(options);
+    const state = { fields: 0, nodes: 0, truncated: false, deadline: now() + o.budgetMs, expanded: new Set() };
+    const value = describeObject(addr, o.depth, o, state);
+    return { value: value === undefined ? null : value, truncated: state.truncated, nodes: state.nodes };
+  }
+
+  /** Reads a field by path ('user.name', 'items.0.title', 'count', 'items.size') starting from `addr`. */
+  function readFieldPath(addr, rawPath, options = {}) {
+    const parts = Array.isArray(rawPath) ? rawPath.map(String) : String(rawPath ?? '').split('.').filter(Boolean);
+    const o = limits(options);
+    const state = { fields: 0, nodes: 0, truncated: false, deadline: now() + o.budgetMs, expanded: new Set() };
+    if (!parts.length) return viewObject(addr, options).value;
+
+    let curAddr = addr;
+    let curVal = undefined; // set when we stepped into a primitive/inline value
+
+    for (let i = 0; i < parts.length; i++) {
+      const seg = parts[i];
+      if (curVal !== undefined) {
+        if (curVal && typeof curVal === 'object' && seg in curVal) { curVal = curVal[seg]; continue; }
+        throw new PluginQueryError('bad-path', `Cannot read '${seg}' on value at '${parts.slice(0, i).join('.')}'`);
+      }
+      if (!curAddr || !m.ok(curAddr, 8)) {
+        throw new PluginQueryError('bad-path', `Null object before '${seg}'`);
+      }
+      const cls = idx.resolveIsa(m.u64(curAddr));
+      if (!cls) throw new PluginQueryError('bad-handle', `Address 0x${curAddr.toString(16)} is not a valid object`);
+
+      // Collections: .size / .count or numeric index
+      const col = readCollection(curAddr, o.maxItems);
+      if (col) {
+        if (seg === 'size' || seg === 'count') { curVal = col.size; continue; }
+        if (/^\d+$/.test(seg)) {
+          const ix = Number(seg);
+          const fullCol = ix >= col.items.length ? readCollection(curAddr, ix + 1) : col;
+          const item = fullCol?.items?.[ix];
+          if (!item) return null;
+          if ('decoded' in item) { curVal = item.decoded; continue; }
+          if (item.structDesc) {
+            const sf = {};
+            for (const f of item.structDesc.fields) sf[f.name] = readTypedValue(item.structAddr + f.offset, '', f.mangledType, o.depth, o, state, 8);
+            curVal = i === parts.length - 1 ? { $type: item.structDesc.name, fields: sf } : sf;
+            continue;
+          }
+          if (item.rawPtr && m.ok(item.rawPtr, 8) && idx.resolveIsa(m.u64(item.rawPtr))) {
+            curAddr = item.rawPtr;
+            continue;
+          }
+          curVal = item.rawU64 !== undefined ? safeInt64(item.rawU64) : null;
+          continue;
+        }
+      }
+
+      // Find matching ivar / Swift stored property (also matches leading underscore `_prop` or Swift `$prop` backing storage)
+      const ivars = idx.allIvars(cls);
+      let iv = ivars.find((x) => x.name === seg)
+        ?? ivars.find((x) => x.name === `_${seg}`)
+        ?? ivars.find((x) => x.name === `__${seg}`)
+        ?? ivars.find((x) => x.name === `$__lazy_storage_$_${seg}`);
+
+      // Transparent unwrap if current object is a Published/Subject/State wrapper and caller asked for inner field
+      if (!iv && (cls.name.includes('Published') || cls.name.includes('Subject') || cls.name.includes('State'))) {
+        const innerIv = ivars.find((x) => x.name === 'currentValue' || x.name === '_value' || x.name === 'value' || x.name === 'storage');
+        if (innerIv) {
+          const innerPtr = m.ptr(curAddr + innerIv.offset);
+          if (innerPtr && m.ok(innerPtr, 8)) {
+            curAddr = innerPtr;
+            if (seg === 'value') continue;
+            i--; // retry same segment on unwrapped object
+            continue;
+          }
+        }
+      }
+
+      if (!iv) {
+        if (seg === 'value') {
+          // Allow `.value` as identity on plain values
+          continue;
+        }
+        throw new PluginQueryError('bad-path', `Field '${seg}' not found on ${cls.name} (available: ${ivars.slice(0, 12).map((x) => x.name).join(', ') || 'none'})`);
+      }
+
+      const fAddr = curAddr + iv.offset;
+      const isLast = i === parts.length - 1;
+      if (isLast) {
+        return readTypedValue(fAddr, iv.type, iv.mangledType, o.depth, o, state, iv.size);
+      }
+
+      // Step into nested object or inline struct
+      const enc = (iv.type ?? '').replace(/^[rnNoORV]+/, '');
+      if (enc[0] === '{') {
+        curVal = readTypedValue(fAddr, iv.type, iv.mangledType, 0, o, state, iv.size);
+        continue;
+      }
+      const nextPtr = m.ptr(fAddr);
+      if (!nextPtr) return null;
+      curAddr = nextPtr;
+    }
+
+    if (curVal !== undefined) return curVal;
+    return describeObject(curAddr, o.depth, o, state) ?? null;
+  }
+
+  /** Walks live MachProcess heap blocks (16-byte headers in malloc arenas & large regions), paginated by cursor. */
+  function scanHeap({ match = null, limit = 50, after = 0, budgetMs = 40 } = {}) {
+    const deadline = now() + Math.max(5, Math.min(150, Number(budgetMs) || 40));
+    const maxItems = Math.max(1, Math.min(500, Number(limit) || 50));
+    const regions = process.regions.filter((r) => r.name === 'malloc (arena)' || r.name === 'malloc (large)');
+    const items = [];
+    let scanned = 0;
+    let cursor = Math.max(0, Number(after) || 0);
+    // Encode cursor as a monotonically increasing block index across regions
+    let blockIdx = 0;
+
+    for (const reg of regions) {
+      if (reg.name === 'malloc (arena)') {
+        let pos = reg.start;
+        while (pos + 32 <= reg.end) {
+          if (!m.ok(pos, 16)) break;
+          const size = Number(m.u64(pos));
+          const mark = m.u32(pos + 8);
+          if (mark === 0 || size < 16 || (size & 15) !== 0 || pos + 16 + size > reg.end) break;
+          const addr = pos + 16;
+          pos += 16 + size;
+          if (mark !== HEAP_USED) continue;
+          if (blockIdx++ < cursor) continue;
+          scanned++;
+          if (m.ok(addr, 8)) {
+            const cls = idx.resolveIsa(m.u64(addr));
+            if (cls && (!match || match(addr, cls, size))) {
+              items.push({ addr, cls, size });
+              if (items.length >= maxItems) return { items, scanned, done: false, next: blockIdx };
+            }
+          }
+          if ((scanned & 255) === 0 && now() > deadline) {
+            return { items, scanned, done: false, next: blockIdx };
+          }
+        }
+      } else {
+        // malloc (large): find header near reg.start
+        for (let off = 0; off < 64 && reg.start + off + 16 < reg.end; off += 16) {
+          const pos = reg.start + off;
+          if (!m.ok(pos, 16)) break;
+          if (m.u32(pos + 8) === HEAP_USED) {
+            const size = Number(m.u64(pos));
+            const addr = pos + 16;
+            if (blockIdx++ >= cursor) {
+              scanned++;
+              const cls = m.ok(addr, 8) ? idx.resolveIsa(m.u64(addr)) : null;
+              if (cls && (!match || match(addr, cls, size))) {
+                items.push({ addr, cls, size });
+                if (items.length >= maxItems) return { items, scanned, done: false, next: blockIdx };
+              }
+            }
+            break;
+          }
+        }
+      }
+    }
+    return { items, scanned, done: true, next: null };
+  }
+
+  return { m, idx, readNSString, readSwiftString, readNSNumber, readCollection, readTypedValue, describeObject, viewObject, readFieldPath, scanHeap };
+}
+
+// ---- Query Handlers (matching apk-browser-lab plugin-queries.js API) ----------------------------------------------
+function liveAddress(process, handle) {
+  const addr = parseHandle(process, handle);
+  const m = makeMem(process);
+  if (m.isFreedHeap(addr)) {
+    throw new PluginQueryError('collected', `object collected: ${handle} was freed (the app no longer references it)`);
+  }
+  if (!m.ok(addr, 8)) {
+    throw new PluginQueryError('bad-handle', `Address for handle ${handle} is not mapped`);
+  }
+  return addr;
+}
+
+/** Walks active UIWindow -> rootViewController -> presented / top / selected VC. */
+export function readScreenControllers(process, reader = createReader(process)) {
+  const { m, idx, readNSString, readCollection, scanHeap } = reader;
+  const winScan = scanHeap({
+    match: (_addr, cls) => idx.isSubclassOf(cls, 'UIWindow'),
+    limit: 16,
+    budgetMs: 40,
+  });
+
+  const roots = [];
+  for (const { addr: winAddr, cls: winCls } of winScan.items) {
+    const rootIv = idx.allIvars(winCls).find((iv) => iv.name === '_root' || iv.name === '_rootViewController');
+    const rootVc = rootIv ? m.ptr(winAddr + rootIv.offset) : 0;
+    if (rootVc && m.ok(rootVc, 8)) roots.push({ winAddr, rootVc });
+  }
+
+  const visited = new Set();
+  function walkVC(vcAddr, depth = 0) {
+    if (!vcAddr || depth > 16 || visited.has(vcAddr) || !m.ok(vcAddr, 8)) return null;
+    const cls = idx.resolveIsa(m.u64(vcAddr));
+    if (!cls) return null;
+    visited.add(vcAddr);
+    const ivars = idx.allIvars(cls);
+    const ptrIvar = (names) => {
+      for (const n of names) {
+        const iv = ivars.find((x) => x.name === n);
+        if (iv) { const p = m.ptr(vcAddr + iv.offset); if (p) return p; }
+      }
+      return 0;
+    };
+    const titlePtr = ptrIvar(['_title', 'title']);
+    const title = titlePtr ? readNSString(titlePtr, 120) : null;
+    const children = [];
+    const childArrPtr = ptrIvar(['_children', '_childViewControllers', '_viewControllers']);
+    if (childArrPtr) {
+      const col = readCollection(childArrPtr, 64);
+      for (const it of col?.items ?? []) {
+        const child = it.rawPtr ? walkVC(it.rawPtr, depth + 1) : null;
+        if (child) children.push(child);
+      }
+    }
+    const presentedPtr = ptrIvar(['_presented', '_presentedViewController']);
+    const presented = presentedPtr ? walkVC(presentedPtr, depth + 1) : null;
+    if (presented) children.push(presented);
+    return {
+      addr: vcAddr,
+      handle: handleOf(process, vcAddr),
+      className: cls.name,
+      library: cls.library,
+      title,
+      hidden: false,
+      isSwiftUI: cls.name.includes('UIHostingController') || cls.name.includes('HostingController'),
+      children,
+      presented,
+    };
+  }
+
+  const trees = roots.map((r) => walkVC(r.rootVc)).filter(Boolean);
+  // Find active / topmost controller (prefer presented, else last nav/child, else root)
+  let top = trees[trees.length - 1] ?? null;
+  while (top) {
+    if (top.presented) { top = top.presented; continue; }
+    if (top.children.length && (top.className.includes('NavigationController') || top.className.includes('TabBarController'))) {
+      top = top.children[top.children.length - 1];
+      continue;
+    }
+    break;
+  }
+  return { top, trees, windows: winScan.items.map((w) => ({ handle: handleOf(process, w.addr), className: w.cls.name })) };
+}
+
+/**
+ * Active screen's ViewModels / ObservableObjects / @Observable / Stores.
+ * Matches apk-browser-lab's listViewModels contract:
+ *   [{ handle, className, key, library, owner: { kind, label, className, handle } }]
+ */
+export function listViewModels(process, reader = createReader(process)) {
+  const { m, idx, scanHeap } = reader;
+  const out = [];
+  const seen = new Set();
+  const isVmClass = (cls) => {
+    if (!cls || cls.library) return false;
+    const n = cls.name;
+    if (/ViewModel|Store|State|Presenter|Coordinator|Interactor|Observable|Repository|Manager|Service|Session|Model$/i.test(n)) return true;
+    const ivars = idx.allIvars(cls);
+    return ivars.some((iv) => iv.name === '_$observationRegistrar' || iv.name.includes('observationRegistrar') || (iv.mangledType ?? '').includes('Published'));
+  };
+
+  const addVm = (addr, cls, key, owner) => {
+    if (!addr || seen.has(addr)) return;
+    seen.add(addr);
+    out.push({
+      handle: handleOf(process, addr),
+      className: cls.name,
+      key: key ?? cls.name,
+      library: !!cls.library,
+      owner,
+    });
+  };
+
+  // 1. Walk fields of active ViewControllers on screen to find ViewModels / app models owned by them
+  const { trees } = readScreenControllers(process, reader);
+  const walkVcFields = (vcNode) => {
+    const cls = idx.resolveIsa(m.u64(vcNode.addr));
+    if (cls) {
+      for (const iv of idx.allIvars(cls)) {
+        const p = m.ptr(vcNode.addr + iv.offset);
+        if (!p || !m.ok(p, 8)) continue;
+        const fCls = idx.resolveIsa(m.u64(p));
+        if (fCls && !fCls.library && !idx.isSubclassOf(fCls, 'UIView') && !idx.isSubclassOf(fCls, 'UIViewController')) {
+          addVm(p, fCls, iv.name, { kind: 'viewController', label: vcNode.className, className: vcNode.className, handle: vcNode.handle });
+        }
+      }
+    }
+    for (const child of vcNode.children) walkVcFields(child);
+  };
+  for (const t of trees) walkVcFields(t);
+
+  // 2. Scan live heap for app-defined ViewModels / ObservableObjects / @Observable stores (e.g. SwiftUI @StateObject / @EnvironmentObject)
+  const heapScan = scanHeap({
+    match: (addr, cls) => !seen.has(addr) && isVmClass(cls),
+    limit: 64,
+    budgetMs: 45,
+  });
+  for (const { addr, cls } of heapScan.items) {
+    addVm(addr, cls, cls.name.split('.').pop() ?? cls.name, { kind: 'heap', label: cls.image ?? 'app', className: cls.name, handle: null });
+  }
+
+  return out;
+}
+
+/** Searches loaded ObjC & Swift classes by substring or /regex/. */
+export function searchClasses(process, { match = '', limit = 100 } = {}) {
+  const idx = getClassIndex(process);
+  const max = Math.max(1, Math.min(500, Number(limit) || 100));
+  const q = String(match ?? '').trim();
+  let test;
+  const reMatch = /^\/(.+)\/([a-z]*)$/.exec(q);
+  if (reMatch) {
+    try { const re = new RegExp(reMatch[1], reMatch[2] || 'i'); test = (name) => re.test(name); }
+    catch { throw new PluginQueryError('bad-args', `Invalid regex: ${q}`); }
+  } else if (q) {
+    const low = q.toLowerCase();
+    test = (name) => name.toLowerCase().includes(low);
+  } else {
+    test = () => true;
+  }
+
+  const items = [];
+  let matched = 0;
+  for (const cls of idx.byAddr.values()) {
+    if (!test(cls.name) && !test(cls.rawName)) continue;
+    matched++;
+    if (items.length < max) {
+      items.push({
+        className: cls.name,
+        rawName: cls.rawName,
+        status: 'loaded',
+        library: cls.library,
+        image: cls.image,
+        swift: cls.isSwift,
+        ivars: cls.ivars.length,
+        properties: cls.properties.length,
+        staticFields: 0,
+      });
+    }
+  }
+  // App classes first, then alphabetical
+  items.sort((a, b) => Number(a.library) - Number(b.library) || a.className.localeCompare(b.className));
+  return { items, matched };
+}
+
+/** Lists live instances of `className` on the heap (paginated). */
+export function listInstances(process, { className = '', subclasses = true, limit = 50, after = 0, budgetMs = 40 } = {}) {
+  const q = String(className ?? '').trim();
+  if (!q) throw new PluginQueryError('bad-class', 'className is required.');
+  const reader = createReader(process);
+  const { idx, scanHeap } = reader;
+  const low = q.toLowerCase();
+  const scan = scanHeap({
+    match: (_addr, cls) => {
+      if (subclasses) return idx.isSubclassOf(cls, q);
+      return cls.name === q || cls.rawName === q || cls.name.toLowerCase() === low || cls.name.split('.').pop()?.toLowerCase() === low;
+    },
+    limit,
+    after,
+    budgetMs,
+  });
+  return {
+    items: scan.items.map(({ addr, cls }) => ({ handle: handleOf(process, addr), className: cls.name })),
+    scanned: scan.scanned,
+    done: scan.done,
+    next: scan.next,
+  };
+}
+
+/** Finds live objects and __DATA globals holding a pointer to `handle`. */
+export function listReferrers(process, { handle = '', limit = 50, after = 0, budgetMs = 40 } = {}) {
+  const target = liveAddress(process, handle);
+  const reader = createReader(process);
+  const { m, idx, scanHeap } = reader;
+  const targetBig = BigInt(target);
+  const out = [];
+  const max = Math.max(1, Math.min(200, Number(limit) || 50));
+
+  const scan = scanHeap({
+    match: (addr, cls, size) => {
+      if (addr === target) return false;
+      const words = Math.min(Math.floor(size / 8), 256);
+      for (let w = 1; w < words; w++) {
+        if ((m.u64(addr + w * 8) & 0x00ffffffffffffffn) === targetBig) return true;
+      }
+      return false;
+    },
+    limit: max,
+    after,
+    budgetMs,
+  });
+
+  for (const { addr, cls, size } of scan.items) {
+    const ivars = idx.allIvars(cls);
+    let via = null;
+    const words = Math.min(Math.floor(size / 8), 256);
+    for (let w = 1; w < words; w++) {
+      if ((m.u64(addr + w * 8) & 0x00ffffffffffffffn) === targetBig) {
+        const off = w * 8;
+        const iv = ivars.find((x) => x.offset === off);
+        via = iv ? iv.name : `+0x${off.toString(16)}`;
+        break;
+      }
+    }
+    out.push({ kind: 'object', handle: handleOf(process, addr), className: cls.name, via: via ?? 'field' });
+  }
+  return { items: out, scanned: scan.scanned, done: scan.done, next: scan.next };
+}
+
+/** Reads static/global variables exported by a class (e.g. Swift `ClassName.shared` via Mach-O static storage symbols). */
+export function readStatics(process, { className = '', options = {} } = {}) {
+  const q = String(className ?? '').trim();
+  if (!q) throw new PluginQueryError('bad-class', 'className is required.');
+  const reader = createReader(process);
+  const { m, idx } = reader;
+  const o = limits(options);
+  const state = { fields: 0, nodes: 0, truncated: false, deadline: performance.now() + o.budgetMs, expanded: new Set() };
+  const fields = {};
+  const short = q.split('.').pop();
+  const dyld = process.dyld;
+
+  // Scan exported / symtab Swift static property storage symbols (_$s...<Class>...<field>...vpZ)
+  for (const img of dyld?.images ?? []) {
+    if (isSystemImage(img) && !q.startsWith('UI') && !q.startsWith('NS')) continue;
+    const symtab = img.m?.symtab;
+    if (!symtab || !img.m?.bytes) continue;
+    // Check symbols matching class short name and static storage suffix `vpZ` or `vau`
+    try {
+      const bytes = img.m.bytes, dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      const end = symtab.stroff + symtab.strsize;
+      if (symtab.symoff + 16 * symtab.nsyms > bytes.length || end > bytes.length) continue;
+      for (let i = 0, off = symtab.symoff; i < symtab.nsyms && Object.keys(fields).length < o.maxFields; i++, off += 16) {
+        const type = bytes[off + 4];
+        if ((type & 0xe0) !== 0 || (type & 0x0e) !== 0x0e) continue;
+        const strx = dv.getUint32(off, true);
+        if (!strx) continue;
+        let e = symtab.stroff + strx;
+        while (e < end && bytes[e] !== 0) e++;
+        let sym = '';
+        for (let k = symtab.stroff + strx; k < e; k++) sym += String.fromCharCode(bytes[k]);
+        if (!sym.includes(short) || !sym.endsWith('vpZ')) continue;
+        const addr = Number(dv.getBigUint64(off + 8, true)) + img.slide;
+        if (!m.ok(addr, 8)) continue;
+        // Extract property name right before `vpZ` (e.g. `6shared`)
+        const pm = /(\d+)([A-Za-z_]\w*)[^A-Za-z0-9_]*vpZ$/.exec(sym);
+        const propName = pm ? pm[2].slice(0, Number(pm[1])) : sym;
+        const raw = m.u64(addr);
+        const ptr = Number(raw & 0x00ffffffffffffffn);
+        if (ptr >= 0x10000000 && m.ok(ptr, 8) && idx.resolveIsa(m.u64(ptr))) {
+          fields[propName] = reader.describeObject(ptr, o.depth, o, state);
+        } else {
+          fields[propName] = safeInt64(raw);
+        }
+      }
+    } catch { /* skip unreadable symtab */ }
+  }
+
+  return { className: q, status: 'initialized', fields };
+}
+
+/** Lists ObjC selectors / methods of a handle or class name. */
+export function listMethods(process, { handle = null, className = null, match = null, inherited = true, limit = 100 } = {}) {
+  const idx = getClassIndex(process);
+  const m = makeMem(process);
+  let cls = null;
+  if (handle) {
+    const addr = liveAddress(process, handle);
+    cls = idx.resolveIsa(m.u64(addr));
+  } else if (className) {
+    const q = String(className).trim();
+    cls = idx.byName.get(q)?.[0] ?? [...idx.byAddr.values()].find((c) => c.name.toLowerCase() === q.toLowerCase() || c.name.split('.').pop()?.toLowerCase() === q.toLowerCase()) ?? null;
+  }
+  if (!cls) throw new PluginQueryError('no-class', `Class not found: ${className || handle}`);
+  const max = Math.max(1, Math.min(500, Number(limit) || 100));
+  const filter = match ? String(match).toLowerCase() : null;
+  const methods = [], seen = new Set();
+  let cur = cls;
+  for (let guard = 0; cur && guard < (inherited ? 16 : 1); guard++) {
+    for (const meth of cur.methods) {
+      if (seen.has(meth.name)) continue;
+      if (filter && !meth.name.toLowerCase().includes(filter)) continue;
+      seen.add(meth.name);
+      methods.push({ name: meth.name, signature: meth.signature, declaredIn: cur.name, static: false });
+      if (methods.length >= max) break;
+    }
+    if (methods.length >= max) break;
+    cur = cur.superAddr ? idx.inspectClass(cur.superAddr) : null;
+  }
+  return { className: cls.name, methods };
+}
+
+/** Single entry point for all read-only plugin queries in the binary Worker. */
+export function runPluginQuery(process, query, args = {}, { budgetMs = 30 } = {}) {
+  if (!process || !process.memory) {
+    throw new PluginQueryError('no-app', 'No app is running.');
+  }
+  switch (query) {
+    case 'activity': {
+      const { top } = readScreenControllers(process);
+      return top ? { handle: top.handle, className: top.className, title: top.title, isSwiftUI: top.isSwiftUI } : null;
+    }
+    case 'fragments': {
+      const { trees } = readScreenControllers(process);
+      const strip = (n) => ({ handle: n.handle, className: n.className, title: n.title, hidden: n.hidden, isSwiftUI: n.isSwiftUI, children: n.children.map(strip) });
+      return trees.map(strip);
+    }
+    case 'viewModels':
+      return listViewModels(process);
+    case 'inspect': {
+      const addr = liveAddress(process, args.handle);
+      const res = createReader(process).viewObject(addr, args.options ?? {});
+      if (res.value === null) throw new PluginQueryError('bad-handle', `Handle ${args.handle} does not point to a known ObjC/Swift object`);
+      return res.value;
+    }
+    case 'field': {
+      const addr = liveAddress(process, args.handle);
+      return createReader(process).readFieldPath(addr, args.path ?? '', args.options ?? {});
+    }
+    case 'classes':
+      return searchClasses(process, args);
+    case 'instances':
+      return listInstances(process, args);
+    case 'referrers':
+      return listReferrers(process, args);
+    case 'statics':
+      return readStatics(process, args);
+    case 'staticField': {
+      const st = readStatics(process, { className: args.className, options: { depth: 1 } });
+      const parts = Array.isArray(args.path) ? args.path.map(String) : String(args.path ?? '').split('.').filter(Boolean);
+      if (!parts.length) return st.fields;
+      const first = st.fields[parts[0]];
+      if (first === undefined) throw new PluginQueryError('bad-path', `Static field '${parts[0]}' not found on ${args.className}`);
+      if (parts.length === 1) return first;
+      if (first && typeof first === 'object' && typeof first.$handle === 'string') {
+        const addr = liveAddress(process, first.$handle);
+        return createReader(process).readFieldPath(addr, parts.slice(1), args.options ?? {});
+      }
+      let cur = first;
+      for (const seg of parts.slice(1)) {
+        if (cur && typeof cur === 'object' && seg in cur) cur = cur[seg];
+        else throw new PluginQueryError('bad-path', `Cannot read '${seg}' on static '${parts[0]}'`);
+      }
+      return cur;
+    }
+    case 'methods':
+      return listMethods(process, args);
+    case 'batch': {
+      const queries = Array.isArray(args.queries) ? args.queries.slice(0, 50) : [];
+      const deadline = performance.now() + Math.max(5, Number(budgetMs) || 30);
+      const results = [];
+      for (let i = 0; i < queries.length; i++) {
+        if (i > 0 && performance.now() > deadline) {
+          results.push({ skipped: true });
+          continue;
+        }
+        const item = queries[i];
+        try {
+          const value = runPluginQuery(process, item.query, item.args ?? {}, { budgetMs: Math.max(5, deadline - performance.now()) });
+          results.push({ ok: true, value });
+        } catch (error) {
+          results.push({ ok: false, error: { code: error?.code ?? 'failed', message: String(error?.message ?? error) } });
+        }
+      }
+      return { results };
+    }
+    default:
+      throw new PluginQueryError('bad-query', `Unknown plugin query: ${String(query).slice(0, 40)}`);
+  }
+}

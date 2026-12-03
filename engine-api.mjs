@@ -34,7 +34,7 @@
 //   worker -> page   { event, data }    the events above; the worker also answers { id } requests
 //   A Worker engine is a module Worker (type: 'module'); it may import anything under its own directory. It receives files as ArrayBuffers (transferred).
 
-import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=24128c0dbc310a44ef74fd06f7c541880e3cc6e5';
+import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=a978007ee7789c66dff2ddb6cb33cff48767d33c';
 
 export const PROTOCOL = 4;   // the page <-> Worker messages; the Worker answers `hello` with its own (worker.mjs PROTOCOL): a difference is a tab with an older copy of one of them
 export class EngineUnavailable extends Error {
@@ -106,7 +106,7 @@ export class WorkerEngine extends Emitter {
       this.lastMessageAt = performance.now();
       if (data && data.id !== undefined && this.pending.has(data.id)) {
         const { resolve, reject } = this.pending.get(data.id); this.pending.delete(data.id);
-        if (data.ok) resolve(data.value); else reject(Object.assign(new Error(data.error?.message ?? String(data.error)), { name: data.error?.name ?? 'Error', missing: data.error?.missing, workerStack: data.error?.stack ?? null, step: data.error?.step ?? null, kind: data.error?.kind, phase: data.error?.phase }));
+        if (data.ok) resolve(data.value); else reject(Object.assign(new Error(data.error?.message ?? String(data.error)), { name: data.error?.name ?? 'Error', code: data.error?.code, missing: data.error?.missing, workerStack: data.error?.stack ?? null, step: data.error?.step ?? null, kind: data.error?.kind, phase: data.error?.phase }));
       } else if (data?.event === 'stopflag') this.stopFlag = data.data;
       else if (data?.event === 'heartbeat') {   // the Worker's snapshot (worker.mjs, at most every second): kept, so a Worker that stops answering still says where it was
         const at = performance.now(); this.lastBeat = { at, data: data.data }; if (data.data?.via === 'loop') this.lastLoopAt = at;
@@ -152,6 +152,18 @@ export class WorkerEngine extends Emitter {
   debugSetBreakpoints(specs) { if (this.worker) this.post('debugSetBreakpoints', { specs }); }
   debugCommand(cmd) { if (this.worker) this.post('debugCommand', { cmd }); }
   debugSetFatalTrapMode(mode) { if (this.worker) this.post('debugSetFatalTrapMode', { mode }); }
+  pluginQuery(query, args = {}, power = undefined) {
+    if (!this.worker) return Promise.reject(Object.assign(new Error('No app is running.'), { code: 'no-app' }));
+    return this.call('pluginQuery', { query, args, power });
+  }
+  setPluginPower(level) {
+    this._pluginPower = level;
+    if (this.worker) this.post('setPluginPower', { level });
+  }
+  pluginPowerStatus() {
+    if (!this.worker) return Promise.resolve(null);
+    return this.call('pluginPowerStatus');
+  }
   /**
    * Stop: the Worker is asked to stop (a flag on a SharedArrayBuffer when the page is cross-origin isolated, and always a message the Worker answers between slices of instructions).
    * A Worker that does not answer within `graceMs` (a host function that waits for long, a runaway loop of the engine itself) is terminated; `lastStop` says which path ran.

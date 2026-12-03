@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en">
-<head><meta name="lab-build" content="24128c0dbc310a44ef74fd06f7c541880e3cc6e5">
+<head><meta name="lab-build" content="a978007ee7789c66dff2ddb6cb33cff48767d33c">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="dark light">
@@ -229,8 +229,17 @@
             </div></details>
             <details class="cp-group" id="cp-sec-ext" data-section="ext">
               <summary><h3 id="cp-ext-title">Extensions</h3><span id="cp-sum-ext" class="cp-badge cp-sum" title="Plugins running and the agent bridge (MCP)"></span><span class="trace-chevron" aria-hidden="true">⌄</span></summary><div class="cp-body">
-              <section class="cp-sub" id="cp-sub-plugins" aria-labelledby="cp-plugins-title" data-keywords="plugins scripts javascript"><h4 class="cp-subtitle" id="cp-plugins-title">Plugins<span id="pl-summary" class="cp-badge">0 running</span></h4>
-                <p class="cp-note">Plugins (your own JavaScript snippets that observe the screen, the log and the network) are not built for the iOS lab yet.</p>
+              <section class="cp-sub" id="cp-sub-plugins" aria-labelledby="cp-plugins-title" data-keywords="plugins scripts javascript viewmodel store inspect"><h4 class="cp-subtitle" id="cp-plugins-title">Plugins<span id="pl-summary" class="cp-badge">0</span></h4>
+                <p class="cp-note">Your own JavaScript snippets that inspect live ViewModels, Swift stores, screen elements, Console and Network, and show the result in the <b>Plugins</b> panel below the device. Each enabled plugin runs in its own Web Worker and only reads: nothing writes to the app or calls its code. With no plugin enabled, nothing runs.</p>
+                <p class="cp-note ov-warning">A plugin's code runs with this page's origin (it can use fetch like any script of the page). Use only code you wrote or reviewed.</p>
+                <ul id="pl-list" class="lr-list pl-list" aria-label="Plugins, in panel order"></ul>
+                <p id="pl-status" class="cp-note lr-status" role="status" aria-live="polite">No plugins.</p>
+                <div class="lr-foot"><button id="pl-add" class="cp-button lr-add" type="button">Add plugin</button><button id="pl-export" class="cp-button" type="button" disabled>Export JSON</button><button id="pl-import" class="cp-button" type="button">Import JSON</button><input id="pl-import-file" type="file" accept=".json,application/json" hidden></div>
+                <details class="cp-advanced"><summary>Advanced</summary>
+                  <div class="pl-power"><label for="pl-power">Plugin power</label><select id="pl-power" aria-describedby="pl-power-note"><option value="normal">Normal</option><option value="high">High</option><option value="max">Max</option></select></div>
+                  <p id="pl-power-note" class="cp-note">Normal: about 4 % of the VM thread for plugin reads, one query at a time. Raise it for plugins that scan the heap, read many objects or watch a lot: reads get more time and shorter pauses; a tap still waits for at most one query.</p>
+                  <p id="pl-power-stats" class="cp-note" aria-live="off"></p>
+                </details>
               </section>
               <section class="cp-sub" id="cp-sub-mcp" aria-labelledby="cp-mcp-title" data-keywords="mcp agent bridge"><h4 class="cp-subtitle" id="cp-mcp-title">MCP<span id="mcp-summary" class="cp-badge">off</span></h4>
                 <p class="cp-note">The agent bridge is not built for the iOS lab yet.</p>
@@ -240,7 +249,7 @@
         </section>
       </aside>
       <section class="preview" aria-label="Running app">
-        <div class="preview-bar"><div class="preview-title"><span id="preview-name">App preview</span><span id="relaunch-note" class="relaunch-note" hidden><span id="relaunch-text"></span><button id="relaunch-button" class="cp-button" type="button">Relaunch</button></span><span id="mode-badge" class="mode-badge" hidden title="Tolerant mode: missing functions answer zero/nil, each counted in the diagnostics summary">tolerant</span></div><button id="home-button" class="back-button dm-button" type="button" title="Home: leaves the app and returns to the home screen (the app is stopped; its data stays). Also: click or swipe up the home indicator at the bottom of the phone, or Alt+H"><span class="dm-glyph" aria-hidden="true">⌂</span><span class="dm-label">Home</span></button><button id="device-photo" class="back-button dm-button" type="button" title="Take a photo of the screen (saved as a PNG)"><span class="dm-glyph" aria-hidden="true">◉</span><span class="dm-label">Photo</span></button><button id="device-record" class="back-button dm-button dm-record" type="button" aria-pressed="false" title="Record the screen (saved as a WebM video)"><span class="dm-dot" aria-hidden="true"></span><span class="dm-label">Record</span></button><button id="fullscreen-button" class="back-button fullscreen-button" type="button" aria-pressed="false" title="Show the device full screen (Esc exits)">Full screen</button></div>
+        <div class="preview-bar"><div class="preview-title"><span id="preview-name">App preview</span><span id="relaunch-note" class="relaunch-note" hidden><span id="relaunch-text"></span><button id="relaunch-button" class="cp-button" type="button">Relaunch</button></span><span id="mode-badge" class="mode-badge" hidden title="Tolerant mode: missing functions answer zero/nil, each counted in the diagnostics summary">tolerant</span></div><button id="home-button" class="back-button dm-button" type="button" title="Home: leaves the app and returns to the home screen (the app is stopped; its data stays). Also: click or swipe up the home indicator at the bottom of the phone, or Alt+H"><span class="dm-glyph" aria-hidden="true">⌂</span><span class="dm-label">Home</span></button><button id="device-photo" class="back-button dm-button" type="button" title="Take a photo of the screen (saved as a PNG)"><span class="dm-glyph" aria-hidden="true">◉</span><span class="dm-label">Photo</span></button><button id="device-record" class="back-button dm-button dm-record" type="button" aria-pressed="false" title="Record the screen (saved as a WebM video)"><span class="dm-dot" aria-hidden="true"></span><span class="dm-label">Record</span></button><button id="fullscreen-button" class="back-button fullscreen-button" type="button" aria-pressed="false" title="Show the device full screen (Esc exits)">Full screen</button><span id="plugin-toolbar" class="pb-toolbar" role="group" aria-label="Plugin buttons" hidden></span></div>
         <div class="preview-stage" id="preview-stage">
           <button id="fullscreen-close" class="fullscreen-close" type="button" hidden title="Exit full screen (Esc)" aria-label="Exit full screen">✕</button>
           <aside id="ios-ref" class="ios-ref" hidden aria-label="iOS reference"><img id="ios-ref-img" alt="iOS Simulator reference screenshot" width="120"><p>iOS reference<br><small>Apple's SwiftUI in the iOS Simulator</small></p></aside>
@@ -250,6 +259,7 @@
               <div id="ios-home" class="ios-home"><div id="ios-springboard" class="ios-springboard" role="list" aria-label="Installed apps" hidden></div><p id="ios-home-text">Drop an .ipa here to open it</p></div>
               <div id="boot-overlay" class="ios-launch" hidden role="status" aria-live="polite"><div class="ios-launch-app"><span id="launch-icon" class="sb-icon launch-icon"></span><p id="launch-name" class="ios-launch-name"></p></div><div class="ios-launch-status"><p id="boot-caption" class="ios-boot-caption">Starting…</p><div id="boot-download" class="ios-boot-download" hidden><div class="ios-boot-track"><i id="boot-download-bar"></i></div><p id="boot-download-text" class="ios-boot-download-text"></p></div></div></div>
               <div id="ios-safe-overlay" class="ios-safe-overlay" aria-hidden="true" hidden></div>
+              <div id="lab-highlight-layer" class="lab-highlight-layer" aria-hidden="true"></div>
               <div id="ios-fps" class="ios-fps" aria-hidden="true" hidden></div>
               <canvas id="ios-statusbar" class="ios-statusbar" aria-hidden="true" title="The status bar: system chrome drawn by the page from measured geometry"></canvas>
               <div class="system-bars ios-bars">
@@ -302,6 +312,8 @@
         <details id="code-browser" class="trace logcat code-browser"><summary><span>Code</span><span class="cb-count">no app</span><span class="trace-chevron">⌄</span></summary>
           <div class="logcat-bar"><button class="cb-tab" data-tab="images" type="button" aria-pressed="true">Images</button><button class="cb-tab" data-tab="symbols" type="button" aria-pressed="false">Symbols</button><button class="cb-tab" data-tab="debugger" type="button" aria-pressed="false">Debugger</button><span class="cb-dbg-badge" hidden>PAUSED</span><input class="cb-filter" type="search" placeholder="Filter by name" aria-label="Filter by name"><select class="cb-symkind" aria-label="Which symbols" hidden><option value="undefined">Undefined (imports)</option><option value="defined">Defined</option><option value="all">All</option></select></div>
           <div class="cb-body"></div></details>
+        <details id="plugins-output" class="trace logcat plugins-output" hidden><summary><span>Plugins</span><span class="po-count">0 running</span><span class="trace-chevron">⌄</span></summary>
+          <div class="po-cards" aria-live="off"></div></details>
       </div>
     </div>
     <div class="tool-dock-bar" role="toolbar" aria-label="Diagnostic tools"></div>
@@ -355,6 +367,32 @@
   </div>
 </div>
   <!-- em-dialog:end -->
-  <script type="module" src="./app.mjs?b=24128c0dbc310a44ef74fd06f7c541880e3cc6e5"></script>
+  <div id="pl-dialog" class="em-scrim" hidden>
+    <div class="em-card pl-card" role="dialog" aria-modal="true" aria-labelledby="pl-dialog-title" aria-describedby="pl-dialog-help">
+      <div class="em-card-head"><h2 id="pl-dialog-title">Add plugin</h2><button id="pl-close" type="button" class="em-close" aria-label="Close without saving">×</button></div>
+      <p id="pl-dialog-help" class="em-help">Your own JavaScript using the <code>lab</code> API (same contracts as APK Browser Lab: <code>lab.viewModels()</code>, <code>lab.inspect()</code>, <code>lab.field()</code>, <code>lab.watch()</code>, <code>lab.instances()</code>, <code>lab.layoutBounds()</code>, <code>lab.highlight()</code>, <code>lab.ui.*</code>, <code>lab.button()</code>).</p>
+      <form id="pl-form" novalidate>
+        <div class="pl-top">
+          <label class="em-field" for="pl-name"><span>Name</span><input id="pl-name" type="text" autocomplete="off" spellcheck="false" maxlength="120" required aria-describedby="pl-err-name"></label>
+          <label class="em-field pl-template-field" for="pl-template"><span>Template</span><select id="pl-template"></select></label>
+          <details class="em-more pl-display"><summary>Output display</summary>
+            <div class="pl-fields">
+              <label class="em-field" for="pl-updates"><span>Updates <small>automatic: the blocks follow the plugin; manual: they stay still until Refresh on the card</small></span><select id="pl-updates"><option value="auto">Automatic</option><option value="manual">Manual</option></select></label>
+              <label class="em-field" for="pl-height"><span>Block height <small>limited scrolls above 320 px; fixed uses the height in px</small></span><span class="pl-height-row"><select id="pl-height"><option value="wrap">Limited (320 px)</option><option value="auto">Full content</option><option value="fixed">Fixed</option></select><input id="pl-height-px" type="number" min="80" max="2000" step="20" value="240" aria-label="Fixed block height in px" hidden></span></label>
+            </div>
+          </details>
+        </div>
+        <small id="pl-err-name" class="em-error" hidden></small>
+        <p id="pl-package-note" class="em-help pl-package-note" hidden><span id="pl-package-text"></span> <button id="pl-package-clear" type="button" class="cp-button">Apply to any app</button></p>
+        <div class="pl-code-box">
+          <div class="ce-head"><label id="pl-code-label" for="pl-code" class="em-label">Code</label><span class="ce-keys">Tab indents. Ctrl+M lets Tab move the focus.</span></div>
+          <div class="ce" data-lang="js"><div class="ce-gutter" aria-hidden="true"><div id="pl-code-gutter" class="ce-gutter-lines"></div></div><div class="ce-main"><pre class="ce-hl" aria-hidden="true"><code id="pl-code-hl"></code></pre><textarea id="pl-code" class="ce-input pl-code" rows="18" wrap="off" spellcheck="false" autocomplete="off" autocapitalize="off" aria-labelledby="pl-code-label" aria-describedby="pl-code-status pl-err-code"></textarea></div></div><div id="pl-code-large" class="ce-large" hidden><span id="pl-code-large-text"></span></div><div class="ce-bar"><span id="pl-code-status" class="ce-status" role="status" aria-live="polite"></span><span id="pl-code-pos" class="ce-pos" aria-hidden="true"></span></div>
+        </div>
+        <small id="pl-err-code" class="em-error" hidden></small>
+        <div class="em-buttons"><button id="pl-cancel" type="button" class="cp-button">Cancel</button><button id="pl-save" type="submit" class="cp-button primary">Save</button></div>
+      </form>
+    </div>
+  </div>
+  <script type="module" src="./app.mjs?b=a978007ee7789c66dff2ddb6cb33cff48767d33c"></script>
 </body>
 </html>

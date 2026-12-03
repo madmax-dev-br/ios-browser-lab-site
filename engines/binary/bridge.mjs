@@ -5,17 +5,17 @@
 // as `imagebitmap` events before the frame that names them.
 // Waiting for input needs no SharedArrayBuffer: with an empty queue `events` answers `{ kind: 'wait', ms }`, the guest's main thread idles on a timer (a resumable work item), the sliced launcher
 // returns to the Worker's message loop, and the page's messages fill the queue meanwhile. The frame timer the graph asks for (`nextUpdate` seconds) is a `frame` event once it is due.
-import { swiftuiHost } from './runtime/host/swiftui-host.mjs?b=24128c0dbc310a44ef74fd06f7c541880e3cc6e5';
-import { createHostServices } from './runtime/host/host-services.mjs?b=24128c0dbc310a44ef74fd06f7c541880e3cc6e5';
-import { createCarAssets } from './runtime/host/assets-car.mjs?b=24128c0dbc310a44ef74fd06f7c541880e3cc6e5';
-import { installLibSystemAdditions } from './runtime/host/libsystem-additions.mjs?b=24128c0dbc310a44ef74fd06f7c541880e3cc6e5';
-import { installFoundationHost } from './runtime/host/foundation-host.mjs?b=24128c0dbc310a44ef74fd06f7c541880e3cc6e5';
-import { installNetworkHost } from './runtime/host/network-host.mjs?b=24128c0dbc310a44ef74fd06f7c541880e3cc6e5';
-import { installWebSocketHost } from './runtime/libsystem/websocket.js?b=24128c0dbc310a44ef74fd06f7c541880e3cc6e5';
-import { resolveDocument, toPath } from './web-files.mjs?b=24128c0dbc310a44ef74fd06f7c541880e3cc6e5';
+import { swiftuiHost } from './runtime/host/swiftui-host.mjs?b=a978007ee7789c66dff2ddb6cb33cff48767d33c';
+import { createHostServices } from './runtime/host/host-services.mjs?b=a978007ee7789c66dff2ddb6cb33cff48767d33c';
+import { createCarAssets } from './runtime/host/assets-car.mjs?b=a978007ee7789c66dff2ddb6cb33cff48767d33c';
+import { installLibSystemAdditions } from './runtime/host/libsystem-additions.mjs?b=a978007ee7789c66dff2ddb6cb33cff48767d33c';
+import { installFoundationHost } from './runtime/host/foundation-host.mjs?b=a978007ee7789c66dff2ddb6cb33cff48767d33c';
+import { installNetworkHost } from './runtime/host/network-host.mjs?b=a978007ee7789c66dff2ddb6cb33cff48767d33c';
+import { installWebSocketHost } from './runtime/libsystem/websocket.js?b=a978007ee7789c66dff2ddb6cb33cff48767d33c';
+import { resolveDocument, toPath } from './web-files.mjs?b=a978007ee7789c66dff2ddb6cb33cff48767d33c';
 // the UIKit host (../uikit/host-additions/uikit-host.mjs, copied by tools/sync-binary-engine.sh when that front has it): a UIKit-lifecycle app's main loop
 // (UIApplicationMain) asks it for events and presents through it; a SwiftUI-lifecycle app asks swiftui-host. Both read the one queue below.
-let uikitHle = null; try { ({ uikitHle } = await import('./runtime/host/uikit-host.mjs?b=24128c0dbc310a44ef74fd06f7c541880e3cc6e5')); } catch { /* not in this runtime: a UIKit-lifecycle app stops at its first uikit_host_* call, by name */ }
+let uikitHle = null; try { ({ uikitHle } = await import('./runtime/host/uikit-host.mjs?b=a978007ee7789c66dff2ddb6cb33cff48767d33c')); } catch { /* not in this runtime: a UIKit-lifecycle app stops at its first uikit_host_* call, by name */ }
 export const UIKIT_HOST_AVAILABLE = () => !!uikitHle;
 
 const IDLE_WAIT_MS = 16;

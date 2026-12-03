@@ -1,34 +1,36 @@
 // The iOS Browser Lab page: wires the controls, the device view, the dock panels, input of an .ipa / .app / folder, and the engines (engine-api.mjs).
 // Structure and behaviour follow the Android lab's src/app.js; everything runs in this browser and the page makes no request beyond its own origin.
-import { initCollapsibleSections } from './lib/panel-sections.js?b=24128c0dbc310a44ef74fd06f7c541880e3cc6e5';
-import { initHelpTips } from './lib/help-tips.js?b=24128c0dbc310a44ef74fd06f7c541880e3cc6e5';
-import { initControlPanelUI } from './lib/control-panel-ui.js?b=24128c0dbc310a44ef74fd06f7c541880e3cc6e5';
-import { DEFAULT_RELAY_ORIGIN, loopbackOrigin, probeLocalRelay } from './local-relay.mjs?b=24128c0dbc310a44ef74fd06f7c541880e3cc6e5';
-import { createToolDock } from './lib/tool-dock.js?b=24128c0dbc310a44ef74fd06f7c541880e3cc6e5';
-import { createDeviceZoom } from './lib/device-zoom.js?b=24128c0dbc310a44ef74fd06f7c541880e3cc6e5';
-import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=24128c0dbc310a44ef74fd06f7c541880e3cc6e5';
-import { createModalHost } from './lib/lab-modal.js?b=24128c0dbc310a44ef74fd06f7c541880e3cc6e5';
-import { DEVICES, deviceById, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=24128c0dbc310a44ef74fd06f7c541880e3cc6e5';
-import { createDeviceView } from './device-view.mjs?b=24128c0dbc310a44ef74fd06f7c541880e3cc6e5';
-import { createEngines, EngineUnavailable, PROTOCOL, stallSentence, stallLines } from './engine-api.mjs?b=24128c0dbc310a44ef74fd06f7c541880e3cc6e5';
-import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=24128c0dbc310a44ef74fd06f7c541880e3cc6e5';
-import { runSimctl } from './simctl.mjs?b=24128c0dbc310a44ef74fd06f7c541880e3cc6e5';
-import { createTerminal } from './terminal.mjs?b=24128c0dbc310a44ef74fd06f7c541880e3cc6e5';
-import { createAnalysisClient } from './analysis-client.mjs?b=24128c0dbc310a44ef74fd06f7c541880e3cc6e5';
-import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=24128c0dbc310a44ef74fd06f7c541880e3cc6e5';
-import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=24128c0dbc310a44ef74fd06f7c541880e3cc6e5';
-import { registerFontAlias, unregisterFontAlias, clearFontAliases, perEmMetrics } from './engines/source-dev/host/text-metrics.mjs?b=24128c0dbc310a44ef74fd06f7c541880e3cc6e5';
-import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=24128c0dbc310a44ef74fd06f7c541880e3cc6e5';
-import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=24128c0dbc310a44ef74fd06f7c541880e3cc6e5';
-import { diagnosticsSummary, diagnosticsSections, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=24128c0dbc310a44ef74fd06f7c541880e3cc6e5';
-import * as installedApps from './installed-apps.mjs?b=24128c0dbc310a44ef74fd06f7c541880e3cc6e5';
-import { createHomeScreen } from './home-screen.mjs?b=24128c0dbc310a44ef74fd06f7c541880e3cc6e5';
-import { createNetRulesPanel } from './net-rules-panel.mjs?b=24128c0dbc310a44ef74fd06f7c541880e3cc6e5';
-import { createWebViews } from './web-views.mjs?b=24128c0dbc310a44ef74fd06f7c541880e3cc6e5';
-import { createShareRequests } from './share-requests.mjs?b=24128c0dbc310a44ef74fd06f7c541880e3cc6e5';
-import { createServicesUI } from './services-ui.mjs?b=24128c0dbc310a44ef74fd06f7c541880e3cc6e5';
-import { createWebAuthSheet } from './web-auth-sheet.mjs?b=24128c0dbc310a44ef74fd06f7c541880e3cc6e5';
-import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=24128c0dbc310a44ef74fd06f7c541880e3cc6e5';
+import { initCollapsibleSections } from './lib/panel-sections.js?b=a978007ee7789c66dff2ddb6cb33cff48767d33c';
+import { initHelpTips } from './lib/help-tips.js?b=a978007ee7789c66dff2ddb6cb33cff48767d33c';
+import { initControlPanelUI } from './lib/control-panel-ui.js?b=a978007ee7789c66dff2ddb6cb33cff48767d33c';
+import { DEFAULT_RELAY_ORIGIN, loopbackOrigin, probeLocalRelay } from './local-relay.mjs?b=a978007ee7789c66dff2ddb6cb33cff48767d33c';
+import { createToolDock } from './lib/tool-dock.js?b=a978007ee7789c66dff2ddb6cb33cff48767d33c';
+import { createDeviceZoom } from './lib/device-zoom.js?b=a978007ee7789c66dff2ddb6cb33cff48767d33c';
+import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=a978007ee7789c66dff2ddb6cb33cff48767d33c';
+import { createModalHost } from './lib/lab-modal.js?b=a978007ee7789c66dff2ddb6cb33cff48767d33c';
+import { DEVICES, deviceById, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=a978007ee7789c66dff2ddb6cb33cff48767d33c';
+import { createDeviceView } from './device-view.mjs?b=a978007ee7789c66dff2ddb6cb33cff48767d33c';
+import { createEngines, EngineUnavailable, PROTOCOL, stallSentence, stallLines } from './engine-api.mjs?b=a978007ee7789c66dff2ddb6cb33cff48767d33c';
+import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=a978007ee7789c66dff2ddb6cb33cff48767d33c';
+import { runSimctl } from './simctl.mjs?b=a978007ee7789c66dff2ddb6cb33cff48767d33c';
+import { createTerminal } from './terminal.mjs?b=a978007ee7789c66dff2ddb6cb33cff48767d33c';
+import { createAnalysisClient } from './analysis-client.mjs?b=a978007ee7789c66dff2ddb6cb33cff48767d33c';
+import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=a978007ee7789c66dff2ddb6cb33cff48767d33c';
+import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=a978007ee7789c66dff2ddb6cb33cff48767d33c';
+import { registerFontAlias, unregisterFontAlias, clearFontAliases, perEmMetrics } from './engines/source-dev/host/text-metrics.mjs?b=a978007ee7789c66dff2ddb6cb33cff48767d33c';
+import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=a978007ee7789c66dff2ddb6cb33cff48767d33c';
+import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=a978007ee7789c66dff2ddb6cb33cff48767d33c';
+import { diagnosticsSummary, diagnosticsSections, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=a978007ee7789c66dff2ddb6cb33cff48767d33c';
+import * as installedApps from './installed-apps.mjs?b=a978007ee7789c66dff2ddb6cb33cff48767d33c';
+import { createHomeScreen } from './home-screen.mjs?b=a978007ee7789c66dff2ddb6cb33cff48767d33c';
+import { createNetRulesPanel } from './net-rules-panel.mjs?b=a978007ee7789c66dff2ddb6cb33cff48767d33c';
+import { createWebViews } from './web-views.mjs?b=a978007ee7789c66dff2ddb6cb33cff48767d33c';
+import { createShareRequests } from './share-requests.mjs?b=a978007ee7789c66dff2ddb6cb33cff48767d33c';
+import { createServicesUI } from './services-ui.mjs?b=a978007ee7789c66dff2ddb6cb33cff48767d33c';
+import { createWebAuthSheet } from './web-auth-sheet.mjs?b=a978007ee7789c66dff2ddb6cb33cff48767d33c';
+import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=a978007ee7789c66dff2ddb6cb33cff48767d33c';
+import { createPluginHost, layoutBoundsFromFrame, matchFrameTargets } from './plugins/plugin-host.mjs?b=a978007ee7789c66dff2ddb6cb33cff48767d33c';
+import { createPluginsPanel } from './plugins/plugins-panel.mjs?b=a978007ee7789c66dff2ddb6cb33cff48767d33c';
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = 'iosweb-lab', PERMS_KEY = 'iosweb-permissions';
@@ -62,6 +64,7 @@ $('theme-toggle').addEventListener('click', () => { const next = theme() === 'li
 
 // ---------------------------------------------------------------------------------------------------------------- panels
 const modalHost = createModalHost();
+let pluginHost = null, pluginsPanel = null, labHighlights = null;
 const trace = createTrace({ $ });
 const consolePanel = createConsole({ root: $('logcat'), getName: () => state.info?.bundleId ?? 'app' });
 const openNetworkSection = () => { for (const id of ['control-panel', 'cp-sec-network']) { const section = $(id); if (section) section.open = true; } };
@@ -187,6 +190,7 @@ const toolDock = createToolDock({ root: $('tool-dock'), tools: [
   { id: 'examples', label: 'Examples', icon: '▤', details: $('scenario-catalog'), count: $('catalog-count') },
   { id: 'compose', label: 'Layout', icon: '◫', details: $('compose-inspector'), count: $('compose-inspector').querySelector('.ci-count') },
   { id: 'code', label: 'Code', icon: '{}', details: $('code-browser'), count: $('code-browser').querySelector('.cb-count') },
+  { id: 'plugins', label: 'Plugins', icon: '⚡', details: $('plugins-output'), count: $('plugins-output').querySelector('.po-count') },
 ] });
 
 // -------------------------------------------------------------------------------------------------------------- status
@@ -328,12 +332,13 @@ for (const [id, kind, set] of binds) {
 $('device-reset').addEventListener('click', () => { state.settings = sanitizeSettings(DEFAULT_SETTINGS); applySettings(); netRules.refreshHostMap(); pushEnvironment(); $('device-status').textContent = 'Defaults restored.'; });
 
 // configuration export / import: the device settings and what the Controls keep for the open app
-// one JSON document: { format: 'ios-lab-config', version: 1, exportedAt, settings, permissions, package?: { name, mocks, blockedCalls } } (the Android lab's package part); a file
-// written before the package part existed still imports (it changes no mock or rule)
+// one JSON document: { format: 'ios-lab-config', version: 1, exportedAt, settings, permissions, package?: { name, mocks, blockedCalls }, plugins?: [...] }; a file
+// written before the package or plugins part existed still imports (it changes no mock, rule or plugin)
 $('cfg-export').addEventListener('click', () => {
-  const pkg = netRules.exportPackage(), doc = { format: 'ios-lab-config', version: 1, exportedAt: new Date().toISOString(), settings: state.settings, permissions: state.perms, ...(pkg ? { package: pkg } : {}) };
+  const pkg = netRules.exportPackage(), plugins = pluginsPanel?.list?.() ?? [];
+  const doc = { format: 'ios-lab-config', version: 1, exportedAt: new Date().toISOString(), settings: state.settings, permissions: state.perms, ...(pkg ? { package: pkg } : {}), ...(plugins.length ? { plugins } : {}) };
   download(`ios-lab-config${pkg ? `-${pkg.name.replace(/[^A-Za-z0-9._-]+/g, '_')}` : ''}.json`, JSON.stringify(doc, null, 2), 'application/json');
-  $('cfg-status').textContent = `Configuration exported: device settings${pkg ? `, and for ${pkg.name}: permissions, ${pkg.mocks.length} mock${pkg.mocks.length === 1 ? '' : 's'}, ${pkg.blockedCalls.length} blocked call rule${pkg.blockedCalls.length === 1 ? '' : 's'}` : ''}.`;
+  $('cfg-status').textContent = `Configuration exported: device settings${pkg ? `, and for ${pkg.name}: permissions, ${pkg.mocks.length} mock${pkg.mocks.length === 1 ? '' : 's'}, ${pkg.blockedCalls.length} blocked call rule${pkg.blockedCalls.length === 1 ? '' : 's'}` : ''}${plugins.length ? `, ${plugins.length} plugin${plugins.length === 1 ? '' : 's'}` : ''}.`;
 });
 $('cfg-import').addEventListener('click', () => $('cfg-import-file').click());
 $('cfg-import-file').addEventListener('change', async () => {
@@ -344,6 +349,7 @@ $('cfg-import-file').addEventListener('change', async () => {
     const problem = netRules.checkPackage(doc.package); if (problem) throw new Error(problem);
     const next = sanitizeSettings(doc.settings);
     state.settings = next; netRules.importPackage(doc.package); netRules.refreshHostMap(); if (doc.permissions && typeof doc.permissions === 'object') state.perms = Object.fromEntries(Object.entries(doc.permissions).filter(([, v]) => ['ask', 'allow', 'deny'].includes(v)));
+    if (Array.isArray(doc.plugins) && doc.plugins.length) pluginsPanel?.upsert?.(doc.plugins);
     applySettings(); renderPermissions(); pushEnvironment(); $('cfg-status').textContent = 'Configuration imported.';
   } catch (error) { $('cfg-status').textContent = `Nothing changed: ${error.message}`; }
 });
@@ -480,6 +486,7 @@ function showInfo(info) {
   $('appdata-open').disabled = !info || !!info.notAnApp; $('clear-app-data').disabled = !info || !!info.notAnApp; $('appdata-summary').textContent = info && !info.notAnApp ? info.bundleId ?? '—' : '—';
   $('app-data-usage').textContent = info && !info.notAnApp ? 'App container: empty (the engine reports what the app writes).' : 'App container: open an app to see usage.';
   setHomeText(); updateRunButton(); renderDiagSummary();
+  pluginHost?.packageChanged?.(); pluginsPanel?.refresh?.();
 }
 $('app-info').addEventListener('click', () => {
   const dl = document.createElement('dl'); dl.className = 'app-summary-grid'; renderSummary(dl, state.info);
@@ -726,12 +733,17 @@ function bindEngine(engine) {
       if (!state.realFrames) { endOpening(); startRunClock(); }
       state.realFrames = (state.realFrames ?? 0) + 1;
     }
-    view.paintFrame(frame); });
+    view.paintFrame(frame);
+    state.lastFrame = frame;
+    pluginHost?.snapshot?.(frame);
+    labHighlights?.sync?.();
+  });
   on('inflated', (file) => { keptInflated()?.add(file); });   // a file this Run inflated from the app's archive: kept for the next Run of the same app
-  on('log', (entry) => consolePanel.push(entry));
+  on('log', (entry) => { consolePanel.push(entry); pluginHost?.consoleLog?.(entry); });
   on('diagnostics', (d) => { state.reports.push(d); diagnostics.report(d); for (const u of d.unsupported ?? []) trace.append(`unsupported [${u.kind}] ${u.name}${u.where ? ` (${u.where})` : ''}`); });
   on('network', (e) => {
     network.push(e);
+    pluginHost?.netlog?.(e);
     const hit = e.mockedBy ? `mocked by "${e.mockedBy}"` : e.blockedBy ? `blocked by you ("${e.blockedBy}")` : null;
     if (hit && !ruleHitsSeen.has(`${e.run}:${hit}`)) { ruleHitsSeen.add(`${e.run}:${hit}`); trace.append(`network: ${e.method} ${e.url} ${hit} (Controls › Network); later hits are counted there and in the diagnostics summary`); }
     if ((hit || e.redirectKey) && e.done) netRules.refreshHits();
@@ -804,7 +816,8 @@ function bindEngine(engine) {
     clearInterval(state.stallWatch); state.stallWatch = null;
     if (e.terminated) for (const line of stallLines(e.stall)) trace.append(line);   // the Worker was terminated: what its last heartbeat said
     state.lastExit = e; scheduleDiagSummary({ immediate: true }); if (e.reason !== 'stopped') trace.append(`diagnostics summary updated (Execution log › Summary)`);
-    state.running = false; state.exited = true; state.debugPaused = false; codePanel.setRunning(false); updateRunButton(); endOpening(); stopRunClock(); dropLaunchScreen();
+    state.running = false; state.exited = true; state.debugPaused = false; state.lastFrame = null; codePanel.setRunning(false); updateRunButton(); endOpening(); stopRunClock(); dropLaunchScreen();
+    pluginHost?.vmChanged?.(); labHighlights?.sync?.();
     const bad = e.reason === 'crash' || e.reason === 'error';
     const stats = e.steps !== undefined ? ` · ${e.steps.toLocaleString('en-US')} instructions · ${Math.round(e.wallMs)} ms` : '';
     setStatus(bad ? `The app stopped: ${e.message ?? e.reason}` : e.reason === 'stopped' ? `Stopped${stats}` : `The app exited${e.code !== undefined ? ` with status ${e.code}` : ''}${stats}`, bad ? 'error' : '');
@@ -936,8 +949,9 @@ async function stopEngine({ keepOpening = false } = {}) {
   if (!state.engine) return;
   const engine = state.engine; state.running = false; state.debugPaused = false; codePanel.setRunning(false);
   try { await engine.stop({ keep: engine === engines.binary && keepWorkerOn() }); } catch { /* already gone */ }   // events of the final report arrive before the answer: handlers stay bound until then
-  state.engine = null; for (const off of offEvents) off(); offEvents = []; textEl?.remove(); textEl = null; webViews.clear(); shares.clear(); servicesUI.clear(); freeBitmaps(); for (const b of document.querySelectorAll('.open-url-request')) b.remove();
+  state.engine = null; state.lastFrame = null; for (const off of offEvents) off(); offEvents = []; textEl?.remove(); textEl = null; webViews.clear(); shares.clear(); servicesUI.clear(); freeBitmaps(); for (const b of document.querySelectorAll('.open-url-request')) b.remove();
   $('ios-devmark')?.remove(); view.clearCanvas(); view.showApp(false); updateRunButton();
+  pluginHost?.vmChanged?.(); labHighlights?.sync?.();
 }
 
 /** Run: starts the selected engine. The binary engine says what is missing instead of pretending; the development engine is marked everywhere as not being the app. */
@@ -1003,6 +1017,8 @@ async function runBinary(engine, launchURL) {
     await engine.loadApp({ info: state.info, blobs: state.bundle.paths().map((path) => ({ path, blob: byPath.get(`${prefix}${path}`) })).filter((b) => b.blob) });
   } else { const files = []; for (const path of state.bundle.paths()) files.push({ path, bytes: await state.bundle.read(path) }); await engine.loadApp({ info: state.info, files }, files.map((f) => f.bytes.buffer)); }   // a bare program: one small file   // read() hands a fresh copy: transferred
   showLaunchScreen(); state.lastDeviceSent = JSON.stringify(deviceConfigFor(state.settings)); await engine.start({ ...deviceConfigFor(state.settings), breakpoints: codePanel.getBreakpoints(), launchURL, network: environment().network, ...(state.engineWorker ? { engineWorker: state.engineWorker } : {}) }); engine.setEnvironment(environment());
+  engine.setPluginPower?.(pluginsPanel?.power ?? 'normal');
+  pluginHost?.vmChanged?.();
 }
 async function runSourceDev(engine) {
   const s = state.settings, args = s.devSample ? ['--sample', String(s.devSample)] : [];
@@ -1113,7 +1129,7 @@ async function openSimctlURL(value) {
   return `Started ${id} with ${url.href}. See the execution log for delivery.`;
 }
 
-createTerminal($('simctl-terminal'), (line, choose) => runSimctl(line, {
+const simctlContext = (choose = null) => ({
   identity: { name: state.settings.device === 'custom' ? 'Custom device' : deviceById(state.settings.device).name, runtime: `iOS ${SYSTEM_VERSION}` },
   apps: installedApps.list,
   async openURL(url) {
@@ -1121,6 +1137,7 @@ createTerminal($('simctl-terminal'), (line, choose) => runSimctl(line, {
     return openSimctlURL(url);
   },
   async install(path) {
+    if (!choose) throw new Error('install requires a file picker in Terminal');
     if (state.busy) throw new Error('the device is busy opening an app');
     if (!/\.(app\/?|ipa|zip)$/i.test(path)) throw new Error('choose a .app folder, .ipa or .zip');
     const input = await choose(path);
@@ -1158,6 +1175,244 @@ createTerminal($('simctl-terminal'), (line, choose) => runSimctl(line, {
     return state.settings.dark ? 'dark' : 'light';
   },
   logs: () => consolePanel.entries.map((entry) => `${entry.stream}: ${entry.message}`).join('\n'),
-}));
+});
 
-window.iosLab = { netRules, openLink, webViews, state, engines, view, toolDock, run, openApp, launch, goHome, relaunch, geometryFor, SYSTEM_VERSION, consolePanel, trace, diagnostics, codePanel, network, installedApps, refreshInstalled, launchInstalled, removeInstalled };
+createTerminal($('simctl-terminal'), (line, choose) => runSimctl(line, simctlContext(choose)));
+
+// ------------------------------------------------------------------------------------------------------------- plugins
+// Page plugins (matching apk-browser-lab contracts): each enabled plugin runs in its own module Web Worker and reads
+// live ViewModels, Swift stores, ObjC objects, layout bounds, console logs and network requests without mutating the app.
+const pluginModals = new Map();
+function closePluginModals(pluginId) {
+  for (const [, entry] of [...pluginModals]) {
+    if (entry.pluginId === pluginId) entry.modal.close('stopped');
+  }
+}
+
+labHighlights = (() => {
+  const items = new Map();
+  let seq = 0;
+  const layer = () => $('lab-highlight-layer');
+  const sanitizeColor = (value) => (typeof value === 'string' && /^(#[0-9a-f]{3,8}|rgba?\([\d.,\s%]+\)|hsla?\([\d.,\s%deg]+\)|[a-z]{3,20})$/i.test(value.trim()) ? value.trim() : '#ff3d7f');
+  function sync() {
+    const root = layer();
+    if (!root) return;
+    if (!items.size || !state.lastFrame) { root.replaceChildren(); return; }
+    const elements = layoutBoundsFromFrame(state.lastFrame);
+    const nodes = [];
+    for (const item of items.values()) {
+      const matched = item.target ? matchFrameTargets(elements, item.target) : [];
+      const first = matched[0];
+      const bounds = first?.bounds ?? item.fallbackBounds;
+      if (!bounds) continue;
+      const box = document.createElement('div');
+      box.className = 'lab-highlight';
+      box.style.left = `${bounds.left}px`;
+      box.style.top = `${bounds.top}px`;
+      box.style.width = `${Math.max(2, bounds.right - bounds.left)}px`;
+      box.style.height = `${Math.max(2, bounds.bottom - bounds.top)}px`;
+      box.style.borderColor = item.color;
+      if (item.width) box.style.borderWidth = `${item.width}px`;
+      if (item.style) box.style.borderStyle = item.style;
+      if (item.fill) {
+        const fill = document.createElement('div');
+        fill.className = 'lab-highlight-fill';
+        fill.style.background = item.color;
+        box.append(fill);
+      }
+      if (item.label) {
+        const lbl = document.createElement('span');
+        lbl.className = 'lab-highlight-label';
+        lbl.dataset.place = bounds.top < 20 ? 'inside' : 'above';
+        lbl.style.background = item.color;
+        lbl.textContent = item.label;
+        box.append(lbl);
+      }
+      nodes.push(box);
+    }
+    root.replaceChildren(...nodes);
+  }
+  function action(caller, args = {}) {
+    const op = String(args.op ?? 'show');
+    if (op === 'show') {
+      const id = args.id ? String(args.id).slice(0, 80) : `hl-${++seq}`;
+      const opts = args.options && typeof args.options === 'object' ? args.options : {};
+      const first = Array.isArray(args.matches) ? args.matches[0] : null;
+      const entry = {
+        id,
+        pluginId: caller.id,
+        target: args.target,
+        fallbackBounds: first?.bounds ?? null,
+        color: sanitizeColor(opts.color),
+        fill: opts.fill !== false,
+        label: opts.label ? String(opts.label).slice(0, 80) : '',
+        width: Number.isFinite(opts.width) ? Math.max(1, Math.min(8, Math.round(opts.width))) : 2,
+        style: ['solid', 'dashed', 'dotted'].includes(opts.style) ? opts.style : 'solid',
+      };
+      items.set(`${caller.id}:${id}`, entry);
+      sync();
+      return { id, matched: Array.isArray(args.matches) ? args.matches.length : 0, bounds: first?.bounds ?? null };
+    }
+    if (op === 'update') {
+      const entry = items.get(`${caller.id}:${String(args.id ?? '')}`);
+      if (!entry) throw Object.assign(new Error('Highlight removed or unknown.'), { code: 'not-found' });
+      const opts = args.options && typeof args.options === 'object' ? args.options : {};
+      if (opts.color !== undefined) entry.color = sanitizeColor(opts.color);
+      if (opts.fill !== undefined) entry.fill = !!opts.fill;
+      if (opts.label !== undefined) entry.label = String(opts.label ?? '').slice(0, 80);
+      if (opts.width !== undefined && Number.isFinite(opts.width)) entry.width = Math.max(1, Math.min(8, Math.round(opts.width)));
+      if (opts.style !== undefined && ['solid', 'dashed', 'dotted'].includes(opts.style)) entry.style = opts.style;
+      sync();
+      return { id: entry.id, color: entry.color, label: entry.label };
+    }
+    if (op === 'remove') {
+      const removed = items.delete(`${caller.id}:${String(args.id ?? '')}`) ? 1 : 0;
+      sync();
+      return { removed };
+    }
+    if (op === 'clear') {
+      let removed = 0;
+      for (const [k, v] of [...items]) if (v.pluginId === caller.id) { items.delete(k); removed++; }
+      sync();
+      return { removed };
+    }
+    if (op === 'list') {
+      return [...items.values()].filter((v) => v.pluginId === caller.id).map((v) => ({ id: v.id, color: v.color, label: v.label }));
+    }
+    throw Object.assign(new Error(`Unknown highlight operation: ${op}`), { code: 'bad-args' });
+  }
+  function closeOwner(pluginId) {
+    let changed = false;
+    for (const [k, v] of [...items]) if (v.pluginId === pluginId) { items.delete(k); changed = true; }
+    if (changed) sync();
+  }
+  return { action, sync, closeOwner };
+})();
+
+async function capturePluginImage({ region = null, padding = 0, maxWidth = null, type = 'image/png' } = {}) {
+  const src = view.compositeCanvas();
+  if (!src || !src.width || !src.height) throw Object.assign(new Error('No frame on screen yet.'), { code: 'no-frame' });
+  const geom = geometryFor(state.settings);
+  const scaleX = src.width / Math.max(1, geom.width);
+  const scaleY = src.height / Math.max(1, geom.height);
+  let sx = 0, sy = 0, sw = src.width, sh = src.height;
+  if (region) {
+    const padPx = Math.max(0, Number(padding) || 0);
+    const x1 = Math.max(0, Math.floor((region.left - padPx) * scaleX));
+    const y1 = Math.max(0, Math.floor((region.top - padPx) * scaleY));
+    const x2 = Math.min(src.width, Math.ceil((region.right + padPx) * scaleX));
+    const y2 = Math.min(src.height, Math.ceil((region.bottom + padPx) * scaleY));
+    if (x2 > x1 && y2 > y1) { sx = x1; sy = y1; sw = x2 - x1; sh = y2 - y1; }
+  }
+  let dw = sw, dh = sh;
+  if (Number.isFinite(maxWidth) && maxWidth > 0 && dw > maxWidth) {
+    const ratio = maxWidth / dw;
+    dw = Math.max(1, Math.round(dw * ratio));
+    dh = Math.max(1, Math.round(dh * ratio));
+  }
+  const out = document.createElement('canvas');
+  out.width = dw; out.height = dh;
+  out.getContext('2d').drawImage(src, sx, sy, sw, sh, 0, 0, dw, dh);
+  const mime = type === 'image/jpeg' || type === 'image/webp' ? type : 'image/png';
+  const blob = await new Promise((resolve, reject) => out.toBlob((b) => (b ? resolve(b) : reject(new Error('Could not encode image'))), mime));
+  return { blob, width: dw, height: dh };
+}
+
+const pluginActions = {
+  async reload() { await relaunch(); return { reloaded: true }; },
+  mock(plugin, args) {
+    const res = netRules.panels.mocks.upsert(args ?? {});
+    if (res.errors?.length) throw Object.assign(new Error(res.errors.map((e) => e.message).join(' ')), { code: 'bad-args' });
+    trace.append(`plugin "${plugin.name}": added/updated endpoint mock ${res.id}`);
+    return { id: res.id };
+  },
+  unmock(plugin, args) {
+    const removed = netRules.panels.mocks.remove(String(args?.id ?? ''));
+    return { removed };
+  },
+  mocks() { return netRules.panels.mocks.list(); },
+  modal(plugin, args = {}) {
+    const entry = args.id ? pluginModals.get(String(args.id)) : null;
+    if (args.op === 'open') {
+      const modal = modalHost.open({
+        title: args.title || plugin.name,
+        size: args.size,
+        html: args.html ?? '',
+        label: `plugin ${plugin.name}`,
+        onMessage: (data) => pluginHost.emit(plugin.id, 'modal', { id: modal.id, type: 'message', data }),
+        onClose: (reason) => { pluginModals.delete(modal.id); pluginHost.emit(plugin.id, 'modal', { id: modal.id, type: 'closed', reason }); },
+      });
+      pluginModals.set(modal.id, { modal, pluginId: plugin.id });
+      return { id: modal.id };
+    }
+    if (!entry || entry.pluginId !== plugin.id) throw Object.assign(new Error('Modal closed or unknown.'), { code: 'not-found' });
+    if (args.op === 'update') {
+      if (args.title !== undefined) entry.modal.setTitle(args.title);
+      if (args.size !== undefined) entry.modal.setSize(args.size);
+      if (args.html !== undefined) entry.modal.setHtml(args.html);
+      return { id: entry.modal.id };
+    }
+    if (args.op === 'post') { entry.modal.post(args.data); return { id: entry.modal.id }; }
+    if (args.op === 'close') { entry.modal.close('code'); return { id: entry.modal.id }; }
+    throw Object.assign(new Error(`Unknown modal operation: ${String(args.op)}`), { code: 'bad-args' });
+  },
+  async simctl(plugin, args = {}) {
+    const cmd = String(args.command ?? '').trim();
+    if (!cmd) throw Object.assign(new Error('simctl command is required.'), { code: 'bad-args' });
+    const res = await runSimctl(cmd, simctlContext(null));
+    return { stdout: res?.text ?? String(res ?? ''), stderr: res?.error ? String(res.error) : '', code: res?.error ? 1 : 0 };
+  },
+  highlight: labHighlights.action,
+  frame() {
+    const screen = $('ios-screen');
+    const rect = screen?.getBoundingClientRect?.() ?? { left: 0, top: 0, width: 0, height: 0 };
+    const geom = geometryFor(state.settings);
+    return {
+      screen: { left: rect.left, top: rect.top, width: rect.width, height: rect.height, logicalWidth: geom.width, logicalHeight: geom.height, scale: geom.scale },
+      frame: state.realFrames ?? 0,
+    };
+  },
+};
+
+pluginHost = createPluginHost({
+  getEngine: () => state.engine,
+  getPackage: () => state.info?.bundleId ?? null,
+  isRunning: () => state.running,
+  captureImage: capturePluginImage,
+  actions: pluginActions,
+  onChange: (id) => {
+    pluginsPanel?.changed(id);
+    if (!pluginHost?.get?.(id)?.worker) {
+      closePluginModals(id);
+      labHighlights.closeOwner(id);
+    }
+  },
+  onStopped: (id) => {
+    closePluginModals(id);
+    labHighlights.closeOwner(id);
+  },
+});
+
+pluginsPanel = createPluginsPanel({
+  $,
+  host: pluginHost,
+  outputRoot: $('plugins-output'),
+  toolbarRoot: $('plugin-toolbar'),
+  modals: modalHost,
+  onPower: (level) => { state.engine?.setPluginPower?.(level); },
+});
+
+{
+  const powerPoller = setInterval(() => {
+    if (document.hidden || !pluginHost.runningCount || !state.engine?.pluginPowerStatus) return;
+    state.engine.pluginPowerStatus().then((status) => {
+      if (!status) return;
+      pluginHost.setWorkerStats(status);
+      pluginsPanel.showPowerStats(status);
+    }, () => {});
+  }, 2000);
+  powerPoller?.unref?.();
+}
+
+window.iosLabPlugins = pluginHost;
+window.iosLab = { netRules, openLink, webViews, state, engines, view, toolDock, run, openApp, launch, goHome, relaunch, geometryFor, SYSTEM_VERSION, consolePanel, trace, diagnostics, codePanel, network, installedApps, refreshInstalled, launchInstalled, removeInstalled, plugins: pluginHost, pluginsPanel };
