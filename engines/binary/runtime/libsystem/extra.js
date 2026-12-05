@@ -2,13 +2,13 @@
 // (../abi/host-additions/libsystem-additions.mjs, ../foundation/host-additions/foundation-host.mjs), with the semantics of the system they belong to:
 // libpthread, libkern OSAtomic/OSSpinLock, libsystem_c, libmalloc zones, libsystem_kernel (proc_info, kdebug), libuuid, CommonCrypto's SHA-1.
 // The virtual device: uid/gid 501, one heap, no fork, no kernel trace buffer, the C library's time zone is UTC (zone rules are ICU's business in CF).
-import { tolerate } from './tolerant.js?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
-import { APKError } from '../engine/apk-error.js?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
-import { BLOCKED } from '../engine/cpu.js?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
-import { n, s32, u32, setErrno, E } from './libc.js?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
+import { tolerate } from './tolerant.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
+import { APKError } from '../engine/apk-error.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
+import { BLOCKED } from '../engine/cpu.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
+import { n, s32, u32, setErrno, E } from './libc.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
 
-import { packVersion } from './device.js?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
-import { VERSION_SETS } from './version-sets.js?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
+import { packVersion } from './device.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
+import { VERSION_SETS } from './version-sets.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
 
 export function addExtra(lib, data, ctx) {
   const LAB_DEVICE = ctx.device;   // libsystem/device.js
@@ -17,23 +17,25 @@ export function addExtra(lib, data, ctx) {
   lib.pthread_getugid_np = () => 3;   // ESRCH: no per-thread credentials were assumed (pthread_setugid_np never ran), as xnu answers; callers use geteuid/getegid
   lib.pthread_cond_signal_thread_np = (p, c) => lib.pthread_cond_broadcast(p, c);   // waking every waiter is valid: a condition wait may wake spuriously
   lib.pthread_atfork = (p, c) => { (ctx.atfork ??= []).push([n(c, 0), n(c, 1), n(c, 2)]); return 0; };   // recorded; the process never forks
-  // ---- libkern OSAtomic / OSSpinLock: a lab function is never interrupted by the green threads, so each read-modify-write is atomic as on a device
-  const rd32 = (p, a) => p.memory.readU32(a) | 0, wr32 = (p, a, v) => p.memory.writeU32(a, v >>> 0), r32 = v => BigInt.asUintN(64, BigInt(v | 0));
-  lib.OSAtomicAdd32 = lib.OSAtomicAdd32Barrier = (p, c) => { const a = n(c, 1), v = (rd32(p, a) + s32(c, 0)) | 0; wr32(p, a, v); return r32(v); };
-  lib.OSAtomicIncrement32 = lib.OSAtomicIncrement32Barrier = (p, c) => { const a = n(c, 0), v = (rd32(p, a) + 1) | 0; wr32(p, a, v); return r32(v); };
-  lib.OSAtomicDecrement32 = lib.OSAtomicDecrement32Barrier = (p, c) => { const a = n(c, 0), v = (rd32(p, a) - 1) | 0; wr32(p, a, v); return r32(v); };
-  lib.OSAtomicOr32 = lib.OSAtomicOr32Barrier = (p, c) => { const a = n(c, 1), v = rd32(p, a) | s32(c, 0); wr32(p, a, v); return r32(v); };
-  lib.OSAtomicAnd32 = lib.OSAtomicAnd32Barrier = (p, c) => { const a = n(c, 1), v = rd32(p, a) & s32(c, 0); wr32(p, a, v); return r32(v); };
-  lib.OSAtomicAdd64 = lib.OSAtomicAdd64Barrier = (p, c) => { const a = n(c, 1), v = BigInt.asUintN(64, p.memory.read64(a) + c.x[0]); p.memory.write64(a, v); return v; };
-  lib.OSAtomicIncrement64 = lib.OSAtomicIncrement64Barrier = (p, c) => { const a = n(c, 0), v = BigInt.asUintN(64, p.memory.read64(a) + 1n); p.memory.write64(a, v); return v; };
-  lib.OSAtomicDecrement64 = lib.OSAtomicDecrement64Barrier = (p, c) => { const a = n(c, 0), v = BigInt.asUintN(64, p.memory.read64(a) - 1n); p.memory.write64(a, v); return v; };
-  lib.OSAtomicCompareAndSwap32 = lib.OSAtomicCompareAndSwap32Barrier = lib.OSAtomicCompareAndSwapInt = lib.OSAtomicCompareAndSwapIntBarrier = (p, c) => { const a = n(c, 2); if (rd32(p, a) === s32(c, 0)) { wr32(p, a, s32(c, 1)); return 1; } return 0; };
+  // ---- libkern OSAtomic / OSSpinLock: a lab function is never interrupted by the green threads; with a memory shared with parallel guest Workers each
+  // read-modify-write is a compare-and-exchange loop (memory.casN, atomic there), so a store another thread made in between is not lost
+  const rmw = (p, a, bytes, f) => { for (;;) { const old = p.memory.read(a, bytes), next = BigInt.asUintN(bytes * 8, f(old)); if (p.memory.casN(a, old, next, bytes) === old) return next; } };
+  const r32 = v => BigInt.asUintN(64, BigInt.asIntN(32, v)), s32b = (c, i) => BigInt(s32(c, i));
+  lib.OSAtomicAdd32 = lib.OSAtomicAdd32Barrier = (p, c) => r32(rmw(p, n(c, 1), 4, o => o + s32b(c, 0)));
+  lib.OSAtomicIncrement32 = lib.OSAtomicIncrement32Barrier = (p, c) => r32(rmw(p, n(c, 0), 4, o => o + 1n));
+  lib.OSAtomicDecrement32 = lib.OSAtomicDecrement32Barrier = (p, c) => r32(rmw(p, n(c, 0), 4, o => o - 1n));
+  lib.OSAtomicOr32 = lib.OSAtomicOr32Barrier = (p, c) => r32(rmw(p, n(c, 1), 4, o => o | BigInt.asUintN(32, s32b(c, 0))));
+  lib.OSAtomicAnd32 = lib.OSAtomicAnd32Barrier = (p, c) => r32(rmw(p, n(c, 1), 4, o => o & BigInt.asUintN(32, s32b(c, 0))));
+  lib.OSAtomicAdd64 = lib.OSAtomicAdd64Barrier = (p, c) => rmw(p, n(c, 1), 8, o => o + c.x[0]);
+  lib.OSAtomicIncrement64 = lib.OSAtomicIncrement64Barrier = (p, c) => rmw(p, n(c, 0), 8, o => o + 1n);
+  lib.OSAtomicDecrement64 = lib.OSAtomicDecrement64Barrier = (p, c) => rmw(p, n(c, 0), 8, o => o - 1n);
+  lib.OSAtomicCompareAndSwap32 = lib.OSAtomicCompareAndSwap32Barrier = lib.OSAtomicCompareAndSwapInt = lib.OSAtomicCompareAndSwapIntBarrier = (p, c) => { const want = BigInt.asUintN(32, s32b(c, 0)); return p.memory.casN(n(c, 2), want, BigInt.asUintN(32, s32b(c, 1)), 4) === want ? 1 : 0; };
   lib.OSAtomicCompareAndSwapPtr = lib.OSAtomicCompareAndSwapPtrBarrier = lib.OSAtomicCompareAndSwap64 = lib.OSAtomicCompareAndSwap64Barrier = lib.OSAtomicCompareAndSwapLong = lib.OSAtomicCompareAndSwapLongBarrier =
-    (p, c) => { const a = n(c, 2); if (p.memory.read64(a) === c.x[0]) { p.memory.write64(a, c.x[1]); return 1; } return 0; };
+    (p, c) => { const want = BigInt.asUintN(64, c.x[0]); return p.memory.casN(n(c, 2), want, BigInt.asUintN(64, c.x[1]), 8) === want ? 1 : 0; };
   lib.OSMemoryBarrier = () => {};
-  lib.OSSpinLockTry = (p, c) => { const a = n(c, 0); if (rd32(p, a)) return 0; wr32(p, a, 1); return 1; };
-  lib.OSSpinLockLock = (p, c) => { const a = n(c, 0); const got = p.threads.wait(c, () => rd32(p, a) === 0, { what: () => `an OSSpinLock at ${p.describe(a)}` }); if (got === BLOCKED) return BLOCKED; wr32(p, a, 1); };   // a held lock: the thread waits (a device spins)
-  lib.OSSpinLockUnlock = (p, c) => { wr32(p, n(c, 0), 0); p.threads.wake(); };
+  lib.OSSpinLockTry = (p, c) => p.memory.cas32(n(c, 0), 0, 1) === 0 ? 1 : 0;
+  lib.OSSpinLockLock = (p, c) => { const a = n(c, 0); for (;;) { const got = p.threads.wait(c, () => p.memory.load32(a) === 0, { what: () => `an OSSpinLock at ${p.describe(a)}` }); if (got === BLOCKED) return BLOCKED; if (p.memory.cas32(a, 0, 1) === 0) return; } };   // a held lock: the thread waits (a device spins)
+  lib.OSSpinLockUnlock = (p, c) => { p.memory.store32(n(c, 0), 0); p.threads.wake(); };
   // ---- libsystem_c / libsystem_kernel pieces
   lib.flsl = lib.flsll = (p, c) => { const v = BigInt.asUintN(64, c.x[0]); return v === 0n ? 0 : v.toString(2).length; };
   lib.fls = (p, c) => { const v = u32(c, 0); return v === 0 ? 0 : 32 - Math.clz32(v); };

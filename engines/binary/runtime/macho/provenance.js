@@ -97,6 +97,31 @@ export function reportLines(pv) {
   return L;
 }
 
+/** What a Swift mangled symbol of a type is, by its suffix (no demangler here): enough to say which kind of record a symbolic reference wanted. */
+function swiftSymbolKind(symbol) {
+  const s = symbol.replace(/^_/, '');
+  if (!s.startsWith('$s')) return '';
+  return s.endsWith('QOMQ') ? 'opaque type descriptor' : s.endsWith('Mn') ? 'nominal type descriptor' : s.endsWith('Mp') ? 'protocol descriptor' : s.endsWith('Mc') ? 'protocol conformance descriptor' : s.endsWith('Ma') ? 'type metadata accessor' : s.endsWith('N') ? 'type metadata' : '';
+}
+
+/**
+ * The Swift runtime's "Failed to look up symbolic reference ... - pointer at 0x... is likely a reference to a missing weak symbol" (MetadataLookup): an
+ * indirect symbolic reference in a mangled type name reads its target through a GOT slot, and that slot held NULL. When dyld bound that very slot to 0 (a
+ * weak import nobody provides, dyld.zeroSlots), the import is named: its symbol, the library it was expected from, the image that imports it. Reads the
+ * texts given (the stop message, the last log records); null when no such line is there.
+ */
+export function weakSymbolicReference(dyld, texts) {
+  for (const t of texts) {
+    for (const m of String(t ?? '').matchAll(/pointer at (0x[0-9a-fA-F]+) is likely a reference to a missing weak symbol/g)) {
+      const z = dyld?.zeroSlots?.get(Number(m[1]));
+      if (!z) return `the pointer at ${m[1]} is not a slot the loader bound to NULL`;
+      const kind = swiftSymbolKind(z.symbol);
+      return `the pointer at ${m[1]} is the slot of ${z.image}'s ${z.weak ? 'weak ' : ''}import ${z.symbol}${kind ? ` (${kind})` : ''} from ${z.library}, bound NULL: ${z.why}`;
+    }
+  }
+  return null;
+}
+
 export function provenance(process, dyld, error, ctx = null) {
   const d = error?.details;
   if (process && d?.kind === 'arm64-brk' && typeof d.pc === 'number') return trapReport(process, dyld, d, ctx);

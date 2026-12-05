@@ -20,11 +20,11 @@
 //  - Invalidation: a page's translations and decoded instructions go when the page is written by the interpreter or a lab function (src/arm64/decode-cache.js), when it is
 //    mprotect'ed or unmapped, and translated stores to such a page leave the translated code before storing, so the interpreter's write drops them first. Code written or
 //    unpacked at run time is decoded again before it runs.
-import { decodeBitMasks } from './cpu.js?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
-import { DecodeCache } from './decode-cache.js?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
-import { ATOMIC, Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF, VX } from './wasm-emit.js?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
-import { buildWasmHost, WASM_HEAP_BYTES, HS } from './wasm-host.js?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
-import { fma as fmaJs, fmaf as fmafJs } from './fma.js?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
+import { decodeBitMasks } from './cpu.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
+import { DecodeCache } from './decode-cache.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
+import { ATOMIC, Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF, VX } from './wasm-emit.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
+import { buildWasmHost, WASM_HEAP_BYTES, HS } from './wasm-host.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
+import { fma as fmaJs, fmaf as fmafJs } from './fma.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
 
 const PAGE = 4096, SLOT = 1024, MAX_SLOTS = 4096, HEAT_ENTRIES = 1 << 20;
 // The constants of a region that depend on where things are in this process (macho adaptation, the system translation cache): a guest address (an i64 or f64
@@ -2700,7 +2700,7 @@ export class Arm64Tier {
     if (kind !== 0) { const f = lazyNzcv(kind, big[b + (SFA >> 3)], big[b + (SFB >> 3)]); cpu.n = (f & 8) !== 0; cpu.z = (f & 4) !== 0; cpu.c = (f & 2) !== 0; cpu.v = (f & 1) !== 0; }   // lazy flags (tierTuning.lazyFlags)
     else { cpu.n = i32[w + (SN >> 2)] !== 0; cpu.z = i32[w + (SZ >> 2)] !== 0; cpu.c = i32[w + (SC >> 2)] !== 0; cpu.v = i32[w + (SVF >> 2)] !== 0; }
     const tpidr = big[b + (STPIDR >> 3)]; if (tpidr !== cpu.tpidr) cpu.tpidr = tpidr;
-    cpu.exclusive = i32[w + (SEXCLV >> 2)] ? Number(big[b + (SEXCL >> 3)]) : null;
+    cpu.exclusive = i32[w + (SEXCLV >> 2)] ? Number(big[b + (SEXCL >> 3)]) : null; cpu.exclusiveValue = null;   // a load-exclusive translated code made: the interpreter's store-exclusive after it stores as before (SEXCLVAL is kept only for 4 and 8 bytes)
     const last = this.f64[b + (SLAST >> 3)]; if (last !== -1) cpu.lastIndirect = last;
     if (this.fpPrecise === true) { const flags = i32[w + (SFPFLAGS >> 2)]; if (flags) { cpu.fpsr |= BigInt(flags); i32[w + (SFPFLAGS >> 2)] = 0; } }
   }

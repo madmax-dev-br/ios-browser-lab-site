@@ -5,21 +5,21 @@
 //   launchSliced(options)    async: main runs in slices of instructions with the embedder's turn between them (a browser Worker handles messages there); the
 //                            main thread is suspendable, so its waits (dispatch_main, a mutex, a join) return to the embedder, which runs the other threads
 //                            and sleeps (a timer, not a spin) until the wait can end. Same start-up code, same result record.
-import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
+import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
 export { formatInstructionScan };
-import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
-import { APKError } from '../engine/apk-error.js?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
-import { RETURN_SENTINEL } from '../engine/cpu.js?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
-import { MachProcess } from './process.js?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
-import { VirtualClock } from '../engine/clock.js?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
-import { Dyld, asBytes } from './dyld.js?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
-import { parseMachO } from './macho.js?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
-import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
-import { ProcessExit } from '../libsystem/libc.js?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
-import { provenance, decode, threadsReport, threadsLines } from './provenance.js?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
-import { sampleProgress, recentRate, stallReport } from './stall.js?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
-import { Profiler, profileReport, profileLines } from './profile.js?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
-import { ApiAccounts, apiAccountsReport, apiAccountsLines } from './api-accounts.js?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
+import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
+import { APKError } from '../engine/apk-error.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
+import { RETURN_SENTINEL } from '../engine/cpu.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
+import { MachProcess } from './process.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
+import { VirtualClock } from '../engine/clock.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
+import { Dyld, asBytes } from './dyld.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
+import { parseMachO } from './macho.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
+import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
+import { ProcessExit } from '../libsystem/libc.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
+import { provenance, decode, threadsReport, threadsLines, weakSymbolicReference } from './provenance.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
+import { sampleProgress, recentRate, stallReport } from './stall.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
+import { Profiler, profileReport, profileLines } from './profile.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
+import { ApiAccounts, apiAccountsReport, apiAccountsLines } from './api-accounts.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
 export { threadsLines, profileLines };
 
 /** The persistent translation cache provider for runs that do not pass one: { load(executable) -> Uint8Array | null, save(executable, Uint8Array) }. */
@@ -240,6 +240,9 @@ function finish(result, error) {
   // a fault at a NULL (or near it): where the zero most likely came from; when it is certain, the stop message names it (macho/provenance.js)
   let prov = null; try { prov = provenance(process, dyld, result.error, ctx); } catch (e) { prov = { error: `provenance: ${e.message}` }; }
   if (prov?.named && result.error && !result.error.message.includes(prov.named)) result.error.message += `; ${prov.named}`;
+  // the Swift runtime's failed symbolic reference through a NULL slot: the weak import it was, by name, ahead of the log messages (the stop message is cut at 600)
+  if (result.error && dyld) { let w = null; try { w = weakSymbolicReference(dyld, [result.error.message, ctx?.crashMessage, ...(ctx?.logRecords ?? []).slice(-8).map(r => r.message)]); } catch { w = null; }
+    if (w && !result.error.message.includes(w)) { const m = result.error.message, i = m.indexOf('; last log messages:'); result.error.message = i < 0 ? `${m}; ${w}` : `${m.slice(0, i)}; ${w}${m.slice(i)}`; } }
   if (process?.faultReportOn && result.error instanceof APKError && CRASH_KINDS.has(result.error.details?.kind)) {
     try { (result.error.details ??= {}).faultReport = process.faultReport(result.error); } catch (e) { result.error.details.faultReport = { text: `fault report failed: ${e.message}`, error: e.message }; }
   }

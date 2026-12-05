@@ -6,16 +6,16 @@
 // entry (a libc or JNI function the lab provides, src/arm64/libc.js, src/arm64/jni.js; code reaches it through the 16-byte stub src/arm64/process.js gives each one): branching there calls the JavaScript body with the AAPCS64 argument
 // registers and returns to X30. An encoding this interpreter does not implement stops the run with an Arm64Unsupported error naming the encoding: nothing is
 // emulated by approximation.
-import { APKError } from './apk-error.js?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
-import { executeNeon } from './neon.js?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
-import { fma, fmaf } from './fma.js?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
-import { halfToNumber, numberToHalf, convertNaN } from './half.js?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
+import { APKError } from './apk-error.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
+import { executeNeon } from './neon.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
+import { fma, fmaf } from './fma.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
+import { halfToNumber, numberToHalf, convertNaN } from './half.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
 const nudgeView = new DataView(new ArrayBuffer(8));
 /** the double next to v towards the sign of `toward` (one ulp: it cannot cross a single-precision boundary, only break a tie the way the exact value would) */
 const nudge = (v, toward) => { nudgeView.setFloat64(0, v); const b = nudgeView.getBigUint64(0); nudgeView.setBigUint64(0, (toward > 0) === (v > 0) ? b + 1n : b - 1n); return nudgeView.getFloat64(0); };
-import { executePrecise } from './fp-precise-exec.js?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
-import { ALL_FLAGS, FMT, FpState, minmax, fma as fmaBits } from './fp-precise.js?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
-import { DecodeCache, decodeTuning } from './decode-cache.js?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
+import { executePrecise } from './fp-precise-exec.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
+import { ALL_FLAGS, FMT, FpState, minmax, fma as fmaBits } from './fp-precise.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
+import { DecodeCache, decodeTuning } from './decode-cache.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
 
 export const M64 = (1n << 64n) - 1n, M32 = 0xffffffffn;
 // Top Byte Ignore (macho adaptation): Darwin arm64 user space runs with TCR_EL1.TBI0 set and, on the PAC hardware every iOS 17/18 device has, TBID0 (TBI for data
@@ -506,8 +506,14 @@ export class Arm64Cpu {
     const size = field(word, 30, 2), o2 = bit(word, 23), l = bit(word, 22), o1 = bit(word, 21), rs = field(word, 16, 5), o0 = bit(word, 15), rt2 = field(word, 10, 5), rn = field(word, 5, 5), rt = word & 31;
     const bytes = 1 << size, address = tbiAddr(this.rsp(rn));
     if (o2 === 0 && o1 === 0) {   // LDXR / LDAXR / STXR / STLXR (one thread of memory at a time: the monitor is the address)
-      if (l) { this.w(rt, this.mem.read(address, bytes)); this.exclusive = address; }
-      else { const ok = this.exclusive === address; if (ok) this.mem.write(address, this.r(rt), bytes); this.w(rs, ok ? 0n : 1n); this.exclusive = null; }
+      // with a memory shared with parallel guest Workers (memory.shared), another thread's store does not clear this monitor: the store succeeds only when the
+      // memory still holds what the load read, compared and stored in one atomic step (memory.casN), as translated code does (engine/translate.js SEXCLVAL)
+      if (l) { const v = this.mem.read(address, bytes); this.w(rt, v); this.exclusive = address; this.exclusiveValue = v; }
+      else {
+        let ok = this.exclusive === address;
+        if (ok) { if (this.mem.shared === true && this.exclusiveValue !== undefined && this.exclusiveValue !== null) { const want = this.exclusiveValue & ones(bytes * 8); ok = this.mem.casN(address, want, this.r(rt) & ones(bytes * 8), bytes) === want; } else this.mem.write(address, this.r(rt), bytes); }
+        this.w(rs, ok ? 0n : 1n); this.exclusive = null; this.exclusiveValue = null;
+      }
       return;
     }
     if (o2 === 0 && o1 === 1) {   // LDXP / LDAXP / STXP / STLXP
@@ -521,8 +527,7 @@ export class Arm64Cpu {
       return;
     }
     if (o2 === 1 && o1 === 1) {   // CAS / CASA / CASL / CASAL
-      const expected = this.r(rs) & ones(bytes * 8), current = this.mem.read(address, bytes);
-      if (current === expected) this.mem.write(address, this.r(rt), bytes);
+      const expected = this.r(rs) & ones(bytes * 8), current = this.mem.casN(address, expected, this.r(rt) & ones(bytes * 8), bytes);   // atomic on a shared memory
       this.w(rs, current); void o0; return;
     }
     return this.unsupported(word, at, 'a load/store exclusive encoding');
@@ -541,15 +546,20 @@ export class Arm64Cpu {
   }
   atomic(word, at) {   // LSE atomic memory operations (LDADD, LDCLR, LDEOR, LDSET, LDSMAX, LDSMIN, LDUMAX, LDUMIN, SWP, LDAPR)
     const size = field(word, 30, 2), rs = field(word, 16, 5), o3 = bit(word, 15), opc = field(word, 12, 3), rn = field(word, 5, 5), rt = word & 31;
-    const bytes = 1 << size, width = bytes * 8, address = tbiAddr(this.rsp(rn)), old = this.mem.read(address, bytes), operand = this.r(rs) & ones(width);
-    if (o3) { if (opc === 0) { this.mem.write(address, operand, bytes); this.w(rt, old); return; } if (opc === 4) { this.w(rt, old); return; } return this.unsupported(word, at, 'an atomic encoding'); }
+    const bytes = 1 << size, width = bytes * 8, address = tbiAddr(this.rsp(rn)), operand = this.r(rs) & ones(width);
+    if (o3 && opc !== 0 && opc !== 4) return this.unsupported(word, at, 'an atomic encoding');
+    if (o3 && opc === 4) { this.w(rt, this.mem.read(address, bytes)); return; }   // LDAPR
+    // read, compute, compare-and-exchange until no other thread stored in between (memory.casN: atomic on a memory shared with parallel guest Workers)
+    for (;;) { const old = this.mem.read(address, bytes), next = o3 ? operand : this.atomicNext(opc, old, operand, width); if (this.mem.casN(address, old, next, bytes) === old) { this.w(rt, old); return; } }
+  }
+  atomicNext(opc, old, operand, width) {
     let next;
     switch (opc) {
       case 0: next = (old + operand) & ones(width); break; case 1: next = old & ~operand; break; case 2: next = old ^ operand; break; case 3: next = old | operand; break;
       case 4: next = sx(old, width) > sx(operand, width) ? old : operand; break; case 5: next = sx(old, width) < sx(operand, width) ? old : operand; break;
       case 6: next = old > operand ? old : operand; break; default: next = old < operand ? old : operand;
     }
-    this.mem.write(address, next, bytes); this.w(rt, old);
+    return next;
   }
 
   // ---- floating point and Advanced SIMD (the scalar FP set and the vector moves compilers emit for copies)
