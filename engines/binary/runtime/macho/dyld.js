@@ -2,11 +2,11 @@
 // @rpath, @executable_path and @loader_path resolved inside the app bundle and the system image), applies chained fixups or the legacy rebase/bind opcodes, binds
 // two-level (flat fallback recorded), runs initializers and terminators, sets up thread-local variables, and answers the dyld API (macho/dyld-api.js).
 // Libraries the lab implements itself (libSystem) are "HLE images": their exports are lab functions and data objects.
-import { APKError } from '../engine/apk-error.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
-import { parseMachO, LazyExports, symtabExports, cstr, decodeName, describeSlices, MH, S, EXPORT, VM_PROT } from './macho.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
-import { chainedImports, walkChains, walkRebaseOpcodes, walkBindOpcodes, ORDINAL } from './fixups.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
-import { PAGE, UNRESOLVED_BASE } from './process.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
-import { tolerate } from '../libsystem/tolerant.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { APKError } from '../engine/apk-error.js?b=250215d81fc5249ffcbc87622c0e15c53f032d20';
+import { parseMachO, LazyExports, symtabExports, cstr, decodeName, describeSlices, MH, S, EXPORT, VM_PROT } from './macho.js?b=250215d81fc5249ffcbc87622c0e15c53f032d20';
+import { chainedImports, walkChains, walkRebaseOpcodes, walkBindOpcodes, ORDINAL } from './fixups.js?b=250215d81fc5249ffcbc87622c0e15c53f032d20';
+import { PAGE, UNRESOLVED_BASE } from './process.js?b=250215d81fc5249ffcbc87622c0e15c53f032d20';
+import { tolerate } from '../libsystem/tolerant.js?b=250215d81fc5249ffcbc87622c0e15c53f032d20';
 const COMPLEX_NAMES = new Set(['cabs', 'cacos', 'cacosh', 'carg', 'casin', 'casinh', 'catan', 'catanh', 'ccos', 'ccosh', 'cexp', 'cimag', 'clog', 'conj', 'cpow', 'cproj', 'creal', 'csin', 'csinh', 'csqrt', 'ctan', 'ctanh'].flatMap(n => [`_${n}`, `_${n}f`, `_${n}l`]));
 const UNRESOLVED_HI = Math.floor(UNRESOLVED_BASE / 4294967296);
 
@@ -126,7 +126,10 @@ export class Dyld {
     await fetch(path);
     const main = this.loadImage(path, { main: true });
     this.libSystemImages = [];
-    const subs = (this.libSystemFiles ?? []).filter(sub => this.exists(sub)); if (subs.length) fetch.prefetch?.(subs);   // libSystem's sub-libraries: the embedder hears them all at once
+    const subs = (this.libSystemFiles ?? []).filter(sub => this.exists(sub));
+    // libSystem's sub-libraries and the main executable's own dependents: the embedder hears them all at once, before the first sub-library is mapped (it may fetch
+    // their whole closure ahead); nothing is loaded here, the walk below resolves and loads each one in dyld's order
+    if (fetch.prefetch) { const mainDeps = main.m.dylibs.flatMap(d => { try { const r = this.resolveInstallName(d.name, main, []); return r?.path ? [r.path, ...(r.also ?? []).map(a => a.path).filter(Boolean)] : []; } catch { return []; } }); if (subs.length || mainDeps.length) fetch.prefetch([...subs, ...mainDeps]); }
     for (const sub of subs) { await fetch(sub); const img = this.loadImage(sub); this.libSystemImages.push(img); await this.loadDependenciesStreaming(img, fetch); }
     this.main = main;
     await this.loadDependenciesStreaming(main, fetch);

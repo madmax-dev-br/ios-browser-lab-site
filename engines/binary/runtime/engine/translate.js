@@ -20,11 +20,11 @@
 //  - Invalidation: a page's translations and decoded instructions go when the page is written by the interpreter or a lab function (src/arm64/decode-cache.js), when it is
 //    mprotect'ed or unmapped, and translated stores to such a page leave the translated code before storing, so the interpreter's write drops them first. Code written or
 //    unpacked at run time is decoded again before it runs.
-import { decodeBitMasks } from './cpu.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
-import { DecodeCache } from './decode-cache.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
-import { ATOMIC, Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF, VX } from './wasm-emit.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
-import { buildWasmHost, WASM_HEAP_BYTES, HS } from './wasm-host.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
-import { fma as fmaJs, fmaf as fmafJs } from './fma.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { decodeBitMasks } from './cpu.js?b=250215d81fc5249ffcbc87622c0e15c53f032d20';
+import { DecodeCache } from './decode-cache.js?b=250215d81fc5249ffcbc87622c0e15c53f032d20';
+import { ATOMIC, Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF, VX } from './wasm-emit.js?b=250215d81fc5249ffcbc87622c0e15c53f032d20';
+import { buildWasmHost, WASM_HEAP_BYTES, HS } from './wasm-host.js?b=250215d81fc5249ffcbc87622c0e15c53f032d20';
+import { fma as fmaJs, fmaf as fmafJs } from './fma.js?b=250215d81fc5249ffcbc87622c0e15c53f032d20';
 
 const PAGE = 4096, SLOT = 1024, MAX_SLOTS = 4096, HEAT_ENTRIES = 1 << 20;
 // The constants of a region that depend on where things are in this process (macho adaptation, the system translation cache): a guest address (an i64 or f64
@@ -87,24 +87,53 @@ const SFPCRX = 856, SFPFLAGS = 860, SEXCLVAL = 864;   // SEXCLVAL: value loaded 
 // function locals: params S (slot), entry (block index), allowed (instructions); X0..X30 and SP; i64 temps; flags; count; reason; i32 temps; next pc
 const P_S = 0, P_ENTRY = 1, P_ALLOWED = 2, X = n => 3 + n, T0 = 35, T1 = 36, T2 = 37, T3 = 38, T4 = 39, T5 = 40, T6 = 41, TO = 42;
 const LN = 43, LZ = 44, LC = 45, LV = 46, CNT = 47, REASON = 48, U0 = 49, U1 = 50, U2 = 51, NPC = 53;
-const LOCALS = [[40, T.i64], [10, T.i32], [3, T.f64], [2, T.f32], [14, T.f64], [1, T.v128]];   // f64 NPC, F0, F1; f32 G0, G1 (the scalar FP forms: macho adaptation); f64 FA..FZ (the fused multiply-adds and the precise mode's checks)
+const LOCALS = [[40, T.i64], [10, T.i32], [3, T.f64], [2, T.f32], [14, T.f64], [1, T.v128], [2, T.i64], [1, T.i32]];   // f64 NPC, F0, F1; f32 G0, G1 (the scalar FP forms: macho adaptation); f64 FA..FZ (the fused multiply-adds and the precise mode's checks)
 const F0 = 54, F1 = 55, G0 = 56, G1 = 57;
 const FA = 58, FB = 59, FC = 60, FPR = 61, FAH = 62, FAL = 63, FBH = 64, FBL = 65, FUL = 66, FTH = 67, FTL = 68, FS = 69, FE = 70, FZ = 71, VT0 = 72;
 const EXIT = 0, TOP = 1;   // label positions
+// lazy flags (tierTuning.lazyFlags): a flag-setting add, subtract or logical instruction keeps its operands (LFA, LFB) and its kind (LFK) instead of computing
+// N, Z, C and V; a condition reads them fused (a SUBS / CMP and a B.cond or CSEL become one compare), and the four flags are made only where something reads
+// them without knowing the kind (materialize). LFK 0: the flags are the eager LN, LZ, LC, LV. The slot holds them at SFK, SFA, SFB next to SN..SVF; syncOut makes the flags.
+const LFA = 73, LFB = 74, LFK = 75, SFA = 872, SFB = 880, SFK = 888;
+const K_ADD64 = 1, K_SUB64 = 2, K_ADD32 = 3, K_SUB32 = 4, K_LOGIC64 = 5, K_LOGIC32 = 6;
+/** N, Z, C, V (bits 3..0) of a lazy kind and its operands (BigInt), as the interpreter has them: the JavaScript side of materialize (syncOut). */
+export function lazyNzcv(kind, a, b) {
+  const w = kind === K_ADD32 || kind === K_SUB32 || kind === K_LOGIC32 ? 32 : 64, mask = w === 64 ? M64 : M32, top = BigInt(w - 1);
+  a &= mask; b &= mask;
+  let r, c = 0n, v = 0n;
+  if (kind === K_LOGIC64 || kind === K_LOGIC32) r = a;
+  else if (kind === K_ADD64 || kind === K_ADD32) { r = (a + b) & mask; c = r < a ? 1n : 0n; v = ((a ^ r) & (b ^ r)) >> top & 1n; }
+  else { r = (a - b) & mask; c = a >= b ? 1n : 0n; v = ((a ^ b) & (a ^ r)) >> top & 1n; }
+  return Number((r >> top & 1n) << 3n | (r === 0n ? 4n : 0n) | c << 1n | v);
+}
+// instrumentation (tierTuning.countTransitions, off by default; tools/perf-study.mjs --transitions): per-slot i32 counters of how translated code leaves a block
+// for another region, and of the register traffic of region entries and exits. The kind of the last exit is kept at SKIND for the chained count.
+const SKIND = 892, SCOUNT = 896;
+export const TRANSITION_KINDS = ['exit: direct branch or call out of the region', 'exit: RET', 'exit: BR X16/X17', 'exit: BLR', 'exit: BR (other)', 'RET to a return point in the region',
+  'chained: direct', 'chained: RET', 'chained: BR X16/X17', 'chained: BLR', 'chained: BR (other)', 'lab function (fast path)', 'register stores at exits', 'register loads at entries', 'region entries'];
+const counted = (c, k, v = 1) => { if (tierTuning.countTransitions) c.get(P_S).get(P_S).mem(OP.i32_load, 1, SCOUNT + 4 * k).i32(v).op(OP.i32_add).mem(OP.i32_store, 1, SCOUNT + 4 * k); return c; };
+const popcount = m => { let c = 0; for (m >>>= 0; m; m &= m - 1) c++; return c; };
 const M32 = 0xffffffffn, M64 = (1n << 64n) - 1n, MIN64 = -(1n << 63n);
 // region shape and hotness (macho adaptation: tunable, see TUNING.md / tools/stats.mjs; the defaults are the Android lab's)
-export const TIER_VERSION = 'macho-tier-7';   // bump when the emitted code changes: a persistent cache from another version is never used (importCache names it)
+export const TIER_VERSION = 'macho-tier-8';   // bump when the emitted code changes: a persistent cache from another version is never used (importCache names it)
 export const tierTuning = { chain: true, host: true, resume: true, threshold: 64, window: 32 * 1024, maxInsns: 1500, maxBlocks: 40, executedOnly: true, batch: 64,
   // macho-tier-7 (PERFORMANCE-STUDY.md rows 1, 5, 9; each measured, and each checked by the differential tests before its default went on; false / the old value gives the earlier tier):
   hashEntries: 1 << 18, hashWays: 2,   // the chain cache: entries (a power of two) and ways (1 direct-mapped, 2 two-way set-associative); was 65536 x 1. Measured (Node, showcase / 10-realistic): JS-to-wasm calls per entry 10.2 / 6.1 at 64K x 1, 5.1 / 2.5 at 256K x 1, 2.6 / 2.0 at 1M x 1, 1.9 / 1.2 at 256K x 2 (4 MiB)
   fpFused: true,         // FMADD / FMSUB / FNMADD / FNMSUB translated (one rounding, as engine/fma.js)
   simdMore: true,        // FMAXNM / FMINNM (scalar), XTN, the across-lanes and pairwise forms, the long / wide forms, int <-> float conversions in vector registers, FP max / min (vector)
+  // macho-tier-8 (calls, returns, flags and memory checks; tests/tier8.test.mjs checks each against the interpreter, on and off):
+  leanExit: true,        // a region's exit no longer keeps the dirty-register mask in the slot, and stores the reason only when it returns to JavaScript (not on a chained call)
+  memCheck: true,        // no TBI mask on an address whose base cannot carry a tag in practice (SP, ADRP's register in the block, a literal): Emitter.access
+  lazyFlags: true,       // flag-setting add / subtract / logical instructions keep their operands; conditions read them fused (LFK, LFA, LFB)
+  sharedBails: true,     // one exit sequence per block for its bails (compileRegion)
+  stubInline: true,      // a call or jump to a linker stub (ADRP / LDR / BR X16) outside the window takes the stub's instructions into the region (discover, isStub)
+  returnPrune: true,     // an indirect branch compares its target only with the return points it can land on, as i64, and a lab function's path is emitted once (returnPoints)
   heatTable: true,       // hotness counted in a fixed table of counters instead of a Map cleared at 200 000 addresses (a large app kept losing its counts)
   budgetHold: true,      // a stop at a block longer than what is left of the allowance (the slice's end, the heartbeat) hands the rest of the allowance to the interpreter instead of one entry and exit per instruction up to it (Arm64Tier.enter)
   fpPreciseTier: true,   // with the precise floating-point mode armed, only the floating-point arithmetic is the interpreter's (not every instruction of the SIMD and FP group), and the common scalar forms stay translated with FPSR's flags computed exactly while FPCR is the default
   wasmLibc: true,        // pure-Wasm fast path for hot libSystem functions (memcpy, memmove, memset, bzero, memcmp, strlen, malloc/calloc/free, pthread_mutex, __chkstk_darwin, pthread_getspecific, uncontended os_unfair_lock)
   asyncCompile: true,    // compile batches and cache prefetches in parallel on V8's background WebAssembly thread pool (launchSliced only; sync launch stays synchronous)
-  warmThreshold: 16,     // runtime hotness threshold (keeps threshold: 64 in cacheKey/systemKey so shipped macho-tier-7 .tcache blobs stay valid)
+  warmThreshold: 16,     // runtime hotness threshold (keeps threshold: 64 in cacheKey/systemKey so shipped .tcache blobs stay valid)
   prefetchBatches: 4,    // parallel WebAssembly.compile batches prefetched ahead in fromSystemCache / fromCache
   maxRegions: 20000,     // soft cap on live compiled Wasm regions: resetting the code cache at a safe slice boundary lets V8 GC cold boot/initializer Wasm modules on huge apps (0 = unbounded)
   maxCompiledBytes: 32 * 1024 * 1024,   // soft cap on live compiled Wasm bytecode bytes (0 = unbounded)
@@ -146,15 +175,56 @@ export function tierSupported() {
 class Emitter extends Code {
   constructor(base, precise = false, fmaIndex = 0, shared = false) { super(); this.base = base; this.reads = new Uint8Array(32); this.writes = new Uint8Array(32); this.flagsUsed = false; this.flagsWritten = false; this.k = 0; this.pc = 0; this.precise = precise; this.fmaIndex = fmaIndex; this.shared = shared; }
   x(n) { if (n === 31) return this.i64(0); this.reads[n] = 1; return this.get(X(n)); }          // Xn / XZR
+  /** Is Xn|SP (base register n of an address) one that cannot carry a TBI tag in practice: SP, or a register ADRP set earlier in this block (tierTuning.memCheck)? */
+  untaggedBase(n) { return this.memCheck === true && (n === 31 || (this.adrpRegs & (1 << n)) !== 0); }
   xsp(n) { this.reads[n] = 1; return this.get(X(n)); }                                           // Xn / SP
-  setx(n) { if (n === 31) return this.op(OP.drop); this.writes[n] = 1; return this.set(X(n)); }
-  setxsp(n) { this.writes[n] = 1; return this.set(X(n)); }
+  setx(n) { if (n === 31) return this.op(OP.drop); this.writes[n] = 1; this.adrpRegs &= ~(1 << n); return this.set(X(n)); }
+  setxsp(n) { this.writes[n] = 1; this.adrpRegs &= ~(1 << n); return this.set(X(n)); }
   x32(n) { return this.x(n).op(OP.i32_wrap_i64); }
   setx32(n) { return this.op(OP.i64_extend_i32_u).setx(n); }
-  flag(local) { this.flagsUsed = true; return this.get(local); }
-  setFlag(local) { this.flagsUsed = this.flagsWritten = true; return this.set(local); }
+  flag(local) {
+    this.flagsUsed = true;
+    if (this.lazy) {   // tierTuning.lazyFlags: a lazy kind known here gives the flag from its operands; an unknown one is made first (materialize)
+      if (this.fk === null) this.materialize();
+      if (this.fk !== 0) return this.flagOf(this.fk, local);
+      this.eagerR = true;
+    }
+    return this.get(local);
+  }
+  setFlag(local) { this.flagsUsed = this.flagsWritten = true; this.eagerW = this.pendingEager = true; return this.set(local); }
+  /** Lazy flags: kind `kind` with operands a, b (i64, or i32 when `w32`; the subtrahend itself for a subtraction) on the stack. */
+  setLazy(kind, w32) {
+    if (w32) { this.op(OP.i64_extend_i32_u).set(LFB).op(OP.i64_extend_i32_u).set(LFA); } else this.set(LFB).set(LFA);
+    this.i32(kind).set(LFK); this.fk = kind; this.flagsUsed = this.flagsWritten = true; this.lazyW = true; return this;
+  }
+  /** The flag `which` (LN, LZ, LC, LV) of the lazy kind `kind` (known here) from LFA, LFB, as an i32 0 / 1. */
+  flagOf(kind, which) {
+    const w32 = kind === K_ADD32 || kind === K_SUB32 || kind === K_LOGIC32, a = () => { this.get(LFA); if (w32) this.op(OP.i32_wrap_i64); return this; }, b = () => { this.get(LFB); if (w32) this.op(OP.i32_wrap_i64); return this; };
+    const o = w32 ? { add: OP.i32_add, sub: OP.i32_sub, xor: OP.i32_xor, and: OP.i32_and, eqz: OP.i32_eqz, ltu: OP.i32_lt_u, geu: OP.i32_ge_u } : { add: OP.i64_add, sub: OP.i64_sub, xor: OP.i64_xor, and: OP.i64_and, eqz: OP.i64_eqz, ltu: OP.i64_lt_u, geu: OP.i64_ge_u };
+    const logic = kind === K_LOGIC64 || kind === K_LOGIC32, add = kind === K_ADD64 || kind === K_ADD32, r = () => { a(); if (!logic) { b(); this.op(add ? o.add : o.sub); } return this; };
+    if (which === LN) { r(); return this.topOfStack(w32 ? 32 : 64); }
+    if (which === LZ) { r(); return this.op(o.eqz); }
+    if (logic) return this.i32(0);
+    if (which === LC) { if (add) { r(); a(); } else { a(); b(); } return this.op(add ? o.ltu : o.geu); }
+    if (add) { a(); r(); this.op(o.xor); b(); r(); this.op(o.xor, o.and); } else { a(); b(); this.op(o.xor); a(); r(); this.op(o.xor, o.and); }   // V: (a ^ r) & (b ^ r) for an addition, (a ^ b) & (a ^ r) for a subtraction
+    return this.topOfStack(w32 ? 32 : 64);
+  }
+  /** Lazy flags whose kind is not known here: LN..LV made from LFK, LFA, LFB at run time (LFK 0: they are already), then LFK 0. */
+  materialize() {
+    this.matR = true;
+    this.get(LFK).open(OP.if);
+    for (const k of [K_SUB64, K_ADD64, K_SUB32, K_ADD32, K_LOGIC64, K_LOGIC32]) { this.get(LFK).i32(k).op(OP.i32_eq).open(OP.if); for (const f of [LN, LZ, LC, LV]) this.flagOf(k, f).set(f); this.end(); }
+    this.i32(0).set(LFK);
+    this.end();
+    this.fk = 0;
+  }
   /** Leaves through the exit: the state before the current instruction, which the interpreter then executes (reason 1). */
-  bail() { return this.get(CNT).i32(this.k).op(OP.i32_add).set(CNT).pcF64(this.pc).set(NPC).i32(1).set(REASON).br(EXIT); }
+  bail() {
+    if (this.shared0 !== undefined && this.k < 2048 && this.pc - this.shared0 >= 0 && this.pc - this.shared0 < 4 * (1 << 20)) return this.i32((this.pc - this.shared0) / 4 * 2048 + this.k).br(EXIT);   // tierTuning.sharedBails (compileRegion)
+    return this.get(CNT).i32(this.k).op(OP.i32_add).set(CNT).pcF64(this.pc).set(NPC).i32(1).set(REASON).exit();
+  }
+  /** Leaves through EXIT (with -1, not a bail, when EXIT carries one: tierTuning.sharedBails). */
+  exit() { if (this.shared0 !== undefined) this.i32(-1); return this.br(EXIT); }
   // guest addresses as constants (macho adaptation, the system translation cache): the same bytes as i64 / f64, and when `relocs` is set (a run that builds
   // the shipped cache) their places are recorded, so that relocateBody can move the region to another load address of its image (RELOC below)
   pcI64(value) { if (this.relocs) this.relocs.push([this.b.length, RELOC.I64, Number(BigInt.asUintN(64, BigInt(value)))]); return this.i64(value); }
@@ -163,6 +233,22 @@ class Emitter extends Code {
   /** The condition `code` (Arm ARM ConditionHolds) as an i32 0/1. */
   cond(code) {
     const base = code >> 1, invert = (code & 1) && code !== 15;
+    if (this.lazy && base !== 7 && (this.fk === K_SUB64 || this.fk === K_SUB32)) {   // after SUBS / CMP: the condition as one compare of the operands (lazy flags)
+      this.flagsUsed = true;
+      const w32 = this.fk === K_SUB32, a = () => { this.get(LFA); if (w32) this.op(OP.i32_wrap_i64); return this; }, b = () => { this.get(LFB); if (w32) this.op(OP.i32_wrap_i64); return this; };
+      const I = w32 ? { eq: OP.i32_eq, ne: OP.i32_ne, geu: OP.i32_ge_u, ltu: OP.i32_lt_u, gtu: OP.i32_gt_u, leu: OP.i32_le_u, ges: OP.i32_ge_s, lts: OP.i32_lt_s, gts: OP.i32_gt_s, les: OP.i32_le_s, sub: OP.i32_sub, z: () => this.i32(0) }
+        : { eq: OP.i64_eq, ne: OP.i64_ne, geu: OP.i64_ge_u, ltu: OP.i64_lt_u, gtu: OP.i64_gt_u, leu: OP.i64_le_u, ges: OP.i64_ge_s, lts: OP.i64_lt_s, gts: OP.i64_gt_s, les: OP.i64_le_s, sub: OP.i64_sub, z: () => this.i64(0) };
+      if (base === 3) { this.flagOf(this.fk, LV); if (invert) this.op(OP.i32_eqz); return this; }   // VS / VC
+      a(); b();
+      switch (base) {
+        case 0: return this.op(invert ? I.ne : I.eq);          // EQ / NE
+        case 1: return this.op(invert ? I.ltu : I.geu);        // CS / CC
+        case 2: this.op(I.sub); I.z(); return this.op(invert ? I.ges : I.lts);   // MI / PL
+        case 4: return this.op(invert ? I.leu : I.gtu);        // HI / LS
+        case 5: return this.op(invert ? I.lts : I.ges);        // GE / LT
+        case 6: return this.op(invert ? I.les : I.gts);        // GT / LE
+      }
+    }
     switch (base) {
       case 0: this.flag(LZ); break; case 1: this.flag(LC); break; case 2: this.flag(LN); break; case 3: this.flag(LV); break;
       case 4: this.flag(LC).flag(LZ).op(OP.i32_eqz, OP.i32_and); break;
@@ -180,6 +266,10 @@ class Emitter extends Code {
     if (carry === 1) { if (w64) this.i64(1); else this.i32(1); this.op(add); } else if (carry === 'c') { this.flag(LC); if (w64) this.op(OP.i64_extend_i32_u); this.op(add); }
     this.set(R);
     if (!flags) return this;
+    if (this.lazy && carry !== 'c' && !this.noLazy) {   // tierTuning.lazyFlags: the operands (a subtraction's B is ~subtrahend) and the kind
+      this.get(A).get(B); if (carry === 1) { if (w64) this.i64(-1).op(OP.i64_xor); else this.i32(-1).op(OP.i32_xor); }
+      return this.setLazy(carry === 1 ? (w64 ? K_SUB64 : K_SUB32) : (w64 ? K_ADD64 : K_ADD32), !w64);
+    }
     const lt = w64 ? OP.i64_lt_u : OP.i32_lt_u, le = w64 ? OP.i64_le_u : OP.i32_le_u;
     if (carry === 0) this.get(R).get(A).op(lt); else if (carry === 1) this.get(R).get(A).op(le); else this.get(R).get(A).op(le).get(R).get(A).op(lt).flag(LC).op(OP.select);
     this.setFlag(LC);
@@ -193,6 +283,7 @@ class Emitter extends Code {
   topOfStack(width) { if (width === 64) return this.i64(63).op(OP.i64_shr_u, OP.i32_wrap_i64); return this.i32(31).op(OP.i32_shr_u); }
   /** N and Z from the result in local `r` (i64 at 64, i32 at 32), C and V clear: the logical instructions' flags. */
   logicFlags(r, width) {
+    if (this.lazy) { this.get(r); if (width === 32) this.i32(0); else this.i64(0); return this.setLazy(width === 32 ? K_LOGIC32 : K_LOGIC64, width === 32); }
     this.top(r, width).setFlag(LN); this.get(r).op(width === 64 ? OP.i64_eqz : OP.i32_eqz).setFlag(LZ); this.i32(0).setFlag(LC); this.i32(0).setFlag(LV);
     return this;
   }
@@ -213,7 +304,10 @@ class Emitter extends Code {
   /** The address (i64) on the stack is checked for an access of `n` bytes (a store when `store`): outside the memory, or a store into a page holding code, leaves
    *  through the exit; otherwise TO holds address - base - 4096, which the access uses with offset 4096. */
   access(n, store) {
-    this.i64(0x00ffffffffffffffn).op(OP.i64_and);   // TBI: data addresses ignore bits 56-63 (engine/cpu.js TBI; macho adaptation)
+    // TBI: data addresses ignore bits 56-63 (engine/cpu.js TBI; macho adaptation). Not masked (tierTuning.memCheck) when the base cannot carry a tag in
+    // practice: SP, a register set by ADRP earlier in the block, a literal's address. A tagged one there is outside the memory unmasked, so the check below
+    // leaves for the interpreter, which masks it: the same result, slower.
+    if (this.noTag) this.noTag = false; else this.i64(0x00ffffffffffffffn).op(OP.i64_and);
     this.i64(this.base + 4096n).op(OP.i64_sub).tee(TO).global(0).i64(4096 + n).op(OP.i64_sub, OP.i64_gt_u).bailIf();
     if (store) {
       this.get(TO).i64(12).op(OP.i64_shr_u, OP.i32_wrap_i64).mem(OP.i32_load8_u, 1, 1);
@@ -243,6 +337,7 @@ class Emitter extends Code {
   }
   /** T0 = Xn|SP, T1 = T0 + imm (the effective address); an address that wraps around 2^64 leaves through the exit (the interpreter adds without wrapping and faults). */
   baseImm(rn, imm) {
+    if (this.untaggedBase(rn)) this.noTag = true;
     this.xsp(rn).tee(T0);
     if (imm) this.i64(imm).op(OP.i64_add);
     this.set(T1);
@@ -272,7 +367,7 @@ function dataImmediate(e, word, at) {
   switch (op) {
     case 0b000: case 0b001: {   // ADR / ADRP
       const imm = BigInt(signExtend(field(word, 5, 19), 19) * 4 + field(word, 29, 2));
-      e.pcI64(BigInt.asUintN(64, bit(word, 31) ? (BigInt(at) & ~0xfffn) + (imm << 12n) : BigInt(at) + imm)).setx(rd); return OK;
+      e.pcI64(BigInt.asUintN(64, bit(word, 31) ? (BigInt(at) & ~0xfffn) + (imm << 12n) : BigInt(at) + imm)).setx(rd); if (rd !== 31) e.adrpRegs |= 1 << rd; return OK;
     }
     case 0b010: {   // ADD / SUB (immediate), with or without flags
       const sub = bit(word, 30), flags = bit(word, 29), imm = BigInt(field(word, 10, 12)) << (bit(word, 22) ? 12n : 0n);
@@ -425,9 +520,10 @@ function dataRegister(e, word) {
   if (op === 0b0010) {   // CCMP / CCMN (register, immediate)
     if (bit(word, 10) || bit(word, 4) || !bit(word, 29)) return null;
     const sub = bit(word, 30), imm = bit(word, 11), nzcv = word & 15, w64 = width === 64;
-    e.cond(field(word, 12, 4)).open(OP.if);
+    e.cond(field(word, 12, 4)).open(OP.if); e.noLazy = true;   // the flags of both arms: eager
     if (w64) { e.x(rn).set(T0); if (imm) e.i64(rm); else e.x(rm); if (sub) e.i64(-1).op(OP.i64_xor); e.set(T1).addWithCarry(64, sub ? 1 : 0, true); }
     else { e.x32(rn).set(U0); if (imm) e.i32(rm); else e.x32(rm); if (sub) e.i32(-1).op(OP.i32_xor); e.set(U1).addWithCarry(32, sub ? 1 : 0, true); }
+    e.noLazy = false;
     e.else().i32((nzcv >> 3) & 1).setFlag(LN).i32((nzcv >> 2) & 1).setFlag(LZ).i32((nzcv >> 1) & 1).setFlag(LC).i32(nzcv & 1).setFlag(LV).end();
     return OK;
   }
@@ -534,10 +630,10 @@ function loadStore(e, word, at) {
 }
 function literal(e, word, at) {
   const opc = field(word, 30, 2), v = bit(word, 26), rt = word & 31, address = at + signExtend(field(word, 5, 19), 19) * 4;
-  if (v) { if (opc === 3) return null; const bytes = [4, 8, 16][opc]; e.pcI64(BigInt.asUintN(64, BigInt(address))).access(bytes, false).loadVector(rt, bytes); return OK; }
+  if (v) { if (opc === 3) return null; const bytes = [4, 8, 16][opc]; e.noTag = e.memCheck === true; e.pcI64(BigInt.asUintN(64, BigInt(address))).access(bytes, false).loadVector(rt, bytes); return OK; }
   if (opc === 3) return OK;   // PRFM (literal): no effect
   const bytes = opc === 1 ? 8 : 4;
-  e.pcI64(BigInt.asUintN(64, BigInt(address))).access(bytes, false).load(bytes, opc === 2).setx(rt);
+  e.noTag = e.memCheck === true; e.pcI64(BigInt.asUintN(64, BigInt(address))).access(bytes, false).load(bytes, opc === 2).setx(rt);
   return OK;
 }
 function pair(e, word) {
@@ -1489,6 +1585,13 @@ function classify(base, word, at, precise = false) {
 /** Does the tier translate this instruction word (at address `at`; `precise`: with the precise floating-point mode armed)? The tests' coverage measure. */
 export function translatable(word, at = 0x10000, precise = false) { return classify(0n, word >>> 0, at, precise) !== null; }
 
+/** Is there a stub at `at`: ADRP X16, page; LDR X16, [X16, #offset]; BR X16 (or the same with X17), the shape of the linker's __stubs entries? */
+function isStub(mem, at) {
+  if (!mem.contains(at, 12)) return false;
+  const a = mem.fetch32(at) >>> 0, l = mem.fetch32(at + 4) >>> 0, b = mem.fetch32(at + 8) >>> 0, r = a & 31;
+  return (r === 16 || r === 17) && ((a & 0x9f000000) >>> 0) === 0x90000000 && ((l & 0xffc003ff) >>> 0) === (0xf9400000 | r << 5 | r) >>> 0 && b === (0xd61f0000 | r << 5) >>> 0;
+}
+
 function discover(tier, entry) {
   const mem = tier.memory, scanned = new Map(), leaders = new Set([entry]), work = [entry], near = pc => Math.abs(pc - entry) <= tierTuning.window, MAX_INSNS = tierTuning.maxInsns, MAX_BLOCKS = tierTuning.maxBlocks, executed = tierTuning.executedOnly ? mem.decodeCache ?? null : null;
   while (work.length && scanned.size < MAX_INSNS) {
@@ -1505,6 +1608,9 @@ function discover(tier, entry) {
       const next = [];
       if (info.kind === 'jump') next.push(info.target); else if (info.kind === 'cond') next.push(info.target, pc + 4); else if (info.kind === 'call') next.push(info.target, pc + 4);   // a call: the callee and the return point
       for (const t of next) if (near(t) && !leaders.has(t) && (!executed || executed.ran(t - mem.base))) { leaders.add(t); work.push(t); }
+      // a call or jump to a stub out of the window (tierTuning.stubInline): its three instructions join the region, so the call leaves the region once, at the
+      // stub's BR, for its callee (or a lab function's fast path), instead of through a region of the stub's own
+      if ((info.kind === 'call' || info.kind === 'jump') && tierTuning.stubInline && !near(info.target) && !leaders.has(info.target) && isStub(mem, info.target)) { leaders.add(info.target); work.push(info.target); }
       break;
     }
   }
@@ -1533,15 +1639,17 @@ function discover(tier, entry) {
 // interpreter would execute them) calls the import m.h with the slot and the function's index, after storing X0-X7, X30 and SP to the slot. h runs the function
 // exactly as Arm64Process.dispatchHost would, if it is one the embedder marked safe (no guest callback, no jump, no exit): it answers 0 (done: X0/X1 are in the
 // slot, continue at X30), 2 (done, but code pages changed: leave at X30) or 1 (not done: leave for the interpreter at the branch target, the slow path).
-function emitHostCall(e, tier) {
+function emitHostCall(e, tier, after = null) {
   const { hostBase, stubsBase } = tier.host;
+  if (tierTuning.returnPrune) return emitHostCallOnce(e, tier, after);
   const call = () => {
     for (const r of [0, 1, 2, 3, 4, 5, 6, 7, 30, 31]) e.get(P_S).xsp(r).mem(OP.i64_store, 1, SX + 8 * r);
+    counted(e, 11);
     e.get(P_S).get(CNT).mem(OP.i32_store, 1, SINFL);   // the instructions this function has run, so that a lab function sees the exact count (a virtual clock: engine/clock.js)
     e.get(P_S).get(U1).op(OP.call, 0).tee(U2).i32(1).op(OP.i32_ne).open(OP.if);   // done
     e.get(P_S).mem(OP.i64_load, 1, SX).setx(0); e.get(P_S).mem(OP.i64_load, 1, SX + 8).setx(1);
     e.x(30).op(OP.f64_convert_i64_u).set(NPC);
-    e.get(U2).i32(2).op(OP.i32_eq).open(OP.if); e.i32(0).set(REASON).br(EXIT); e.end();
+    e.get(U2).i32(2).op(OP.i32_eq).open(OP.if); e.i32(0).set(REASON).exit(); e.end();
     e.end();
   };
   e.get(NPC).op(OP.i64_trunc_f64_u).tee(T6).i64(hostBase).op(OP.i64_sub).tee(T5).i64(16 * 65536).op(OP.i64_lt_u).open(OP.if);
@@ -1558,28 +1666,89 @@ function emitHostCall(e, tier) {
   e.end();
 }
 
+// The same path with one copy of the call (tierTuning.returnPrune; the earlier form emitted it twice, a sixth of a region's bytes): U1 the lab function's index,
+// U0 1 when the branch went to its code stub. `after` (optional) emits code run when the function is done (X30 in NPC): the return-point compares of a BR / BLR.
+function emitHostCallOnce(e, tier, after) {
+  const { hostBase, stubsBase } = tier.host;
+  e.i32(-1).set(U1);
+  e.get(NPC).op(OP.i64_trunc_f64_u).tee(T6).i64(hostBase).op(OP.i64_sub).tee(T5).i64(16 * 65536).op(OP.i64_lt_u).open(OP.if);
+  e.get(T5).i64(4).op(OP.i64_shr_u, OP.i32_wrap_i64).set(U1); e.i32(0).set(U0);
+  if (stubsBase) {
+    e.else();
+    e.get(T6); if (e.relocs) e.relocs.push([e.b.length, RELOC.STUBS, stubsBase]); e.i64(stubsBase).op(OP.i64_sub).tee(T5).i64(32 * 65536).op(OP.i64_lt_u).get(CNT).i32(4).op(OP.i32_add).get(P_ALLOWED).op(OP.i32_le_u).op(OP.i32_and).open(OP.if);
+    e.get(T5).i64(5).op(OP.i64_shr_u, OP.i32_wrap_i64).set(U1); e.i32(1).set(U0);
+    e.get(CNT).i32(4).op(OP.i32_add).set(CNT);   // the stub's MOVZ, MOVK, MOVK, BR
+    e.end();
+  }
+  e.end();
+  e.get(U1).i32(-1).op(OP.i32_ne).open(OP.if);
+  for (const r of [0, 1, 2, 3, 4, 5, 6, 7, 30, 31]) e.get(P_S).xsp(r).mem(OP.i64_store, 1, SX + 8 * r);
+  counted(e, 11);
+  e.get(P_S).get(CNT).mem(OP.i32_store, 1, SINFL);   // the instructions this function has run, so that a lab function sees the exact count (a virtual clock: engine/clock.js)
+  e.get(P_S).get(U1).op(OP.call, 0).tee(U2).i32(1).op(OP.i32_ne).open(OP.if);   // done
+  e.get(P_S).mem(OP.i64_load, 1, SX).setx(0); e.get(P_S).mem(OP.i64_load, 1, SX + 8).setx(1);
+  e.x(30).op(OP.f64_convert_i64_u).set(NPC);
+  e.get(U2).i32(2).op(OP.i32_eq).open(OP.if); e.i32(0).set(REASON).exit(); e.end();
+  if (after) after();
+  e.else();
+  if (stubsBase) { e.get(U0).open(OP.if); e.get(CNT).i32(4).op(OP.i32_sub).set(CNT); e.end(); }   // not done: the interpreter runs the stub
+  e.end();
+  e.end();
+}
+
+// The return points each block's indirect branch can land on inside the region (tierTuning.returnPrune): for a RET, the instruction after each in-region call
+// (BL) whose callee can reach the block by the region's direct branches; for a BR or BLR, which leave for a lab function that returns to X30, the same, and for a
+// BLR the instruction after it. Every other return point compared at every indirect branch was a compare that could not match (a callee outside the region returns
+// from its own region, and its RET chains back here through the cache). Which points are compared changes only where the region is left, never what runs.
+function returnPoints(tier, blocks, index) {
+  const n = blocks.length, succ = blocks.map(() => []), calls = [], own = new Array(n).fill(null);
+  blocks.forEach((b, k) => {
+    if (b.end.kind === 'fall') { const j = index.get(b.end.target); if (j !== undefined) succ[k].push(j); return; }
+    if (b.end.kind !== 'term' || !b.insns.length) return;
+    const last = b.insns[b.insns.length - 1], info = classify(tier.base, last.word, last.pc), rp = index.get(last.pc + 4);
+    if (!info) return;
+    if (info.kind === 'jump' || info.kind === 'call' || info.kind === 'cond') { const j = index.get(info.target); if (j !== undefined) succ[k].push(j); }
+    if (info.kind === 'cond' && rp !== undefined) succ[k].push(rp);
+    if (info.kind === 'call' && rp !== undefined && index.has(info.target)) calls.push([index.get(info.target), last.pc + 4]);
+    if (info.kind === 'indirect' && ((last.word & 0xfffffc1f) >>> 0) === 0xd63f0000 && rp !== undefined) own[k] = last.pc + 4;   // BLR
+  });
+  const reach = blocks.map((_, k) => { const seen = new Uint8Array(n), work = [k]; seen[k] = 1; while (work.length) for (const j of succ[work.pop()]) if (!seen[j]) { seen[j] = 1; work.push(j); } return seen; });
+  return blocks.map((_, k) => { const out = own[k] !== null ? [own[k]] : []; for (const [t, pc] of calls) if (reach[t][k] && !out.includes(pc)) out.push(pc); return out.slice(0, 24); });
+}
+
 function compileRegion(tier, blocks) {
   const e = new Emitter(tier.base, tier.fpPrecise === true, tier.host ? 1 : 0, tier.shared === true), index = new Map(blocks.map((b, i) => [b.start, i])), n = blocks.length;
   if (tier.recordRelocs === true) e.relocs = [];
+  e.lazy = tierTuning.lazyFlags === true; e.lazyW = e.eagerW = e.matR = false; e.memCheck = tierTuning.memCheck === true;
   // return points: the instruction after a call inside the region, where a RET (any indirect branch) lands without leaving the function (at most 24, the nearest first)
   const returns = blocks.filter(b => b.end.kind === 'term' && b.insns.length && bit(b.insns[b.insns.length - 1].word, 31) && (b.insns[b.insns.length - 1].word & 0x7c000000) === 0x14000000)
     .map(b => b.insns[b.insns.length - 1].pc + 4).filter(pc => index.has(pc)).slice(0, 24);
-  e.open(OP.block); e.open(OP.loop);
+  const landing = tierTuning.returnPrune ? returnPoints(tier, blocks, index) : null;
+  // one exit to the interpreter per region (tierTuning.sharedBails): EXIT's block carries an i32, -1 for an exit that is not a bail, and for a bail (the
+  // distance of its instruction's block... from the region's first instruction / 4) * 2048 + its index in its block; the count and the address are made
+  // once, after EXIT (was: the whole exit at every bail, about a fifth of a region's bytes).
+  const shared = tierTuning.sharedBails === true;
+  if (shared) e.shared0 = Math.min(...blocks.map(b => b.start));
+  e.open(OP.block, shared ? T.i32 : T.void);
+  e.open(OP.loop);
   for (let i = 0; i < n; i++) e.open(OP.block);
   e.get(P_ENTRY).brTable(blocks.map((_, i) => i), 0);
   const goto = (target, len, k, inIf) => {
     e.get(CNT).i32(len).op(OP.i32_add).set(CNT);
     const j = index.get(target);
-    if (j === undefined) { e.pcF64(target).set(NPC).i32(0).set(REASON).br(EXIT); return; }
+    if (j === undefined) { if (tierTuning.countTransitions) counted(e, 0).get(P_S).i32(0).mem(OP.i32_store, 1, SKIND); e.pcF64(target).set(NPC).i32(0).set(REASON).exit(); return; }
     if (!inIf && j === k + 1) return;   // the next block follows
     e.i32(j).set(P_ENTRY).br(TOP);
   };
   blocks.forEach((block, k) => {
     e.end();   // block k's label: its code follows
+    emitBlock(block, k);
+  });
+  function emitBlock(block, k) {
     const len = block.insns.length;
-    e.get(CNT).i32(len).op(OP.i32_add).get(P_ALLOWED).op(OP.i32_gt_u).open(OP.if); e.pcF64(block.start).set(NPC).i32(1).set(REASON).br(EXIT); e.end();
-    let info = null;
-    block.insns.forEach(({ pc, word }, i) => { e.k = i; e.pc = pc; info = emitInsn(e, word, pc); if (!info) throw new Error(`ARM64 tier: 0x${word.toString(16)} at 0x${pc.toString(16)} classified but not emitted`); });
+    e.get(CNT).i32(len).op(OP.i32_add).get(P_ALLOWED).op(OP.i32_gt_u).open(OP.if); e.k = 0; e.pc = block.start; e.bail(); e.end();   // the budget: as a bail before the block's first instruction
+    let info = null; e.fk = null; e.pendingEager = false; e.adrpRegs = 0; e.noTag = false;   // lazy flags: their kind is not known at a block's start (any block is an entry)
+    block.insns.forEach(({ pc, word }, i) => { e.k = i; e.pc = pc; info = emitInsn(e, word, pc); if (e.lazy && e.pendingEager) { e.i32(0).set(LFK); e.fk = 0; e.pendingEager = false; } if (!info) throw new Error(`ARM64 tier: 0x${word.toString(16)} at 0x${pc.toString(16)} classified but not emitted`); });
     const last = block.insns[len - 1];
     if (block.end.kind === 'bail') { e.k = len; e.pc = block.end.pc; e.bail(); return; }
     if (block.end.kind === 'fall') { goto(block.end.target, len, k, false); return; }
@@ -1589,13 +1758,25 @@ function compileRegion(tier, blocks) {
       case 'cond': e.open(OP.if); goto(info.target, len, k, true); e.end(); goto(last.pc + 4, len, k, false); break;
       case 'indirect':
         e.get(CNT).i32(len).op(OP.i32_add).set(CNT);
-        if (tier.host) emitHostCall(e, tier);
-        for (const pc of returns) { e.get(NPC).pcF64(pc).op(OP.f64_eq).open(OP.if); e.i32(index.get(pc)).set(P_ENTRY).br(TOP); e.end(); }
-        e.i32(0).set(REASON).br(EXIT); break;
+        if (landing) {   // tierTuning.returnPrune: only the return points a branch from this block can land on, compared as i64 (returnPoints)
+          const w = last.word >>> 0, isRet = (w & 0xfffffc1f) >>> 0 === 0xd65f0000, rps = landing[k], cmp = r => { for (const pc of rps) { e.x(r).pcI64(pc).op(OP.i64_eq).open(OP.if); counted(e, 5); e.i32(index.get(pc)).set(P_ENTRY).br(TOP); e.end(); } };
+          if (tier.host) emitHostCall(e, tier, isRet || !rps.length ? null : () => cmp(30));   // a lab function returns to X30: from a BR or BLR, compared after it is done
+          if (isRet) cmp(field(w, 5, 5));
+        } else {
+          if (tier.host) emitHostCall(e, tier);
+          for (const pc of returns) { e.get(NPC).pcF64(pc).op(OP.f64_eq).open(OP.if); counted(e, 5); e.i32(index.get(pc)).set(P_ENTRY).br(TOP); e.end(); }
+        }
+        if (tierTuning.countTransitions) { const w = last.word >>> 0, rn = field(w, 5, 5), kind = (w & 0xfffffc1f) >>> 0 === 0xd65f0000 ? 1 : (w & 0xfffffc1f) >>> 0 === 0xd63f0000 ? 3 : rn === 16 || rn === 17 ? 2 : 4; counted(e, kind).get(P_S).i32(kind).mem(OP.i32_store, 1, SKIND); }
+        e.i32(0).set(REASON).exit(); break;
       default: throw new Error('ARM64 tier: a block ends with a straight-line instruction');
     }
-  });
-  e.end(); e.end();   // loop, exit block
+  }
+  e.end();   // loop
+  if (shared) {   // the bail's count and address (the loop never falls through: the -1 only types the block)
+    e.i32(-1).end().tee(U0).i32(0).op(OP.i32_ge_s).open(OP.if);
+    e.get(CNT).get(U0).i32(2047).op(OP.i32_and, OP.i32_add).set(CNT).get(U0).i32(11).op(OP.i32_shr_u).i32(2).op(OP.i32_shl, OP.f64_convert_i32_u).pcF64(e.shared0).op(OP.f64_add).set(NPC).i32(1).set(REASON);
+    e.end(); e.shared0 = undefined;
+  } else e.end();   // exit block
   // prologue (loads) and epilogue (stores) around the body
   const pro = new Code(), epi = new Code(), epiRelocs = e.relocs ? [] : null;
   let writeMask = 0;
@@ -1603,12 +1784,24 @@ function compileRegion(tier, blocks) {
     if (e.reads[r] || e.writes[r]) pro.get(P_S).mem(OP.i64_load, 1, SX + 8 * r).set(X(r));
     if (e.writes[r]) { epi.get(P_S).get(X(r)).mem(OP.i64_store, 1, SX + 8 * r); writeMask |= 1 << r; }
   }
+  if (e.lazy) {   // lazy flags: what is stored is what the region writes (LFK whenever it writes flags); what is loaded is that and what materialize reads
+    const stK = e.lazyW || e.eagerW || e.matR, stAB = e.lazyW, stE = e.eagerW || e.matR, ldAB = stAB || e.matR, ldK = stK;
+    if (ldK) pro.get(P_S).mem(OP.i32_load, 1, SFK).set(LFK);
+    if (ldAB) { pro.get(P_S).mem(OP.i64_load, 1, SFA).set(LFA); pro.get(P_S).mem(OP.i64_load, 1, SFB).set(LFB); }
+    if (stE) for (const [local, at] of [[LN, SN], [LZ, SZ], [LC, SC], [LV, SVF]]) pro.get(P_S).mem(OP.i32_load, 1, at).set(local);
+    if (stK) epi.get(P_S).get(LFK).mem(OP.i32_store, 1, SFK);
+    if (stAB) { epi.get(P_S).get(LFA).mem(OP.i64_store, 1, SFA); epi.get(P_S).get(LFB).mem(OP.i64_store, 1, SFB); }
+    if (stE) for (const [local, at] of [[LN, SN], [LZ, SZ], [LC, SC], [LV, SVF]]) epi.get(P_S).get(local).mem(OP.i32_store, 1, at);
+    e.flagsUsed = e.flagsWritten = false;   // done here
+  }
   if (e.flagsUsed) for (const [local, at] of [[LN, SN], [LZ, SZ], [LC, SC], [LV, SVF]]) pro.get(P_S).mem(OP.i32_load, 1, at).set(local);
+  if (tierTuning.countTransitions) { counted(pro, 13, popcount(writeMask | e.reads.reduce((m, v, r) => v ? m | 1 << r : m, 0)) + (e.flagsUsed ? 4 : 0)); counted(pro, 14); counted(epi, 12, popcount(writeMask) + (e.flagsWritten ? 4 : 0)); }
   if (e.flagsWritten) for (const [local, at] of [[LN, SN], [LZ, SZ], [LC, SC], [LV, SVF]]) epi.get(P_S).get(local).mem(OP.i32_store, 1, at);
   // the count accumulates (a chain of calls adds up), the written registers are or'ed into SDIRTY, the reason is the last call's
   epi.get(P_S).get(P_S).mem(OP.i32_load, 1, SCNT).get(CNT).op(OP.i32_add).mem(OP.i32_store, 1, SCNT);
-  epi.get(P_S).get(P_S).mem(OP.i32_load, 1, SDIRTY).i32(writeMask).op(OP.i32_or).mem(OP.i32_store, 1, SDIRTY);
-  epi.get(P_S).get(REASON).mem(OP.i32_store, 1, SREASON);
+  const lean = tierTuning.leanExit === true;   // the dirty mask is not kept (syncOut copies every register when they are not the slot's own), and the reason is stored only when the call returns
+  if (!lean) epi.get(P_S).get(P_S).mem(OP.i32_load, 1, SDIRTY).i32(writeMask).op(OP.i32_or).mem(OP.i32_store, 1, SDIRTY);
+  if (!lean || !tier.chain) epi.get(P_S).get(REASON).mem(OP.i32_store, 1, SREASON);
   if (tier.chain) {   // a branch out of the region (reason 0) to a block of a live region: tail-call it with what is left of the allowance
     epi.get(REASON).op(OP.i32_eqz).open(OP.if);
     epi.get(NPC).op(OP.i64_trunc_f64_u).i64(tier.baseN).op(OP.i64_sub).set(T0);
@@ -1616,10 +1809,12 @@ function compileRegion(tier, blocks) {
     epi.get(T0).i64(2).op(OP.i64_shr_u, OP.i32_wrap_i64).i32(tier.hashSets - 1).op(OP.i32_and).i32(16 * ways).op(OP.i32_mul); epiRelocs?.push([epi.length, RELOC.HASH_AT, tier.hashAt]); epi.i32(tier.hashAt).op(OP.i32_add).set(U0);
     for (let w = 0; w < ways; w++) {   // the entry of this target in its set (way w at 16 * w)
       epi.get(U0).mem(OP.i64_load, 1, 16 * w).get(T0).i64(1).op(OP.i64_add).op(OP.i64_eq).get(P_ALLOWED).get(CNT).op(OP.i32_gt_u).op(OP.i32_and).open(OP.if);
+      if (tierTuning.countTransitions) epi.get(P_S).mem(OP.i32_load, 1, SKIND).i32(4).op(OP.i32_mul).get(P_S).op(OP.i32_add).tee(U1).get(U1).mem(OP.i32_load, 1, SCOUNT + 24).i32(1).op(OP.i32_add).mem(OP.i32_store, 1, SCOUNT + 24);
       epi.get(P_S).get(U0).mem(OP.i32_load, 1, 16 * w + 12).get(P_ALLOWED).get(CNT).op(OP.i32_sub).get(U0).mem(OP.i32_load, 1, 16 * w + 8).op(OP.return_call_indirect, 0, 0);
       epi.end();
     }
     epi.end();
+    if (lean) epi.get(P_S).get(REASON).mem(OP.i32_store, 1, SREASON);   // not chained: the reason JavaScript reads
   }
   epi.get(NPC);
   const body = [...pro.b]; for (let i = 0; i < e.b.length; i++) body.push(e.b[i]); for (const b of epi.b) body.push(b);
@@ -1855,6 +2050,8 @@ export class Arm64Tier {
     return this.codeChanged ? 2 : 0;
   }
   stats() { return { ...this.counters, live: this.entries.size }; }
+  /** tierTuning.countTransitions: the counters of every slot in use, summed (TRANSITION_KINDS order). */
+  transitionCounts() { const out = new Array(TRANSITION_KINDS.length).fill(0); for (let i = 0; i < this.nextSlot; i++) { const S = this.slotsAt + i * SLOT; for (let k = 0; k < out.length; k++) out[k] += this.i32[(S + SCOUNT + 4 * k) >> 2] >>> 0; } return out; }
   /** The hotness count of the branch target at offset `key` from the base (the table's counter, which aliases; or the Map's). */
   heatOf(key) { return this.heatCounts !== null ? this.heatCounts[(key >>> 2) & (HEAT_ENTRIES - 1)] : this.heat.get(key) ?? 0; }
   /** Where translated code handed over to the interpreter (an instruction not translated, a fault, a store to a code page, the budget), by instruction word: the
@@ -2480,7 +2677,7 @@ export class Arm64Tier {
   syncIn(cpu, S) {
     const big = this.big, i32 = this.i32, b = S >> 3, w = S >> 2, x = cpu.x;
     if (x.buffer !== this.state.buffer || x.byteOffset !== S + SX) for (let i = 0; i < 32; i++) big[b + i] = x[i];
-    i32[w + (SN >> 2)] = cpu.n ? 1 : 0; i32[w + (SZ >> 2)] = cpu.z ? 1 : 0; i32[w + (SC >> 2)] = cpu.c ? 1 : 0; i32[w + (SVF >> 2)] = cpu.v ? 1 : 0;
+    i32[w + (SN >> 2)] = cpu.n ? 1 : 0; i32[w + (SZ >> 2)] = cpu.z ? 1 : 0; i32[w + (SC >> 2)] = cpu.c ? 1 : 0; i32[w + (SVF >> 2)] = cpu.v ? 1 : 0; i32[w + (SFK >> 2)] = 0;
     big[b + (STPIDR >> 3)] = cpu.tpidr; big[b + (STPIDRRO >> 3)] = cpu.tpidrro ?? cpu.tpidr;
     if (this.shared || cpu.exclusive === null || cpu.exclusive === undefined) i32[w + (SEXCLV >> 2)] = 0; else { i32[w + (SEXCLV >> 2)] = 1; big[b + (SEXCL >> 3)] = BigInt(cpu.exclusive); }
     this.f64[b + (SLAST >> 3)] = -1; i32[w + (SDIRTY >> 2)] = 0;
@@ -2488,8 +2685,10 @@ export class Arm64Tier {
   }
   syncOut(cpu, S, mask) {
     const big = this.big, i32 = this.i32, b = S >> 3, w = S >> 2, x = cpu.x;
-    if (x.buffer !== this.state.buffer || x.byteOffset !== S + SX) for (let m = mask | 0; m !== 0; ) { const lsb = m & -m, i = 31 - Math.clz32(lsb); x[i] = big[b + i]; m ^= lsb; }
-    cpu.n = i32[w + (SN >> 2)] !== 0; cpu.z = i32[w + (SZ >> 2)] !== 0; cpu.c = i32[w + (SC >> 2)] !== 0; cpu.v = i32[w + (SVF >> 2)] !== 0;
+    if (x.buffer !== this.state.buffer || x.byteOffset !== S + SX) { if (tierTuning.leanExit === true) for (let i = 0; i < 32; i++) x[i] = big[b + i]; else for (let m = mask | 0; m !== 0; ) { const lsb = m & -m, i = 31 - Math.clz32(lsb); x[i] = big[b + i]; m ^= lsb; } }   // the registers are not the slot's own (a detached copy): every one comes back (leanExit keeps no dirty mask)
+    const kind = i32[w + (SFK >> 2)];
+    if (kind !== 0) { const f = lazyNzcv(kind, big[b + (SFA >> 3)], big[b + (SFB >> 3)]); cpu.n = (f & 8) !== 0; cpu.z = (f & 4) !== 0; cpu.c = (f & 2) !== 0; cpu.v = (f & 1) !== 0; }   // lazy flags (tierTuning.lazyFlags)
+    else { cpu.n = i32[w + (SN >> 2)] !== 0; cpu.z = i32[w + (SZ >> 2)] !== 0; cpu.c = i32[w + (SC >> 2)] !== 0; cpu.v = i32[w + (SVF >> 2)] !== 0; }
     const tpidr = big[b + (STPIDR >> 3)]; if (tpidr !== cpu.tpidr) cpu.tpidr = tpidr;
     cpu.exclusive = i32[w + (SEXCLV >> 2)] ? Number(big[b + (SEXCL >> 3)]) : null;
     const last = this.f64[b + (SLAST >> 3)]; if (last !== -1) cpu.lastIndirect = last;

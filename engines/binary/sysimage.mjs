@@ -11,10 +11,17 @@
 // dlopen of a path chosen at run time, a symbol sidecar when an address is named) uses a synchronous XMLHttpRequest, which a Worker may use, decoded and checked
 // in-line (sync-codec.mjs); that is recorded in stats.syncFetches, written to the Cache API, and the on-demand files a run read are fetched from the cache
 // before the next run starts (a warm run asks the network for nothing).
-import { selectArm64 } from './runtime/macho/macho.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
-import { gunzip, sha256Hex } from './sync-codec.mjs?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+// The whole closure at once (prefetch): the manifest records each library's system-image dependencies (`deps`, macho/tools/sysimage-deps.mjs) and the roots every
+// app maps (`common`). prefetch(paths) starts every library of their closure that is neither loaded nor in the Cache API, a few requests in flight (6 by
+// default), lowest priority after what dyld asks for. Each download is decoded, checked like any other and written to the Cache API, then dropped: the Worker
+// holds no library dyld has not reached (with no Cache API it holds only the compressed bytes and decodes them when dyld asks). ensure() of a file being
+// prefetched waits for that download instead of starting a second one, and one still queued is fetched at once. The same check of size and sha256 runs
+// whichever path brought the bytes; stats.fetched says which (`prefetched`). The page warms the Cache API the same way while the visitor chooses an app
+// (sysimage-warm.mjs, Controls › Execution › Advanced): a download it still has in flight is waited for here (BroadcastChannel), never fetched twice.
+import { selectArm64 } from './runtime/macho/macho.js?b=250215d81fc5249ffcbc87622c0e15c53f032d20';
+import { gunzip, sha256Hex } from './sync-codec.mjs?b=250215d81fc5249ffcbc87622c0e15c53f032d20';
 
-const CACHE_NAME = 'ios-lab-system-image-v1';
+export const CACHE_NAME = 'ios-lab-system-image-v1', WARM_CHANNEL = 'ios-lab-system-image-warm';
 const LC_LOAD_DYLIB = 0xc, LC_ID_DYLIB = 0xd, LC_RPATH = 0x8000001c, DEP_KINDS = { 0xc: 'load', 0x80000018: 'weak', 0x8000001f: 'reexport', 0x80000023: 'upward', 0x20: 'lazy' };
 const text = new TextDecoder();
 
@@ -41,6 +48,25 @@ export function releaseOnly(manifest) {
 const hex = (buffer) => [...new Uint8Array(buffer)].map((b) => b.toString(16).padStart(2, '0')).join('');
 const canDecompress = (format) => { try { new DecompressionStream(format); return true; } catch { return false; } };
 const isGzip = (b) => b.length >= 2 && b[0] === 0x1f && b[1] === 0x8b;
+/** The cache key of a file of the system image whose directory is `base`: the same for the Worker and the page's warm-up. */
+export const cacheKeyOf = (base, sha256) => new Request(new URL(`.by-hash/${sha256}`, base).href);
+/**
+ * The closure of `roots` over `files[path].deps` (canonical paths), in the order dyld maps them (macho/dyld.js loadDependenciesStreaming): the roots, then for
+ * each one all its direct dependents not seen yet, then each of those in turn; files without `deps` end the walk there.
+ */
+export function closureOf(files, roots) {
+  const canon = (p) => files[p]?.link ?? p, seen = new Set(), order = [];
+  const level = (paths) => { const fresh = []; for (const p0 of paths) { const p = canon(p0); if (!seen.has(p) && files[p]) { seen.add(p); order.push(p); fresh.push(p); } } return fresh; };
+  const visit = (p) => { for (const d of level(files[p].deps ?? [])) visit(d); };
+  for (const p of level(roots)) visit(p);
+  return order;
+}
+/** The manifest's files of one configuration ('release' lays the release variants, their own deps included, over the shared entries), as SystemImage.init does. */
+export function configFiles(manifest, config) {
+  const files = { ...manifest.files };
+  if (config === 'release') for (const [p, e] of Object.entries(manifest.release ?? {})) { const was = files[p]; files[p] = { ...e, installName: was?.installName ?? null, variant: 'release' }; }
+  return files;
+}
 
 /** Reads a stream into exactly `size` bytes (null: whatever length), counting each chunk with `count`. */
 async function collect(stream, size, what) {
@@ -66,13 +92,15 @@ export class SystemImage {
     this.native = { br: nativeDecompression && canDecompress('brotli'), gz: nativeDecompression && canDecompress('gzip') };
     this.allowed = encodings;
     this.progress = { received: 0, total: 0, files: 0, done: 0 };
-    this.stats = { fetched: [], networkBytes: 0, transferBytes: 0, cacheBytes: 0, networkFiles: 0, cacheFiles: 0, syncFetches: [], cacheAvailable: true, verified: typeof crypto?.subtle?.digest === 'function', decompression: { brotli: this.native.br ? 'DecompressionStream' : 'not offered by this browser', gzip: this.native.gz ? 'DecompressionStream' : 'the page\'s own inflate (lib/inflate.js)' }, fallbacks: [] };
+    this.prefetchJobs = new Map(); this.prefetchSettled = new Set(); this.prefetchQueue = []; this.prefetchQueued = new Set(); this.prefetchActive = 0; this.prefetchConcurrency = 6; this.heldCompressed = new Map(); this.prefetchedNet = new Map();
+    this.prefetchStats = { started: 0, network: 0, cache: 0, failed: 0, waitedForPage: 0, peakInFlight: 0, bytesHeldPeak: 0 };
+    this.stats = { prefetch: this.prefetchStats, fetched: [], networkBytes: 0, transferBytes: 0, cacheBytes: 0, networkFiles: 0, cacheFiles: 0, syncFetches: [], cacheAvailable: true, verified: typeof crypto?.subtle?.digest === 'function', decompression: { brotli: this.native.br ? 'DecompressionStream' : 'not offered by this browser', gzip: this.native.gz ? 'DecompressionStream' : 'the page\'s own inflate (lib/inflate.js)' }, fallbacks: [] };
   }
   /** `config`: 'release' lays the manifest's release variants (the optimized SwiftUI, Combine, CoreGraphics, QuartzCore) over the shared files, 'debug' keeps the shared ones. */
   async init(config = 'debug') {
     const response = await fetch(new URL('manifest.json', this.base), { cache: 'no-cache' });   // revalidated (a 304 on a warm run)
     if (!response.ok) throw new Error(`the system image manifest ${new URL('manifest.json', this.base).pathname} answered ${response.status}: run tools/sync-binary-engine.sh`);
-    const manifest = await response.json(); this.files = manifest.files; this.releaseBase = new URL('../system-image-release/', this.base).href; this.served = manifest.served ?? null;
+    const manifest = await response.json(); this.files = manifest.files; this.commonRoots = Array.isArray(manifest.common) ? manifest.common : []; this.hasGraph = Object.values(manifest.files).some((e) => Array.isArray(e?.deps)); this.releaseBase = new URL('../system-image-release/', this.base).href; this.served = manifest.served ?? null;
     // a site that serves only the release image (its debug variants are `notPublished`): a debug run is a release run, said by name, never a fetch of an absent file
     const only = releaseOnly(manifest);
     if (config !== 'release' && only) { this.configForced = `the ${config} SwiftUI image is not served here (${only}): running the release image`; this.onEvent(`system image: ${this.configForced}`); config = 'release'; }
@@ -94,7 +122,7 @@ export class SystemImage {
   isDir(path) { return this.dirs.has(path); }
   /** The loader no longer needs the bytes of `path` (macho/dyld.js release): they are dropped; a later bytes() would fetch them again, and the dependency walk has already seen them. */
   release(path) { this.loaded.delete(this.canon(path)); }
-  #key(sha256) { return new Request(new URL(`.by-hash/${sha256}`, this.base).href); }
+  #key(sha256) { return cacheKeyOf(this.base, sha256); }
   #listKey() { return new Request(new URL(`.by-hash/on-demand-${this.config}.json`, this.base).href); }
   /** The forms of `entry` this browser can use, best first: [{ suffix, enc, size }]; the file itself is always last. */
   #plan(entry) {
@@ -124,38 +152,140 @@ export class SystemImage {
     else { bytes = gunzip(await collect(source, null, `${path}${form.suffix}`), entry.size); how = 'gzip (the page\'s inflate)'; }
     return { bytes, transfer, how };
   }
+  /** The closure of `paths` over the manifest's dependency records, this configuration (canonical paths, breadth first). */
+  closure(paths) { return closureOf(this.files, paths); }
+  /** The closure every app's run maps (the manifest's `common` roots); empty when the manifest has no dependency records. */
+  commonClosure() { return this.hasGraph ? this.closure(this.commonRoots) : []; }
+  /**
+   * Starts the download of every file of the closure of `paths` that is not loaded, being fetched or queued (at most prefetchConcurrency at once; the order is
+   * the walk's, which is close to the order dyld maps them). Returns how many were queued. Off with `prefetchOff` (?engine-query=prefetch=0).
+   */
+  prefetch(paths) {
+    if (this.prefetchOff || !this.hasGraph) return 0;
+    let n = 0;
+    for (const p of this.closure(paths.map((x) => this.canon(x)))) {
+      const e = this.files[p];
+      if (!e || e.notPublished || e.onDemand || this.loaded.has(p) || this.pendingEnsure?.has(p) || this.prefetchJobs.has(p) || this.prefetchSettled.has(p) || this.prefetchQueued.has(p) || this.heldCompressed.has(p) || this.prefetchedNet.has(p)) continue;
+      this.prefetchQueued.add(p); this.prefetchQueue.push(p); n++;
+    }
+    this.#pump(); return n;
+  }
+  /** Stops queued prefetches (those in flight end on their own): a stopped run. */
+  cancelPrefetch() { this.prefetchQueue.length = 0; this.prefetchQueued.clear(); }
+  #pump() {
+    while (this.prefetchActive < this.prefetchConcurrency && this.prefetchQueue.length) {
+      const p = this.prefetchQueue.shift(); if (!this.prefetchQueued.delete(p)) continue;
+      this.prefetchActive++; this.prefetchStats.started++; this.prefetchStats.peakInFlight = Math.max(this.prefetchStats.peakInFlight, this.prefetchActive);
+      const job = this.#prefetchOne(p, this.files[p]).catch((error) => { this.prefetchStats.failed++; this.onEvent(`system image: prefetch of ${p} failed (${error.message}); it is fetched when the loader asks for it`); return null; })
+        .finally(() => { this.prefetchActive--; this.prefetchJobs.delete(p); this.prefetchSettled.add(p); this.#pump(); });
+      this.prefetchJobs.set(p, job);
+    }
+  }
+  /**
+   * One prefetched file: nothing when the Cache API has it; else downloaded and, with a Cache API, decoded, checked and written there (the job resolves to the
+   * bytes for an ensure() already waiting; nothing keeps them after); without one, kept compressed until ensure() decodes it. Resolves to { bytes, transfer, how } or null.
+   */
+  async #prefetchOne(path, entry) {
+    const started = performance.now();
+    if (this.prefetchTcache) this.ensureTcache(path);   // its shipped translation cache (small) beside it, as ensure() would start it
+    if (this.cache) {
+      if (await this.#waitForPage(entry.sha256)) this.prefetchStats.waitedForPage++;
+      try { const hit = await this.cache.match(this.#key(entry.sha256)); if (hit) { this.prefetchStats.cache++; return null; } } catch { /* the network is used */ }
+      const got = await this.#fetchVerified(path, entry);
+      try { await this.cache.put(this.#key(entry.sha256), new Response(got.bytes, { headers: { 'content-type': 'application/octet-stream' } })); } catch { this.stats.cacheAvailable = false; }
+      this.prefetchStats.network++; this.prefetchedNet.set(path, { transfer: got.transfer, how: got.how, ms: performance.now() - started });
+      return got;
+    }
+    // no Cache API: only the compressed form is held (the smallest this browser can decode), decoded when dyld asks (#ensure)
+    const form = this.#plan(entry)[0], raw = await this.#downloadRaw(path, form);
+    if (raw.missing) return null;   // ensure() then walks the forms as usual
+    this.heldCompressed.set(path, { raw: raw.bytes, form, ms: performance.now() - started }); this.prefetchStats.network++;
+    const held = [...this.heldCompressed.values()].reduce((a, h) => a + h.raw.length, 0); this.prefetchStats.bytesHeldPeak = Math.max(this.prefetchStats.bytesHeldPeak, held);
+    return null;
+  }
+  /** The page's warm-up (sysimage-warm.mjs) still downloading this file: waits until it announces the end (BroadcastChannel) or the Cache API has it (checked
+   *  every 250 ms: an announcement made before this listened is not missed), at most 60 s, so the file is not fetched twice. True when it waited. */
+  async #waitForPage(sha256) {
+    if (!this.pageInFlight?.has(sha256)) return false;
+    this.pageWaits ??= new Map();
+    if (!this.pageWaits.has(sha256)) {
+      this.pageWaits.set(sha256, new Promise((resolve) => {
+        let channel = null, poll = null; const t0 = performance.now();
+        const done = () => { clearInterval(poll); try { channel?.close(); } catch { /* closed */ } this.pageInFlight.delete(sha256); resolve(true); };
+        try { channel = new BroadcastChannel(WARM_CHANNEL); channel.onmessage = (e) => { if (e.data?.sha256 === sha256) done(); }; } catch { /* no channel: the poll alone */ }
+        poll = setInterval(() => { if (performance.now() - t0 > 60000) { done(); return; } this.cache?.match(this.#key(sha256)).then((hit) => { if (hit) done(); }, () => {}); }, 250);
+      }));
+    }
+    return this.pageWaits.get(sha256);
+  }
+  /** One form of a file over the network as it was sent (not decoded): { bytes } or { missing: status }. */
+  async #downloadRaw(path, form) {
+    const response = await fetch(this.urlOf(path) + form.suffix);
+    if (!response.ok) return { missing: response.status };
+    const reader = response.body.getReader(), chunks = []; let n = 0;
+    for (;;) { const { done, value } = await reader.read(); if (done) break; chunks.push(value); n += value.length; this.#tick(path, value.length); }
+    const bytes = new Uint8Array(n); let at = 0; for (const c of chunks) { bytes.set(c, at); at += c.length; }
+    return { bytes };
+  }
+  /** Bytes held compressed by a prefetch (no Cache API), decoded and checked; null when they cannot be used (the forms are then walked as usual). */
+  async #decodeHeld(path, entry) {
+    const h = this.heldCompressed.get(path); if (!h) return null; this.heldCompressed.delete(path);
+    try {
+      let bytes, how;
+      if (h.form.enc === 'identity' || (h.form.enc === 'gz' && !isGzip(h.raw))) { bytes = h.raw; how = h.form.enc === 'identity' ? 'uncompressed' : 'gzip decoded by the server'; }
+      else if (this.native[h.form.enc]) { bytes = await collect(new Blob([h.raw]).stream().pipeThrough(new DecompressionStream(h.form.enc === 'gz' ? 'gzip' : 'brotli')), entry.size, `${path}${h.form.suffix}`); how = `${h.form.enc === 'gz' ? 'gzip' : 'brotli'} (DecompressionStream)`; }
+      else { bytes = gunzip(h.raw, entry.size); how = 'gzip (the page\'s inflate)'; }
+      if (bytes.length !== entry.size) throw new Error(`${bytes.length} bytes, the manifest says ${entry.size}`);
+      if (this.stats.verified) { const digest = hex(await crypto.subtle.digest('SHA-256', bytes)); if (digest !== entry.sha256) throw new Error(`sha256 ${digest} does not match the manifest (${entry.sha256})`); }
+      return { bytes, transfer: h.raw.length, how };
+    } catch (error) { this.stats.fallbacks.push(`${path}${h.form.suffix} (prefetched): ${error.message}`); this.onEvent(`system image: ${path}${h.form.suffix} prefetched could not be used (${error.message}); fetched again`); return null; }
+  }
   /** The bytes of `path` (fetched or cached), or null when the manifest has no such file. */
   async ensure(path) {
     path = this.canon(path);
     if (this.loaded.has(path)) return this.loaded.get(path);
     if (this.pendingEnsure?.has(path)) return this.pendingEnsure.get(path);
+    this.prefetchQueued.delete(path);   // queued but not started: fetched now, ahead of the queue
     const entry = this.files[path]; if (!entry) return null;
     if (entry.notPublished) throw new Error(`${path} is not served by this site: ${entry.notPublished}`);
     if (this.prefetchTcache) this.ensureTcache(path);   // the system translation cache (off by default): fetched beside the image
     const job = this.#ensure(path, entry); (this.pendingEnsure ??= new Map()).set(path, job);
     try { return await job; } finally { this.pendingEnsure.delete(path); }
   }
-  async #ensure(path, entry) {
-    const started = performance.now(); let bytes = null, source = 'network', how = 'cache', transfer = 0;
-    try { const hit = await this.cache?.match(this.#key(entry.sha256)); if (hit) { const buffer = await hit.arrayBuffer(); if (buffer.byteLength === entry.size) { bytes = new Uint8Array(buffer); source = 'cache'; } } } catch { /* the cache cannot be read: the network is used */ }
-    if (!bytes) {
-      const plan = this.#plan(entry); this.progress.files++; this.progress.total += plan[0].size;
+  /** The file over the network, the forms tried best first, decoded and checked (size and sha256): { bytes, transfer, how }. */
+  async #fetchVerified(path, entry) {
+    const plan = this.#plan(entry); this.progress.files++; this.progress.total += plan[0].size;
+    try {
       for (const form of plan) {
         try {
           const got = await this.#download(path, entry, form);
           if (got.missing) { this.stats.fallbacks.push(`${path}${form.suffix}: ${got.missing}`); this.onEvent(`system image: ${path}${form.suffix} answered ${got.missing}; trying the next form`); continue; }
           if (this.stats.verified) { const digest = hex(await crypto.subtle.digest('SHA-256', got.bytes)); if (digest !== entry.sha256) throw new Error(`sha256 ${digest} does not match the manifest (${entry.sha256})`); }
-          ({ bytes, transfer, how } = got); break;
+          return got;
         } catch (error) {
           if (form.enc === 'identity') throw new Error(`${path}: ${error.message}`);
           this.stats.fallbacks.push(`${path}${form.suffix}: ${error.message}`); this.onEvent(`system image: ${path}${form.suffix} could not be used (${error.message}); trying the next form`);
         }
       }
-      this.progress.done++;
+      throw new Error(`${path}: no form could be fetched`);
+    } finally { this.progress.done++; }
+  }
+  async #ensure(path, entry) {
+    const started = performance.now(); let bytes = null, source = 'network', how = 'cache', transfer = 0, prefetched = false;
+    const job = this.prefetchJobs.get(path);
+    if (job) { const got = await job; if (got?.bytes) { ({ bytes, transfer, how } = got); prefetched = true; this.prefetchedNet.delete(path); } }   // a prefetch of this file in flight: its bytes, never a second download
+    if (!bytes && this.cache && !this.prefetchJobs.has(path) && await this.#waitForPage(entry.sha256)) this.prefetchStats.waitedForPage++;   // the page's warm-up is writing it
+    if (!bytes) try { const hit = await this.cache?.match(this.#key(entry.sha256)); if (hit) { const buffer = await hit.arrayBuffer(); if (buffer.byteLength === entry.size) { bytes = new Uint8Array(buffer); source = 'cache'; } } } catch { /* the cache cannot be read: the network is used */ }
+    const net = this.prefetchedNet.get(path);
+    if (bytes && source === 'cache' && net) { this.prefetchedNet.delete(path); source = 'network'; ({ transfer, how } = net); prefetched = true; }   // written to the Cache API by this run's prefetch: counted as the network fetch it was
+    if (!bytes && this.heldCompressed.has(path)) { const got = await this.#decodeHeld(path, entry); if (got) { ({ bytes, transfer, how } = got); prefetched = true; } }
+    if (!bytes) {
+      ({ bytes, transfer, how } = await this.#fetchVerified(path, entry));
       try { await this.cache?.put(this.#key(entry.sha256), new Response(bytes, { headers: { 'content-type': 'application/octet-stream' } })); } catch { this.stats.cacheAvailable = false; }
     }
+    if (prefetched) how = `${how}, prefetched`;
     const ms = performance.now() - started;
-    this.stats.fetched.push({ path, size: entry.size, transfer, ms, source, how });
+    this.stats.fetched.push({ path, size: entry.size, transfer, ms, source, how, ...(prefetched ? { prefetched: true } : {}) });
     if (source === 'network') { this.stats.networkBytes += entry.size; this.stats.transferBytes += transfer; this.stats.networkFiles++; } else { this.stats.cacheBytes += entry.size; this.stats.cacheFiles++; }
     this.onEvent(`system image: ${path} ${(entry.size / 1048576).toFixed(2)} MiB from the ${source}${source === 'network' ? ` (${how}, ${(transfer / 1048576).toFixed(2)} MiB transferred)` : ''} in ${ms.toFixed(0)} ms`);
     this.loaded.set(path, bytes); return bytes;

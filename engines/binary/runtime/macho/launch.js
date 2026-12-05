@@ -5,21 +5,21 @@
 //   launchSliced(options)    async: main runs in slices of instructions with the embedder's turn between them (a browser Worker handles messages there); the
 //                            main thread is suspendable, so its waits (dispatch_main, a mutex, a join) return to the embedder, which runs the other threads
 //                            and sleeps (a timer, not a spin) until the wait can end. Same start-up code, same result record.
-import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=250215d81fc5249ffcbc87622c0e15c53f032d20';
 export { formatInstructionScan };
-import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
-import { APKError } from '../engine/apk-error.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
-import { RETURN_SENTINEL } from '../engine/cpu.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
-import { MachProcess } from './process.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
-import { VirtualClock } from '../engine/clock.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
-import { Dyld, asBytes } from './dyld.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
-import { parseMachO } from './macho.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
-import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
-import { ProcessExit } from '../libsystem/libc.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
-import { provenance, decode, threadsReport, threadsLines } from './provenance.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
-import { sampleProgress, recentRate, stallReport } from './stall.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
-import { Profiler, profileReport, profileLines } from './profile.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
-import { ApiAccounts, apiAccountsReport, apiAccountsLines } from './api-accounts.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=250215d81fc5249ffcbc87622c0e15c53f032d20';
+import { APKError } from '../engine/apk-error.js?b=250215d81fc5249ffcbc87622c0e15c53f032d20';
+import { RETURN_SENTINEL } from '../engine/cpu.js?b=250215d81fc5249ffcbc87622c0e15c53f032d20';
+import { MachProcess } from './process.js?b=250215d81fc5249ffcbc87622c0e15c53f032d20';
+import { VirtualClock } from '../engine/clock.js?b=250215d81fc5249ffcbc87622c0e15c53f032d20';
+import { Dyld, asBytes } from './dyld.js?b=250215d81fc5249ffcbc87622c0e15c53f032d20';
+import { parseMachO } from './macho.js?b=250215d81fc5249ffcbc87622c0e15c53f032d20';
+import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=250215d81fc5249ffcbc87622c0e15c53f032d20';
+import { ProcessExit } from '../libsystem/libc.js?b=250215d81fc5249ffcbc87622c0e15c53f032d20';
+import { provenance, decode, threadsReport, threadsLines } from './provenance.js?b=250215d81fc5249ffcbc87622c0e15c53f032d20';
+import { sampleProgress, recentRate, stallReport } from './stall.js?b=250215d81fc5249ffcbc87622c0e15c53f032d20';
+import { Profiler, profileReport, profileLines } from './profile.js?b=250215d81fc5249ffcbc87622c0e15c53f032d20';
+import { ApiAccounts, apiAccountsReport, apiAccountsLines } from './api-accounts.js?b=250215d81fc5249ffcbc87622c0e15c53f032d20';
 export { threadsLines, profileLines };
 
 /** The persistent translation cache provider for runs that do not pass one: { load(executable) -> Uint8Array | null, save(executable, Uint8Array) }. */
@@ -437,7 +437,7 @@ export function debugSnapshot(process, dyld, thread, reason, error = null) {
 /**
  * launch() with main running in slices: options as launch() plus yieldNow() (default makeYield(); in Node a setImmediate turn), shouldStop() -> boolean checked
  * between slices, onLoaded({ process, dyld, loadMs }) before any guest code runs, onProgress({ steps, wallMs }) at most every progressMs, stopFlag (Int32Array on a
- * SharedArrayBuffer; non-zero stops the guest at the next 2^20-instruction heartbeat), sliceMs (target slice length, default 25), waitForEmbedder() -> Promise
+ * SharedArrayBuffer; non-zero stops the guest at the next 2^20-instruction heartbeat), sliceMs (target slice length, default 25; activeSliceMs, default 10, while process.inputActive?.() is true), waitForEmbedder() -> Promise
  * (called when the main thread waits only for the embedder, process.waitForEmbedder: resolve it once an event was posted; without it the loop re-checks every sliceMs).
  * Returns launch()'s record plus { stopped, slices, maxSliceMs, waits, idleMs }. Initializers and the guest's calls into the lab and back run inside one slice.
  */
@@ -458,6 +458,10 @@ async function launchSlicedInner(options) {
     const { entry, mainArgs } = finishStart(s, main, result);
     const process = result.process, dyld = result.dyld, cpu = process.cpu, threads = process.threads, mainRecord = threads.current;
     const tier = process.memory.tier;
+    // shorter slices while the embedder reports input in flight (process.inputActive(), set by the host bridge): input posted from the page is seen only between slices, so a short slice is the
+    // delivery latency; back to sliceMs when idle. No shared memory needed: the embedder's own queue answers (options.activeSliceMs, default 10).
+    const activeSliceMs = Math.min(sliceMs, options.activeSliceMs ?? 10);
+    const sliceNow = () => (process.inputActive?.() ? activeSliceMs : sliceMs);
     if (options.compilerPool) tier?.setCompilerPool?.(options.compilerPool);
     tier?.enableAsyncCompile?.();
     threads.mainSuspendable = true;   // engine/threads.js: a wait of the main thread at the top of its own run returns BLOCKED (retried) instead of driving the others itself
@@ -585,18 +589,18 @@ async function launchSlicedInner(options) {
               await (embedder && options.waitForEmbedder ? Promise.race([sleep, options.waitForEmbedder()]) : sleep); const dt = performance.now() - t2; result.idleMs += dt;
               process.clock.idle(Math.min(dt, timer - process.clock.peek())); if (shouldStop()) throw new StopRequested('message'); continue;
             }
-            if (process.clock) { process.clock.advanceTo(timer); if (performance.now() - lastYield >= sliceMs) await turn(); continue; }   // a virtual clock jumps to the timer (the host does not sleep)
+            if (process.clock) { process.clock.advanceTo(timer); if (performance.now() - lastYield >= sliceNow()) await turn(); continue; }   // a virtual clock jumps to the timer (the host does not sleep)
             const ms = Math.max(0, Math.min(timer - threads.now(), sliceMs)); result.idleMs += ms;
             const sleep = new Promise(r => setTimeout(r, ms));
             await (embedder && options.waitForEmbedder ? Promise.race([sleep, options.waitForEmbedder()]) : sleep); if (shouldStop()) throw new StopRequested('message');
-          } else if (performance.now() - lastYield >= sliceMs) await turn();
+          } else if (performance.now() - lastYield >= sliceNow()) await turn();
         }
         mainRecord.state = 'running'; mainRecord.embedderWait = false; result.idle = null;
-        if (performance.now() - lastYield >= sliceMs) await turn();
+        if (performance.now() - lastYield >= sliceNow()) await turn();
         continue;
       }
       if (outcome !== 'yield') throw new APKError(`ARM64 interpreter: the main thread's call ended as '${outcome}' (pc 0x${cpu.pc.toString(16)})`, { kind: 'arm64-threads' });
-      if (!process.clock || process.clock.hybrid) budget = dt < sliceMs * 0.6 ? Math.min(budget * 2, 16e6) : dt > sliceMs * 1.6 ? Math.max(Math.floor(budget / 2), 20000) : budget;   // a virtual clock keeps the slice fixed: how the threads interleave then does not depend on the host's speed
+      if (!process.clock || process.clock.hybrid) { const sl = sliceNow(); budget = dt < sl * 0.6 ? Math.min(budget * 2, 16e6) : dt > sl * 1.6 ? Math.max(Math.floor(budget / 2), 20000) : budget; }   // a virtual clock keeps the slice fixed: how the threads interleave then does not depend on the host's speed
       await turn();
       if (threads.runOthers(mainRecord) === 'debug') await drainBgDebug();   // the other threads get a turn between the main thread's slices too (a worker an embedder event just woke runs while main computes)
     }

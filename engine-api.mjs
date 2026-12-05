@@ -34,7 +34,7 @@
 //   worker -> page   { event, data }    the events above; the worker also answers { id } requests
 //   A Worker engine is a module Worker (type: 'module'); it may import anything under its own directory. It receives files as ArrayBuffers (transferred).
 
-import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=250215d81fc5249ffcbc87622c0e15c53f032d20';
 
 export const PROTOCOL = 4;   // the page <-> Worker messages; the Worker answers `hello` with its own (worker.mjs PROTOCOL): a difference is a tab with an older copy of one of them
 export class EngineUnavailable extends Error {
@@ -114,6 +114,7 @@ export class WorkerEngine extends Emitter {
       }   // an Int32Array on a SharedArrayBuffer (the Worker is cross-origin isolated): stop() sets it
       else if (data?.event) {
         if (data.event === 'frame' && data.data?.binary) decodeFrameInPlace(data.data);
+        if (data.event === 'frame' && data.data?.inputAt) { const ms = performance.timeOrigin + performance.now() - data.data.inputAt; if (ms >= 0 && ms < 5000) { (this.inputLatencies ??= []).push(ms); if (this.inputLatencies.length > 2000) this.inputLatencies.shift(); } }   // page input -> the frame answering it reaches the page (delivered to the painter in this task)
         // keepworker: a run that ended with a crash or an error (the engine's, the app's, the Worker's own) leaves a Worker the next Run does not reuse
         if (data.event === 'exit' && (data.data?.reason === 'crash' || data.data?.reason === 'error')) this.unfit ??= `the previous run ended with ${data.data.reason === 'crash' ? 'a crash' : 'an error'}`;
         this.emit(data.event, data.data);
@@ -169,7 +170,7 @@ export class WorkerEngine extends Emitter {
    * A Worker that does not answer within `graceMs` (a host function that waits for long, a runaway loop of the engine itself) is terminated; `lastStop` says which path ran.
    */
   /**
-   * `keep` (the keepworker flag, off by default): a Worker that answered the stop is asked to release the run (`reset`: guest memory, process, threads, bridge, timers,
+   * `keep` (the keepworker flag, on by default): a Worker that answered the stop is asked to release the run (`reset`: guest memory, process, threads, bridge, timers,
    * transports, prompts, every per-run global) and is kept for the next Run of the same app and build (beginRun). A Worker that does not answer the reset within
    * `graceMs`, refuses it, or ran a crash or an error is terminated as without the flag; `lastKeep` says why.
    */

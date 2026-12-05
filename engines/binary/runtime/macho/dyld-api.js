@@ -1,10 +1,10 @@
 // The dyld API libobjc, the Swift runtime and apps call (libdyld, re-exported by libSystem), answered from the loader's real image list (macho/dyld.js).
 // There is no shared cache: every image is mapped from its own file. What is not answered here fails by name.
-import { APKError } from '../engine/apk-error.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
-import { n, s32, u32 } from '../libsystem/libc.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { APKError } from '../engine/apk-error.js?b=250215d81fc5249ffcbc87622c0e15c53f032d20';
+import { n, s32, u32 } from '../libsystem/libc.js?b=250215d81fc5249ffcbc87622c0e15c53f032d20';
 
 const RTLD_NEXT = -1n, RTLD_DEFAULT = -2n, RTLD_SELF = -3n, RTLD_MAIN_ONLY = -5n;
-import { VERSION_SETS } from '../libsystem/version-sets.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';   // dyld's version sets -> iOS versions (AvailabilityVersions DSL, generated)
+import { VERSION_SETS } from '../libsystem/version-sets.js?b=250215d81fc5249ffcbc87622c0e15c53f032d20';   // dyld's version sets -> iOS versions (AvailabilityVersions DSL, generated)
 const parseVersion = s => { const [a = 0, b = 0, c = 0] = String(s).split('.').map(Number); return (a << 16) | (b << 8) | c; };
 
 /** The loader's selector table (../objc/README.md): `uniqueSelrefs` false leaves every image's selector references to libobjc's own pass in _read_images
@@ -179,6 +179,7 @@ export function addDyldApi(lib, data, ctx) {
       version, unmapped,
       mapped: images => {
         images = images.filter(hasObjc); if (!images.length) return;
+        for (const img of images) swiftSectionsVisible(ctx, img);   // libobjc's load-image functions (the Swift runtime's section registration) see these images now
         if (objcTuning.uniqueSelrefs) for (const img of images) uniqueSelrefs(p, img);
         const count = images.length;
         if (version <= 1) { const paths = p.malloc(8 * count), mhs = p.malloc(8 * count); images.forEach((img, i) => { p.memory.writePtr(paths + 8 * i, nameOf(p, img)); p.memory.writePtr(mhs + 8 * i, img.base); }); p.call(mapped, [count, paths, mhs]); return; }
@@ -205,6 +206,7 @@ export function addDyldApi(lib, data, ctx) {
     const [seg, sect] = kind.split(','), s = img?.m.sections.find(x => x.name === sect && (seg === 'D' ? /^__DATA/.test(x.segname) || x.segname === '__OBJC_RO' || x.segname === '__AUTH_CONST' || x.segname === '__AUTH' : x.segname === seg));
     return s ? { pair: [s.addr + img.slide, s.size] } : { pair: [0, 0] };
   };
+  addSwiftConformanceTables(lib, ctx, d);
   lib._dyld_get_dlopen_image_header = (p, c) => { const h = BigInt.asIntN(64, c.x[0]); const img = ctx.dlHandles.get(Number(c.x[0])); return img && !img.lookup ? img.base : h === RTLD_MAIN_ONLY ? d(p).main.base : 0; };
   // ---- crt: the program's arguments and its executable
   lib._NSGetArgc = () => ctx.argcPtr; lib._NSGetArgv = () => ctx.argvPtr; lib._NSGetEnviron = p => { ctx.environPtr ??= (() => { const v = p.malloc(8); p.memory.writePtr(v, ctx.environ(p)); return v; })(); return ctx.environPtr; };
@@ -216,4 +218,99 @@ export function addDyldApi(lib, data, ctx) {
   lib.getprogname = () => ctx.prognameStr;
   lib.setprogname = () => {};
   data.__progname = p => { const v = p.malloc(8); p.memory.writePtr(v, ctx.prognameStr); return v; };
+}
+
+// ---- Swift protocol conformances: dyld_priv.h's Swift SPI (dyld-1378 DyldAPIs.cpp), answered from tables the loader builds from the __swift5_proto
+// section of every image the Swift runtime can see (the images libobjc's load-image functions get: dyld's objc "mapped" images), as dyld answers the
+// "on disk" lookups from its prebuilt loaders' tables. There is no shared cache: _dyld_find_protocol_conformance and the foreign variant answer
+// not_found, and the runtime never asks them (no shared cache range). The lab's runtime (swiftrt patches/swift/0002, SWIFT_LAB_DYLD_CONFORMANCES)
+// asks the on-disk lookups for each type of a lookup's superclass chain before its cache and its scan; every section stays registered with the runtime
+// (_dyld_has_preoptimized_swift_protocol_conformances answers false), so whatever dyld does not answer the runtime's own scan does.
+// dyld answers only what is exactly the scan's answer (swift ProtocolConformance.cpp: equalContexts, ConformanceCandidate, getMatchingType):
+//   - a record names its type by a unique context descriptor (matched by pointer), by an ObjC class reference (matched by the class: the runtime's
+//     canonical metadata of the class is the class itself for a Swift class), by an ObjC class name or by a non-unique descriptor (imported C types,
+//     matched by name and context): the last two need libobjc's lookup or the runtime's name comparison, which dyld does not do;
+//   - for a class (an ObjC class argument), a protocol with a record dyld cannot match, or two records for one type, gets not_found for every class:
+//     a class's chain holds only classes, so the runtime's dyld pass finds nothing and the scan decides; a pure ObjC class (its ObjC class wrapper) is
+//     never answered (its chain is all ObjC classes);
+//   - for a type that is not a class (a chain of one type), a unique descriptor is answered exactly; no record for it is a definitive failure (the
+//     runtime then fails without scanning), as is a type with no context descriptor, or a protocol no visible image has a record for;
+//   - names (foreign types) are answered with a definitive failure only when the protocol has no record matched by name, else not_found.
+// `swiftConformanceTuning.enabled` false: every lookup answers not_found (the runtime scans, as without the tables), for A/B checks. `.stats`: the
+// answers given, by kind (the trace names the path once, in the loader's events, at the first lookup).
+export const swiftConformanceTuning = { enabled: true };
+const FOUND = 0, NOT_FOUND = 2, DEFINITIVE = 3;   // _dyld_protocol_conformance_result_kind
+const CTX_UNIQUE = 0x40, CTX_KIND = 0x1f, KIND_CLASS = 16, FOREIGN_INIT = 2;   // ContextDescriptorFlags; TypeContextDescriptorFlags::MetadataInitialization (bits 16-17)
+const swiftState = ctx => ctx.swiftConformances ??= { pending: [], seen: new Set(), protocols: new Map(), images: 0, records: 0, checked: 0, off: false, stats: { queries: 0, found: 0, definitive: 0, notFound: 0, unanswered: 0, foreign: 0 }, noted: false };
+function swiftSectionsVisible(ctx, img) { const st = swiftState(ctx); if (!st.seen.has(img)) { st.seen.add(img); st.pending.push(img); } }
+/** Reads the conformance records of the images that became visible since the last lookup into the per-protocol tables. */
+function swiftIndex(p, st) {
+  if (!st.pending.length) return;
+  const mem = p.memory, s32 = a => mem.readU32(a) | 0, rel = a => { const o = s32(a); return o ? a + o : 0; };
+  const protoOf = (at, t) => { let t0 = st.protocols.get(at); if (!t0) st.protocols.set(at, t0 = { byDesc: new Map(), bySlot: new Map(), slotDesc: new Map(), dupKeys: new Set(), dup: false, byName: false, objcName: false, records: 0 }); return t0; };
+  for (const img of st.pending.splice(0)) {
+    const sect = img.m?.sections?.find(x => x.segname === '__TEXT' && x.name === '__swift5_proto'); if (!sect) continue;
+    st.images++;
+    for (let e = sect.addr + img.slide, end = e + sect.size; e + 4 <= end; e += 4) {
+      const rec = rel(e); if (!rec) continue;
+      const po = s32(rec), protocol = po & 1 ? mem.readPtr(rec + (po & ~1)) : po ? rec + po : 0; if (!protocol) continue;   // RelativeIndirectablePointer; a weak-linked absent protocol never matches
+      const flags = mem.readU32(rec + 12), kind = (flags >>> 3) & 7, ref = rel(rec + 4), t = protoOf(protocol);
+      t.records++; st.records++;
+      const add = (map, key, extra) => { if (map.has(key) || extra) { t.dup = true; t.dupKeys.add(key); } else map.set(key, rec); };
+      if (kind === 0 || kind === 1) {   // DirectTypeDescriptor, IndirectTypeDescriptor
+        const desc = kind === 0 ? ref : ref ? mem.readPtr(ref) : 0; if (!desc) continue;   // a weak-linked absent type never matches
+        const cf = mem.readU32(desc);
+        if (!(cf & CTX_UNIQUE) || ((cf >>> 16) & 3) === FOREIGN_INIT) t.byName = true;   // matched by name and context (equalContexts) or asked by identity
+        if (cf & CTX_UNIQUE) add(t.byDesc, desc, t.slotDesc.has(desc));
+      } else if (kind === 3) {   // IndirectObjCClass: the class the reference holds (bound at load)
+        const cls = ref ? mem.readPtr(ref) : 0; if (!cls) continue;
+        add(t.bySlot, cls, false);
+        if (mem.contains(cls, 72) && (mem.readU32(cls + 32) & 3)) { const desc = mem.readPtr(cls + 64); if (desc) { if (t.byDesc.has(desc) || t.slotDesc.has(desc)) { t.dup = true; t.dupKeys.add(desc); } t.slotDesc.set(desc, rec); } }   // a Swift class: its descriptor names it too
+      } else t.objcName = true;   // DirectObjCClassName: objc_lookUpClass at lookup time
+    }
+  }
+}
+function addSwiftConformanceTables(lib, ctx, d) {
+  const answer = (p, kind, value = 0) => { const s = swiftState(ctx).stats; if (kind === FOUND) s.found++; else if (kind === DEFINITIVE) s.definitive++; else s.notFound++; return { pair: [kind, value] }; };
+  const ready = p => {
+    const st = swiftState(ctx); st.stats.queries++;
+    if (!swiftConformanceTuning.enabled || st.off) return null;
+    const imgs = d(p).images;
+    if (imgs.length !== st.checked) {   // an image with Swift conformances that libobjc does not map: whether the runtime scans it is not known here
+      for (let i = st.checked; i < imgs.length; i++) { const m = imgs[i].m; if (m?.sections?.some(x => x.name === '__swift5_proto') && !m.sections.some(x => x.name === '__objc_imageinfo')) { st.off = true; d(p).events.push(`Swift protocol conformance lookups: ${imgs[i].shortName} has conformance records but no ObjC image info, so the loader's tables answer nothing and the runtime scans`); return null; } }
+      st.checked = imgs.length;
+    }
+    swiftIndex(p, st);
+    if (!st.noted) { st.noted = true; d(p).events.push(`Swift protocol conformance lookups: the runtime asks dyld (_dyld_find_protocol_conformance_on_disk) first; the loader's tables hold ${st.records} records of ${st.images} images (more are read as images load), and the runtime's scan answers what they do not`); }
+    return st;
+  };
+  lib._dyld_swift_optimizations_version = () => 1;
+  lib._dyld_has_preoptimized_swift_protocol_conformances = () => 0;   // every section stays with the runtime's scan
+  lib._dyld_find_protocol_conformance = () => ({ pair: [NOT_FOUND, 0] });   // the shared cache's tables: there is no shared cache
+  lib._dyld_find_foreign_type_protocol_conformance = () => ({ pair: [NOT_FOUND, 0] });
+  lib._dyld_find_protocol_conformance_on_disk = (p, c) => {
+    const st = ready(p); if (!st) return answer(p, NOT_FOUND);
+    const protocol = n(c, 0), cls = n(c, 1), desc = n(c, 2), mem = p.memory, t = st.protocols.get(protocol);
+    if (cls) {   // a class or an ObjC class wrapper: every type of its chain is a class
+      if (!mem.contains(cls, 72) || !(mem.readU32(cls + 32) & 3)) { st.stats.unanswered++; return answer(p, NOT_FOUND); }   // a pure ObjC class: the scan decides
+      if (!t) return answer(p, DEFINITIVE);   // no visible image has a record for the protocol
+      if (t.dup || t.objcName) { st.stats.unanswered++; return answer(p, NOT_FOUND); }
+      if (desc && !(mem.readU32(desc) & CTX_UNIQUE) && t.byName) throw new APKError(`_dyld_find_protocol_conformance_on_disk: the Swift class at 0x${cls.toString(16)} has a non-unique context descriptor, which the loader's conformance tables cannot match by name`, { kind: 'dyld-swift' });
+      const rec = (desc && t.byDesc.get(desc)) || t.bySlot.get(cls);
+      return rec ? answer(p, FOUND, rec) : answer(p, NOT_FOUND);
+    }
+    if (!desc || !t) return answer(p, DEFINITIVE);   // no context descriptor and not a class: no record can match; or no record for the protocol
+    const cf = mem.readU32(desc);
+    if (!(cf & CTX_UNIQUE) || (cf & CTX_KIND) === KIND_CLASS) { if (t.byName || (cf & CTX_KIND) === KIND_CLASS) { st.stats.unanswered++; return answer(p, NOT_FOUND); } return answer(p, DEFINITIVE); }
+    if (t.dupKeys.has(desc)) { st.stats.unanswered++; return answer(p, NOT_FOUND); }
+    const rec = t.byDesc.get(desc);
+    return rec ? answer(p, FOUND, rec) : answer(p, DEFINITIVE);
+  };
+  lib._dyld_find_foreign_type_protocol_conformance_on_disk = (p, c) => {
+    const st = ready(p); if (!st) return answer(p, NOT_FOUND);
+    st.stats.foreign++;
+    const t = st.protocols.get(n(c, 0));
+    if (t?.byName) { st.stats.unanswered++; return answer(p, NOT_FOUND); }
+    return answer(p, DEFINITIVE);   // no record of the protocol is matched by name: a foreign type matches none
+  };
 }

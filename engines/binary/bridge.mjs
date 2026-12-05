@@ -5,17 +5,17 @@
 // as `imagebitmap` events before the frame that names them.
 // Waiting for input needs no SharedArrayBuffer: with an empty queue `events` answers `{ kind: 'wait', ms }`, the guest's main thread idles on a timer (a resumable work item), the sliced launcher
 // returns to the Worker's message loop, and the page's messages fill the queue meanwhile. The frame timer the graph asks for (`nextUpdate` seconds) is a `frame` event once it is due.
-import { swiftuiHost } from './runtime/host/swiftui-host.mjs?b=488e56b6317495d78dc34da9574eb903e4f79db6';
-import { createHostServices } from './runtime/host/host-services.mjs?b=488e56b6317495d78dc34da9574eb903e4f79db6';
-import { createCarAssets } from './runtime/host/assets-car.mjs?b=488e56b6317495d78dc34da9574eb903e4f79db6';
-import { installLibSystemAdditions } from './runtime/host/libsystem-additions.mjs?b=488e56b6317495d78dc34da9574eb903e4f79db6';
-import { installFoundationHost } from './runtime/host/foundation-host.mjs?b=488e56b6317495d78dc34da9574eb903e4f79db6';
-import { installNetworkHost } from './runtime/host/network-host.mjs?b=488e56b6317495d78dc34da9574eb903e4f79db6';
-import { installWebSocketHost } from './runtime/libsystem/websocket.js?b=488e56b6317495d78dc34da9574eb903e4f79db6';
-import { resolveDocument, toPath } from './web-files.mjs?b=488e56b6317495d78dc34da9574eb903e4f79db6';
+import { swiftuiHost } from './runtime/host/swiftui-host.mjs?b=250215d81fc5249ffcbc87622c0e15c53f032d20';
+import { createHostServices } from './runtime/host/host-services.mjs?b=250215d81fc5249ffcbc87622c0e15c53f032d20';
+import { createCarAssets } from './runtime/host/assets-car.mjs?b=250215d81fc5249ffcbc87622c0e15c53f032d20';
+import { installLibSystemAdditions } from './runtime/host/libsystem-additions.mjs?b=250215d81fc5249ffcbc87622c0e15c53f032d20';
+import { installFoundationHost } from './runtime/host/foundation-host.mjs?b=250215d81fc5249ffcbc87622c0e15c53f032d20';
+import { installNetworkHost } from './runtime/host/network-host.mjs?b=250215d81fc5249ffcbc87622c0e15c53f032d20';
+import { installWebSocketHost } from './runtime/libsystem/websocket.js?b=250215d81fc5249ffcbc87622c0e15c53f032d20';
+import { resolveDocument, toPath } from './web-files.mjs?b=250215d81fc5249ffcbc87622c0e15c53f032d20';
 // the UIKit host (../uikit/host-additions/uikit-host.mjs, copied by tools/sync-binary-engine.sh when that front has it): a UIKit-lifecycle app's main loop
 // (UIApplicationMain) asks it for events and presents through it; a SwiftUI-lifecycle app asks swiftui-host. Both read the one queue below.
-let uikitHle = null; try { ({ uikitHle } = await import('./runtime/host/uikit-host.mjs?b=488e56b6317495d78dc34da9574eb903e4f79db6')); } catch { /* not in this runtime: a UIKit-lifecycle app stops at its first uikit_host_* call, by name */ }
+let uikitHle = null; try { ({ uikitHle } = await import('./runtime/host/uikit-host.mjs?b=250215d81fc5249ffcbc87622c0e15c53f032d20')); } catch { /* not in this runtime: a UIKit-lifecycle app stops at its first uikit_host_* call, by name */ }
 export const UIKIT_HOST_AVAILABLE = () => !!uikitHle;
 
 const IDLE_WAIT_MS = 16;
@@ -52,7 +52,28 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
   let networkCtx = null, closed = false, deadline, lastFrameAt = -Infinity, frameStartAt = 0, lastFrameDurMs = 0, t0 = performance.now(), process = null, wake = null;
   // UIKit's main loop draws on `frame` events and does not ask for one after input (uikit-basic.events.json sends one after each event); for a UIKit-lifecycle app the
   // page's input is followed by a frame event, as a display link would tick after the touch was handled. SwiftUI asks for its frames itself (nextUpdate).
+  // Input latency (page timestamp of the input -> the frame the guest presents after it is delivered) and the "input in flight" answer the sliced launcher reads to shorten its slices (macho/launch.js
+  // process.inputActive): a touch is down, input waits in the queue, or input arrived in the last INPUT_HOLD_MS (the frame answering it, wheel momentum). Plain queue state: no SharedArrayBuffer.
+  const INPUT_HOLD_MS = 250, INPUT_KINDS = { pointer: 1, wheel: 1, textInput: 1, key: 1 };
+  const down = new Set(); let lastInputAt = -Infinity, pendingInputAt = Infinity; const latencies = [];
+  const noteInput = (event) => {
+    if (!INPUT_KINDS[event.kind]) return;
+    lastInputAt = performance.now();
+    if (event.kind === 'pointer') { if (event.phase === 'down') down.add(event.id ?? 0); else if (event.phase === 'up' || event.phase === 'cancel') down.delete(event.id ?? 0); }
+  };
+  const inputPriority = new URLSearchParams(globalThis.location?.search ?? '').get('inputprio') === '1';   // OFF by default (measured: no gain, ~20% more slices); ?engine-query=inputprio=1: short slices and display-rate frame pacing while input is in flight
+  const inputActive = () => inputPriority && (down.size > 0 || performance.now() - lastInputAt < INPUT_HOLD_MS || queue.some((q) => INPUT_KINDS[q.kind]));
+  const recordLatency = () => {   // at a presented frame: the oldest delivered input it answers; returns its epoch time for the page (which adds the time until the frame is shown)
+    if (pendingInputAt === Infinity) return null;
+    const ms = performance.now() - pendingInputAt, epoch = performance.timeOrigin + pendingInputAt; pendingInputAt = Infinity;
+    if (ms < 0 || ms > 5000) return null;
+    latencies.push(ms); if (latencies.length > 500) latencies.shift();
+    const sorted = [...latencies].sort((x, y) => x - y), at = (f) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * f))];
+    stats.inputLatency = { samples: stats.inputLatency ? stats.inputLatency.samples + 1 : 1, medianMs: +at(0.5).toFixed(1), p95Ms: +at(0.95).toFixed(1), maxMs: +sorted[sorted.length - 1].toFixed(1), note: 'page input timestamp to the engine presenting the frame after it (the page adds delivery to its screen: engine.inputLatencies)' };
+    return epoch;
+  };
   const push = (event) => { if (!closed) { if (event.kind === 'environment' && event.scheme && surface) { if (surface.scheme !== event.scheme) trace(`device: appearance ${event.scheme} sent to the app`); surface.scheme = event.scheme; }   // the UIKit host reads the screen's scheme from this object when it handles the event
+    noteInput(event);
     if (event.kind === 'frame' && queue.length && queue[queue.length - 1].kind === 'frame') { queue[queue.length - 1] = event; onWake(); return; }
     queue.push(event); stats.events[event.kind] = (stats.events[event.kind] ?? 0) + 1; if (stats.lifecycle?.startsWith('UIKit') && event.kind !== 'frame' && event.kind !== 'wait') queue.push({ kind: 'frame', timeMs: performance.now() - t0 }); onWake(); } };
   let images = null; const sentBitmaps = new Set();
@@ -83,13 +104,14 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
     return out;
   };
   const pullEvent = ({ nextUpdate } = {}) => {
-    const e = coalesced(); if (e) { deadline = undefined; if (e.kind === 'frame') { const now = performance.now(); lastFrameAt = now; frameStartAt = now; } return e; }
+    const head = queue[0], e = coalesced(); if (e && INPUT_KINDS[e.kind]) { const t = Math.min(head && INPUT_KINDS[head.kind] ? head.timeMs ?? Infinity : Infinity, e.timeMs ?? Infinity); if (t < pendingInputAt) pendingInputAt = t; }
+    if (e) { deadline = undefined; if (e.kind === 'frame') { const now = performance.now(); lastFrameAt = now; frameStartAt = now; } return e; }
     if (closed) return { kind: 'quit' };
     const now = performance.now();
     if (nextUpdate >= 0) {
       // Adaptive frame pacing for continuous passive animations (nextUpdate === 0 after first frame): stays at ~60 Hz when frames are fast (<= 35 ms),
       // and adds breathing room up to 80 ms when frames are heavy so pointer/scroll input is not starved behind back-to-back redraws.
-      const adaptiveInterval = Math.min(80, Math.max(FRAME_INTERVAL_MS, lastFrameDurMs * 0.45));
+      const adaptiveInterval = inputActive() ? FRAME_INTERVAL_MS : Math.min(80, Math.max(FRAME_INTERVAL_MS, lastFrameDurMs * 0.45));   // input in flight: one frame per display refresh (~60 Hz), no breathing room
       const paceAt = nextUpdate === 0 && stats.frames > 0 ? lastFrameAt + adaptiveInterval : 0;
       deadline ??= Math.max(now + nextUpdate * 1000, paceAt);
       if (now >= deadline) { deadline = undefined; lastFrameAt = now; frameStartAt = now; stats.events.frame++; return { kind: 'frame', timeMs: now - t0 }; }
@@ -107,7 +129,7 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
     if (!stats.frames) { stats.firstFrameMs = performance.now() - t0; stats.firstFrameSteps = steps(p); onPhase('first frame', p); }
     sayForm('text', what); stats.frameFormat = 'text';
     stats.frames++; stats.lastFrameBytes = json.length;
-    send('frame', { unsupported: [], nextUpdate: null, ...frame, width: surface.width, height: surface.height, frameNumber: stats.frames, renderMs: 0, timeMs });
+    send('frame', { unsupported: [], nextUpdate: null, ...frame, width: surface.width, height: surface.height, frameNumber: stats.frames, renderMs: 0, timeMs, inputAt: recordLatency() });
     return false;
   };
   // the binary draw list: the bytes (a copy the host made) are transferred as they are; the page decodes them into the frame above
@@ -117,7 +139,7 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
     sayForm('binary', what); stats.frameFormat = 'binary';
     stats.frames++; stats.lastFrameBytes = bytes.byteLength;
     const buffer = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength ? bytes.buffer : bytes.slice().buffer;
-    send('frame', { binary: buffer, width: surface.width, height: surface.height, frameNumber: stats.frames, renderMs: 0, timeMs }, [buffer]);
+    send('frame', { binary: buffer, width: surface.width, height: surface.height, frameNumber: stats.frames, renderMs: 0, timeMs, inputAt: recordLatency() }, [buffer]);
     return false;
   };
   const binaryFrames = form === 'binary';
@@ -125,7 +147,7 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
   const hle = {
     name: '/lab/swiftui-host',
     create(p, ctx, libSystem) {
-      process = p;
+      process = p; p.inputActive = inputActive;
       // what abi/host/roots.mjs hostAdditions() installs before the bridge: libSystem functions the open CoreFoundation / SwiftUI call (where libSystem lacks them), the foundation front's
       // NSURLSession's transport (foundation/host-additions/network-host.mjs) over the Worker's fetch transport (net-transport.mjs); installed before installFoundationHost, which
       // then keeps it. Each event of a request wakes the sliced launcher (a dispatch worker of the app waits for it in lab_net_next).
