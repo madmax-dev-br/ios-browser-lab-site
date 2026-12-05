@@ -5,7 +5,7 @@
 // started per idle period), stopped at once when a Run starts or the visitor turns it off (Controls › Execution › Advanced). A Run started meanwhile is told
 // which downloads are still in flight (stop()), and the Worker waits for those instead of fetching them a second time; each one that ends is announced on a
 // BroadcastChannel. Only the page's own static files are fetched; nothing else leaves the page.
-import { CACHE_NAME, WARM_CHANNEL, cacheKeyOf, closureOf, configFiles } from './sysimage.mjs?b=bd6612ecbf9aea30eac30e02b0b30e882cdcc30c';
+import { CACHE_NAME, WARM_CHANNEL, cacheKeyOf, closureOf, configFiles } from './sysimage.mjs?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
 
 const hex = (buffer) => [...new Uint8Array(buffer)].map((b) => b.toString(16).padStart(2, '0')).join('');
 const canDecompress = (format) => { try { new DecompressionStream(format); return true; } catch { return false; } };

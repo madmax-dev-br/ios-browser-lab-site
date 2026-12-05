@@ -1,36 +1,37 @@
 // The iOS Browser Lab page: wires the controls, the device view, the dock panels, input of an .ipa / .app / folder, and the engines (engine-api.mjs).
 // Structure and behaviour follow the Android lab's src/app.js; everything runs in this browser and the page makes no request beyond its own origin.
-import { initCollapsibleSections } from './lib/panel-sections.js?b=bd6612ecbf9aea30eac30e02b0b30e882cdcc30c';
-import { initHelpTips } from './lib/help-tips.js?b=bd6612ecbf9aea30eac30e02b0b30e882cdcc30c';
-import { initControlPanelUI } from './lib/control-panel-ui.js?b=bd6612ecbf9aea30eac30e02b0b30e882cdcc30c';
-import { DEFAULT_RELAY_ORIGIN, loopbackOrigin, probeLocalRelay } from './local-relay.mjs?b=bd6612ecbf9aea30eac30e02b0b30e882cdcc30c';
-import { createToolDock } from './lib/tool-dock.js?b=bd6612ecbf9aea30eac30e02b0b30e882cdcc30c';
-import { createDeviceZoom } from './lib/device-zoom.js?b=bd6612ecbf9aea30eac30e02b0b30e882cdcc30c';
-import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=bd6612ecbf9aea30eac30e02b0b30e882cdcc30c';
-import { createModalHost } from './lib/lab-modal.js?b=bd6612ecbf9aea30eac30e02b0b30e882cdcc30c';
-import { DEVICES, deviceById, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=bd6612ecbf9aea30eac30e02b0b30e882cdcc30c';
-import { createDeviceView } from './device-view.mjs?b=bd6612ecbf9aea30eac30e02b0b30e882cdcc30c';
-import { createEngines, EngineUnavailable, PROTOCOL, stallSentence, stallLines } from './engine-api.mjs?b=bd6612ecbf9aea30eac30e02b0b30e882cdcc30c';
-import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=bd6612ecbf9aea30eac30e02b0b30e882cdcc30c';
-import { runSimctl } from './simctl.mjs?b=bd6612ecbf9aea30eac30e02b0b30e882cdcc30c';
-import { createTerminal } from './terminal.mjs?b=bd6612ecbf9aea30eac30e02b0b30e882cdcc30c';
-import { createAnalysisClient } from './analysis-client.mjs?b=bd6612ecbf9aea30eac30e02b0b30e882cdcc30c';
-import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=bd6612ecbf9aea30eac30e02b0b30e882cdcc30c';
-import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=bd6612ecbf9aea30eac30e02b0b30e882cdcc30c';
-import { registerFontAlias, unregisterFontAlias, clearFontAliases, perEmMetrics } from './engines/source-dev/host/text-metrics.mjs?b=bd6612ecbf9aea30eac30e02b0b30e882cdcc30c';
-import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=bd6612ecbf9aea30eac30e02b0b30e882cdcc30c';
-import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=bd6612ecbf9aea30eac30e02b0b30e882cdcc30c';
-import { diagnosticsSummary, diagnosticsSections, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=bd6612ecbf9aea30eac30e02b0b30e882cdcc30c';
-import * as installedApps from './installed-apps.mjs?b=bd6612ecbf9aea30eac30e02b0b30e882cdcc30c';
-import { createHomeScreen } from './home-screen.mjs?b=bd6612ecbf9aea30eac30e02b0b30e882cdcc30c';
-import { createNetRulesPanel } from './net-rules-panel.mjs?b=bd6612ecbf9aea30eac30e02b0b30e882cdcc30c';
-import { createWebViews } from './web-views.mjs?b=bd6612ecbf9aea30eac30e02b0b30e882cdcc30c';
-import { createShareRequests } from './share-requests.mjs?b=bd6612ecbf9aea30eac30e02b0b30e882cdcc30c';
-import { createServicesUI } from './services-ui.mjs?b=bd6612ecbf9aea30eac30e02b0b30e882cdcc30c';
-import { createWebAuthSheet } from './web-auth-sheet.mjs?b=bd6612ecbf9aea30eac30e02b0b30e882cdcc30c';
-import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=bd6612ecbf9aea30eac30e02b0b30e882cdcc30c';
-import { createPluginHost, layoutBoundsFromFrame, matchFrameTargets } from './plugins/plugin-host.mjs?b=bd6612ecbf9aea30eac30e02b0b30e882cdcc30c';
-import { createPluginsPanel } from './plugins/plugins-panel.mjs?b=bd6612ecbf9aea30eac30e02b0b30e882cdcc30c';
+import { initCollapsibleSections } from './lib/panel-sections.js?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
+import { initHelpTips } from './lib/help-tips.js?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
+import { initControlPanelUI } from './lib/control-panel-ui.js?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
+import { DEFAULT_RELAY_ORIGIN, loopbackOrigin, probeLocalRelay } from './local-relay.mjs?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
+import { createToolDock } from './lib/tool-dock.js?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
+import { createDeviceZoom } from './lib/device-zoom.js?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
+import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
+import { createModalHost } from './lib/lab-modal.js?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
+import { DEVICES, deviceById, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
+import { createDeviceView } from './device-view.mjs?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
+import { createEngines, EngineUnavailable, PROTOCOL, stallSentence, stallLines } from './engine-api.mjs?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
+import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
+import { runSimctl } from './simctl.mjs?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
+import { createTerminal } from './terminal.mjs?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
+import { createAnalysisClient } from './analysis-client.mjs?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
+import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
+import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
+import { registerFontAlias, unregisterFontAlias, clearFontAliases, perEmMetrics } from './engines/source-dev/host/text-metrics.mjs?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
+import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
+import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
+import { createLayoutPanel } from './layout-panel.mjs?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
+import { diagnosticsSummary, diagnosticsSections, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
+import * as installedApps from './installed-apps.mjs?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
+import { createHomeScreen } from './home-screen.mjs?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
+import { createNetRulesPanel } from './net-rules-panel.mjs?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
+import { createWebViews } from './web-views.mjs?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
+import { createShareRequests } from './share-requests.mjs?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
+import { createServicesUI } from './services-ui.mjs?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
+import { createWebAuthSheet } from './web-auth-sheet.mjs?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
+import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
+import { createPluginHost, layoutBoundsFromFrame, matchFrameTargets } from './plugins/plugin-host.mjs?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
+import { createPluginsPanel } from './plugins/plugins-panel.mjs?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = 'iosweb-lab', PERMS_KEY = 'iosweb-permissions';
@@ -185,6 +186,8 @@ const codePanel = createCodePanel({
   onBreakpointsChange: (specs) => { state.engine?.debugSetBreakpoints?.(specs).catch(() => {}); },
   onDebugCommand: (cmd) => { state.engine?.debugCommand?.(cmd).catch(() => {}); },
 });
+// Layout: the running app's UIKit view hierarchy, read from its memory by the binary engine (layout-panel.mjs)
+const layoutPanel = createLayoutPanel({ root: $('compose-inspector'), getEngine: () => state.engine, getScreen: () => ({ canvas: $('ios-canvas'), width: state.lastFrame?.width ?? null }) });
 // tabs a published site may leave out (build-info.json "tabs"): hidden until build-info.json is read, so a tab the site leaves out is never shown
 const OPTIONAL_TABS = { examples: 'scenario-catalog', diagnostics: 'diagnostics' };
 for (const id of Object.values(OPTIONAL_TABS)) $(id).hidden = true;
@@ -493,7 +496,7 @@ function showInfo(info) {
   notice.hidden = !info || !info.refusals?.length; list.replaceChildren(...(info?.refusals ?? []).map((r) => { const li = document.createElement('li'); li.dataset.code = r.code; const b = document.createElement('b'); b.textContent = `${r.title}. `; li.append(b, r.message); return li; }));
   $('unsupported-lead').textContent = info?.refusals?.length ? 'The report names what prevents the attempt. A partial inspection does not prove compatibility.' : '';
   if (info?.bundleId) state.perms = store.get(permsKey()) ?? {}; else state.perms = {};
-  renderPermissions(); (info?.bundleId ? loadSystem(info.bundleId) : Promise.resolve(null)).then((sys) => servicesUI.setStored(sys?.permissions ?? {})); diagnostics.setApp(info); codePanel.setApp(info);
+  renderPermissions(); (info?.bundleId ? loadSystem(info.bundleId) : Promise.resolve(null)).then((sys) => servicesUI.setStored(sys?.permissions ?? {})); diagnostics.setApp(info); codePanel.setApp(info); layoutPanel.setApp(info);
   $('appdata-open').disabled = !info || !!info.notAnApp; $('clear-app-data').disabled = !info || !!info.notAnApp; $('appdata-summary').textContent = info && !info.notAnApp ? info.bundleId ?? '—' : '—';
   $('app-data-usage').textContent = info && !info.notAnApp ? 'App container: empty (the engine reports what the app writes).' : 'App container: open an app to see usage.';
   setHomeText(); updateRunButton(); renderDiagSummary();
@@ -742,7 +745,7 @@ function bindEngine(engine) {
     else {
       if (state.onLaunchScreen) { state.onLaunchScreen = false; state.realFrames = 0; trace.append(`launch screen: replaced by the app's first frame after ${state.launchFrames} launch screen frame${state.launchFrames === 1 ? '' : 's'}`); }
       if (!state.realFrames) { endOpening(); startRunClock(); }
-      state.realFrames = (state.realFrames ?? 0) + 1;
+      state.realFrames = (state.realFrames ?? 0) + 1; layoutPanel.frameArrived();
     }
     view.paintFrame(frame);
     state.lastFrame = frame;
@@ -829,7 +832,7 @@ function bindEngine(engine) {
     clearInterval(state.stallWatch); state.stallWatch = null;
     if (e.terminated) for (const line of stallLines(e.stall)) trace.append(line);   // the Worker was terminated: what its last heartbeat said
     state.lastExit = e; scheduleDiagSummary({ immediate: true }); if (e.reason !== 'stopped') trace.append(`diagnostics summary updated (Execution log › Summary)`);
-    state.running = false; state.exited = true; state.debugPaused = false; state.lastFrame = null; codePanel.setRunning(false); updateRunButton(); endOpening(); stopRunClock(); dropLaunchScreen();
+    state.running = false; state.exited = true; state.debugPaused = false; state.lastFrame = null; codePanel.setRunning(false); layoutPanel.setRunning(false); updateRunButton(); endOpening(); stopRunClock(); dropLaunchScreen();
     pluginHost?.vmChanged?.(); labHighlights?.sync?.();
     const bad = e.reason === 'crash' || e.reason === 'error';
     const stats = e.steps !== undefined ? ` · ${e.steps.toLocaleString('en-US')} instructions · ${Math.round(e.wallMs)} ms` : '';
@@ -844,16 +847,31 @@ function bindEngine(engine) {
 }
 // The text field the guest asks the embedder for (swiftui_host_text_input_focus): a real DOM input over the field, its text transparent (the canvas draws the field), so that the keyboard,
 // IME, paste and selection go to the browser; what it holds goes back to the guest as textInput events (same wiring as the source route's index.html).
+// The guest sends the focus again for the field that has it whenever what the input shows must change (UIKit: the text set while editing, as when a secure field that began
+// editing with text replaces it with the first key typed; SwiftUI: the focused field's frame moved): the same element is kept and updated in place. Replacing it would lose the
+// keyboard focus, and Chrome fires `blur` on a focused element that is removed, which would tell the guest the person left the field. An input the page itself drops (the guest's
+// blur, or its focus moved to another field) is detached first, so its removal is never reported as the person's blur.
 let textEl = null;
-function handleTextInput(m) {
-  if (m.op === 'blur') { const el = textEl; textEl = null; el?.remove(); return; }
-  textEl?.remove();
-  const { id, rect, options, text } = m, el = document.createElement(options.multiline ? 'textarea' : 'input');
-  el.id = 'ios-text-input'; if (!options.multiline) el.type = options.secure ? 'password' : 'text';
+const dropTextInput = () => { const el = textEl; textEl = null; el?.remove(); };
+const placeTextInput = (el, { id, rect, options }) => {
+  el.dataset.field = String(id); if (!options.multiline) el.type = options.secure ? 'password' : 'text';
   el.inputMode = { numberPad: 'numeric', asciiCapableNumberPad: 'numeric', decimalPad: 'decimal', phonePad: 'tel', emailAddress: 'email', URL: 'url', webSearch: 'search' }[options.keyboardType] ?? 'text';
-  el.enterKeyHint = { done: 'done', go: 'go', send: 'send', search: 'search', next: 'next', return: 'enter' }[options.submitLabel] ?? 'enter'; el.autocomplete = 'off';
-  Object.assign(el.style, { position: 'absolute', margin: '0', padding: '0', border: '0', outline: 'none', background: 'transparent', color: 'transparent', caretColor: 'transparent', font: '17px system-ui', resize: 'none', overflow: 'hidden',
-    left: `${rect.x}px`, top: `${rect.y}px`, width: `${rect.w}px`, height: `${rect.h}px` });
+  el.enterKeyHint = { done: 'done', go: 'go', send: 'send', search: 'search', next: 'next', return: 'enter' }[options.submitLabel] ?? 'enter';
+  Object.assign(el.style, { left: `${rect.x}px`, top: `${rect.y}px`, width: `${rect.w}px`, height: `${rect.h}px` });
+};
+function handleTextInput(m) {
+  if (m.op === 'blur') { if (textEl && (m.id === undefined || textEl.dataset.field === String(m.id))) dropTextInput(); return; }
+  if (textEl && textEl.dataset.field === String(m.id) && textEl.tagName === (m.options.multiline ? 'TEXTAREA' : 'INPUT')) {   // the field that has the input: updated in place
+    const el = textEl; placeTextInput(el, m);
+    if (el.value !== m.text) { el.value = m.text; el.setSelectionRange?.(m.text.length, m.text.length); }   // the text the guest set; the caret at its end, as UIKit's setText: does
+    if (document.activeElement !== el) el.focus();
+    return;
+  }
+  dropTextInput();
+  const { id, options, text } = m, el = document.createElement(options.multiline ? 'textarea' : 'input');
+  el.id = 'ios-text-input'; el.autocomplete = 'off';
+  Object.assign(el.style, { position: 'absolute', margin: '0', padding: '0', border: '0', outline: 'none', background: 'transparent', color: 'transparent', caretColor: 'transparent', font: '17px system-ui', resize: 'none', overflow: 'hidden' });
+  placeTextInput(el, m);
   el.value = text;
   const send = () => state.engine?.textInput({ id, input: 'text', text: el.value, selectionStart: el.selectionStart ?? el.value.length, selectionEnd: el.selectionEnd ?? el.value.length });
   el.addEventListener('input', send); el.addEventListener('select', send);
@@ -960,7 +978,7 @@ async function stopEngine({ keepOpening = false } = {}) {
   stopRunClock();
   if (!keepOpening) endOpening();
   if (!state.engine) return;
-  const engine = state.engine; state.running = false; state.debugPaused = false; codePanel.setRunning(false);
+  const engine = state.engine; state.running = false; state.debugPaused = false; codePanel.setRunning(false); layoutPanel.setRunning(false);
   try { await engine.stop({ keep: engine === engines.binary && keepWorkerOn() }); } catch { /* already gone */ }   // events of the final report arrive before the answer: handlers stay bound until then
   state.engine = null; state.lastFrame = null; for (const off of offEvents) off(); offEvents = []; textEl?.remove(); textEl = null; webViews.clear(); shares.clear(); servicesUI.clear(); freeBitmaps(); for (const b of document.querySelectorAll('.open-url-request')) b.remove();
   $('ios-devmark')?.remove(); view.clearCanvas(); view.showApp(false); updateRunButton();
@@ -986,7 +1004,7 @@ async function run(launchURL) {
     // a Worker that sends nothing for a long time while the app starts is reported, not waited for (the page's own clock; state.watchdogMs, 45 s)
     clearTimeout(state.watchdog); const guard = () => { if (!state.busy || view.hasFrame) return; if (state.debugPaused) { state.watchdog = setTimeout(guard, 1000); return; } const quiet = performance.now() - (engine.lastMessageAt ?? performance.now()); if (quiet > (state.watchdogMs ?? 45000)) { state.watchdogFired = true; trace.append(`the engine sent nothing for ${(quiet / 1000).toFixed(0)} s while starting`); engine.stop().catch(() => {}); fail({ message: `The engine Worker sent nothing for ${(quiet / 1000).toFixed(0)} s while the app was starting (it died or never answered).`, phase: 'engine' }); state.busy = false; updateRunButton(); } else state.watchdog = setTimeout(guard, 1000); }; state.watchdog = setTimeout(guard, 1000);
     if (choice === 'source-dev') await runSourceDev(engine); else await runBinary(engine, launchURL);
-    state.running = !state.exited; codePanel.setRunning(state.running);   // a short program may already have ended while start() was answering
+    state.running = !state.exited; codePanel.setRunning(state.running); layoutPanel.setRunning(state.running);   // a short program may already have ended while start() was answering
   } catch (error) {
     state.engine = null; for (const off of offEvents) off(); offEvents = [];
     const unavailable = error instanceof EngineUnavailable;
@@ -1481,7 +1499,7 @@ pluginsPanel = createPluginsPanel({
       if (coiEl.checked) {
         store.set(COI_KEY, true);
         if (coiStatus) coiStatus.textContent = 'Enabling Cross-origin isolation (registering coi-sw.js)…';
-        const swUrl = new URL('./coi-sw.js?b=bd6612ecbf9aea30eac30e02b0b30e882cdcc30c', import.meta.url);
+        const swUrl = new URL('./coi-sw.js?b=58ef352d10253b83dfa2622d6c6e1b31245891f4', import.meta.url);
         const reg = await navigator.serviceWorker.register(swUrl.href, { scope: './' });
         const worker = reg.installing || reg.waiting || reg.active;
         if (worker && worker.state !== 'activated') {
@@ -1515,7 +1533,7 @@ const sysWarmQuery = new URLSearchParams(new URLSearchParams(location.search).ge
 const sysWarmOn = () => sysWarmQuery !== '0' && state.settings.systemImageWarm !== false && state.settings.engine === 'binary' && navigator.connection?.saveData !== true;
 function startSysWarm() {
   if (sysWarm || !sysWarmOn() || state.running || state.busy) return;
-  import('./engines/binary/sysimage-warm.mjs?b=bd6612ecbf9aea30eac30e02b0b30e882cdcc30c').then(({ createSystemImageWarm }) => {
+  import('./engines/binary/sysimage-warm.mjs?b=58ef352d10253b83dfa2622d6c6e1b31245891f4').then(({ createSystemImageWarm }) => {
     if (sysWarm || !sysWarmOn() || state.running || state.busy) return;
     sysWarm = createSystemImageWarm({ base: new URL('./engines/binary/runtime/system-image/', import.meta.url).href, onEvent: (line) => trace.append(line), paused: () => !!state.opening || state.busy });
     sysWarm.start({ config: state.settings.swiftuiConfig === 'debug' ? 'debug' : 'release', tcache: state.settings.systemTranslationCache !== false });

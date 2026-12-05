@@ -500,37 +500,23 @@ function createReader(process, { now = () => performance.now() } = {}) {
       return len > take ? `${text}… (+${len - take})` : text;
     }
 
-    // 2. __NSCFString / CFString (CoreFoundation 64-bit layout):
-    //    +0: isa (8), +8: cfinfo (8: low byte flags: bit 4 = unicode, bit 5 = hasLengthByte, bit 6 = hasNullByte, bit 7 = notInline)
+    // 2. __NSCFString (CFString.c, 64-bit): +8 the info byte: 0x01 mutable, 0x04 length byte, 0x08 null byte, 0x10 Unicode (UTF-16),
+    //    0x60 contents (0x00 inline, else a pointer). Inline: [length (8, when explicit)] then the characters; not inline (and every
+    //    mutable string): +16 the buffer pointer, +24 the length. The length is explicit unless the string is immutable with a length byte
+    //    (then the first content byte is the length, a Pascal string).
     if (cn === '__NSCFString' || cn === 'NSCFString') {
-      const cfinfo = m.u32(addr + 8);
-      const isUnicode = (cfinfo & 0x10) !== 0;
-      const hasLenByte = (cfinfo & 0x20) !== 0;
-      const isNotInline = (cfinfo & 0x80) !== 0;
-      if (!isNotInline) {
-        if (hasLenByte) {
-          const len = m.u8(addr + 16);
-          const raw = m.bytesAt(addr + 17, Math.min(len, maxLen));
-          return utf8Dec.decode(raw);
-        }
-        const len = Number(m.u64(addr + 16));
-        if (len >= 0 && len < 1000000) {
-          const take = Math.min(len, maxLen);
-          const raw = m.bytesAt(addr + 24, isUnicode ? take * 2 : take);
-          const text = isUnicode ? utf16Dec.decode(raw) : utf8Dec.decode(raw);
-          return len > take ? `${text}… (+${len - take})` : text;
-        }
-      } else {
-        // Out-of-line CFString: +16 = contents ptr, +24 = length
-        const dataPtr = m.ptr(addr + 16);
-        const len = Number(m.u64(addr + 24));
-        if (dataPtr && len >= 0 && len < 1000000) {
-          const take = Math.min(len, maxLen);
-          const raw = m.bytesAt(dataPtr, isUnicode ? take * 2 : take);
-          const text = isUnicode ? utf16Dec.decode(raw) : utf8Dec.decode(raw);
-          return len > take ? `${text}… (+${len - take})` : text;
-        }
-      }
+      const info = m.u8(addr + 8);
+      const mutable = (info & 0x01) !== 0, lengthByte = (info & 0x04) !== 0, isUnicode = (info & 0x10) !== 0, inline = !mutable && (info & 0x60) === 0;
+      const explicitLength = mutable || !lengthByte;
+      let contents, len;
+      if (inline) { contents = addr + 16 + (explicitLength ? 8 : 0); len = explicitLength ? Number(m.u64(addr + 16)) : m.u8(contents); }
+      else { contents = m.ptr(addr + 16); len = explicitLength ? Number(m.u64(addr + 24)) : (contents ? m.u8(contents) : 0); }
+      if (lengthByte && !isUnicode && contents) contents += 1;
+      if (!contents || !(len >= 0 && len < 1000000)) return null;
+      const take = Math.min(len, maxLen);
+      const raw = m.bytesAt(contents, isUnicode ? take * 2 : take);
+      const text = isUnicode ? utf16Dec.decode(raw) : utf8Dec.decode(raw);
+      return len > take ? `${text}… (+${len - take})` : text;
     }
 
     // 3. Swift __StringStorage / _SwiftNativeNSString / __SharedStringStorage:
@@ -705,28 +691,25 @@ function createReader(process, { now = () => performance.now() } = {}) {
       if (count >= 0 && count < 1000000) return { kind: cn.includes('Set') ? 'set' : 'map', size: count, items: [] };
     }
 
-    // CoreFoundation __NSCFArray (64-bit CFArray): +16 = count, +24 = store ptr (deque: +0 offset, +8 capacity, +16 list[])
+    // CoreFoundation __NSCFArray (CFArray.c, 64-bit): +16 _count, +24 _mutations, +32 _mutInProgress, +40 _store; the type in the info word's
+    // low 2 bits (0 immutable: buckets inline after the 48-byte struct; 2 deque: _store -> { _leftIdx, _capacity, buckets[] })
     if (cn === '__NSCFArray' || cn === 'NSCFArray') {
       const count = Number(m.u64(addr + 16));
-      const store = m.ptr(addr + 24);
       if (count < 0 || count > 1000000) return null;
       if (count === 0) return { kind: 'list', size: 0, items: [] };
       const items = [];
       const take = Math.min(count, maxItems);
-      if (store && m.ok(store, 24)) {
-        // Check if deque store (mutable) or flat array (immutable)
-        const cfinfo = m.u32(addr + 8);
-        const isDeque = (cfinfo & 3) === 2;
-        if (isDeque) {
-          const offset = Number(m.u64(store));
-          const listPtr = m.ptr(store + 16);
-          if (listPtr && m.ok(listPtr + offset * 8, take * 8)) {
-            for (let i = 0; i < take; i++) items.push({ rawPtr: m.ptr(listPtr + (offset + i) * 8) });
-          }
-        } else if (m.ok(store, take * 8)) {
-          for (let i = 0; i < take; i++) items.push({ rawPtr: m.ptr(store + i * 8) });
+      const type = m.u32(addr + 8) & 3;
+      let buckets = 0;
+      if (type === 0) buckets = addr + 48;
+      else if (type === 2) {
+        const store = m.ptr(addr + 40);
+        if (store && m.ok(store, 16)) {
+          const left = Number(m.u64(store)), cap = Number(m.u64(store + 8));
+          if (left >= 0 && cap >= count && left + count <= cap) buckets = store + 16 + left * 8;
         }
       }
+      if (buckets && m.ok(buckets, take * 8)) for (let i = 0; i < take; i++) items.push({ rawPtr: m.ptr(buckets + i * 8) });
       return { kind: 'list', size: count, items };
     }
 
@@ -1186,6 +1169,109 @@ export function readScreenControllers(process, reader = createReader(process)) {
 }
 
 /**
+ * The UIKit view hierarchy of the running app, read from guest memory (the Layout tab): every UIWindow on the heap, then each view's subviews
+ * (UIView `_subviews`), its CALayer geometry (`_bounds`, `_position`, `_anchorPoint`, `_hidden`, `_opacity`), its text when it keeps one
+ * (`_text`, `_title`, `_placeholder`) and the view controller whose view it is (walked from the window's `_root` through `_children`,
+ * `_presented`, `_view`). These are the lab UIKit's own ivars; a view whose geometry cannot be read keeps `frame: null` and says why in `note`.
+ * Nothing runs in the guest. The heap scan for windows is paged: `after` continues it; `done: false` with `next` means it stopped at its budget.
+ * `windows` (handles from an earlier answer) skips the scan; `stale: true` answers that one of them is no longer a live UIWindow.
+ * Returns { windows: [node], scan: { scanned, done, next, ms }, stale, maxNodes, truncated }.
+ *   node: { handle, className, library, frame: [x, y, w, h] | null (superview coordinates), boundsOrigin: [x, y] | null, hidden, alpha, text, controller, children, childCount, note }
+ */
+export function readViewTree(process, { after = 0, budgetMs = 150, maxNodes = 3000, maxDepth = 64, windows: known = null } = {}, reader = createReader(process)) {
+  const { m, idx, readNSString, readCollection, scanHeap } = reader;
+  const t0 = performance.now();
+  const windows = [];
+  let cursor = Math.max(0, Number(after) || 0), done = false, scanned = 0;
+  // `windows`: handles of the windows an earlier full scan found: read again without scanning the heap, when every one is still a live UIWindow
+  // (else `stale: true` and nothing is read: the caller scans again)
+  if (Array.isArray(known) && known.length) {
+    for (const h of known) {
+      let addr = 0; try { addr = parseHandle(process, h); } catch { addr = 0; }
+      const cls = addr && m.isUsedHeap(addr) ? idx.resolveIsa(m.u64(addr)) : null;
+      if (!cls || !idx.isSubclassOf(cls, 'UIWindow')) return { windows: [], scan: { scanned: 0, done: false, next: null, ms: Math.round(performance.now() - t0) }, stale: true, maxNodes, truncated: false };
+      windows.push({ addr, cls });
+    }
+    done = true;
+  }
+  const deadline = t0 + Math.max(10, Math.min(2000, Number(budgetMs) || 150));
+  while (!done && performance.now() < deadline) {
+    const r = scanHeap({ match: (_a, cls) => idx.isSubclassOf(cls, 'UIWindow'), limit: 64, after: cursor, budgetMs: Math.max(5, deadline - performance.now()) });
+    scanned += r.scanned; windows.push(...r.items);
+    if (r.done) done = true; else cursor = r.next;
+  }
+  const f64 = (addr) => bitsToF64(m.u64(addr));
+  const ivarOf = (cls, names) => { const all = idx.allIvars(cls); for (const n of names) { const iv = all.find((x) => x.name === n); if (iv) return iv; } return null; };
+  // which controller owns which view
+  const controllerOfView = new Map(), seenVC = new Set();
+  const walkVC = (vc, depth) => {
+    if (!vc || depth > 32 || seenVC.has(vc) || !m.ok(vc, 8)) return;
+    const cls = idx.resolveIsa(m.u64(vc)); if (!cls) return;
+    seenVC.add(vc);
+    const view = ivarOf(cls, ['_view']); const v = view ? m.ptr(vc + view.offset) : 0;
+    if (v && !controllerOfView.has(v)) controllerOfView.set(v, cls.name);
+    for (const n of ['_children', '_childViewControllers', '_viewControllers', '_vcs']) {
+      const iv = ivarOf(cls, [n]); const arr = iv ? m.ptr(vc + iv.offset) : 0;
+      for (const it of (arr ? readCollection(arr, 256)?.items : null) ?? []) if (it.rawPtr) walkVC(it.rawPtr, depth + 1);
+    }
+    for (const n of ['_presented', '_presentedViewController']) { const iv = ivarOf(cls, [n]); const p = iv ? m.ptr(vc + iv.offset) : 0; if (p) walkVC(p, depth + 1); }
+  };
+  for (const { addr, cls } of windows) { const iv = ivarOf(cls, ['_root', '_rootViewController']); const root = iv ? m.ptr(addr + iv.offset) : 0; if (root) walkVC(root, 0); }
+
+  let nodes = 0, truncated = false;
+  const visited = new Set();
+  const textOf = (addr, cls) => {
+    for (const n of ['_text', '_title', '_placeholder']) {
+      const iv = ivarOf(cls, [n]); if (!iv || !(iv.type ?? '').startsWith('@')) continue;
+      const p = m.ptr(addr + iv.offset); const s = p ? readNSString(p, 200) : null;
+      if (s) return s;
+    }
+    return null;
+  };
+  function geometry(view, cls) {
+    const layerIv = ivarOf(cls, ['_layer']);
+    const layer = layerIv ? m.ptr(view + layerIv.offset) : 0;
+    if (!layer) return { frame: null, note: 'no _layer ivar on this view: its frame is not readable' };
+    const lcls = idx.resolveIsa(m.u64(layer));
+    const b = lcls && ivarOf(lcls, ['_bounds']), pos = lcls && ivarOf(lcls, ['_position']), ap = lcls && ivarOf(lcls, ['_anchorPoint']);
+    if (!b || !pos || !ap) return { frame: null, note: `its layer (${lcls?.name ?? 'unknown class'}) has no _bounds/_position/_anchorPoint ivars: the frame is not readable` };
+    const w = f64(layer + b.offset + 16), h = f64(layer + b.offset + 24), px = f64(layer + pos.offset), py = f64(layer + pos.offset + 8);
+    const ax = f64(layer + ap.offset), ay = f64(layer + ap.offset + 8);
+    const round = (x) => Math.round(x * 100) / 100;
+    const hid = ivarOf(lcls, ['_hidden']), op = ivarOf(lcls, ['_opacity']);
+    return {
+      frame: [round(px - ax * w), round(py - ay * h), round(w), round(h)], bounds: [round(f64(layer + b.offset)), round(f64(layer + b.offset + 8))],
+      hidden: hid ? m.u8(layer + hid.offset) !== 0 : false, alpha: op ? Math.round(bitsToF32(m.u32(layer + op.offset)) * 100) / 100 : 1,
+    };
+  }
+  function node(view, depth) {
+    if (!view || !m.ok(view, 8)) return null;
+    const cls = idx.resolveIsa(m.u64(view)); if (!cls) return null;
+    if (visited.has(view)) return { handle: handleOf(process, view), className: cls.name, frame: null, children: [], childCount: 0, note: 'already shown above (a cycle in _subviews)' };
+    visited.add(view); nodes++;
+    const g = geometry(view, cls);
+    const out = { handle: handleOf(process, view), className: cls.name, library: cls.library, frame: g.frame, boundsOrigin: g.bounds ?? null, hidden: g.hidden ?? false, alpha: g.alpha ?? 1, text: textOf(view, cls), controller: controllerOfView.get(view) ?? null, children: [], childCount: 0, note: g.note ?? null };
+    const sub = ivarOf(cls, ['_subviews']); const arr = sub ? m.ptr(view + sub.offset) : 0;
+    const col = arr ? readCollection(arr, 4096) : null;
+    if (sub && arr && !col) out.note = [out.note, 'its _subviews array could not be read'].filter(Boolean).join('; ');
+    out.childCount = col?.size ?? 0;
+    if (depth >= maxDepth && out.childCount) { truncated = true; out.note = [out.note, `children not read: depth limit ${maxDepth}`].filter(Boolean).join('; '); return out; }
+    for (const it of col?.items ?? []) {
+      if (nodes >= maxNodes) { truncated = true; break; }
+      const c = it.rawPtr ? node(it.rawPtr, depth + 1) : null;
+      if (c) out.children.push(c);
+    }
+    return out;
+  }
+  const trees = windows.map(({ addr, cls }) => {
+    const n = node(addr, 0); if (!n) return null;
+    const lvl = ivarOf(cls, ['_level']); if (lvl && (lvl.type ?? '') === 'd') n.level = f64(addr + lvl.offset);
+    return n;
+  }).filter(Boolean);
+  return { windows: trees, scan: { scanned, done, next: done ? null : cursor, ms: Math.round(performance.now() - t0) }, maxNodes, truncated };
+}
+
+/**
  * Active screen's ViewModels / ObservableObjects / @Observable / Stores.
  * Matches apk-browser-lab's listViewModels contract:
  *   [{ handle, className, key, library, owner: { kind, label, className, handle } }]
@@ -1449,6 +1535,8 @@ export function runPluginQuery(process, query, args = {}, { budgetMs = 30 } = {}
     }
     case 'viewModels':
       return listViewModels(process);
+    case 'viewTree':
+      return readViewTree(process, args);
     case 'inspect': {
       const addr = liveAddress(process, args.handle);
       const res = createReader(process).viewObject(addr, args.options ?? {});

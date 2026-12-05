@@ -20,11 +20,11 @@
 //  - Invalidation: a page's translations and decoded instructions go when the page is written by the interpreter or a lab function (src/arm64/decode-cache.js), when it is
 //    mprotect'ed or unmapped, and translated stores to such a page leave the translated code before storing, so the interpreter's write drops them first. Code written or
 //    unpacked at run time is decoded again before it runs.
-import { decodeBitMasks } from './cpu.js?b=bd6612ecbf9aea30eac30e02b0b30e882cdcc30c';
-import { DecodeCache } from './decode-cache.js?b=bd6612ecbf9aea30eac30e02b0b30e882cdcc30c';
-import { ATOMIC, Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF, VX } from './wasm-emit.js?b=bd6612ecbf9aea30eac30e02b0b30e882cdcc30c';
-import { buildWasmHost, WASM_HEAP_BYTES, HS } from './wasm-host.js?b=bd6612ecbf9aea30eac30e02b0b30e882cdcc30c';
-import { fma as fmaJs, fmaf as fmafJs } from './fma.js?b=bd6612ecbf9aea30eac30e02b0b30e882cdcc30c';
+import { decodeBitMasks } from './cpu.js?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
+import { DecodeCache } from './decode-cache.js?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
+import { ATOMIC, Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF, VX } from './wasm-emit.js?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
+import { buildWasmHost, WASM_HEAP_BYTES, HS } from './wasm-host.js?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
+import { fma as fmaJs, fmaf as fmafJs } from './fma.js?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
 
 const PAGE = 4096, SLOT = 1024, MAX_SLOTS = 4096, HEAT_ENTRIES = 1 << 20;
 // The constants of a region that depend on where things are in this process (macho adaptation, the system translation cache): a guest address (an i64 or f64
@@ -2135,7 +2135,7 @@ export class Arm64Tier {
       maxGuestPages: this.maxGuestPages,
       maxStatePages: this.maxStatePages,
       keepBytes: this.keepBytes === true,
-      tuning: { window: tierTuning.window, maxInsns: tierTuning.maxInsns, maxBlocks: tierTuning.maxBlocks, resume: tierTuning.resume, fpFused: tierTuning.fpFused, simdMore: tierTuning.simdMore, fpPreciseTier: tierTuning.fpPreciseTier, executedOnly: false },
+      tuning: { window: tierTuning.window, maxInsns: tierTuning.maxInsns, maxBlocks: tierTuning.maxBlocks, resume: tierTuning.resume, fpFused: tierTuning.fpFused, simdMore: tierTuning.simdMore, fpPreciseTier: tierTuning.fpPreciseTier, stubInline: tierTuning.stubInline, returnPrune: tierTuning.returnPrune, sharedBails: tierTuning.sharedBails, lazyFlags: tierTuning.lazyFlags, memCheck: tierTuning.memCheck, leanExit: tierTuning.leanExit, executedOnly: false },
     };
     this.counters.bgJobs = (this.counters.bgJobs ?? 0) + 1;
     const accepted = this.compilerPool.submit({ entries, windows, config, epoch }, transfers, (res) => {

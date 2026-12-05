@@ -1,9 +1,10 @@
 // The dock panels and the App summary: the iOS counterparts of the Android page's Execution log, Logcat, Network, Code and Examples tools.
-import { readContainer, parseMachO, readSymbols, libraryShortName } from './ios/macho.mjs?b=bd6612ecbf9aea30eac30e02b0b30e882cdcc30c';
-import { formatBytes } from './ios/analyze.mjs?b=bd6612ecbf9aea30eac30e02b0b30e882cdcc30c';
-import { scrubPaths } from './diagnostics-summary.mjs?b=bd6612ecbf9aea30eac30e02b0b30e882cdcc30c';
-import { renderRequestDetails } from './lib/netlog-details.js?b=bd6612ecbf9aea30eac30e02b0b30e882cdcc30c';
-import { REASONS } from './lib/http-reasons.js?b=bd6612ecbf9aea30eac30e02b0b30e882cdcc30c';
+import { readContainer, parseMachO, readSymbols, libraryShortName } from './ios/macho.mjs?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
+import { readClassMetadata, classRows } from './ios/objc-classes.mjs?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
+import { formatBytes } from './ios/analyze.mjs?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
+import { scrubPaths } from './diagnostics-summary.mjs?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
+import { renderRequestDetails } from './lib/netlog-details.js?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
+import { REASONS } from './lib/http-reasons.js?b=58ef352d10253b83dfa2622d6c6e1b31245891f4';
 
 const el = (tag, className, text) => { const n = document.createElement(tag); if (className) n.className = className; if (text !== undefined) n.textContent = text; return n; };
 const pad = (n, w = 2) => String(n).padStart(w, '0');
@@ -219,11 +220,13 @@ export function parseBreakpointSpec(raw) {
   return { symbol: expr, label: expr };
 }
 
+const SYMBOL_LIMIT = 200000, CLASS_ROWS = 1000;
 export function createCodePanel({ root, getBundle, onBreakpointsChange = null, onDebugCommand = null }) {
   const body = root.querySelector('.cb-body'), count = root.querySelector('.cb-count'), filter = root.querySelector('.cb-filter'), kind = root.querySelector('.cb-symkind');
   const dbgBadge = root.querySelector('.cb-dbg-badge');
   const tabs = [...root.querySelectorAll('.cb-tab')];
   let info = null, loaded = null, tab = 'images', symbolImage = null, appKey = null;
+  let classes = null;   // { images: [{ path, rows, problems, error, counts }], done, reading } for the open app, read once when the Classes tab is first shown
   let running = false, paused = null, nextBpId = 1;
   let breakpoints = [];
   const table = (heads, rows) => {
@@ -362,6 +365,47 @@ export function createCodePanel({ root, getBundle, onBreakpointsChange = null, o
     }
     return wrap;
   }
+  /** Reads the class metadata of every Mach-O image of the bundle (the executable, a debug dylib, embedded frameworks and dylibs), one image at a time. */
+  async function readClasses() {
+    const forInfo = info, bundle = getBundle();
+    classes = { images: [], done: false, reading: null };
+    const mine = classes;
+    if (!bundle) { mine.done = true; mine.error = 'No bundle is open.'; return; }
+    for (const img of forInfo.images) {
+      if (classes !== mine) return;   // another app was opened
+      mine.reading = img.path; render();
+      const entry = { path: img.path, rows: [], problems: [], error: null, counts: null };
+      try {
+        const bytes = await bundle.read(img.path), c = readContainer(bytes), slice = c.slices.find((s) => s.arch === 'arm64') ?? c.slices[0];
+        const thin = bytes.subarray(slice.offset, slice.offset + slice.size), meta = readClassMetadata(thin, parseMachO(thin));
+        entry.rows = classRows(meta); entry.problems = meta.problems;
+        entry.counts = { objc: meta.classes.filter((x) => !x.swift).length, swiftClasses: meta.classes.filter((x) => x.swift).length, categories: meta.categories.length, swiftTypes: meta.swiftTypes.length };
+      } catch (error) { entry.error = error.message; }
+      mine.images.push(entry);
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    mine.done = true; mine.reading = null;
+    if (classes === mine && tab === 'classes') render();
+  }
+  function renderClasses(needle) {
+    const wrap = el('div');
+    const c = classes;
+    if (c.error) { wrap.append(el('p', 'cp-note', c.error)); return wrap; }
+    const all = c.images.flatMap((i) => i.rows.map((r) => ({ ...r, image: i.path })));
+    const shown = needle ? all.filter((r) => `${r.name} ${r.superclass ?? ''} ${r.detail}`.toLowerCase().includes(needle)) : all;
+    const lines = [];
+    lines.push(c.done ? `${all.length} class${all.length === 1 ? '' : 'es'}, categories and Swift types in ${c.images.length} image${c.images.length === 1 ? '' : 's'}${needle ? `; ${shown.length} match` : ''}${shown.length > CLASS_ROWS ? `, the first ${CLASS_ROWS} shown: filter to narrow` : ''}.`
+      : `Reading the class metadata of ${c.reading ?? 'the images'} (${c.images.length + 1} of ${info.images.length})…`);
+    lines.push('Read from each image\'s metadata before running (__objc_classlist, __objc_catlist, __swift5_types, with chained fixups followed). A class an app or its runtime creates while running (objc_allocateClassPair) is in none of these sections and is not listed.');
+    for (const i of c.images) {
+      if (i.error) lines.push(`${i.path}: not read: ${i.error}`);
+      else if (i.counts && !i.rows.length) lines.push(`${i.path}: declares no Objective-C class, category or Swift type${info.debugDylib && i.path === info.executableName ? ` (the stub executable of a debug-dylib build: the app's code is in ${info.debugDylib})` : ''}.`);
+      for (const p of i.problems) lines.push(`${i.path}: ${p}`);
+    }
+    for (const l of lines) wrap.append(el('p', 'cp-note', l));
+    wrap.append(table(['Name', 'Kind', 'Superclass / extends', 'Image', 'Detail'], shown.slice(0, CLASS_ROWS).map((r) => [r.name, r.kind, r.superclass ?? '', r.image, r.detail])));
+    return wrap;
+  }
   async function render() {
     for (const t of tabs) t.setAttribute('aria-pressed', String(t.dataset.tab === tab));
     kind.hidden = tab !== 'symbols';
@@ -370,6 +414,7 @@ export function createCodePanel({ root, getBundle, onBreakpointsChange = null, o
     if (!info || info.notAnApp) { body.replaceChildren(el('p', 'cp-note', info?.notAnApp ? 'A source-built module has no Mach-O images.' : 'Open an app to see its Mach-O images and symbols.')); return; }
     if (tab === 'debugger') { body.replaceChildren(renderDebugger()); return; }
     const needle = filter.value.trim().toLowerCase();
+    if (tab === 'classes') { if (!classes) readClasses(); body.replaceChildren(renderClasses(needle)); return; }
     if (tab === 'images') {
       const runtime = new Map((loaded ?? []).map((i) => [i.path, i]));
       const rows = info.images.filter((i) => !needle || i.path.toLowerCase().includes(needle)).map((i) => [i.path, i.arch, i.filetype, i.platformName ?? '—', runtime.has(i.path) ? hex(runtime.get(i.path).base) : `preferred ${hex(i.textVmaddr)}`, hex(i.vmsize), formatBytes(i.size), i.uuid ?? '—', i.encryption ? `cryptid ${i.encryption.cryptid}` : 'none']);
@@ -379,12 +424,15 @@ export function createCodePanel({ root, getBundle, onBreakpointsChange = null, o
       body.replaceChildren(wrap);
     } else {
       const bundle = getBundle(); if (!bundle) { body.replaceChildren(el('p', 'cp-note', 'No bundle is open.')); return; }
-      const pathChoice = symbolImage ?? info.images[0]?.path;
+      // a debug-dylib build: the executable is a stub, the app's code (and symbols) are in <name>.debug.dylib, shown first
+      const pathChoice = symbolImage ?? (info.debugDylib && info.images.some((i) => i.path === info.debugDylib) ? info.debugDylib : info.images[0]?.path);
       const wrap = el('div'), select = el('select'); select.setAttribute('aria-label', 'Image');
       for (const i of info.images) { const o = el('option', '', i.path); o.value = i.path; if (i.path === pathChoice) o.selected = true; select.append(o); }
       select.addEventListener('change', () => { symbolImage = select.value; render(); });
-      const bytes = await bundle.read(pathChoice), c = readContainer(bytes), slice = c.slices.find((s) => s.arch === 'arm64') ?? c.slices[0], thin = bytes.subarray(slice.offset, slice.offset + slice.size), image = parseMachO(thin);
-      const all = readSymbols(thin, image, { limit: 200000 }), dylibs = image.dylibs;
+      let thin, image, all;
+      try { const bytes = await bundle.read(pathChoice), c = readContainer(bytes), slice = c.slices.find((s) => s.arch === 'arm64') ?? c.slices[0]; thin = bytes.subarray(slice.offset, slice.offset + slice.size); image = parseMachO(thin); all = readSymbols(thin, image, { limit: SYMBOL_LIMIT }); }
+      catch (error) { wrap.append(select, el('p', 'cp-note', `The symbols of ${pathChoice} could not be read: ${error.message}`)); body.replaceChildren(wrap); return; }
+      const dylibs = image.dylibs;
       let shown = all.filter((s) => !s.stab && s.name);
       if (kind.value === 'undefined') shown = shown.filter((s) => s.undefined); else if (kind.value === 'defined') shown = shown.filter((s) => !s.undefined);
       if (needle) shown = shown.filter((s) => s.name.toLowerCase().includes(needle));
@@ -402,7 +450,10 @@ export function createCodePanel({ root, getBundle, onBreakpointsChange = null, o
         }
         return [bpCell, s.undefined ? 'undefined' : s.typeName, s.undefined ? (dylibs[s.ordinal - 1] ? libraryShortName(dylibs[s.ordinal - 1].name) : '—') : hex(s.value), s.weak ? 'weak' : '', s.name];
       });
-      wrap.append(select, el('p', 'cp-note', `${shown.length} symbol${shown.length === 1 ? '' : 's'} (of ${image.symtab?.nsyms ?? 0} in the table)${shown.length > 500 ? ', the first 500 shown: filter to narrow' : ''}. Switch to Defined or All and click ○ to place a breakpoint; inspect hits in Debugger.`), table(['BP', 'Kind', 'Library / address', '', 'Name (mangled)'], rows));
+      const nsyms = image.symtab?.nsyms ?? 0;
+      const stub = pathChoice === info.executableName && info.debugDylib ? ` This executable is the stub of a debug-dylib build: the app's code and symbols are in ${info.debugDylib}.` : '';
+      const cut = nsyms > SYMBOL_LIMIT ? ` Only the first ${SYMBOL_LIMIT} of the ${nsyms} entries of the table were read: a symbol after them is not found here (Classes reads the class metadata of every image instead).` : '';
+      wrap.append(select, el('p', 'cp-note', `${shown.length} symbol${shown.length === 1 ? '' : 's'} (of ${nsyms} in the table)${shown.length > 500 ? ', the first 500 shown: filter to narrow' : ''}.${stub}${cut} Switch to Defined or All and click ○ to place a breakpoint; inspect hits in Debugger.`), table(['BP', 'Kind', 'Library / address', '', 'Name (mangled)'], rows));
       body.replaceChildren(wrap);
     }
   }
@@ -414,7 +465,7 @@ export function createCodePanel({ root, getBundle, onBreakpointsChange = null, o
     setApp(i) {
       const nextKey = i ? `${i.bundleId ?? ''}|${i.executableName ?? ''}` : null;
       if (nextKey !== appKey) { breakpoints = []; appKey = nextKey; }
-      info = i; loaded = null; symbolImage = null; paused = null; running = false; render();
+      info = i; loaded = null; symbolImage = null; paused = null; running = false; classes = null; render();
     },
     setLoaded(images) { loaded = images; render(); },
     setRunning(v) { running = !!v; if (!running) paused = null; render(); },

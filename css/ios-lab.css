@@ -188,3 +188,12 @@
 .cb-bp-row .cb-bp-addr { opacity: .7; }
 .cb-bp-row button { background: transparent; border: 0; cursor: pointer; color: inherit; opacity: .7; padding: 0 4px; }
 .cb-bp-row button:hover { opacity: 1; color: #ef4444; }
+/* Layout tab (layout-panel.mjs): the UIKit view tree */
+.ci-bar input[type=search]{flex:1;min-width:120px}
+.ci-tree{font:11px/1.6 ui-monospace,Menlo,Consolas,monospace}
+.ci-node>summary{list-style:none;cursor:pointer}.ci-node>summary::-webkit-details-marker{display:none}
+.ci-node>summary:before{content:'▸ ';color:#8d93a3}.ci-node[open]>summary:before{content:'▾ '}
+.ci-node>.ci-node,.ci-node>.ci-leaf{margin-left:14px}
+.ci-leaf{padding-left:11px}
+.ci-view{display:inline}.ci-class{font-weight:600;color:#252a35}.ci-vc{color:#6159e8}.ci-frame{color:#7a8191}.ci-flag{color:#a8740c}.ci-text{color:#2d8a4b}.ci-note{color:#a8740c}
+:root[data-theme=dark] .ci-class{color:#e2e4ea}:root[data-theme=dark] .ci-vc{color:#a9a4ff}:root[data-theme=dark] .ci-text{color:#5fc283}
