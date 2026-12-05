@@ -1,9 +1,9 @@
 // The text of Controls › Execution › Diagnostics summary: what the last run did and where it stopped, in one text the visitor copies and sends.
 // It names nothing of the visitor's machine beyond the browser's name and version, and any host path that reaches it is cut (scrubPaths).
 
-import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=d4cb581bd4ec44b5048aaf9dd63348e287fbcbd5';
-import { stallSentence, stallLines, stallThreadLines } from './engine-api.mjs?b=d4cb581bd4ec44b5048aaf9dd63348e287fbcbd5';
-import { shortSymbol, shortSwiftNamesIn } from './swift-names.mjs?b=d4cb581bd4ec44b5048aaf9dd63348e287fbcbd5';
+import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=bd6612ecbf9aea30eac30e02b0b30e882cdcc30c';
+import { stallSentence, stallLines, stallThreadLines } from './engine-api.mjs?b=bd6612ecbf9aea30eac30e02b0b30e882cdcc30c';
+import { shortSymbol, shortSwiftNamesIn } from './swift-names.mjs?b=bd6612ecbf9aea30eac30e02b0b30e882cdcc30c';
 
 /** What an end message adds to the stop it repeats (the last line the app wrote to stderr before abort(), as the Worker appends it):
  *  printed after 'as in "stopped at" above', so the reason of an uncaught exception is never hidden. */
