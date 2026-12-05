@@ -20,11 +20,11 @@
 //  - Invalidation: a page's translations and decoded instructions go when the page is written by the interpreter or a lab function (src/arm64/decode-cache.js), when it is
 //    mprotect'ed or unmapped, and translated stores to such a page leave the translated code before storing, so the interpreter's write drops them first. Code written or
 //    unpacked at run time is decoded again before it runs.
-import { decodeBitMasks } from './cpu.js?b=250215d81fc5249ffcbc87622c0e15c53f032d20';
-import { DecodeCache } from './decode-cache.js?b=250215d81fc5249ffcbc87622c0e15c53f032d20';
-import { ATOMIC, Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF, VX } from './wasm-emit.js?b=250215d81fc5249ffcbc87622c0e15c53f032d20';
-import { buildWasmHost, WASM_HEAP_BYTES, HS } from './wasm-host.js?b=250215d81fc5249ffcbc87622c0e15c53f032d20';
-import { fma as fmaJs, fmaf as fmafJs } from './fma.js?b=250215d81fc5249ffcbc87622c0e15c53f032d20';
+import { decodeBitMasks } from './cpu.js?b=d4cb581bd4ec44b5048aaf9dd63348e287fbcbd5';
+import { DecodeCache } from './decode-cache.js?b=d4cb581bd4ec44b5048aaf9dd63348e287fbcbd5';
+import { ATOMIC, Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF, VX } from './wasm-emit.js?b=d4cb581bd4ec44b5048aaf9dd63348e287fbcbd5';
+import { buildWasmHost, WASM_HEAP_BYTES, HS } from './wasm-host.js?b=d4cb581bd4ec44b5048aaf9dd63348e287fbcbd5';
+import { fma as fmaJs, fmaf as fmafJs } from './fma.js?b=d4cb581bd4ec44b5048aaf9dd63348e287fbcbd5';
 
 const PAGE = 4096, SLOT = 1024, MAX_SLOTS = 4096, HEAT_ENTRIES = 1 << 20;
 // The constants of a region that depend on where things are in this process (macho adaptation, the system translation cache): a guest address (an i64 or f64
@@ -138,6 +138,7 @@ export const tierTuning = { chain: true, host: true, resume: true, threshold: 64
   maxRegions: 20000,     // soft cap on live compiled Wasm regions: resetting the code cache at a safe slice boundary lets V8 GC cold boot/initializer Wasm modules on huge apps (0 = unbounded)
   maxCompiledBytes: 32 * 1024 * 1024,   // soft cap on live compiled Wasm bytecode bytes (0 = unbounded)
   maxKeptBytes: 24 * 1024 * 1024,       // cap on raw function bodies retained in JS heap for persistent translation cache export
+  cacheStubShare: true,  // a cached region (app or shipped system cache) is not refused because a linker-stub block of it (stubInline) is already another region's entry (Arm64Tier.overlapsLive); the emitted code is the same, so it is not in cacheKey / systemKey
 };   // batch (macho adaptation): regions per wasm module (1: one module each)   // measured (tools/perf.mjs): the Android defaults were threshold 32, maxBlocks 160, executedOnly false   // executedOnly: a region takes only the blocks the interpreter already ran (their start is in the decode cache)
 
 const bit = (word, n) => (word >>> n) & 1, field = (word, lo, width) => (word >>> lo) & ((1 << width) - 1);
@@ -2394,7 +2395,7 @@ export class Arm64Tier {
   // checking that the guest memory holds the same instructions at the same addresses; a mismatch (other code, another layout) is ignored. The region is compiled
   // with the records that follow it in the blob (the order the earlier run translated them in), `batch` to a module. The key the embedder files it under names
   // the engine version, the tuning, the memory base and the lab-function stubs' base, so a blob is only ever offered to a tier that compiles the same way.
-  cacheKey() { const { batch, budgetHold, wasmLibc, asyncCompile, warmThreshold, prefetchBatches, maxRegions, maxCompiledBytes, maxKeptBytes, ...tuning } = tierTuning; void batch; void budgetHold; void wasmLibc; void asyncCompile; void warmThreshold; void prefetchBatches; void maxRegions; void maxCompiledBytes; void maxKeptBytes; return JSON.stringify({ v: TIER_VERSION, tuning, base: this.baseN, stubs: this.host?.stubsBase ?? 0, hashAt: this.hashAt, chain: this.chain, host: !!this.host, ...(this.shared ? { shared: true } : {}) }); }
+  cacheKey() { const { batch, budgetHold, wasmLibc, asyncCompile, warmThreshold, prefetchBatches, maxRegions, maxCompiledBytes, maxKeptBytes, cacheStubShare, ...tuning } = tierTuning; void batch; void budgetHold; void wasmLibc; void asyncCompile; void warmThreshold; void prefetchBatches; void maxRegions; void maxCompiledBytes; void maxKeptBytes; void cacheStubShare; return JSON.stringify({ v: TIER_VERSION, tuning, base: this.baseN, stubs: this.host?.stubsBase ?? 0, hashAt: this.hashAt, chain: this.chain, host: !!this.host, ...(this.shared ? { shared: true } : {}) }); }
   spanSum(spans) { let a = 0x811c9dc5, b = 0x9e3779b9; const mem = this.memory; for (const [start, len] of spans) for (let pc = start; pc < start + 4 * len; pc += 4) { if (!mem.contains(pc, 4)) return null; const w = mem.fetch32(pc) ^ (pc - this.baseN); a = Math.imul(a ^ w, 0x01000193) >>> 0; b = (Math.imul(b ^ (w >>> 16 | w << 16), 0x85ebca6b) + a) >>> 0; } return a.toString(16) + b.toString(16); }
   /** Loads a blob made by exportCache (ArrayBuffer or Uint8Array) for this run. */
   // A blob this run cannot use (truncated, not JSON, another version's layout, a region record that is not one) is rejected whole: nothing of it is kept,
@@ -2435,6 +2436,15 @@ export class Arm64Tier {
     new DataView(out.buffer).setUint32(0, head.length, true); out.set(head, 4); let at = 4 + head.length; for (const p of parts) { out.set(p, at); at += p.length; }
     return out;
   }
+  /** Does a cached region record overlap this run's regions: is one of its blocks already an entry? A block that is only a linker stub (tierTuning.stubInline: the
+   *  three instructions of a call's stub, taken into every region that calls it) does not count when tierTuning.cacheStubShare is on: nearly every region
+   *  shares one, so counting them refused most of the cache (measured: 1865 of 9164 app records and 8596 shipped ones refused on a warm run, each one
+   *  translated again). Sharing a stub block is what fresh translation does too (register: the newest region's entry wins). */
+  overlapsLive(spans) {
+    const mem = this.memory, share = tierTuning.cacheStubShare !== false && tierTuning.stubInline;
+    for (const [start, len] of spans) if (this.entries.has(start - this.baseN) && !(share && len === 3 && isStub(mem, start))) return true;
+    return false;
+  }
   fromCache(key) {
     const rec = this.persisted.get(key); if (!rec) return undefined;
     const started = performance.now(), take = r => { for (const [start] of r.spans) this.persisted.delete(start - this.baseN); this.persistedOrder[r.order] = null; };
@@ -2444,7 +2454,7 @@ export class Arm64Tier {
     let lastOrder = rec.order;
     for (let i = rec.order + 1; i < this.persistedOrder.length && group.length < batch; i++) {
       const r = this.persistedOrder[i]; if (!r) continue; take(r); lastOrder = i;
-      if (this.spanSum(r.spans) === r.sum && !r.spans.some(([start]) => this.entries.has(start - this.baseN))) group.push(r); else this.counters.cacheMisses = (this.counters.cacheMisses ?? 0) + 1;
+      if (this.spanSum(r.spans) === r.sum && !this.overlapsLive(r.spans)) group.push(r); else this.counters.cacheMisses = (this.counters.cacheMisses ?? 0) + 1;
     }
     let units = [];
     try { units = group.map(r => { const region = { alive: true, starts: [], pages: new Set(), fn: null, writeMask: 0 }; this.prepare(region, r.writeMask, r.spans); this.register(region); return { region, body: r.bytes }; }); this.activate(units); }
@@ -2468,7 +2478,7 @@ export class Arm64Tier {
       const group = [];
       while (i < this.persistedOrder.length && group.length < batch) {
         const r = this.persistedOrder[i++]; if (!r) continue; take(r);
-        if (this.spanSum(r.spans) === r.sum && !r.spans.some(([start]) => this.entries.has(start - this.baseN))) group.push(r);
+        if (this.spanSum(r.spans) === r.sum && !this.overlapsLive(r.spans)) group.push(r);
         else c.cacheMisses = (c.cacheMisses ?? 0) + 1;
       }
       if (!group.length) break;
@@ -2495,7 +2505,7 @@ export class Arm64Tier {
   // the mapped bytes (a checksum of words and offsets, sysSum) when its entry is first reached: a region of another build is never used. Before a region is
   // written out, its relocation is checked by compiling it again at another address and another layout and comparing the bytes with the relocated ones
   // (exportSystemCache): a region whose code depends on something the relocations do not name is left out, by reason.
-  systemKey() { const { batch, budgetHold, wasmLibc, asyncCompile, warmThreshold, prefetchBatches, maxRegions, maxCompiledBytes, maxKeptBytes, ...tuning } = tierTuning; void batch; void budgetHold; void wasmLibc; void asyncCompile; void warmThreshold; void prefetchBatches; void maxRegions; void maxCompiledBytes; void maxKeptBytes; return JSON.stringify({ v: TIER_VERSION, tuning, base: this.baseN, hostBase: this.host?.hostBase ?? 0, host: !!this.host, chain: this.chain, hashWays: this.hashWays, hashSets: this.hashSets, ...(this.shared ? { shared: true } : {}) }); }
+  systemKey() { const { batch, budgetHold, wasmLibc, asyncCompile, warmThreshold, prefetchBatches, maxRegions, maxCompiledBytes, maxKeptBytes, cacheStubShare, ...tuning } = tierTuning; void batch; void budgetHold; void wasmLibc; void asyncCompile; void warmThreshold; void prefetchBatches; void maxRegions; void maxCompiledBytes; void maxKeptBytes; void cacheStubShare; return JSON.stringify({ v: TIER_VERSION, tuning, base: this.baseN, hostBase: this.host?.hostBase ?? 0, host: !!this.host, chain: this.chain, hashWays: this.hashWays, hashSets: this.hashSets, ...(this.shared ? { shared: true } : {}) }); }
   /** A position-independent checksum of the instructions of `spans` (absolute) as offsets from `imageBase` (null when one is not mapped). */
   sysSum(spans, imageBase) { let a = 0x811c9dc5, b = 0x9e3779b9; const mem = this.memory; for (const [start, len] of spans) for (let pc = start; pc < start + 4 * len; pc += 4) { if (!mem.contains(pc, 4)) return null; const w = mem.fetch32(pc) ^ (pc - imageBase); a = Math.imul(a ^ w, 0x01000193) >>> 0; b = (Math.imul(b ^ (w >>> 16 | w << 16), 0x85ebca6b) + a) >>> 0; } return a.toString(16) + b.toString(16); }
   /**
@@ -2578,7 +2588,7 @@ export class Arm64Tier {
     take(rec);
     // a record is used when none of its blocks is an entry already (a region of this run, or an overlapping shipped one) and its instructions are the mapped
     // ones (sysCacheMisses counts the records refused by the checksum: another build of the image, or code changed in memory)
-    const c = this.counters, valid = r => { if (r.spans.some(([start]) => this.entries.has(start - this.baseN))) { c.sysCacheOverlaps = (c.sysCacheOverlaps ?? 0) + 1; return false; } if (this.sysSum(r.spans, r.imageBase) !== r.sum) { c.sysCacheMisses = (c.sysCacheMisses ?? 0) + 1; return false; } return true; };
+    const c = this.counters, valid = r => { if (this.overlapsLive(r.spans)) { c.sysCacheOverlaps = (c.sysCacheOverlaps ?? 0) + 1; return false; } if (this.sysSum(r.spans, r.imageBase) !== r.sum) { c.sysCacheMisses = (c.sysCacheMisses ?? 0) + 1; return false; } return true; };
     if (!valid(rec)) return undefined;
     const group = [rec], batch = Math.max(1, tierTuning.batch ?? 1);
     let lastOrder = rec.order;
@@ -2607,7 +2617,7 @@ export class Arm64Tier {
     if (!this.asyncCompile || !this.sysOrder || this.prefetchInFlight >= maxPrefetch) return;
     const batch = Math.max(1, tierTuning.batch ?? 1), c = this.counters;
     const take = r => { for (const [start] of r.spans) if (this.sysPersisted?.get(start - this.baseN) === r) this.sysPersisted.delete(start - this.baseN); this.sysOrder[r.order] = null; };
-    const valid = r => { if (r.spans.some(([start]) => this.entries.has(start - this.baseN))) { c.sysCacheOverlaps = (c.sysCacheOverlaps ?? 0) + 1; return false; } if (this.sysSum(r.spans, r.imageBase) !== r.sum) { c.sysCacheMisses = (c.sysCacheMisses ?? 0) + 1; return false; } return true; };
+    const valid = r => { if (this.overlapsLive(r.spans)) { c.sysCacheOverlaps = (c.sysCacheOverlaps ?? 0) + 1; return false; } if (this.sysSum(r.spans, r.imageBase) !== r.sum) { c.sysCacheMisses = (c.sysCacheMisses ?? 0) + 1; return false; } return true; };
     const value = r => (kind, v) => { if (kind === RELOC.I64 || kind === RELOC.F64) return r.imageBase + v; if (kind === RELOC.STUBS) { if (!this.host?.stubsBase) throw new Error('the lab functions\' stubs are not mapped'); return this.host.stubsBase; } return this.hashAt; };
     let i = startOrder;
     while (this.prefetchInFlight < maxPrefetch && i < this.sysOrder.length) {
