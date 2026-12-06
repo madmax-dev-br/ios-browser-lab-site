@@ -6,16 +6,16 @@
 // entry (a libc or JNI function the lab provides, src/arm64/libc.js, src/arm64/jni.js; code reaches it through the 16-byte stub src/arm64/process.js gives each one): branching there calls the JavaScript body with the AAPCS64 argument
 // registers and returns to X30. An encoding this interpreter does not implement stops the run with an Arm64Unsupported error naming the encoding: nothing is
 // emulated by approximation.
-import { APKError } from './apk-error.js?b=cfd6bed0118f4303322efb025342ea57e7d3907c';
-import { executeNeon } from './neon.js?b=cfd6bed0118f4303322efb025342ea57e7d3907c';
-import { fma, fmaf } from './fma.js?b=cfd6bed0118f4303322efb025342ea57e7d3907c';
-import { halfToNumber, numberToHalf, convertNaN } from './half.js?b=cfd6bed0118f4303322efb025342ea57e7d3907c';
+import { APKError } from './apk-error.js?b=d09128587cfd8213d954cea7d345fd63e6de33e4';
+import { executeNeon } from './neon.js?b=d09128587cfd8213d954cea7d345fd63e6de33e4';
+import { fma, fmaf } from './fma.js?b=d09128587cfd8213d954cea7d345fd63e6de33e4';
+import { halfToNumber, numberToHalf, convertNaN } from './half.js?b=d09128587cfd8213d954cea7d345fd63e6de33e4';
 const nudgeView = new DataView(new ArrayBuffer(8));
 /** the double next to v towards the sign of `toward` (one ulp: it cannot cross a single-precision boundary, only break a tie the way the exact value would) */
 const nudge = (v, toward) => { nudgeView.setFloat64(0, v); const b = nudgeView.getBigUint64(0); nudgeView.setBigUint64(0, (toward > 0) === (v > 0) ? b + 1n : b - 1n); return nudgeView.getFloat64(0); };
-import { executePrecise } from './fp-precise-exec.js?b=cfd6bed0118f4303322efb025342ea57e7d3907c';
-import { ALL_FLAGS, FMT, FpState, minmax, fma as fmaBits } from './fp-precise.js?b=cfd6bed0118f4303322efb025342ea57e7d3907c';
-import { DecodeCache, decodeTuning } from './decode-cache.js?b=cfd6bed0118f4303322efb025342ea57e7d3907c';
+import { executePrecise } from './fp-precise-exec.js?b=d09128587cfd8213d954cea7d345fd63e6de33e4';
+import { ALL_FLAGS, FMT, FpState, minmax, fma as fmaBits } from './fp-precise.js?b=d09128587cfd8213d954cea7d345fd63e6de33e4';
+import { DecodeCache, decodeTuning } from './decode-cache.js?b=d09128587cfd8213d954cea7d345fd63e6de33e4';
 
 export const M64 = (1n << 64n) - 1n, M32 = 0xffffffffn;
 // Top Byte Ignore (macho adaptation): Darwin arm64 user space runs with TCR_EL1.TBI0 set and, on the PAC hardware every iOS 17/18 device has, TBID0 (TBI for data
@@ -150,11 +150,17 @@ export class Arm64Cpu {
   // the translated code wrote them back, to the fault report (memory.onCrash, macho/process.js captureCrash) before any caller's finally changes them
   // macho adaptation: with the time profile on (memory.timeProfile, macho/profile.js), the wall time from here to the return is this thread's guest code (lab
   // functions and translation inside it are timed apart): two clock reads per run(), none per instruction
+  // One executor per thread: a CPU whose registers are on a parallel guest Worker (`onWorker`, lab-ui engines/binary/guest-thread-pool.mjs) is never run here at
+  // the same time (two executors on one register file run the same code twice: every release done twice), and `engineDepth` tells the pool the CPU is on this
+  // JavaScript stack; either case stops by name instead of running on.
   run(stopAt, budget = Infinity) {
-    const tp = this.mem.timeProfile;
-    if (tp === undefined) { try { return this.runInner(stopAt, budget); } catch (error) { this.mem.onCrash?.(error, this); throw error; } }
-    const depth = tp.enterGuest(this);
-    try { return this.runInner(stopAt, budget); } catch (error) { this.mem.onCrash?.(error, this); throw error; } finally { tp.leave(depth); }
+    if (this.onWorker) throw new APKError(`ARM64 engine: thread ${this.onWorker.tid}'s registers are on parallel guest Worker ${this.onWorker.worker} and the engine was asked to run the same thread at once (pc 0x${this.pc.toString(16)}); one thread runs on one executor at a time`, { kind: 'arm64-threads', pc: this.pc });
+    const tp = this.mem.timeProfile; this.engineDepth = (this.engineDepth ?? 0) + 1;
+    try {
+      if (tp === undefined) { try { return this.runInner(stopAt, budget); } catch (error) { this.mem.onCrash?.(error, this); throw error; } }
+      const depth = tp.enterGuest(this);
+      try { return this.runInner(stopAt, budget); } catch (error) { this.mem.onCrash?.(error, this); throw error; } finally { tp.leave(depth); }
+    } finally { this.engineDepth--; }
   }
   runInner(stopAt, budget = Infinity) {
     if (this.tierWanted === true && this.tier === undefined && this.exited !== true) { const t = this.mem.translationTier?.(); if (t && t.free.length) this.attachTier(t); }

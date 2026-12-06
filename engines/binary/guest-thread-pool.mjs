@@ -3,7 +3,7 @@
 // Background threads (pthread_create / libdispatch) run their hot Wasm regions + pure-Wasm libSystem calls
 // truly in parallel on separate CPU cores while the main thread runs on the engine Worker.
 
-import { APKError } from './runtime/engine/apk-error.js?b=cfd6bed0118f4303322efb025342ea57e7d3907c';
+import { APKError } from './runtime/engine/apk-error.js?b=d09128587cfd8213d954cea7d345fd63e6de33e4';
 
 // The completion mailbox of a Worker (guest-thread-worker.mjs): 32 bytes of words, then the text of a trap
 const MAILBOX_BYTES = 32 + 512, REASON_TRAP = -1, EPOCH = 6, TRAP_LEN = 7, TRAP_TEXT_AT = 32;
@@ -13,7 +13,7 @@ export function createGuestThreadPool(process, { count, query = '', onWake = nul
   if (!mem?.shared || !tier?.shared || typeof Worker !== 'function' || typeof SharedArrayBuffer !== 'function') return null;
   const hw = typeof navigator === 'object' && Number.isFinite(navigator.hardwareConcurrency) ? navigator.hardwareConcurrency : 4;
   const n = Math.max(1, Math.min(4, count ?? Math.max(1, hw - 1)));
-  const url = new URL('./guest-thread-worker.mjs?b=cfd6bed0118f4303322efb025342ea57e7d3907c', import.meta.url);
+  const url = new URL('./guest-thread-worker.mjs?b=d09128587cfd8213d954cea7d345fd63e6de33e4', import.meta.url);
   if (query) { for (const [k, v] of new URLSearchParams(query)) if (!url.searchParams.has(k)) url.searchParams.set(k, v); }
   const workers = [];
   const knownKeys = new Set();   // PC keys installed on the pool's Workers
@@ -59,6 +59,7 @@ export function createGuestThreadPool(process, { count, query = '', onWake = nul
     slot.tierSlot = -1;
     activeByTid.delete(thread.tid);
     tier.parallelActive = Math.max(0, (tier.parallelActive ?? 1) - 1);
+    thread.cpu.onWorker = null;   // the registers are the engine's again
     tier.syncOut(thread.cpu, S, writeMask);
     thread.cpu.pc = pc;
     thread.cpu.steps += steps;
@@ -94,7 +95,7 @@ export function createGuestThreadPool(process, { count, query = '', onWake = nul
         metrics.errors++;
         if (slot.thread) {
           const t = slot.thread;
-          slot.thread = null;
+          slot.thread = null; t.cpu.onWorker = null;
           activeByTid.delete(t.tid);
           tier.parallelActive = Math.max(0, (tier.parallelActive ?? 1) - 1);
           if (t.state === 'parallel') t.state = 'runnable';
@@ -166,7 +167,10 @@ export function createGuestThreadPool(process, { count, query = '', onWake = nul
       }
       if (!idle) return false;
       const S = cpu.tierSlot;
+      // one executor per thread (macho engine/cpu.js run): a thread on the engine's JavaScript stack, or already on a Worker, is never handed to a Worker
+      if ((cpu.engineDepth ?? 0) > 0 || cpu.onWorker || thread.state !== 'runnable') throw new APKError(`parallel guest threads: thread ${thread.tid} (${thread.state}) was about to run on a Worker while ${cpu.onWorker ? `Worker ${cpu.onWorker.worker} runs it` : (cpu.engineDepth ?? 0) > 0 ? 'the engine runs it' : 'it is not runnable'}`, { kind: 'arm64-threads', tid: thread.tid });
       tier.syncIn(cpu, S);
+      cpu.onWorker = { tid: thread.tid, worker: workers.indexOf(idle) };
       thread.state = 'parallel';
       idle.thread = thread;
       idle.tierSlot = S;
@@ -180,7 +184,7 @@ export function createGuestThreadPool(process, { count, query = '', onWake = nul
         return true;
       } catch {
         Atomics.store(idle.mailboxI32, 0, 0);
-        idle.thread = null;
+        idle.thread = null; cpu.onWorker = null;
         idle.tierSlot = -1;
         activeByTid.delete(thread.tid);
         tier.parallelActive = Math.max(0, (tier.parallelActive ?? 1) - 1);
@@ -198,6 +202,7 @@ export function createGuestThreadPool(process, { count, query = '', onWake = nul
       for (const slot of workers) {
         slot.ok = false;
         if (slot.thread && slot.thread.state === 'parallel') slot.thread.state = 'runnable';
+        if (slot.thread) slot.thread.cpu.onWorker = null;
         slot.thread = null;
         try { slot.worker.terminate(); } catch { /* already stopped */ }
       }

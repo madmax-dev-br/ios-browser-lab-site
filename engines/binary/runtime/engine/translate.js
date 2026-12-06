@@ -20,11 +20,12 @@
 //  - Invalidation: a page's translations and decoded instructions go when the page is written by the interpreter or a lab function (src/arm64/decode-cache.js), when it is
 //    mprotect'ed or unmapped, and translated stores to such a page leave the translated code before storing, so the interpreter's write drops them first. Code written or
 //    unpacked at run time is decoded again before it runs.
-import { decodeBitMasks } from './cpu.js?b=cfd6bed0118f4303322efb025342ea57e7d3907c';
-import { DecodeCache } from './decode-cache.js?b=cfd6bed0118f4303322efb025342ea57e7d3907c';
-import { ATOMIC, Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF, VX } from './wasm-emit.js?b=cfd6bed0118f4303322efb025342ea57e7d3907c';
-import { buildWasmHost, WASM_HEAP_BYTES, HS } from './wasm-host.js?b=cfd6bed0118f4303322efb025342ea57e7d3907c';
-import { fma as fmaJs, fmaf as fmafJs } from './fma.js?b=cfd6bed0118f4303322efb025342ea57e7d3907c';
+import { decodeBitMasks } from './cpu.js?b=d09128587cfd8213d954cea7d345fd63e6de33e4';
+import { DecodeCache } from './decode-cache.js?b=d09128587cfd8213d954cea7d345fd63e6de33e4';
+import { ATOMIC, Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF, VX } from './wasm-emit.js?b=d09128587cfd8213d954cea7d345fd63e6de33e4';
+import { buildWasmHost, WASM_HEAP_BYTES, HS } from './wasm-host.js?b=d09128587cfd8213d954cea7d345fd63e6de33e4';
+import { fma as fmaJs, fmaf as fmafJs } from './fma.js?b=d09128587cfd8213d954cea7d345fd63e6de33e4';
+import { APKError } from './apk-error.js?b=d09128587cfd8213d954cea7d345fd63e6de33e4';
 
 const PAGE = 4096, SLOT = 1024, MAX_SLOTS = 4096, HEAT_ENTRIES = 1 << 20;
 // The pair locks (macho adaptation, parallel guest threads): with a memory shared with parallel guest Workers, every 16-byte pair atomic (LDXP / STXP / CASP of
@@ -122,6 +123,11 @@ const counted = (c, k, v = 1) => { if (tierTuning.countTransitions) c.get(P_S).g
 const popcount = m => { let c = 0; for (m >>>= 0; m; m &= m - 1) c++; return c; };
 const M32 = 0xffffffffn, M64 = (1n << 64n) - 1n, MIN64 = -(1n << 63n);
 // region shape and hotness (macho adaptation: tunable, see TUNING.md / tools/stats.mjs; the defaults are the Android lab's)
+// The chaining cache entry of a shared tier (parallel guest Workers): word 0 is the tag, the target's key + 1 in its low CHAIN_KEY_BITS bits (a key is an offset in
+// the guest window, below 2^34) and above them a check of word 1 (the table index, and the block in the high half); see chainTag and the region epilogue.
+const CHAIN_KEY_BITS = 35, CHAIN_KEY_MASK = (1n << 35n) - 1n, CHAIN_MUL_TABLE = 0x9e3779b1 | 0, CHAIN_MUL_BLOCK = 0x85ebca77 | 0;
+const chainCheck = (table, block) => ((Math.imul(table, CHAIN_MUL_TABLE) + Math.imul(block, CHAIN_MUL_BLOCK)) >>> 0) >>> 3;
+const chainTag = (key, table, block) => BigInt(key + 1) | (BigInt(chainCheck(table, block)) << 35n);
 export const TIER_VERSION = 'macho-tier-8';   // bump when the emitted code changes: a persistent cache from another version is never used (importCache names it)
 export const tierTuning = { chain: true, host: true, resume: true, threshold: 64, window: 32 * 1024, maxInsns: 1500, maxBlocks: 40, executedOnly: true, batch: 64,
   // macho-tier-7 (PERFORMANCE-STUDY.md rows 1, 5, 9; each measured, and each checked by the differential tests before its default went on; false / the old value gives the earlier tier):
@@ -1877,11 +1883,25 @@ function compileRegion(tier, blocks) {
     const ways = tier.hashWays;
     epi.get(T0).i64(2).op(OP.i64_shr_u, OP.i32_wrap_i64).i32(tier.hashSets - 1).op(OP.i32_and).i32(16 * ways).op(OP.i32_mul); epiRelocs?.push([epi.length, RELOC.HASH_AT, tier.hashAt]); epi.i32(tier.hashAt).op(OP.i32_add).set(U0);
     for (let w = 0; w < ways; w++) {   // the entry of this target in its set (way w at 16 * w)
+      if (tier.shared === true) {
+        // Shared (parallel guest Workers): the engine rewrites an entry while regions on the Workers read it, so the table index and block (one 64-bit word,
+        // read atomically) count only when the tag (the other word) is this target's AND carries their check (chainTag): a tag read with the table and block of
+        // the entry before or after it (a torn entry) is a miss, never a call into another region's block with this target's registers.
+        epi.get(U0).atomic(ATOMIC.i64_load, 1, 16 * w + 8, 3).set(T1);
+        epi.get(U0).atomic(ATOMIC.i64_load, 1, 16 * w, 3);
+        epi.get(T0).i64(1).op(OP.i64_add);
+        epi.get(T1).op(OP.i32_wrap_i64).i32(CHAIN_MUL_TABLE).op(OP.i32_mul).get(T1).i64(32).op(OP.i64_shr_u, OP.i32_wrap_i64).i32(CHAIN_MUL_BLOCK).op(OP.i32_mul).op(OP.i32_add);
+        epi.i32(3).op(OP.i32_shr_u, OP.i64_extend_i32_u).i64(CHAIN_KEY_BITS).op(OP.i64_shl, OP.i64_or, OP.i64_eq).get(P_ALLOWED).get(CNT).op(OP.i32_gt_u).op(OP.i32_and);
+        // the cache is filled when the engine installs a region, before a Worker's own table has that function (it arrives by message): a target past the end
+        // of this instance's table is not chained either (the region returns its pc, as on a miss, instead of trapping in return_call_indirect)
+        epi.get(T1).op(OP.i32_wrap_i64).op(0xfc, 16, 0).op(OP.i32_lt_u, OP.i32_and);   // table.size 0
+        epi.open(OP.if);
+        if (tierTuning.countTransitions) epi.get(P_S).mem(OP.i32_load, 1, SKIND).i32(4).op(OP.i32_mul).get(P_S).op(OP.i32_add).tee(U1).get(U1).mem(OP.i32_load, 1, SCOUNT + 24).i32(1).op(OP.i32_add).mem(OP.i32_store, 1, SCOUNT + 24);
+        epi.get(P_S).get(T1).i64(32).op(OP.i64_shr_u, OP.i32_wrap_i64).get(P_ALLOWED).get(CNT).op(OP.i32_sub).get(T1).op(OP.i32_wrap_i64).op(OP.return_call_indirect, 0, 0);
+        epi.end();
+        continue;
+      }
       epi.get(U0).mem(OP.i64_load, 1, 16 * w).get(T0).i64(1).op(OP.i64_add).op(OP.i64_eq).get(P_ALLOWED).get(CNT).op(OP.i32_gt_u).op(OP.i32_and);
-      // Shared (parallel guest Workers): the cache is in the shared state memory and the engine fills it when it installs a region, before a Worker's own table
-      // has that function (it arrives by message). A target past the end of this instance's table is not chained: the region returns its pc, as on a miss,
-      // instead of trapping in return_call_indirect after the registers were already stored for the target (the Worker would then report the region's entry).
-      if (tier.shared === true) epi.get(U0).mem(OP.i32_load, 1, 16 * w + 8).op(0xfc, 16, 0).op(OP.i32_lt_u, OP.i32_and);   // table.size 0
       epi.open(OP.if);
       if (tierTuning.countTransitions) epi.get(P_S).mem(OP.i32_load, 1, SKIND).i32(4).op(OP.i32_mul).get(P_S).op(OP.i32_add).tee(U1).get(U1).mem(OP.i32_load, 1, SCOUNT + 24).i32(1).op(OP.i32_add).mem(OP.i32_store, 1, SCOUNT + 24);
       epi.get(P_S).get(U0).mem(OP.i32_load, 1, 16 * w + 12).get(P_ALLOWED).get(CNT).op(OP.i32_sub).get(U0).mem(OP.i32_load, 1, 16 * w + 8).op(OP.return_call_indirect, 0, 0);
@@ -1967,7 +1987,10 @@ export class Arm64Tier {
   attach(cpu) {
     const index = this.free.length ? this.free.pop() : this.nextSlot < MAX_SLOTS ? this.nextSlot++ : -1;
     if (index < 0) { this.counters.slotsRefused = (this.counters.slotsRefused ?? 0) + 1; return -1; }
-    const S = this.slotsAt + index * SLOT; this.bytes.fill(0, S, S + SLOT); this.slotCpu.set(S, new WeakRef(cpu));
+    const S = this.slotsAt + index * SLOT, holder = this.slotCpu.get(S)?.deref();
+    // one register file per CPU: a slot still held by another attached CPU is never handed out again (two CPUs on one slot run each other's registers)
+    if (holder !== undefined && holder !== cpu && holder.tier === this && holder.tierSlot === S) throw new APKError(`ARM64 translation tier: register-file slot ${index} would be given to a second CPU while another CPU still holds it`, { kind: 'arm64-threads', slot: index });
+    this.bytes.fill(0, S, S + SLOT); this.slotCpu.set(S, new WeakRef(cpu));
     this.released.register(cpu, index, cpu);   // a CPU that is gone without detach gives its slot back when it is collected
     const xbuf = new BigUint64Array(this.state.buffer, S + SX, 32); xbuf.set(cpu.x); cpu.x = xbuf;
     const vbuf = new Uint8Array(this.state.buffer, S + SV, 512); vbuf.set(cpu.vbuf); cpu.vbuf = vbuf; cpu.vview = new DataView(this.state.buffer, S + SV, 512); cpu.vwords = undefined;
@@ -1981,7 +2004,9 @@ export class Arm64Tier {
     const S = cpu.tierSlot; if (S === undefined || cpu.tier !== this) return;
     const ownX = new BigUint64Array(32); ownX.set(cpu.x); cpu.x = ownX;
     const own = new Uint8Array(512); own.set(cpu.vbuf); cpu.vbuf = own; cpu.vview = new DataView(own.buffer); cpu.vwords = undefined;
-    this.released.unregister(cpu); this.slotCpu.delete(S); if (this.lastSlot === S) { this.lastSlot = -1; this.lastCpu = null; } this.free.push((S - this.slotsAt) / SLOT);
+    if (cpu.onWorker) throw new APKError(`ARM64 translation tier: thread ${cpu.onWorker.tid} ended on the engine while its registers are on parallel guest Worker ${cpu.onWorker.worker}`, { kind: 'arm64-threads' });
+    const index = (S - this.slotsAt) / SLOT; if (this.free.includes(index)) throw new APKError(`ARM64 translation tier: register-file slot ${index} freed twice`, { kind: 'arm64-threads', slot: index });
+    this.released.unregister(cpu); this.slotCpu.delete(S); if (this.lastSlot === S) { this.lastSlot = -1; this.lastCpu = null; } this.free.push(index);
     cpu.tier = undefined; cpu.tierSlot = undefined; cpu.tierWanted = false;
     this.counters.slotsReleased = (this.counters.slotsReleased ?? 0) + 1;
   }
@@ -2052,6 +2077,7 @@ export class Arm64Tier {
     return false;
   }
   hashSet(key, table, block) {
+    if (this.shared === true) return this.hashSetShared(key, table, block);
     const set = this.hashAt + ((Math.floor(key / 4) & (this.hashSets - 1)) * 16 * this.hashWays), tag = BigInt(key + 1), big = this.big, i32 = this.i32;
     let at = set;
     if (this.hashWays === 2 && big[set >> 3] !== tag) {   // two ways: the newer entry first, the older one moves to the second way (unless it is this target's)
@@ -2060,7 +2086,25 @@ export class Arm64Tier {
     }
     big[at >> 3] = tag; i32[(at + 8) >> 2] = table; i32[(at + 12) >> 2] = block;
   }
+  /** hashSet on a shared tier: each entry is written as its two words, the table and block word first and then the tag that checks it (chainTag), each atomically;
+   *  a region on a parallel Worker that reads them while they change sees a tag without its check (a miss), never a call into the wrong block. */
+  hashSetShared(key, table, block) {
+    if (key + 1 >= 2 ** CHAIN_KEY_BITS) return;   // outside the tag's key bits (never, in a 16 GiB window): not chained
+    const set = this.hashAt + ((Math.floor(key / 4) & (this.hashSets - 1)) * 16 * this.hashWays), big = this.big, k = BigInt(key + 1);
+    const put = (at, tag, word) => { Atomics.store(big, at >> 3, 0n); Atomics.store(big, (at + 8) >> 3, word); Atomics.store(big, at >> 3, tag); };
+    if (this.hashWays === 2 && (Atomics.load(big, set >> 3) & CHAIN_KEY_MASK) !== k) {   // two ways: the newer entry first, the older one moves to the second way (unless it is this target's)
+      const old = Atomics.load(big, set >> 3);
+      if (old !== 0n) put(set + 16, old, Atomics.load(big, (set + 8) >> 3));
+      else if ((Atomics.load(big, (set + 16) >> 3) & CHAIN_KEY_MASK) === k) Atomics.store(big, (set + 16) >> 3, 0n);
+    }
+    put(set, chainTag(key, table, block), BigInt(table >>> 0) | (BigInt(block >>> 0) << 32n));
+  }
   hashClear(key, table) {
+    if (this.shared === true) {
+      const set = this.hashAt + ((Math.floor(key / 4) & (this.hashSets - 1)) * 16 * this.hashWays), k = BigInt(key + 1), big = this.big;
+      for (let w = 0; w < this.hashWays; w++) { const at = set + 16 * w; if ((Atomics.load(big, at >> 3) & CHAIN_KEY_MASK) === k && this.i32[(at + 8) >> 2] === table) Atomics.store(big, at >> 3, 0n); }
+      return;
+    }
     const set = this.hashAt + ((Math.floor(key / 4) & (this.hashSets - 1)) * 16 * this.hashWays), tag = BigInt(key + 1);
     for (let w = 0; w < this.hashWays; w++) { const at = set + 16 * w; if (this.big[at >> 3] === tag && this.i32[(at + 8) >> 2] === table) this.big[at >> 3] = 0n; }
   }
@@ -2362,7 +2406,7 @@ export class Arm64Tier {
   // checking that the guest memory holds the same instructions at the same addresses; a mismatch (other code, another layout) is ignored. The region is compiled
   // with the records that follow it in the blob (the order the earlier run translated them in), `batch` to a module. The key the embedder files it under names
   // the engine version, the tuning, the memory base and the lab-function stubs' base, so a blob is only ever offered to a tier that compiles the same way.
-  cacheKey() { const { batch, budgetHold, wasmLibc, asyncCompile, warmThreshold, prefetchBatches, maxRegions, maxCompiledBytes, maxKeptBytes, cacheStubShare, sysReoffer, sysPrefetchBound, ...tuning } = tierTuning; void batch; void budgetHold; void wasmLibc; void asyncCompile; void warmThreshold; void prefetchBatches; void maxRegions; void maxCompiledBytes; void maxKeptBytes; void cacheStubShare; void sysReoffer; void sysPrefetchBound; return JSON.stringify({ v: TIER_VERSION, tuning, base: this.baseN, stubs: this.host?.stubsBase ?? 0, hashAt: this.hashAt, chain: this.chain, host: !!this.host, ...(this.shared ? { shared: 3, pairLocks: this.pairLocksAt - this.hashAt } : {}) }); }
+  cacheKey() { const { batch, budgetHold, wasmLibc, asyncCompile, warmThreshold, prefetchBatches, maxRegions, maxCompiledBytes, maxKeptBytes, cacheStubShare, sysReoffer, sysPrefetchBound, ...tuning } = tierTuning; void batch; void budgetHold; void wasmLibc; void asyncCompile; void warmThreshold; void prefetchBatches; void maxRegions; void maxCompiledBytes; void maxKeptBytes; void cacheStubShare; void sysReoffer; void sysPrefetchBound; return JSON.stringify({ v: TIER_VERSION, tuning, base: this.baseN, stubs: this.host?.stubsBase ?? 0, hashAt: this.hashAt, chain: this.chain, host: !!this.host, ...(this.shared ? { shared: 4, pairLocks: this.pairLocksAt - this.hashAt } : {}) }); }
   spanSum(spans) { let a = 0x811c9dc5, b = 0x9e3779b9; const mem = this.memory; for (const [start, len] of spans) for (let pc = start; pc < start + 4 * len; pc += 4) { if (!mem.contains(pc, 4)) return null; const w = mem.fetch32(pc) ^ (pc - this.baseN); a = Math.imul(a ^ w, 0x01000193) >>> 0; b = (Math.imul(b ^ (w >>> 16 | w << 16), 0x85ebca6b) + a) >>> 0; } return a.toString(16) + b.toString(16); }
   /** Loads a blob made by exportCache (ArrayBuffer or Uint8Array) for this run. */
   // A blob this run cannot use (truncated, not JSON, another version's layout, a region record that is not one) is rejected whole: nothing of it is kept,
@@ -2472,7 +2516,7 @@ export class Arm64Tier {
   // the mapped bytes (a checksum of words and offsets, sysSum) when its entry is first reached: a region of another build is never used. Before a region is
   // written out, its relocation is checked by compiling it again at another address and another layout and comparing the bytes with the relocated ones
   // (exportSystemCache): a region whose code depends on something the relocations do not name is left out, by reason.
-  systemKey() { const { batch, budgetHold, wasmLibc, asyncCompile, warmThreshold, prefetchBatches, maxRegions, maxCompiledBytes, maxKeptBytes, cacheStubShare, sysReoffer, sysPrefetchBound, ...tuning } = tierTuning; void batch; void budgetHold; void wasmLibc; void asyncCompile; void warmThreshold; void prefetchBatches; void maxRegions; void maxCompiledBytes; void maxKeptBytes; void cacheStubShare; void sysReoffer; void sysPrefetchBound; return JSON.stringify({ v: TIER_VERSION, tuning, base: this.baseN, hostBase: this.host?.hostBase ?? 0, host: !!this.host, chain: this.chain, hashWays: this.hashWays, hashSets: this.hashSets, ...(this.shared ? { shared: 3, pairLocks: this.pairLocksAt - this.hashAt } : {}) }); }
+  systemKey() { const { batch, budgetHold, wasmLibc, asyncCompile, warmThreshold, prefetchBatches, maxRegions, maxCompiledBytes, maxKeptBytes, cacheStubShare, sysReoffer, sysPrefetchBound, ...tuning } = tierTuning; void batch; void budgetHold; void wasmLibc; void asyncCompile; void warmThreshold; void prefetchBatches; void maxRegions; void maxCompiledBytes; void maxKeptBytes; void cacheStubShare; void sysReoffer; void sysPrefetchBound; return JSON.stringify({ v: TIER_VERSION, tuning, base: this.baseN, hostBase: this.host?.hostBase ?? 0, host: !!this.host, chain: this.chain, hashWays: this.hashWays, hashSets: this.hashSets, ...(this.shared ? { shared: 4, pairLocks: this.pairLocksAt - this.hashAt } : {}) }); }
   /** A position-independent checksum of the instructions of `spans` (absolute) as offsets from `imageBase` (null when one is not mapped). */
   sysSum(spans, imageBase) { let a = 0x811c9dc5, b = 0x9e3779b9; const mem = this.memory; for (const [start, len] of spans) for (let pc = start; pc < start + 4 * len; pc += 4) { if (!mem.contains(pc, 4)) return null; const w = mem.fetch32(pc) ^ (pc - imageBase); a = Math.imul(a ^ w, 0x01000193) >>> 0; b = (Math.imul(b ^ (w >>> 16 | w << 16), 0x85ebca6b) + a) >>> 0; } return a.toString(16) + b.toString(16); }
   /**
