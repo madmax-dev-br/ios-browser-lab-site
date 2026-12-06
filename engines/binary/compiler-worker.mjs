@@ -1,7 +1,7 @@
 // Background ARM64 -> WebAssembly compiler Worker (no COOP/COEP required).
 // Runs discover() + compileRegion() + moduleBytesMany() + WebAssembly.compile() over small transferred
 // code windows (32-512 KiB) in parallel across CPU cores so the engine Worker never stalls on JIT emission.
-import { compileEntriesInWindow } from './runtime/engine/translate.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
+import { compileEntriesInWindow } from './runtime/engine/translate.js?b=86bb584ba01d661847433957c947f0378b069609';
 
 let canTransferModule = true;
 

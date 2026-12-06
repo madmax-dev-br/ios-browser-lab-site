@@ -20,13 +20,19 @@
 //  - Invalidation: a page's translations and decoded instructions go when the page is written by the interpreter or a lab function (src/arm64/decode-cache.js), when it is
 //    mprotect'ed or unmapped, and translated stores to such a page leave the translated code before storing, so the interpreter's write drops them first. Code written or
 //    unpacked at run time is decoded again before it runs.
-import { decodeBitMasks } from './cpu.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
-import { DecodeCache } from './decode-cache.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
-import { ATOMIC, Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF, VX } from './wasm-emit.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
-import { buildWasmHost, WASM_HEAP_BYTES, HS } from './wasm-host.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
-import { fma as fmaJs, fmaf as fmafJs } from './fma.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
+import { decodeBitMasks } from './cpu.js?b=86bb584ba01d661847433957c947f0378b069609';
+import { DecodeCache } from './decode-cache.js?b=86bb584ba01d661847433957c947f0378b069609';
+import { ATOMIC, Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF, VX } from './wasm-emit.js?b=86bb584ba01d661847433957c947f0378b069609';
+import { buildWasmHost, WASM_HEAP_BYTES, HS } from './wasm-host.js?b=86bb584ba01d661847433957c947f0378b069609';
+import { fma as fmaJs, fmaf as fmafJs } from './fma.js?b=86bb584ba01d661847433957c947f0378b069609';
 
 const PAGE = 4096, SLOT = 1024, MAX_SLOTS = 4096, HEAT_ENTRIES = 1 << 20;
+// The pair locks (macho adaptation, parallel guest threads): with a memory shared with parallel guest Workers, every 16-byte pair atomic (LDXP / STXP / CASP of
+// two X registers), translated (pairLocked below) or interpreted (engine/memory.js pairLock), holds the lock word of its address in the state memory while it
+// reads, compares and writes the two halves: neither WebAssembly nor JavaScript has a 16-byte atomic. One table of PAIR_LOCKS words, after the heap state.
+export const PAIR_LOCKS = 256;
+/** The pair lock of a guest address (the same in translated code: pairLockAddress): bits of the low 32 bits, 16-byte granules apart. */
+export function pairLockIndex(address) { return ((address >>> 4) ^ (address >>> 12)) & (PAIR_LOCKS - 1); }
 // The constants of a region that depend on where things are in this process (macho adaptation, the system translation cache): a guest address (an i64 or f64
 // constant: a branch target, a return address, an ADR/ADRP result, a literal's address, the pc of an exit), the lab-function stubs' base, the chain cache's place
 // in the state memory. compileRegion records their byte offsets in a body when the tier's recordRelocs is set; relocateBody writes other values there.
@@ -84,6 +90,7 @@ export function writeTierBlob(head, bodies) {
 // slot layout (bytes from the slot's start)
 const SX = 0, SV = 256, SN = 768, SZ = 772, SC = 776, SVF = 780, SCNT = 784, SREASON = 788, STPIDR = 792, SEXCL = 800, SEXCLV = 808, SLAST = 816, STPIDRRO = 832, SDIRTY = 840, SINFL = 848;
 const SFPCRX = 856, SFPFLAGS = 860, SEXCLVAL = 864;   // SEXCLVAL: value loaded by LDXR for lock-free atomic STXR cmpxchg in shared-memory mode
+const SEXCLVAL2 = 960;   // the second value an LDXP loaded (shared-memory mode: STXP stores only when the memory still holds both); after SCOUNT's counters
 // function locals: params S (slot), entry (block index), allowed (instructions); X0..X30 and SP; i64 temps; flags; count; reason; i32 temps; next pc
 const P_S = 0, P_ENTRY = 1, P_ALLOWED = 2, X = n => 3 + n, T0 = 35, T1 = 36, T2 = 37, T3 = 38, T4 = 39, T5 = 40, T6 = 41, TO = 42;
 const LN = 43, LZ = 44, LC = 45, LV = 46, CNT = 47, REASON = 48, U0 = 49, U1 = 50, U2 = 51, NPC = 53;
@@ -690,69 +697,96 @@ function single(e, word) {
   if (writeback !== null) { e.get(T0); if (writeback) e.i64(writeback).op(OP.i64_add); e.setxsp(rn); }
   return OK;
 }
+// shared-memory atomics of every width (macho adaptation, parallel guest threads): with a memory shared with parallel guest Workers every exclusive, CAS and LSE
+// form is one WebAssembly atomic (an i64 atomic load or compare-and-exchange of 1, 2, 4 or 8 bytes, zero-extended), or holds the pair lock (16-byte pairs):
+// a plain read then write would lose another Worker's store made in between. Misaligned forms leave for the interpreter (an atomic traps when misaligned).
+const ALOAD = [ATOMIC.i64_load8_u, ATOMIC.i64_load16_u, ATOMIC.i64_load32_u, ATOMIC.i64_load], ACMPXCHG = [ATOMIC.i64_rmw8_cmpxchg_u, ATOMIC.i64_rmw16_cmpxchg_u, ATOMIC.i64_rmw32_cmpxchg_u, ATOMIC.i64_rmw_cmpxchg];
+const log2Bytes = bytes => bytes === 8 ? 3 : bytes === 4 ? 2 : bytes === 2 ? 1 : 0, widthMask = bytes => bytes < 8 ? (1n << BigInt(8 * bytes)) - 1n : M64;
+/** The checked address's `bytes` (i64, zero-extended), atomically. */
+const aload = (e, bytes) => e.get(TO).atomic(ALOAD[log2Bytes(bytes)], 0, 4096, log2Bytes(bytes));
+/** [checked address (TO), expected, replacement] -> the value the memory held; the replacement stored when it equalled expected (both i64, the width's bits). */
+const acmpxchg = (e, bytes) => e.atomic(ACMPXCHG[log2Bytes(bytes)], 0, 4096, log2Bytes(bytes));
+/** Takes the pair lock (PAIR_LOCKS, pairLockIndex) of the guest address in T1, its state address left in U2; the section between it and pairUnlocked is a few
+ *  loads and stores of an address already checked (nothing in it can leave the function). The table's place is relative to the chain cache's (RELOC.HASH_AT). */
+function pairLocked(e) {
+  e.get(T1).op(OP.i32_wrap_i64).tee(U2).i32(4).op(OP.i32_shr_u).get(U2).i32(12).op(OP.i32_shr_u, OP.i32_xor).i32(PAIR_LOCKS - 1).op(OP.i32_and).i32(2).op(OP.i32_shl);
+  if (e.relocs) e.relocs.push([e.b.length, RELOC.HASH_AT, e.pairLocks.hashAt]);
+  e.i32(e.pairLocks.hashAt).op(OP.i32_add).i32(e.pairLocks.delta).op(OP.i32_add).set(U2);
+  e.open(OP.loop); e.get(U2).i32(0).i32(1).atomic(ATOMIC.i32_rmw_cmpxchg, 1, 0, 2).op(OP.br_if, 0); e.end();
+}
+const pairUnlocked = e => e.get(U2).i32(0).atomic(ATOMIC.i32_store, 1, 0, 2);
 function exclusiveOrdered(e, word) {
   const size = field(word, 30, 2), o2 = bit(word, 23), l = bit(word, 22), o1 = bit(word, 21), rs = field(word, 16, 5), rt2 = field(word, 10, 5), rn = field(word, 5, 5), rt = word & 31, bytes = 1 << size;
   const monitorHere = () => e.get(P_S).mem(OP.i32_load, 1, SEXCLV).get(P_S).mem(OP.i64_load, 1, SEXCL).get(T1).op(OP.i64_eq, OP.i32_and);
   const arm = () => { e.get(P_S).i32(1).mem(OP.i32_store, 1, SEXCLV); e.get(P_S).get(T1).mem(OP.i64_store, 1, SEXCL); };
   const clear = () => e.get(P_S).i32(0).mem(OP.i32_store, 1, SEXCLV);
-  const alignCheck = (b) => { e.get(TO).i64(b - 1).op(OP.i64_and, OP.i64_eqz, OP.i32_eqz).bailIf(); };
+  const alignCheck = (b) => { if (b > 1) e.get(TO).i64(b - 1).op(OP.i64_and, OP.i64_eqz, OP.i32_eqz).bailIf(); };
+  const status = () => { e.get(U0).op(OP.i64_extend_i32_u).setx(rs); clear(); return OK; };
   if (o2 === 0 && o1 === 0) {   // LDXR / LDAXR / STXR / STLXR
     e.xsp(rn).set(T1);
-    if (e.shared && (bytes === 4 || bytes === 8)) {
-      if (l) {
-        e.get(T1).access(bytes, false); alignCheck(bytes);
-        if (bytes === 8) e.get(TO).atomic(ATOMIC.i64_load, 0, 4096, 3).tee(T2).setx(rt);
-        else e.get(TO).atomic(ATOMIC.i32_load, 0, 4096, 2).op(OP.i64_extend_i32_u).tee(T2).setx(rt);
-        arm(); e.get(P_S).get(T2).mem(OP.i64_store, 1, SEXCLVAL);
-        return OK;
-      }
+    if (e.shared) {   // the load keeps its value (SEXCLVAL); the store is a compare-and-exchange against it
+      if (l) { e.get(T1).access(bytes, false); alignCheck(bytes); aload(e, bytes).tee(T2).setx(rt); arm(); e.get(P_S).get(T2).mem(OP.i64_store, 1, SEXCLVAL); return OK; }
       e.i32(1).set(U0);   // default: failed (Rs = 1)
       monitorHere(); e.open(OP.if);
       e.get(T1).access(bytes, true); alignCheck(bytes);
-      if (bytes === 8) {
-        e.get(TO).get(P_S).mem(OP.i64_load, 1, SEXCLVAL).tee(T2).x(rt).atomic(ATOMIC.i64_rmw_cmpxchg, 0, 4096, 3).get(T2).op(OP.i64_ne).set(U0);
-      } else {
-        e.get(TO).get(P_S).mem(OP.i32_load, 1, SEXCLVAL).tee(U1).x32(rt).atomic(ATOMIC.i32_rmw_cmpxchg, 0, 4096, 2).get(U1).op(OP.i32_ne).set(U0);
-      }
+      e.get(TO).get(P_S).mem(OP.i64_load, 1, SEXCLVAL).tee(T2).x(rt); if (bytes < 8) e.i64(widthMask(bytes)).op(OP.i64_and);
+      acmpxchg(e, bytes).get(T2).op(OP.i64_ne).set(U0);
       e.end();
-      e.get(U0).op(OP.i64_extend_i32_u).setx(rs); clear(); return OK;
+      return status();
     }
     if (l) { e.get(T1).access(bytes, false).load(bytes, false).setx(rt); arm(); return OK; }
     monitorHere(); e.tee(U0).open(OP.if); e.get(T1).access(bytes, true).get(TO).x(rt).storeOp(bytes); e.end();
     e.get(U0).op(OP.i32_eqz, OP.i64_extend_i32_u).setx(rs); clear(); return OK;
   }
-  if (o2 === 0 && o1 === 1) {   // LDXP / LDAXP / STXP / STLXP
-    if (size < 2) return null;
+  if (o2 === 0 && o1 === 1) {   // LDXP / LDAXP / STXP / STLXP; size 0 and 1: CASP
+    if (size < 2) return e.shared && e.pairLocks ? casp(e, word) : null;   // unshared: the interpreter's
     e.xsp(rn).set(T1);
+    if (e.shared && bytes === 4) {   // a pair of words: one 8-byte atomic, its value kept whole (SEXCLVAL)
+      if (l) { e.get(T1).access(8, false); alignCheck(8); aload(e, 8).tee(T2).i64(M32).op(OP.i64_and).setx(rt); e.get(T2).i64(32).op(OP.i64_shr_u).setx(rt2); arm(); e.get(P_S).get(T2).mem(OP.i64_store, 1, SEXCLVAL); return OK; }
+      e.i32(1).set(U0); monitorHere(); e.open(OP.if);
+      e.get(T1).access(8, true); alignCheck(8);
+      e.get(TO).get(P_S).mem(OP.i64_load, 1, SEXCLVAL).tee(T2).x(rt).i64(M32).op(OP.i64_and).x(rt2).i64(32).op(OP.i64_shl, OP.i64_or);
+      acmpxchg(e, 8).get(T2).op(OP.i64_ne).set(U0);
+      e.end();
+      return status();
+    }
+    if (e.shared) {   // two X registers: under the pair lock, the store only when the memory still holds both values the load read (SEXCLVAL, SEXCLVAL2)
+      if (!e.pairLocks) return null;
+      if (l) {
+        e.get(T1).access(16, false); alignCheck(16); pairLocked(e); e.load(8, false).set(T2).load(8, false, 8).set(T3); pairUnlocked(e);
+        e.get(T2).setx(rt).get(T3).setx(rt2); arm(); e.get(P_S).get(T2).mem(OP.i64_store, 1, SEXCLVAL); e.get(P_S).get(T3).mem(OP.i64_store, 1, SEXCLVAL2); return OK;
+      }
+      e.i32(1).set(U0); monitorHere(); e.open(OP.if);
+      e.get(T1).access(16, true); alignCheck(16); pairLocked(e);
+      e.load(8, false).get(P_S).mem(OP.i64_load, 1, SEXCLVAL).op(OP.i64_eq).load(8, false, 8).get(P_S).mem(OP.i64_load, 1, SEXCLVAL2).op(OP.i64_eq, OP.i32_and).open(OP.if);
+      e.get(TO).x(rt).storeOp(8).get(TO).x(rt2).storeOp(8, 8).i32(0).set(U0);
+      e.end(); pairUnlocked(e);
+      e.end();
+      return status();
+    }
     if (l) { e.get(T1).access(2 * bytes, false).load(bytes, false).set(T2).load(bytes, false, bytes).set(T3).get(T2).setx(rt).get(T3).setx(rt2); arm(); return OK; }
     monitorHere(); e.tee(U0).open(OP.if); e.get(T1).access(2 * bytes, true).get(TO).x(rt).storeOp(bytes).get(TO).x(rt2).storeOp(bytes, bytes); e.end();
     e.get(U0).op(OP.i32_eqz, OP.i64_extend_i32_u).setx(rs); clear(); return OK;
   }
   if (o2 === 1 && o1 === 0) {   // LDAR / STLR / LDLAR / STLLR
     e.xsp(rn).access(bytes, !l);
-    if (e.shared && (bytes === 4 || bytes === 8)) {
-      alignCheck(bytes);
-      if (l) {
-        if (bytes === 8) e.get(TO).atomic(ATOMIC.i64_load, 0, 4096, 3).setx(rt);
-        else e.get(TO).atomic(ATOMIC.i32_load, 0, 4096, 2).op(OP.i64_extend_i32_u).setx(rt);
-      } else {
-        if (bytes === 8) e.get(TO).x(rt).atomic(ATOMIC.i64_store, 0, 4096, 3);
-        else e.get(TO).x32(rt).atomic(ATOMIC.i32_store, 0, 4096, 2);
-      }
+    if (e.shared && bytes > 1) alignCheck(bytes);
+    if (e.shared) {
+      if (l) aload(e, bytes).setx(rt);
+      else if (bytes === 8) e.get(TO).x(rt).atomic(ATOMIC.i64_store, 0, 4096, 3);
+      else if (bytes === 4) e.get(TO).x32(rt).atomic(ATOMIC.i32_store, 0, 4096, 2);
+      else { e.fence(); e.get(TO).x(rt).storeOp(bytes); e.fence(); }
       return OK;
     }
-    if (e.shared) e.fence();
     if (l) e.load(bytes, false).setx(rt); else e.get(TO).x(rt).storeOp(bytes);
-    if (e.shared) e.fence();
     return OK;
   }
   if (rt2 !== 31) return null;
   // CAS / CASA / CASL / CASAL: the old value to Rs; the new one stored when the old one equals Rs
   e.xsp(rn).access(bytes, true);
-  if (e.shared && (bytes === 4 || bytes === 8)) {
+  if (e.shared) {
     alignCheck(bytes);
-    if (bytes === 8) e.get(TO).x(rs).x(rt).atomic(ATOMIC.i64_rmw_cmpxchg, 0, 4096, 3).setx(rs);
-    else e.get(TO).x32(rs).x32(rt).atomic(ATOMIC.i32_rmw_cmpxchg, 0, 4096, 2).op(OP.i64_extend_i32_u).setx(rs);
+    e.get(TO).x(rs); if (bytes < 8) e.i64(widthMask(bytes)).op(OP.i64_and); e.x(rt); acmpxchg(e, bytes).setx(rs);
     return OK;
   }
   e.load(bytes, false).set(T2);
@@ -760,10 +794,42 @@ function exclusiveOrdered(e, word) {
   e.get(T2).setx(rs);
   return OK;
 }
+/** CASP / CASPA / CASPL / CASPAL in shared-memory mode (as the interpreter's casp): two W registers are one 8-byte compare-and-exchange; two X registers hold
+ *  the pair lock while they compare and store. An odd Rs or Rt: the interpreter (which stops by name). */
+function casp(e, word) {
+  const sz = bit(word, 30), rs = field(word, 16, 5), rn = field(word, 5, 5), rt = word & 31;
+  if ((rs & 1) || (rt & 1)) return null;
+  e.xsp(rn).set(T1);
+  const alignCheck = (b) => { e.get(TO).i64(b - 1).op(OP.i64_and, OP.i64_eqz, OP.i32_eqz).bailIf(); };
+  if (!sz) {
+    e.get(T1).access(8, true); alignCheck(8);
+    e.get(TO).x(rs).i64(M32).op(OP.i64_and).x(rs + 1).i64(32).op(OP.i64_shl, OP.i64_or).x(rt).i64(M32).op(OP.i64_and).x(rt + 1).i64(32).op(OP.i64_shl, OP.i64_or);
+    acmpxchg(e, 8).tee(T2).i64(M32).op(OP.i64_and).setx(rs); e.get(T2).i64(32).op(OP.i64_shr_u).setx(rs + 1);
+    return OK;
+  }
+  e.get(T1).access(16, true); alignCheck(16); pairLocked(e);
+  e.load(8, false).set(T2).load(8, false, 8).set(T3);
+  e.get(T2).x(rs).op(OP.i64_eq).get(T3).x(rs + 1).op(OP.i64_eq, OP.i32_and).open(OP.if); e.get(TO).x(rt).storeOp(8).get(TO).x(rt + 1).storeOp(8, 8); e.end();
+  pairUnlocked(e);
+  e.get(T2).setx(rs).get(T3).setx(rs + 1);
+  return OK;
+}
+/** The new value of an LSE operation (opc; SWP when o3) from the old one in T2 and the operand in T3 (both the width's bits), on the stack. */
+function lseNext(e, o3, opc, size) {
+  if (o3) return e.get(T3);
+  switch (opc) {
+    case 0: return e.get(T2).get(T3).op(OP.i64_add); case 1: return e.get(T2).get(T3).i64(-1).op(OP.i64_xor).op(OP.i64_and);
+    case 2: return e.get(T2).get(T3).op(OP.i64_xor); case 3: return e.get(T2).get(T3).op(OP.i64_or);
+    default: {
+      const signExt = [OP.i64_extend8_s, OP.i64_extend16_s, OP.i64_extend32_s][size], signed = opc === 4 || opc === 5, max = opc === 4 || opc === 6, cmp = signed ? (max ? OP.i64_gt_s : OP.i64_lt_s) : (max ? OP.i64_gt_u : OP.i64_lt_u);
+      e.get(T2).get(T3).get(T2); if (signed && size < 3) e.op(signExt); e.get(T3); if (signed && size < 3) e.op(signExt); return e.op(cmp, OP.select);
+    }
+  }
+}
 function atomic(e, word) {   // LSE: LDADD, LDCLR, LDEOR, LDSET, LDSMAX, LDSMIN, LDUMAX, LDUMIN, SWP, LDAPR
   const size = field(word, 30, 2), rs = field(word, 16, 5), o3 = bit(word, 15), opc = field(word, 12, 3), rn = field(word, 5, 5), rt = word & 31, bytes = 1 << size;
   if (o3 && opc !== 0 && opc !== 4) return null;
-  const mask = bytes < 8 ? (1n << BigInt(8 * bytes)) - 1n : M64, signExt = [OP.i64_extend8_s, OP.i64_extend16_s, OP.i64_extend32_s][size];
+  const mask = widthMask(bytes);
   const store = !(o3 && opc === 4);
   e.xsp(rn).access(bytes, store);
   if (e.shared && (bytes === 4 || bytes === 8) && (o3 || opc <= 3)) {
@@ -787,21 +853,20 @@ function atomic(e, word) {   // LSE: LDADD, LDCLR, LDEOR, LDSET, LDSMAX, LDSMIN,
     }
     return OK;
   }
+  if (e.shared) {   // the byte and halfword forms, and the min / max ones: a compare-and-exchange loop (read, compute, store unless another thread stored first)
+    if (bytes > 1) e.get(TO).i64(bytes - 1).op(OP.i64_and, OP.i64_eqz, OP.i32_eqz).bailIf();
+    if (!store) { aload(e, bytes).setx(rt); return OK; }   // LDAPRB / LDAPRH
+    e.x(rs); if (bytes < 8) e.i64(mask).op(OP.i64_and); e.set(T3);
+    e.open(OP.loop);
+    aload(e, bytes).set(T2);
+    e.get(TO).get(T2); lseNext(e, o3, opc, size); acmpxchg(e, bytes).get(T2).op(OP.i64_ne).op(OP.br_if, 0);
+    e.end();
+    e.get(T2).setx(rt);
+    return OK;
+  }
   e.load(bytes, false).set(T2);   // old
   e.x(rs); if (bytes < 8) e.i64(mask).op(OP.i64_and); e.set(T3);   // operand
-  if (store) {
-    e.get(TO);
-    if (o3) e.get(T3);
-    else switch (opc) {
-      case 0: e.get(T2).get(T3).op(OP.i64_add); break; case 1: e.get(T2).get(T3).i64(-1).op(OP.i64_xor).op(OP.i64_and); break;
-      case 2: e.get(T2).get(T3).op(OP.i64_xor); break; case 3: e.get(T2).get(T3).op(OP.i64_or); break;
-      default: {
-        const signed = opc === 4 || opc === 5, max = opc === 4 || opc === 6, cmp = signed ? (max ? OP.i64_gt_s : OP.i64_lt_s) : (max ? OP.i64_gt_u : OP.i64_lt_u);
-        e.get(T2).get(T3).get(T2); if (signed && size < 3) e.op(signExt); e.get(T3); if (signed && size < 3) e.op(signExt); e.op(cmp, OP.select);
-      }
-    }
-    e.storeOp(bytes);
-  }
+  if (store) { e.get(TO); lseNext(e, o3, opc, size); e.storeOp(bytes); }
   e.get(T2).setx(rt);
   return OK;
 }
@@ -1720,6 +1785,7 @@ function returnPoints(tier, blocks, index) {
 function compileRegion(tier, blocks) {
   const e = new Emitter(tier.base, tier.fpPrecise === true, tier.host ? 1 : 0, tier.shared === true), index = new Map(blocks.map((b, i) => [b.start, i])), n = blocks.length;
   if (tier.recordRelocs === true) e.relocs = [];
+  if (tier.shared === true && tier.pairLocksAt !== undefined) e.pairLocks = { hashAt: tier.hashAt, delta: tier.pairLocksAt - tier.hashAt };   // the pair locks (pairLocked)
   e.lazy = tierTuning.lazyFlags === true; e.lazyW = e.eagerW = e.matR = false; e.memCheck = tierTuning.memCheck === true;
   // return points: the instruction after a call inside the region, where a RET (any indirect branch) lands without leaving the function (at most 24, the nearest first)
   const returns = blocks.filter(b => b.end.kind === 'term' && b.insns.length && bit(b.insns[b.insns.length - 1].word, 31) && (b.insns[b.insns.length - 1].word & 0x7c000000) === 0x14000000)
@@ -1863,6 +1929,7 @@ export function compileEntriesInWindow(entries, windows, config) {
       hashAt: config.hashAt ?? 0,
       host: config.host ?? null,
       shared: !!config.shared,
+      pairLocksAt: config.pairLocksAt,
     };
     const covered = new Set(), regions = [], bodies = [], failed = [];
     for (let i = 0; i < entries.length; i++) {
@@ -1907,7 +1974,9 @@ export class Arm64Tier {
     this.lockWaitersAt = this.hostKindAt + 65536;
     this.defaultZoneAt = this.lockWaitersAt + 8;
     this.heapStateAt = this.defaultZoneAt + 16;
-    const pages = Math.ceil((this.heapStateAt + WASM_HEAP_BYTES + 16) / 65536);
+    // the pair locks (PAIR_LOCKS words after the heap state): only a memory shared with parallel guest Workers has them (the unshared layout is unchanged)
+    if (this.shared) this.pairLocksAt = Math.ceil((this.heapStateAt + WASM_HEAP_BYTES) / 64) * 64;
+    const pages = Math.ceil(((this.shared ? this.pairLocksAt + 4 * PAIR_LOCKS : this.heapStateAt + WASM_HEAP_BYTES) + 16) / 65536);
     this.maxStatePages = pages;
     this.state = new WebAssembly.Memory({ initial: pages, maximum: pages, ...(this.shared ? { shared: true } : {}) });
     const buffer = this.state.buffer; this.bytes = new Uint8Array(buffer); this.i32 = new Int32Array(buffer); this.big = new BigUint64Array(buffer); this.f64 = new Float64Array(buffer);
@@ -2132,6 +2201,7 @@ export class Arm64Tier {
       hashAt: this.hashAt,
       host: this.host ? { hostBase: this.host.hostBase, stubsBase: this.host.stubsBase ?? 0 } : null,
       shared: this.shared,
+      pairLocksAt: this.pairLocksAt,
       maxGuestPages: this.maxGuestPages,
       maxStatePages: this.maxStatePages,
       keepBytes: this.keepBytes === true,
@@ -2197,7 +2267,7 @@ export class Arm64Tier {
     return this.translate(pc);
   }
   translate(entry) {
-    const started = performance.now(), mem = this.memory, cache = mem.decodeCache ??= new DecodeCache(mem);
+    const started = performance.now(), compiled0 = this.counters.compileMs, mem = this.memory, cache = mem.decodeCache ??= new DecodeCache(mem);
     let blocks = [];
     try { blocks = discover(this, entry); } catch { blocks = []; }   // an instruction fetch that faults: no region (the interpreter faults there)
     const region = { alive: true, starts: [], pages: new Set(), fn: null, writeMask: 0 };
@@ -2217,7 +2287,7 @@ export class Arm64Tier {
       if (this.asyncCompile) this.flushAsync();
       else this.flush();
     }
-    c.compileMs += performance.now() - started;
+    c.compileMs = compiled0 + performance.now() - started;   // the whole translation once: a flush() inside it (activate) already added its own part
     return this.entries.get(entry - this.baseN);
   }
   /** The region's instructions tracked for invalidation (a write to them kills it, queued or compiled). */
@@ -2395,7 +2465,7 @@ export class Arm64Tier {
   // checking that the guest memory holds the same instructions at the same addresses; a mismatch (other code, another layout) is ignored. The region is compiled
   // with the records that follow it in the blob (the order the earlier run translated them in), `batch` to a module. The key the embedder files it under names
   // the engine version, the tuning, the memory base and the lab-function stubs' base, so a blob is only ever offered to a tier that compiles the same way.
-  cacheKey() { const { batch, budgetHold, wasmLibc, asyncCompile, warmThreshold, prefetchBatches, maxRegions, maxCompiledBytes, maxKeptBytes, cacheStubShare, ...tuning } = tierTuning; void batch; void budgetHold; void wasmLibc; void asyncCompile; void warmThreshold; void prefetchBatches; void maxRegions; void maxCompiledBytes; void maxKeptBytes; void cacheStubShare; return JSON.stringify({ v: TIER_VERSION, tuning, base: this.baseN, stubs: this.host?.stubsBase ?? 0, hashAt: this.hashAt, chain: this.chain, host: !!this.host, ...(this.shared ? { shared: true } : {}) }); }
+  cacheKey() { const { batch, budgetHold, wasmLibc, asyncCompile, warmThreshold, prefetchBatches, maxRegions, maxCompiledBytes, maxKeptBytes, cacheStubShare, ...tuning } = tierTuning; void batch; void budgetHold; void wasmLibc; void asyncCompile; void warmThreshold; void prefetchBatches; void maxRegions; void maxCompiledBytes; void maxKeptBytes; void cacheStubShare; return JSON.stringify({ v: TIER_VERSION, tuning, base: this.baseN, stubs: this.host?.stubsBase ?? 0, hashAt: this.hashAt, chain: this.chain, host: !!this.host, ...(this.shared ? { shared: 2 } : {}) }); }
   spanSum(spans) { let a = 0x811c9dc5, b = 0x9e3779b9; const mem = this.memory; for (const [start, len] of spans) for (let pc = start; pc < start + 4 * len; pc += 4) { if (!mem.contains(pc, 4)) return null; const w = mem.fetch32(pc) ^ (pc - this.baseN); a = Math.imul(a ^ w, 0x01000193) >>> 0; b = (Math.imul(b ^ (w >>> 16 | w << 16), 0x85ebca6b) + a) >>> 0; } return a.toString(16) + b.toString(16); }
   /** Loads a blob made by exportCache (ArrayBuffer or Uint8Array) for this run. */
   // A blob this run cannot use (truncated, not JSON, another version's layout, a region record that is not one) is rejected whole: nothing of it is kept,
@@ -2505,7 +2575,7 @@ export class Arm64Tier {
   // the mapped bytes (a checksum of words and offsets, sysSum) when its entry is first reached: a region of another build is never used. Before a region is
   // written out, its relocation is checked by compiling it again at another address and another layout and comparing the bytes with the relocated ones
   // (exportSystemCache): a region whose code depends on something the relocations do not name is left out, by reason.
-  systemKey() { const { batch, budgetHold, wasmLibc, asyncCompile, warmThreshold, prefetchBatches, maxRegions, maxCompiledBytes, maxKeptBytes, cacheStubShare, ...tuning } = tierTuning; void batch; void budgetHold; void wasmLibc; void asyncCompile; void warmThreshold; void prefetchBatches; void maxRegions; void maxCompiledBytes; void maxKeptBytes; void cacheStubShare; return JSON.stringify({ v: TIER_VERSION, tuning, base: this.baseN, hostBase: this.host?.hostBase ?? 0, host: !!this.host, chain: this.chain, hashWays: this.hashWays, hashSets: this.hashSets, ...(this.shared ? { shared: true } : {}) }); }
+  systemKey() { const { batch, budgetHold, wasmLibc, asyncCompile, warmThreshold, prefetchBatches, maxRegions, maxCompiledBytes, maxKeptBytes, cacheStubShare, ...tuning } = tierTuning; void batch; void budgetHold; void wasmLibc; void asyncCompile; void warmThreshold; void prefetchBatches; void maxRegions; void maxCompiledBytes; void maxKeptBytes; void cacheStubShare; return JSON.stringify({ v: TIER_VERSION, tuning, base: this.baseN, hostBase: this.host?.hostBase ?? 0, host: !!this.host, chain: this.chain, hashWays: this.hashWays, hashSets: this.hashSets, ...(this.shared ? { shared: 2 } : {}) }); }
   /** A position-independent checksum of the instructions of `spans` (absolute) as offsets from `imageBase` (null when one is not mapped). */
   sysSum(spans, imageBase) { let a = 0x811c9dc5, b = 0x9e3779b9; const mem = this.memory; for (const [start, len] of spans) for (let pc = start; pc < start + 4 * len; pc += 4) { if (!mem.contains(pc, 4)) return null; const w = mem.fetch32(pc) ^ (pc - imageBase); a = Math.imul(a ^ w, 0x01000193) >>> 0; b = (Math.imul(b ^ (w >>> 16 | w << 16), 0x85ebca6b) + a) >>> 0; } return a.toString(16) + b.toString(16); }
   /**
@@ -2700,7 +2770,10 @@ export class Arm64Tier {
     if (kind !== 0) { const f = lazyNzcv(kind, big[b + (SFA >> 3)], big[b + (SFB >> 3)]); cpu.n = (f & 8) !== 0; cpu.z = (f & 4) !== 0; cpu.c = (f & 2) !== 0; cpu.v = (f & 1) !== 0; }   // lazy flags (tierTuning.lazyFlags)
     else { cpu.n = i32[w + (SN >> 2)] !== 0; cpu.z = i32[w + (SZ >> 2)] !== 0; cpu.c = i32[w + (SC >> 2)] !== 0; cpu.v = i32[w + (SVF >> 2)] !== 0; }
     const tpidr = big[b + (STPIDR >> 3)]; if (tpidr !== cpu.tpidr) cpu.tpidr = tpidr;
-    cpu.exclusive = i32[w + (SEXCLV >> 2)] ? Number(big[b + (SEXCL >> 3)]) : null; cpu.exclusiveValue = null;   // a load-exclusive translated code made: the interpreter's store-exclusive after it stores as before (SEXCLVAL is kept only for 4 and 8 bytes)
+    cpu.exclusive = i32[w + (SEXCLV >> 2)] ? Number(big[b + (SEXCL >> 3)]) : null;
+    // a load-exclusive translated code made: with a shared memory it kept the value(s) it read (every width, and both halves of a pair), which the interpreter's
+    // store-exclusive after it compares and exchanges against; unshared, the interpreter's store-exclusive stores as before
+    if (this.shared && cpu.exclusive !== null) { cpu.exclusiveValue = big[b + (SEXCLVAL >> 3)]; cpu.exclusiveValue2 = big[b + (SEXCLVAL2 >> 3)]; } else cpu.exclusiveValue = null;
     const last = this.f64[b + (SLAST >> 3)]; if (last !== -1) cpu.lastIndirect = last;
     if (this.fpPrecise === true) { const flags = i32[w + (SFPFLAGS >> 2)]; if (flags) { cpu.fpsr |= BigInt(flags); i32[w + (SFPFLAGS >> 2)] = 0; } }
   }

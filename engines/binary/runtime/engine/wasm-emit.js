@@ -29,6 +29,7 @@ export const ATOMIC = {
   i32_rmw_add: 0x1e, i64_rmw_add: 0x1f, i32_rmw_sub: 0x25, i64_rmw_sub: 0x26,
   i32_rmw_and: 0x2c, i64_rmw_and: 0x2d, i32_rmw_or: 0x33, i64_rmw_or: 0x34, i32_rmw_xor: 0x3a, i64_rmw_xor: 0x3b,
   i32_rmw_xchg: 0x41, i64_rmw_xchg: 0x42, i32_rmw_cmpxchg: 0x48, i64_rmw_cmpxchg: 0x49,
+  i64_load8_u: 0x14, i64_load16_u: 0x15, i64_load32_u: 0x16, i64_rmw8_cmpxchg_u: 0x4c, i64_rmw16_cmpxchg_u: 0x4d, i64_rmw32_cmpxchg_u: 0x4e,   // the narrow forms, zero-extended to i64
 };
 export const SIMD = { v128_load: 0x00, v128_store: 0x0b, v128_const: 0x0c };
 // SIMD operators by lane size (8, 16, 32, 64 bits); null where WebAssembly has none

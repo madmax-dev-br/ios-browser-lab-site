@@ -4,8 +4,8 @@
 // the thread stacks by src/arm64/process.js. An access outside it (the first page of the window included, so NULL plus a small offset) is a segmentation fault: it
 // stops the run with an error naming the address and the instruction, as SIGSEGV would end the process.
 // `u8` and `dv` are views of the buffer itself, indexed by address - base: code outside this file uses the methods, which take addresses.
-import { APKError } from './apk-error.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
-import { Arm64Tier, tierSupported } from './translate.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
+import { APKError } from './apk-error.js?b=86bb584ba01d661847433957c947f0378b069609';
+import { Arm64Tier, tierSupported, pairLockIndex } from './translate.js?b=86bb584ba01d661847433957c947f0378b069609';
 
 let sharedMem64Cache;
 /** True when this engine supports shared WebAssembly memory64 + growable SharedArrayBuffer views (requires COOP/COEP in browsers). */
@@ -141,6 +141,41 @@ export class Arm64Memory {
       return old;
     }
     const old = this.read(address, bytes); if (old === expected) this.write(address, value, bytes); return old;
+  }
+  // 128-bit pair atomics (LDXP / STXP and CASP of two X registers): neither JavaScript nor WebAssembly has a 16-byte atomic, so with a memory shared with
+  // parallel guest Workers every 16-byte pair operation, interpreted here or translated (engine/translate.js pairLocked), holds one of the tier's pair locks
+  // (a word in the tier's shared state memory, chosen by the address: pairLockIndex) while it reads, compares and writes the two halves. The section is a few
+  // loads and stores to an address already checked, so a Worker waiting for it spins only that long. Without a shared memory (or a tier) only one thread runs
+  // at a time and no lock is taken (-1).
+  /** Takes the pair lock of `address`; returns its index in the tier's Int32Array, or -1 when none is needed. Release with pairUnlock. */
+  pairLock(address) {
+    const t = this.tier;
+    if (this.shared !== true || !t || t.pairLocksAt === undefined) return -1;
+    const at = (t.pairLocksAt >> 2) + pairLockIndex(address), i32 = t.i32;
+    while (Atomics.compareExchange(i32, at, 0, 1) !== 0) { /* another Worker's section of a few loads and stores */ }
+    return at;
+  }
+  pairUnlock(at) { if (at >= 0) Atomics.store(this.tier.i32, at, 0); }
+  /** A full barrier (DMB / DSB) on a memory shared with parallel guest Workers: an atomic read-modify-write orders the plain accesses on both sides of it. */
+  fence() { if (this.shared === true) Atomics.or(this.i32Shared ??= new Int32Array(this.resizable), 0, 0); }
+  /** An atomic (release) store of 8 bytes on a shared memory, when aligned; plain otherwise. */
+  store64(address, value) { this.atomicStore(address, BigInt.asUintN(64, BigInt(value)), 8); }
+  /** An atomic load / store of 1, 2, 4 or 8 bytes (BigInt, unsigned) on a shared memory when aligned (the interpreter's LDAR / STLR / LDAXR / LDAPR: ordered against
+   *  the parallel guest Workers' accesses, as the release store that publishes what was written before it); plain otherwise. */
+  atomicLoad(address, bytes) {
+    const at = this.check(address, bytes, 'read');
+    if (this.shared !== true || (at & (bytes - 1)) !== 0) return this.read(address, bytes);
+    if (bytes === 8) return BigInt.asUintN(64, Atomics.load(this.i64Shared ??= new BigInt64Array(this.resizable), at >> 3));
+    const view = bytes === 4 ? (this.i32Shared ??= new Int32Array(this.resizable)) : bytes === 2 ? (this.i16Shared ??= new Int16Array(this.resizable)) : (this.i8Shared ??= new Int8Array(this.resizable));
+    return BigInt.asUintN(bytes * 8, BigInt(Atomics.load(view, at / bytes)));
+  }
+  atomicStore(address, value, bytes) {
+    const at = this.check(address, bytes, 'write');
+    if (this.shared !== true || (at & (bytes - 1)) !== 0) { this.write(address, value, bytes); return; }
+    if (this.decodeCache !== undefined) this.decodeCache.writtenAt(at, bytes);
+    if (bytes === 8) Atomics.store(this.i64Shared ??= new BigInt64Array(this.resizable), at >> 3, BigInt.asIntN(64, value));
+    else { const view = bytes === 4 ? (this.i32Shared ??= new Int32Array(this.resizable)) : bytes === 2 ? (this.i16Shared ??= new Int16Array(this.resizable)) : (this.i8Shared ??= new Int8Array(this.resizable)); Atomics.store(view, at / bytes, Number(BigInt.asIntN(bytes * 8, value))); }
+    this.after(at, bytes);
   }
   /** An atomic load / store of the 32-bit word at `address` (see cas32). */
   load32(address) { const at = this.check(address, 4, 'read'); return this.shared === true && (at & 3) === 0 ? Atomics.load(this.i32Shared ??= new Int32Array(this.resizable), at >> 2) >>> 0 : this.dv.getUint32(at, true); }

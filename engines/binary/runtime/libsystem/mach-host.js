@@ -4,9 +4,10 @@
 // codes and counts as macOS answers them (tests/src/task-threads.c against macOS). Values about the machine come from the device identity (device.js);
 // CPU times follow the rule of task_info (the monotonic clock, recorded as 'cpu clock': the lab does not measure CPU time per thread). Other flavors stop
 // the run by name.
-import { APKError } from '../engine/apk-error.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
-import { n, s32, u32, setErrno } from './libc.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
-import { tolerate } from './tolerant.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
+import { APKError } from '../engine/apk-error.js?b=86bb584ba01d661847433957c947f0378b069609';
+import { BLOCKED } from '../engine/cpu.js?b=86bb584ba01d661847433957c947f0378b069609';
+import { n, s32, u32, setErrno } from './libc.js?b=86bb584ba01d661847433957c947f0378b069609';
+import { tolerate } from './tolerant.js?b=86bb584ba01d661847433957c947f0378b069609';
 
 const KERN_SUCCESS = 0, KERN_INVALID_ARGUMENT = 4, KERN_FAILURE = 5, MACH_SEND_INVALID_DEST = 0x10000003;
 const TASK_SELF = 0x103, HOST_SELF = 0x107, PSET_DEFAULT = 0x10b;   // names below the ones mach-ports.js hands out (from 0x203)
@@ -171,7 +172,7 @@ export function addMachHost(lib, data, ctx) {
     if (flavor === 1) t.policyTimeshare = p.memory.readU32(n(c, 2)) ? 1 : 0; else if (flavor === 3) t.policyImportance = p.memory.readU32(n(c, 2)) | 0;
     return KERN_SUCCESS;
   };
-  lib.thread_switch = () => KERN_SUCCESS;   // a hint to run another thread: every thread gets its slices anyway
+  lib.thread_switch = (p, c) => { const r = ctx.yieldThread?.(p, c); return r === BLOCKED ? r : KERN_SUCCESS; };   // a hint to run another thread: the caller's slice ends (libsystem/pthread.js yieldThread)
   // ---- exception ports (xnu ipc_tt.c semantics; return codes measured on macOS 27.2 and the iOS 27 Simulator: tests/src/mach-exc.c). The task and each
   // thread keep one action { port, behavior, flavor } per exception type; set, get and swap read and write them as xnu does. The lab never sends an
   // exception message to a handler (a fault stops the run by name: tolerant.js 'exception ports'). A thread has no actions until one is set: its get

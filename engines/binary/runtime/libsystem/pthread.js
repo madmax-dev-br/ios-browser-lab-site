@@ -1,10 +1,10 @@
 // libpthread, os_unfair_lock and the once primitives of the lab's libSystem, over the engine's green threads (engine/threads.js).
 // Darwin layouts: pthread_mutex_t / pthread_cond_t / pthread_rwlock_t / pthread_once_t start with a 64-bit signature (the static initializers' values);
 // the lab keeps its state in the opaque bytes after it. pthread keys are TSD slots (TPIDRRO_EL0 + 8 * key), so inline TSD reads see the same values.
-import { tolerate } from './tolerant.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
-import { APKError } from '../engine/apk-error.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
-import { BLOCKED } from '../engine/cpu.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
-import { n, s32, u32, E } from './libc.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
+import { tolerate } from './tolerant.js?b=86bb584ba01d661847433957c947f0378b069609';
+import { APKError } from '../engine/apk-error.js?b=86bb584ba01d661847433957c947f0378b069609';
+import { BLOCKED } from '../engine/cpu.js?b=86bb584ba01d661847433957c947f0378b069609';
+import { n, s32, u32, E } from './libc.js?b=86bb584ba01d661847433957c947f0378b069609';
 
 const SIG = { MUTEX_INIT: 0x32AAABA7, RMUTEX_INIT: 0x32AAABA1, EMUTEX_INIT: 0x32AAABA2, FFMUTEX_INIT: 0x32AAABA3, MUTEX: 0x4D555458, COND_INIT: 0x3CB0B1BB, COND: 0x434F4E44, ONCE_INIT: 0x30B1BCBA, ONCE: 0x4F4E4345, RWLOCK_INIT: 0x2DA8B3B4, RWLOCK: 0x52574C4B };
 const TYPE = { NORMAL: 0, ERRORCHECK: 1, RECURSIVE: 2 };
@@ -64,7 +64,13 @@ export function addPthread(lib, data, ctx) {
   lib.pthread_get_stacksize_np = (p, c) => { const t = T(p).byPthread(c.x[0]) ?? T(p).current, s = t.stack ?? p.mainStack; return s.size; };
   lib.pthread_setname_np = (p, c) => { T(p).current.name = p.readString(n(c, 0)); return 0; };
   lib.pthread_getname_np = (p, c) => { const t = T(p).byPthread(c.x[0]) ?? T(p).current, name = new TextEncoder().encode(t.name ?? ''), size = n(c, 2); if (size) { const k = Math.min(name.length, size - 1); p.memory.copyIn(n(c, 1), name.subarray(0, k)); p.memory.setByte(n(c, 1) + k, 0); } return 0; };
-  lib.sched_yield = lib.pthread_yield_np = p => { if (!T(p).current.main) return 0; T(p).runOthers(T(p).current); return 0; };
+  // a yield: the main thread gives the others a turn at once (and returns at once when none can run); a secondary thread ends its slice (engine/threads.js yieldSlice), so
+  // that a thread that only spins on sched_yield (a background worker polling for work) does not use up a whole slice each round and the main thread keeps the CPU. In the
+  // parallel-Worker mode the call is not one the Workers run: the thread returns to the engine, the call ends its slice there, and the thread goes back to a Worker for its
+  // next hot stretch (no busy loop in JavaScript).
+  ctx.yieldThread = (p, c) => { const th = T(p); if (th.current.main) { th.runOthers(th.current); return 0; } return th.yieldSlice(c) ? BLOCKED : 0; };
+  lib.sched_yield = lib.pthread_yield_np = ctx.yieldThread;
+  lib.swtch_pri = lib.swtch = (p, c) => { const r = ctx.yieldThread(p, c); return r === BLOCKED ? r : 1; };   // boolean_t: another thread may have run
   // pthread_attr_t (64 bytes, opaque to the program): the lab keeps its own fields in it: a signature at 0, detach state at 8, stack size at 16, guard size at 24.
   // The stack size and the detach state are applied by pthread_create; the scheduling attributes (scope, policy, priority, inheritance, QoS) are accepted
   // and not applied (libsystem/tolerant.js: they only change timing). Defaults as iOS: a 512 KiB stack for a secondary thread, a 16 KiB guard.
@@ -206,10 +212,10 @@ export function addPthread(lib, data, ctx) {
   lib.os_unfair_recursive_lock_lock_with_options = (p, c) => { const l = n(c, 0), mem = p.memory, me = p.threadSelfPort(T(p).current.tid); if (mem.readU32(l) === me) { mem.writeU32(l + 4, mem.readU32(l + 4) + 1); return; } const r = unfairLock(p, c, l); if (r === BLOCKED) return r; mem.writeU32(l + 4, 0); };
   lib.os_unfair_recursive_lock_unlock = (p, c) => { const l = n(c, 0), mem = p.memory; const k = mem.readU32(l + 4); if (k) { mem.writeU32(l + 4, k - 1); return; } lib.os_unfair_lock_unlock(p, c); };
 
-  lib.os_unfair_recursive_lock_trylock = (p, c) => { const l = n(c, 0), mem = p.memory, me = T(p).current.tid, o = mem.readU32(l); if (o === me) { mem.writeU32(l + 4, mem.readU32(l + 4) + 1); return 1; } if (o) return 0; mem.writeU32(l, me); mem.writeU32(l + 4, 0); return 1; };
-  lib.os_unfair_recursive_lock_tryunlock4objc = (p, c) => { const l = n(c, 0), mem = p.memory; if (mem.readU32(l) !== p.threadSelfPort(T(p).current.tid)) return 0; const k = mem.readU32(l + 4); if (k) mem.writeU32(l + 4, k - 1); else { mem.writeU32(l, 0); T(p).wake(); } return 1; };
+  lib.os_unfair_recursive_lock_trylock = (p, c) => { const l = n(c, 0), mem = p.memory, me = p.threadSelfPort(T(p).current.tid), o = mem.cas32(l, 0, me); if (o === me) { mem.writeU32(l + 4, mem.readU32(l + 4) + 1); return 1; } if (o) return 0; mem.writeU32(l + 4, 0); return 1; };   // the owner word holds the thread's port, as the lock and the Wasm path write it; taken by compare-and-exchange (parallel guest Workers)
+  lib.os_unfair_recursive_lock_tryunlock4objc = (p, c) => { const l = n(c, 0), mem = p.memory; if (mem.readU32(l) !== p.threadSelfPort(T(p).current.tid)) return 0; const k = mem.readU32(l + 4); if (k) mem.writeU32(l + 4, k - 1); else { mem.store32(l, 0); T(p).wake(); } return 1; };
   lib.os_unfair_recursive_lock_unlock_forked_child = (p, c) => { p.memory.writeU32(n(c, 0), 0); p.memory.writeU32(n(c, 0) + 4, 0); };
-  lib.os_unfair_recursive_lock_owned = (p, c) => p.memory.readU32(n(c, 0)) === T(p).current.tid ? 1 : 0;
+  lib.os_unfair_recursive_lock_owned = (p, c) => p.memory.readU32(n(c, 0)) === p.threadSelfPort(T(p).current.tid) ? 1 : 0;   // the owner word holds the thread's port
   lib.pthread_is_threaded_np = p => p.threads.threads.size > 1 ? 1 : 0;
   // ---- once: pthread_once (+8: 0 none, 1 running, 2 done) and dispatch_once (the predicate becomes ~0 when done)
   // The block runs as a TOP-LEVEL guest call of the thread (macho adaptation), as dispatch's work items do (libsystem/dispatch.js startItem): the argument registers
@@ -239,8 +245,10 @@ export function addPthread(lib, data, ctx) {
       c.x[30] = BigInt(p.hostEntry('once:continue', onceContinue)); c.jumpTo = fn; return undefined;
     }
   };
-  lib.pthread_once = (p, c) => { const o = n(c, 0), fn = n(c, 1), mem = p.memory; return once(p, c, fn, [], () => ['none', 'running', 'done'][mem.readU32(o + 8)] ?? 'none', s => mem.writeU32(o + 8, { none: 0, running: 1, done: 2 }[s]), { key: o, text: () => `pthread_once at ${p.describe(o)}` }, 0); };
-  const dispatchOnce = (p, c, pred, fn, args) => { const mem = p.memory; return once(p, c, fn, args, () => { const v = mem.read64(pred); return v === 0xffffffffffffffffn ? 'done' : v === 0n ? 'none' : 'running'; }, s => mem.write64(pred, s === 'done' ? 0xffffffffffffffffn : s === 'running' ? 1n : 0n), { key: pred, text: () => `dispatch_once at ${p.describe(pred)}` }); };
+  lib.pthread_once = (p, c) => { const o = n(c, 0), fn = n(c, 1), mem = p.memory; return once(p, c, fn, [], () => ['none', 'running', 'done'][mem.readU32(o + 8)] ?? 'none', s => mem.store32(o + 8, { none: 0, running: 1, done: 2 }[s]), { key: o, text: () => `pthread_once at ${p.describe(o)}` }, 0); };
+  // the 'done' state is a release store (memory.store64 / store32: atomic on a memory shared with parallel guest Workers), as libdispatch's: a thread on another
+  // Worker that reads the predicate done (the inline fast path of dispatch_once) also sees what the once block wrote
+  const dispatchOnce = (p, c, pred, fn, args) => { const mem = p.memory; return once(p, c, fn, args, () => { const v = mem.read64(pred); return v === 0xffffffffffffffffn ? 'done' : v === 0n ? 'none' : 'running'; }, s => mem.store64(pred, s === 'done' ? 0xffffffffffffffffn : s === 'running' ? 1n : 0n), { key: pred, text: () => `dispatch_once at ${p.describe(pred)}` }); };
   lib.dispatch_once = (p, c) => { const pred = n(c, 0), block = n(c, 1); return dispatchOnce(p, c, pred, p.memory.readPtr(block + 16), [block]); };
   lib.dispatch_once_f = (p, c) => { const pred = n(c, 0), context = n(c, 1), fn = n(c, 2); return dispatchOnce(p, c, pred, fn, [context]); };
   lib._dispatch_once = lib.dispatch_once; lib._dispatch_once_f = lib.dispatch_once_f;

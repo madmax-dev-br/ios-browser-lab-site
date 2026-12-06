@@ -6,16 +6,16 @@
 // entry (a libc or JNI function the lab provides, src/arm64/libc.js, src/arm64/jni.js; code reaches it through the 16-byte stub src/arm64/process.js gives each one): branching there calls the JavaScript body with the AAPCS64 argument
 // registers and returns to X30. An encoding this interpreter does not implement stops the run with an Arm64Unsupported error naming the encoding: nothing is
 // emulated by approximation.
-import { APKError } from './apk-error.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
-import { executeNeon } from './neon.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
-import { fma, fmaf } from './fma.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
-import { halfToNumber, numberToHalf, convertNaN } from './half.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
+import { APKError } from './apk-error.js?b=86bb584ba01d661847433957c947f0378b069609';
+import { executeNeon } from './neon.js?b=86bb584ba01d661847433957c947f0378b069609';
+import { fma, fmaf } from './fma.js?b=86bb584ba01d661847433957c947f0378b069609';
+import { halfToNumber, numberToHalf, convertNaN } from './half.js?b=86bb584ba01d661847433957c947f0378b069609';
 const nudgeView = new DataView(new ArrayBuffer(8));
 /** the double next to v towards the sign of `toward` (one ulp: it cannot cross a single-precision boundary, only break a tie the way the exact value would) */
 const nudge = (v, toward) => { nudgeView.setFloat64(0, v); const b = nudgeView.getBigUint64(0); nudgeView.setBigUint64(0, (toward > 0) === (v > 0) ? b + 1n : b - 1n); return nudgeView.getFloat64(0); };
-import { executePrecise } from './fp-precise-exec.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
-import { ALL_FLAGS, FMT, FpState, minmax, fma as fmaBits } from './fp-precise.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
-import { DecodeCache, decodeTuning } from './decode-cache.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
+import { executePrecise } from './fp-precise-exec.js?b=86bb584ba01d661847433957c947f0378b069609';
+import { ALL_FLAGS, FMT, FpState, minmax, fma as fmaBits } from './fp-precise.js?b=86bb584ba01d661847433957c947f0378b069609';
+import { DecodeCache, decodeTuning } from './decode-cache.js?b=86bb584ba01d661847433957c947f0378b069609';
 
 export const M64 = (1n << 64n) - 1n, M32 = 0xffffffffn;
 // Top Byte Ignore (macho adaptation): Darwin arm64 user space runs with TCR_EL1.TBI0 set and, on the PAC hardware every iOS 17/18 device has, TBID0 (TBI for data
@@ -148,8 +148,13 @@ export class Arm64Cpu {
   // many instructions it executed, never more than the budget allows and never past the instruction where the next heartbeat falls (src/arm64/translate.js).
   // macho adaptation: an exception leaving run() (a fault, a trap, a lab function's stop) hands the thread's registers, as they were at the stop and after
   // the translated code wrote them back, to the fault report (memory.onCrash, macho/process.js captureCrash) before any caller's finally changes them
+  // macho adaptation: with the time profile on (memory.timeProfile, macho/profile.js), the wall time from here to the return is this thread's guest code (lab
+  // functions and translation inside it are timed apart): two clock reads per run(), none per instruction
   run(stopAt, budget = Infinity) {
-    try { return this.runInner(stopAt, budget); } catch (error) { this.mem.onCrash?.(error, this); throw error; }
+    const tp = this.mem.timeProfile;
+    if (tp === undefined) { try { return this.runInner(stopAt, budget); } catch (error) { this.mem.onCrash?.(error, this); throw error; } }
+    const depth = tp.enterGuest(this);
+    try { return this.runInner(stopAt, budget); } catch (error) { this.mem.onCrash?.(error, this); throw error; } finally { tp.leave(depth); }
   }
   runInner(stopAt, budget = Infinity) {
     if (this.tierWanted === true && this.tier === undefined && this.exited !== true) { const t = this.mem.translationTier?.(); if (t && t.free.length) this.attachTier(t); }
@@ -316,7 +321,7 @@ export class Arm64Cpu {
   system(word, at) {
     const l = bit(word, 21), op0 = field(word, 19, 2), op1 = field(word, 16, 3), crn = field(word, 12, 4), crm = field(word, 8, 4), op2 = field(word, 5, 3), rt = word & 31;
     if (op0 === 0 && crn === 2 && l === 0 && rt === 31) return;   // hints: NOP, YIELD, WFE, WFI, SEV, PACIASP/AUTIASP (no PAC keys: the pointer is unchanged and the check is the identity), BTI, ...
-    if (op0 === 0 && crn === 3 && l === 0) { if (op2 === 2) this.exclusive = null; return; }   // barriers: DSB, DMB, ISB, SB (one thread of memory at a time); CLREX clears the exclusive monitor
+    if (op0 === 0 && crn === 3 && l === 0) { if (op2 === 2) this.exclusive = null; else if ((op2 === 4 || op2 === 5) && this.mem.shared === true) this.mem.fence(); return; }   // barriers: DSB, DMB, ISB, SB (one thread of memory at a time, unless the memory is shared with parallel guest Workers: DSB / DMB order this thread's accesses against theirs); CLREX clears the exclusive monitor
     if (op0 === 0 && crn === 4 && l === 0) return this.unsupported(word, at, 'an MSR (immediate) to PSTATE');
     if (op0 >= 2) {   // MRS / MSR (register)
       const key = `${op0}.${op1}.${crn}.${crm}.${op2}`;
@@ -508,7 +513,7 @@ export class Arm64Cpu {
     if (o2 === 0 && o1 === 0) {   // LDXR / LDAXR / STXR / STLXR (one thread of memory at a time: the monitor is the address)
       // with a memory shared with parallel guest Workers (memory.shared), another thread's store does not clear this monitor: the store succeeds only when the
       // memory still holds what the load read, compared and stored in one atomic step (memory.casN), as translated code does (engine/translate.js SEXCLVAL)
-      if (l) { const v = this.mem.read(address, bytes); this.w(rt, v); this.exclusive = address; this.exclusiveValue = v; }
+      if (l) { const v = this.mem.shared === true ? this.mem.atomicLoad(address, bytes) : this.mem.read(address, bytes); this.w(rt, v); this.exclusive = address; this.exclusiveValue = v; }
       else {
         let ok = this.exclusive === address;
         if (ok) { if (this.mem.shared === true && this.exclusiveValue !== undefined && this.exclusiveValue !== null) { const want = this.exclusiveValue & ones(bytes * 8); ok = this.mem.casN(address, want, this.r(rt) & ones(bytes * 8), bytes) === want; } else this.mem.write(address, this.r(rt), bytes); }
@@ -518,11 +523,13 @@ export class Arm64Cpu {
     }
     if (o2 === 0 && o1 === 1) {   // LDXP / LDAXP / STXP / STLXP
       if (size < 2) return this.casp(word, at, size, rs, rt2, rt, address);
+      if (this.mem.shared === true) return this.exclusivePairShared(l, bytes, rs, rt, rt2, address);
       if (l) { this.w(rt, this.mem.read(address, bytes)); this.w(rt2, this.mem.read(address + bytes, bytes)); this.exclusive = address; }
       else { const ok = this.exclusive === address; if (ok) { this.mem.write(address, this.r(rt), bytes); this.mem.write(address + bytes, this.r(rt2), bytes); } this.w(rs, ok ? 0n : 1n); this.exclusive = null; }
       return;
     }
-    if (o2 === 1 && o1 === 0) {   // LDAR / STLR / LDLAR / STLLR
+    if (o2 === 1 && o1 === 0) {   // LDAR / STLR / LDLAR / STLLR (atomic, so ordered, on a memory shared with parallel guest Workers: a release store publishes what was written before it)
+      if (this.mem.shared === true) { if (l) this.w(rt, this.mem.atomicLoad(address, bytes)); else this.mem.atomicStore(address, this.r(rt), bytes); return; }
       if (l) this.w(rt, this.mem.read(address, bytes)); else this.mem.write(address, this.r(rt), bytes);
       return;
     }
@@ -540,15 +547,43 @@ export class Arm64Cpu {
     if (rt2 !== 31) return this.unsupported(word, at, 'an unallocated CASP form (Rt2 is not 11111)');
     if ((rs & 1) || (rt & 1)) return this.unsupported(word, at, 'a CASP with an odd register of a pair (CONSTRAINED UNPREDICTABLE)');
     const bytes = size ? 8 : 4, mask = ones(bytes * 8);
+    if (this.mem.shared === true) {   // atomic against parallel guest Workers (engine/translate.js casp): two W registers as one 8-byte compare-and-exchange, two X under the pair lock
+      if (bytes === 4) { const want = (this.r(rs) & M32) | ((this.r(rs + 1) & M32) << 32n), old = this.mem.casN(address, want, (this.r(rt) & M32) | ((this.r(rt + 1) & M32) << 32n), 8); this.w(rs, old & M32); this.w(rs + 1, old >> 32n); return; }
+      const k = this.mem.pairLock(address); let old0, old1;
+      try { old0 = this.mem.read(address, 8); old1 = this.mem.read(address + 8, 8); if (old0 === this.r(rs) && old1 === this.r(rs + 1)) { this.mem.write(address, this.r(rt), 8); this.mem.write(address + 8, this.r(rt + 1), 8); } } finally { this.mem.pairUnlock(k); }
+      this.w(rs, old0); this.w(rs + 1, old1); return;
+    }
     const old0 = this.mem.read(address, bytes), old1 = this.mem.read(address + bytes, bytes);
     if (old0 === (this.r(rs) & mask) && old1 === (this.r(rs + 1) & mask)) { const n0 = this.r(rt) & mask, n1 = this.r(rt + 1) & mask; this.mem.write(address, n0, bytes); this.mem.write(address + bytes, n1, bytes); }
     this.w(rs, old0); this.w(rs + 1, old1);
+  }
+  /** LDXP / STXP on a memory shared with parallel guest Workers (as translated code: engine/translate.js exclusiveOrdered): the load keeps what it read, and the
+   *  store succeeds only when the memory still holds it, compared and stored in one atomic step: one 8-byte compare-and-exchange for two W registers, the pair
+   *  lock (memory.pairLock) for two X registers. */
+  exclusivePairShared(l, bytes, rs, rt, rt2, address) {
+    const mem = this.mem;
+    if (bytes === 4) {
+      if (l) { const v = mem.atomicLoad(address, 8); this.w(rt, v & M32); this.w(rt2, v >> 32n); this.exclusive = address; this.exclusiveValue = v; return; }
+      let ok = this.exclusive === address && this.exclusiveValue !== undefined && this.exclusiveValue !== null;
+      if (ok) { const want = this.exclusiveValue & M64; ok = mem.casN(address, want, (this.r(rt) & M32) | ((this.r(rt2) & M32) << 32n), 8) === want; }
+      this.w(rs, ok ? 0n : 1n); this.exclusive = null; this.exclusiveValue = null; return;
+    }
+    if (l) {
+      const k = mem.pairLock(address); let lo, hi; try { lo = mem.read(address, 8); hi = mem.read(address + 8, 8); } finally { mem.pairUnlock(k); }
+      this.w(rt, lo); this.w(rt2, hi); this.exclusive = address; this.exclusiveValue = lo; this.exclusiveValue2 = hi; return;
+    }
+    let ok = this.exclusive === address && this.exclusiveValue !== undefined && this.exclusiveValue !== null && this.exclusiveValue2 !== undefined && this.exclusiveValue2 !== null;
+    if (ok) {
+      const k = mem.pairLock(address);
+      try { ok = mem.read(address, 8) === this.exclusiveValue && mem.read(address + 8, 8) === this.exclusiveValue2; if (ok) { mem.write(address, this.r(rt), 8); mem.write(address + 8, this.r(rt2), 8); } } finally { mem.pairUnlock(k); }
+    }
+    this.w(rs, ok ? 0n : 1n); this.exclusive = null; this.exclusiveValue = null; this.exclusiveValue2 = null;
   }
   atomic(word, at) {   // LSE atomic memory operations (LDADD, LDCLR, LDEOR, LDSET, LDSMAX, LDSMIN, LDUMAX, LDUMIN, SWP, LDAPR)
     const size = field(word, 30, 2), rs = field(word, 16, 5), o3 = bit(word, 15), opc = field(word, 12, 3), rn = field(word, 5, 5), rt = word & 31;
     const bytes = 1 << size, width = bytes * 8, address = tbiAddr(this.rsp(rn)), operand = this.r(rs) & ones(width);
     if (o3 && opc !== 0 && opc !== 4) return this.unsupported(word, at, 'an atomic encoding');
-    if (o3 && opc === 4) { this.w(rt, this.mem.read(address, bytes)); return; }   // LDAPR
+    if (o3 && opc === 4) { this.w(rt, this.mem.shared === true ? this.mem.atomicLoad(address, bytes) : this.mem.read(address, bytes)); return; }   // LDAPR
     // read, compute, compare-and-exchange until no other thread stored in between (memory.casN: atomic on a memory shared with parallel guest Workers)
     for (;;) { const old = this.mem.read(address, bytes), next = o3 ? operand : this.atomicNext(opc, old, operand, width); if (this.mem.casN(address, old, next, bytes) === old) { this.w(rt, old); return; } }
   }

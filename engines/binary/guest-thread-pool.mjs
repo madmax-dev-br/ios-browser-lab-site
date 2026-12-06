@@ -8,7 +8,7 @@ export function createGuestThreadPool(process, { count, query = '', onWake = nul
   if (!mem?.shared || !tier?.shared || typeof Worker !== 'function' || typeof SharedArrayBuffer !== 'function') return null;
   const hw = typeof navigator === 'object' && Number.isFinite(navigator.hardwareConcurrency) ? navigator.hardwareConcurrency : 4;
   const n = Math.max(1, Math.min(4, count ?? Math.max(1, hw - 1)));
-  const url = new URL('./guest-thread-worker.mjs?b=f7907806f1d6b7dbed31b09e7067c75d16857b48', import.meta.url);
+  const url = new URL('./guest-thread-worker.mjs?b=86bb584ba01d661847433957c947f0378b069609', import.meta.url);
   if (query) { for (const [k, v] of new URLSearchParams(query)) if (!url.searchParams.has(k)) url.searchParams.set(k, v); }
   const workers = [];
   const knownKeys = new Set();   // PC keys installed on the pool's Workers
@@ -51,6 +51,7 @@ export function createGuestThreadPool(process, { count, query = '', onWake = nul
     tier.counters.parallelSlices = (tier.counters.parallelSlices ?? 0) + 1;
     metrics.completed++;
     metrics.instructions += steps;
+    process.profiler?.parallelSlice?.(thread.cpu, performance.now() - slot.since, steps);   // the run's time profile: this thread's parallel wall time (macho/profile.js)
     if (thread.state === 'parallel') thread.state = 'runnable';
     onWake?.();
     return true;
@@ -130,6 +131,7 @@ export function createGuestThreadPool(process, { count, query = '', onWake = nul
       idle.thread = thread;
       idle.tierSlot = S;
       activeByTid.set(thread.tid, idle);
+      idle.since = performance.now();
       tier.parallelActive = (tier.parallelActive ?? 0) + 1;
       metrics.dispatches++;
       Atomics.store(idle.mailboxI32, 0, 1);

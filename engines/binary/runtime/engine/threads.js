@@ -4,8 +4,8 @@
 // A thread at the top of its own run is suspended (its pc stays on the waiting call, retried later); code called synchronously from Java (a native method, a
 // JNI_OnLoad) cannot suspend the Java thread, so its wait runs the other native threads itself until the condition holds. When every thread waits and nothing
 // can wake one, the run fails naming the wait (a deadlock or a missing waker), never silently.
-import { APKError } from './apk-error.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
-import { Arm64Cpu, BLOCKED, RETURN_SENTINEL } from './cpu.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
+import { APKError } from './apk-error.js?b=86bb584ba01d661847433957c947f0378b069609';
+import { Arm64Cpu, BLOCKED, RETURN_SENTINEL } from './cpu.js?b=86bb584ba01d661847433957c947f0378b069609';
 const ART_BLOCKED = 0;   // macho adaptation: Darwin threads start with no signal blocked (the Android lab's ART mask does not apply); a 32-bit mask (libsystem/signals.js)
 
 // macho adaptation: a synchronous wait with nothing else to run sleeps until its time (Atomics.wait where the engine allows it, a Node main thread or a Worker; a clock
@@ -172,6 +172,18 @@ export class NativeThreads {
             throw new APKError(`ARM64 native code waits on ${typeof what === 'function' ? what() : what} and no other native thread can make progress (deadlock, or a waker the lab does not run)`, { kind: 'arm64-threads', wait: typeof what === 'function' ? what() : what });
       }
     } } finally { this.syncWaits--; this.syncWait = outer; caller.syncBlocked = wasBlocked; if (!wasBlocked) caller.syncWhat = caller.syncWaitOn = caller.syncWaitSince = undefined; }
+  }
+  /**
+   * macho adaptation: sched_yield and its kin (libsystem/pthread.js yieldThread). A secondary thread that yields ends its slice: true means "return BLOCKED" (the thread stays
+   * runnable, the call is retried at its next turn and then returns); false means carry on (the retry, the main thread, or a call that cannot be suspended). A thread that only
+   * spins on a yield (a background worker polling for work) therefore costs a few instructions per round, not a whole slice.
+   */
+  yieldSlice(cpu) {
+    const t = this.current;
+    if (t.yielded === true) { t.yielded = false; return false; }
+    if (t.main || !this.canSuspend(cpu)) return false;
+    t.yielded = true; t.yields = (t.yields ?? 0) + 1; t.state = 'runnable';
+    return true;
   }
   /** macho adaptation: a thread (main or another) parked in process.waitForEmbedder, or undefined. */
   embedderWaiting() { for (const t of this.threads.values()) if (t.state === 'waiting' && t.embedderWait) return t; return undefined; }

@@ -5,21 +5,22 @@
 //   launchSliced(options)    async: main runs in slices of instructions with the embedder's turn between them (a browser Worker handles messages there); the
 //                            main thread is suspendable, so its waits (dispatch_main, a mutex, a join) return to the embedder, which runs the other threads
 //                            and sleeps (a timer, not a spin) until the wait can end. Same start-up code, same result record.
-import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
+import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=86bb584ba01d661847433957c947f0378b069609';
 export { formatInstructionScan };
-import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
-import { APKError } from '../engine/apk-error.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
-import { RETURN_SENTINEL } from '../engine/cpu.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
-import { MachProcess } from './process.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
-import { VirtualClock } from '../engine/clock.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
-import { Dyld, asBytes } from './dyld.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
-import { parseMachO } from './macho.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
-import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
-import { ProcessExit } from '../libsystem/libc.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
-import { provenance, decode, threadsReport, threadsLines, weakSymbolicReference } from './provenance.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
-import { sampleProgress, recentRate, stallReport } from './stall.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
-import { Profiler, profileReport, profileLines } from './profile.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
-import { ApiAccounts, apiAccountsReport, apiAccountsLines } from './api-accounts.js?b=f7907806f1d6b7dbed31b09e7067c75d16857b48';
+import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=86bb584ba01d661847433957c947f0378b069609';
+import { APKError } from '../engine/apk-error.js?b=86bb584ba01d661847433957c947f0378b069609';
+import { RETURN_SENTINEL } from '../engine/cpu.js?b=86bb584ba01d661847433957c947f0378b069609';
+import { MachProcess } from './process.js?b=86bb584ba01d661847433957c947f0378b069609';
+import { VirtualClock } from '../engine/clock.js?b=86bb584ba01d661847433957c947f0378b069609';
+import { Dyld, asBytes } from './dyld.js?b=86bb584ba01d661847433957c947f0378b069609';
+import { parseMachO } from './macho.js?b=86bb584ba01d661847433957c947f0378b069609';
+import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=86bb584ba01d661847433957c947f0378b069609';
+import { ProcessExit } from '../libsystem/libc.js?b=86bb584ba01d661847433957c947f0378b069609';
+import { provenance, decode, threadsReport, threadsLines, weakSymbolicReference } from './provenance.js?b=86bb584ba01d661847433957c947f0378b069609';
+import { sampleProgress, recentRate, stallReport } from './stall.js?b=86bb584ba01d661847433957c947f0378b069609';
+import { Profiler, profileReport, profileLines } from './profile.js?b=86bb584ba01d661847433957c947f0378b069609';
+import { ApiAccounts, apiAccountsReport, apiAccountsLines } from './api-accounts.js?b=86bb584ba01d661847433957c947f0378b069609';
+import { cgRasterOption, cgRasterReport, cgRasterLines } from '../libsystem/cg-raster.js?b=86bb584ba01d661847433957c947f0378b069609';
 export { threadsLines, profileLines };
 
 /** The persistent translation cache provider for runs that do not pass one: { load(executable) -> Uint8Array | null, save(executable, Uint8Array) }. */
@@ -53,7 +54,7 @@ export function metadataVfs(vfs) {
   rec.meta = path => seen.get(path) ?? own?.(path) ?? null; rec.meta.labRecorder = true;
   return rec;
 }
-function prepare({ executable, args = [], env = {}, vfs, exists = null, release = () => {}, identity = null, isDir = () => false, write = () => {}, osLog = () => {}, osSignpost = null, log = () => {}, translate = true, extraHle = [], home = null, stopFlag = null, onLoaded = null, translationCache = defaultTranslationCache, systemTranslationCache = null, container = null, tolerant = false, network = null, clock = defaultClock, device = null, faultReport = false, apiAccounts = true, hostCrypto = true, heartbeat = null, fatalTrapMode = 'stop', debugger: dbg = null, onTrapParked = null, sharedMemory = false, compilerPool = null }, result) {
+function prepare({ executable, args = [], env = {}, vfs, exists = null, release = () => {}, identity = null, isDir = () => false, write = () => {}, osLog = () => {}, osSignpost = null, log = () => {}, translate = true, extraHle = [], home = null, stopFlag = null, onLoaded = null, translationCache = defaultTranslationCache, systemTranslationCache = null, container = null, tolerant = false, network = null, clock = defaultClock, device = null, faultReport = false, apiAccounts = true, hostCrypto = true, cgRasterWasm = undefined, heartbeat = null, fatalTrapMode = 'stop', debugger: dbg = null, onTrapParked = null, sharedMemory = false, compilerPool = null, timeProfile = true }, result) {
   // clock: 'virtual' (or { nsPerInstruction, readNs, startEpochMs }): guest time from the instructions run and the waits, not the host's (engine/clock.js);
   // a scripted run (tests, an embedder replaying events) is then the same at any host speed. Default: the host's clocks.
   // clock: 'hybrid': the same while a thread can run, host time 1:1 while every thread waits (engine/clock.js): proposed for a live app, not the default
@@ -71,13 +72,14 @@ function prepare({ executable, args = [], env = {}, vfs, exists = null, release 
   if (translate && systemTranslationCache?.record === true) { const tier = process.memory.translationTier?.(); if (tier) { tier.recordRelocs = true; tier.keepBytes = true; } }
   if (faultReport === true) { process.faultReportOn = true; process.heapHistoryOn = true; }   // the full fault report at a crash, and the heap history it shows (a debug setting, off by default: macho/process.js faultReport)
   process.hostCrypto = hostCrypto !== false;   // PBKDF2's iterations and SecKey's big numbers computed by the host (libsystem/host-crypto.js, host-bignum.js); false: the guest's own code (the page's ?disable=hostcrypto)
+  process.cgRasterWasmOption = cgRasterOption(cgRasterWasm);   // CoreGraphics' fills and clip masks as native WebAssembly (libsystem/cg-raster.js): the module's bytes, true (Node: the build's file), or off (the default; the page's ?engine-query=cgwasm=1)
   process.tolerant = tolerant === true;   // missing functions answer zero and missing classes are nil, each named in the report (off by default: strict)
   process.fatalTrapMode = fatalTrapMode === 'park' || fatalTrapMode === 'pause' ? fatalTrapMode : 'stop';
   process.onTrapParked = typeof onTrapParked === 'function' ? onTrapParked : null;
   if (dbg) process.memory.debugger = dbg;
   // the heartbeat (every 2^20 instructions of a thread, engine/cpu.js; created threads copy it): one CPU profile sample (macho/profile.js), then the embedder's stop flag
   if (apiAccounts !== false) process.apiAccounts = new ApiAccounts(process);   // expensive library calls counted by the lab's own libraries (macho/api-accounts.js); off: apiAccounts: false
-  const profiler = process.profiler = new Profiler(process);
+  const profiler = process.profiler = new Profiler(process, { time: timeProfile !== false }).attach();   // timeProfile: false keeps the instruction samples only (no clock reads at guest/lab-function boundaries)
   // heartbeat(cpu, via): the embedder's own beat (a browser Worker posts a snapshot of what the process does, macho/heartbeat.js, so a Worker that stops answering
   // still says where it was); called at the interpreter's heartbeat ('guest') and from a wait the lab drives synchronously (engine/threads.js, 'wait'); the embedder throttles it
   const beat = typeof heartbeat === 'function' ? heartbeat : null; process.heartbeat = beat;
@@ -138,6 +140,7 @@ function finishStart({ process, dyld, ctx, libSystem, mem, argv, argvArr, envp, 
   dyld.runInitializers(main);
   const entry = main.base + main.m.entryoff;
   if (dyld.verbose) log(`dyld: calling main at ${process.describe(entry)}`);
+  process.profiler?.setBase('engine');   // the time outside guest code from here on is the launcher's and scheduler's (macho/profile.js), no longer the loader's
   return { entry, mainArgs: [argv.length, argvArr, envp, apple] };
 }
 /** The system images mapped in the process (not the app's own): { uuid, path, base, textStart, textEnd } with the span of their executable segments. */
@@ -249,7 +252,8 @@ function finish(result, error) {
   result.diagnostics = diagnostics(result, process, dyld, error);
   result.diagnostics.provenance = prov;
   try { result.diagnostics.profile = profileReport(process); result.diagnostics.profileLines = profileLines(result.diagnostics.profile); } catch (e) { result.diagnostics.profile = null; result.diagnostics.profileLines = [`CPU profile: not read (${e.message})`]; }   // where the instructions went, at any end (macho/profile.js)
-  try { result.diagnostics.apiCalls = apiAccountsReport(process); result.diagnostics.apiLines = apiAccountsLines(result.diagnostics.apiCalls); } catch (e) { result.diagnostics.apiCalls = null; result.diagnostics.apiLines = [`expensive calls: not read (${e.message})`]; }   // how much work the expensive APIs did (macho/api-accounts.js)
+  try { result.diagnostics.apiCalls = apiAccountsReport(process); result.diagnostics.apiLines = apiAccountsLines(result.diagnostics.apiCalls); } catch (e) { result.diagnostics.apiCalls = null; result.diagnostics.apiLines = [`expensive calls: not read (${e.message})`]; }
+  try { result.diagnostics.cgRaster = cgRasterReport(process); const l = cgRasterLines(result.diagnostics.cgRaster); if (l.length) result.diagnostics.apiLines = [...(result.diagnostics.apiLines.length ? result.diagnostics.apiLines : ['expensive calls (instructions include the calls a call made; each call is reported by the lab\'s own library, no guest code differs):']), ...l]; } catch (e) { result.diagnostics.cgRaster = null; }   // which path CoreGraphics' rasterizer ran (libsystem/cg-raster.js)   // how much work the expensive APIs did (macho/api-accounts.js)
   if (process && (result.stopped || result.error)) { try { result.diagnostics.threads = threadsReport(process, dyld); result.diagnostics.threadLines = threadsLines(result.diagnostics.threads);
     // the main thread waits and nothing progresses: the chain of waits and whether it is a deadlock or stall (macho/stall.js); the recent rate for the summary's busy line
     const recent = recentRate(process, stepsOf(process)); result.diagnostics.recent = recent; result.diagnostics.stall = stallReport(result.diagnostics.threads, { idle: result.idle ?? null, recent, minWaitMs: result.stallAfterMs ?? 5000 }); } catch (e) { result.diagnostics.threads = []; result.diagnostics.threadLines = [`threads at the stop: not read (${e.message})`]; } }   // every thread when the run ended without the app choosing to (macho/provenance.js)
@@ -526,9 +530,10 @@ async function launchSlicedInner(options) {
       }
     };
     let budget = 100000, lastProgress = performance.now(), lastYield = performance.now();
+    const prof = process.profiler?.time ? process.profiler : null, idle = async (promise) => { prof?.setBase('idle'); try { return await promise; } finally { prof?.setBase('engine'); } };   // the time profile's outside buckets (macho/profile.js)
     const turn = async () => {
       tier?.flushBgQueue?.();
-      await yieldNow(); tier?.drainReady?.(); tier?.maybeCompact?.(); lastYield = performance.now(); if (shouldStop()) throw new StopRequested('message');
+      prof?.setBase('events'); try { await yieldNow(); } finally { prof?.setBase('engine'); } tier?.drainReady?.(); tier?.maybeCompact?.(); lastYield = performance.now(); if (shouldStop()) throw new StopRequested('message');
       if (lastYield - lastProgress >= progressMs) { lastProgress = lastYield; onProgress({ steps: stepsOf(process), wallMs: lastYield - result.t0 }); }
     };
     for (;;) {
@@ -569,7 +574,7 @@ async function launchSlicedInner(options) {
             // embedder gets the turn until it posts something, or until the next timer when one is due sooner; nothing is a deadlock while the embedder can wake a thread
             const embedder = threads.embedderWaiting();
             if (timer === Infinity && embedder) {
-              const t2 = performance.now(); await (options.waitForEmbedder ? options.waitForEmbedder() : new Promise(r => setTimeout(r, sliceMs))); result.idleMs += performance.now() - t2;
+              const t2 = performance.now(); await idle(options.waitForEmbedder ? options.waitForEmbedder() : new Promise(r => setTimeout(r, sliceMs))); result.idleMs += performance.now() - t2;
               if (process.clock?.hybrid) process.clock.idle(performance.now() - t2);   // idle: host time passes for the guest too
               if (shouldStop()) throw new StopRequested('message'); continue;
             }
@@ -580,7 +585,7 @@ async function launchSlicedInner(options) {
               const waits = [...threads.threads.values()].filter(t => t.state === 'waiting').map(t => ({ t, what: typeof t.what === 'function' ? t.what() : t.what }));
               if (waits.some(w => w.t.external || w.t.embedderWait)) {
                 result.idle = { since: performance.now() - result.t0, waits: waits.map(w => `${w.t.main ? 'main' : `thread ${w.t.tid}`}: ${w.what}`) };
-                const t2 = performance.now(); await (options.waitForEmbedder ? Promise.race([options.waitForEmbedder(), new Promise(r => setTimeout(r, 250))]) : new Promise(r => setTimeout(r, sliceMs))); result.idleMs += performance.now() - t2;
+                const t2 = performance.now(); await idle(options.waitForEmbedder ? Promise.race([options.waitForEmbedder(), new Promise(r => setTimeout(r, 250))]) : new Promise(r => setTimeout(r, sliceMs))); result.idleMs += performance.now() - t2;
                 if (process.clock?.hybrid) process.clock.idle(performance.now() - t2);
                 if (shouldStop()) throw new StopRequested('message'); continue;
               }
@@ -589,13 +594,13 @@ async function launchSlicedInner(options) {
             }
             if (process.clock?.hybrid) {   // hybrid: every thread waits for a time, so the host's time passes for the guest until the timer (or an embedder event)
               const ms = Math.max(0, Math.min(timer - process.clock.peek(), sliceMs)), t2 = performance.now(), sleep = new Promise(r => setTimeout(r, ms));
-              await (embedder && options.waitForEmbedder ? Promise.race([sleep, options.waitForEmbedder()]) : sleep); const dt = performance.now() - t2; result.idleMs += dt;
+              await idle(embedder && options.waitForEmbedder ? Promise.race([sleep, options.waitForEmbedder()]) : sleep); const dt = performance.now() - t2; result.idleMs += dt;
               process.clock.idle(Math.min(dt, timer - process.clock.peek())); if (shouldStop()) throw new StopRequested('message'); continue;
             }
             if (process.clock) { process.clock.advanceTo(timer); if (performance.now() - lastYield >= sliceNow()) await turn(); continue; }   // a virtual clock jumps to the timer (the host does not sleep)
             const ms = Math.max(0, Math.min(timer - threads.now(), sliceMs)); result.idleMs += ms;
             const sleep = new Promise(r => setTimeout(r, ms));
-            await (embedder && options.waitForEmbedder ? Promise.race([sleep, options.waitForEmbedder()]) : sleep); if (shouldStop()) throw new StopRequested('message');
+            await idle(embedder && options.waitForEmbedder ? Promise.race([sleep, options.waitForEmbedder()]) : sleep); if (shouldStop()) throw new StopRequested('message');
           } else if (performance.now() - lastYield >= sliceNow()) await turn();
         }
         mainRecord.state = 'running'; mainRecord.embedderWait = false; result.idle = null;
