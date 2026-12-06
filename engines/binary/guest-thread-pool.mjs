@@ -3,7 +3,7 @@
 // Background threads (pthread_create / libdispatch) run their hot Wasm regions + pure-Wasm libSystem calls
 // truly in parallel on separate CPU cores while the main thread runs on the engine Worker.
 
-import { APKError } from './runtime/engine/apk-error.js?b=635d95411e0452ba36de26ff4a56e55df2ca8906';
+import { APKError } from './runtime/engine/apk-error.js?b=ffb29e43423702d0e4ea809686cef217b2cfb0b6';
 
 // The completion mailbox of a Worker (guest-thread-worker.mjs): 32 bytes of words, then the text of a trap
 const MAILBOX_BYTES = 32 + 512, REASON_TRAP = -1, EPOCH = 6, TRAP_LEN = 7, TRAP_TEXT_AT = 32;
@@ -13,7 +13,7 @@ export function createGuestThreadPool(process, { count, query = '', onWake = nul
   if (!mem?.shared || !tier?.shared || typeof Worker !== 'function' || typeof SharedArrayBuffer !== 'function') return null;
   const hw = typeof navigator === 'object' && Number.isFinite(navigator.hardwareConcurrency) ? navigator.hardwareConcurrency : 4;
   const n = Math.max(1, Math.min(4, count ?? Math.max(1, hw - 1)));
-  const url = new URL('./guest-thread-worker.mjs?b=635d95411e0452ba36de26ff4a56e55df2ca8906', import.meta.url);
+  const url = new URL('./guest-thread-worker.mjs?b=ffb29e43423702d0e4ea809686cef217b2cfb0b6', import.meta.url);
   if (query) { for (const [k, v] of new URLSearchParams(query)) if (!url.searchParams.has(k)) url.searchParams.set(k, v); }
   const workers = [];
   const knownKeys = new Set();   // PC keys installed on the pool's Workers
