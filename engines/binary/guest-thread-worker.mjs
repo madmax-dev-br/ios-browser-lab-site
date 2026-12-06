@@ -3,19 +3,22 @@
 // for background guest threads (pthread_create / libdispatch) truly in parallel on separate CPU cores over
 // the process's shared WebAssembly.Memory (guestMemory + stateMemory).
 // Any non-Wasm JS host call, cold untranslated address, or bail exits cleanly back to the owning engine Worker.
-import { buildWasmHost } from './runtime/engine/wasm-host.js?b=86bb584ba01d661847433957c947f0378b069609';
-import { fma as fmaJs, fmaf as fmafJs } from './runtime/engine/fma.js?b=86bb584ba01d661847433957c947f0378b069609';
+import { buildWasmHost } from './runtime/engine/wasm-host.js?b=4aeb103f5bf3ed5181ba28425e00841a9a2d1e66';
+import { fma as fmaJs, fmaf as fmafJs } from './runtime/engine/fma.js?b=4aeb103f5bf3ed5181ba28425e00841a9a2d1e66';
 
 const SCNT = 784, SREASON = 788, SDIRTY = 840;
-// Completion mailbox layout (32 bytes SharedArrayBuffer):
+// Completion mailbox layout (SharedArrayBuffer of MAILBOX_BYTES, guest-thread-pool.mjs):
 //   i32[0] = status (0 = idle, 1 = running, 2 = done)
 //   i32[1] = steps executed
 //   i32[2] = writeMask
-//   i32[3] = reason
+//   i32[3] = reason (REASON_TRAP: the WebAssembly trapped; the message is at TRAP_TEXT_AT, its length in i32[7])
 //   f64[2] (byte 16..23) = final pc
+//   i32[6] = the pool's code epoch: it changes when the engine drops translations (a region killed after its code changed, a code-cache reset); a Worker
+//            whose copy is older (seenEpoch, set by the 'drop' / 'clear' message that follows) runs no region of its own map until that message comes
+const REASON_TRAP = -1, EPOCH = 6, TRAP_LEN = 7, TRAP_TEXT_AT = 32;
 let guestMemory = null, stateMemory = null, stateI32 = null;
 let sizeGlobal = null, table = null, imports = null, baseN = 0;
-let mailboxI32 = null, mailboxF64 = null;
+let mailboxI32 = null, mailboxF64 = null, mailboxU8 = null, seenEpoch = 0;
 const entries = new Map();   // (pc - baseN) -> { fn, index, writeMask }
 
 self.onmessage = ({ data }) => {
@@ -26,6 +29,7 @@ self.onmessage = ({ data }) => {
     stateI32 = new Int32Array(stateMemory.buffer);
     mailboxI32 = new Int32Array(data.mailbox);
     mailboxF64 = new Float64Array(data.mailbox);
+    mailboxU8 = new Uint8Array(data.mailbox);
     const cfg = data.config;
     baseN = cfg.baseN;
     sizeGlobal = new WebAssembly.Global({ value: 'i64', mutable: true }, BigInt(cfg.memSize));
@@ -69,8 +73,15 @@ self.onmessage = ({ data }) => {
     return;
   }
 
+  if (op === 'drop') {   // regions the engine killed: never run again from this Worker's map (chained calls to them already miss: the engine cleared the cache)
+    for (const key of data.keys) entries.delete(key);
+    seenEpoch = data.epoch;
+    return;
+  }
+
   if (op === 'clear') {
     entries.clear();
+    if (data.epoch !== undefined) seenEpoch = data.epoch;
     if (table) { table = new WebAssembly.Table({ element: 'anyfunc', initial: 0 }); imports.m.t = table; }
     return;
   }
@@ -82,7 +93,7 @@ self.onmessage = ({ data }) => {
     let pc = startPc, total = 0, mask = 0, reason = 0;
     try {
       let e = entries.get(pc - baseN);
-      while (e && total < budget) {
+      while (e && total < budget && Atomics.load(mailboxI32, EPOCH) === seenEpoch) {
         const allowed = budget - total;
         stateI32[cntAt] = 0;
         const npc = e.fn(slot, e.index, allowed);
@@ -95,8 +106,13 @@ self.onmessage = ({ data }) => {
         e = entries.get(npc - baseN);
       }
       mask |= stateI32[dirtyAt];
-    } catch {
-      reason = 1;
+    } catch (err) {
+      // A trap inside a region (the registers may already be stored for a later instruction and memory already changed): the run cannot go on from any
+      // pc, so the engine stops it by name with this message (guest-thread-pool.mjs reapSlot), instead of running the region again from its entry.
+      reason = REASON_TRAP;
+      const text = new TextEncoder().encode(String(err?.message ?? err).slice(0, 400)), n = Math.min(text.length, mailboxU8.length - TRAP_TEXT_AT);
+      mailboxU8.set(text.subarray(0, n), TRAP_TEXT_AT);
+      Atomics.store(mailboxI32, TRAP_LEN, n);
     }
     // Publish completion atomically in the per-Worker SharedArrayBuffer mailbox (allows both async onmessage and sync reaping).
     mailboxF64[2] = pc;

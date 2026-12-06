@@ -4,8 +4,8 @@
 // the thread stacks by src/arm64/process.js. An access outside it (the first page of the window included, so NULL plus a small offset) is a segmentation fault: it
 // stops the run with an error naming the address and the instruction, as SIGSEGV would end the process.
 // `u8` and `dv` are views of the buffer itself, indexed by address - base: code outside this file uses the methods, which take addresses.
-import { APKError } from './apk-error.js?b=86bb584ba01d661847433957c947f0378b069609';
-import { Arm64Tier, tierSupported, pairLockIndex } from './translate.js?b=86bb584ba01d661847433957c947f0378b069609';
+import { APKError } from './apk-error.js?b=4aeb103f5bf3ed5181ba28425e00841a9a2d1e66';
+import { Arm64Tier, tierSupported, pairLockIndex } from './translate.js?b=4aeb103f5bf3ed5181ba28425e00841a9a2d1e66';
 
 let sharedMem64Cache;
 /** True when this engine supports shared WebAssembly memory64 + growable SharedArrayBuffer views (requires COOP/COEP in browsers). */
@@ -99,8 +99,12 @@ export class Arm64Memory {
   /** Does the process memory hold `length` bytes at `address`? */
   contains(address, length = 1) { const at = address - this.base; return at >= 4096 && at + length <= this.size; }
   fetch32(address) { return this.dv.getUint32(this.check(address, 4, 'instruction fetch'), true); }
+  // With a memory shared with parallel guest Workers an aligned access of 2, 4 or 8 bytes (and each aligned 8-byte half of 16) goes through Atomics: a DataView
+  // access of a SharedArrayBuffer is not single-copy atomic in V8 (it moves the bytes one by one: a 64-bit value another Worker writes at the same time can be
+  // read half old, half new, measured), while an aligned load or store on a device is (Arm ARM B2.2.1), and code publishes pointers with plain stores relying on it.
   read(address, bytes) {
     const at = this.check(address, bytes, 'read');
+    if (this.shared === true && (bytes === 16 ? (at & 7) === 0 : (bytes === 8 || bytes === 4 || bytes === 2) && (at & (bytes - 1)) === 0)) return this.readShared(at, bytes);
     switch (bytes) {
       case 1: return BigInt(this.u8[at]); case 2: return BigInt(this.dv.getUint16(at, true)); case 4: return BigInt(this.dv.getUint32(at, true));
       case 8: return this.dv.getBigUint64(at, true); default: return this.dv.getBigUint64(at, true) | (this.dv.getBigUint64(at + 8, true) << 64n);
@@ -108,7 +112,8 @@ export class Arm64Memory {
   }
   write(address, value, bytes) {
     const at = this.check(address, bytes, 'write'); if (this.decodeCache !== undefined) this.decodeCache.writtenAt(at, bytes);
-    switch (bytes) {
+    if (this.shared === true && (bytes === 16 ? (at & 7) === 0 : (bytes === 8 || bytes === 4 || bytes === 2) && (at & (bytes - 1)) === 0)) this.writeShared(at, value, bytes);
+    else switch (bytes) {
       case 1: this.u8[at] = Number(value & 0xffn); break; case 2: this.dv.setUint16(at, Number(value & 0xffffn), true); break;
       case 4: this.dv.setUint32(at, Number(value & 0xffffffffn), true); break; case 8: this.dv.setBigUint64(at, BigInt.asUintN(64, value), true); break;
       default: this.dv.setBigUint64(at, BigInt.asUintN(64, value), true); this.dv.setBigUint64(at + 8, BigInt.asUintN(64, value >> 64n), true);
@@ -116,7 +121,22 @@ export class Arm64Memory {
     if (at < this.watchHigh && at + bytes > this.watchLow) this.watched(at, bytes);
   }
   read64(address) { return this.read(address, 8); } write64(address, value) { this.write(address, BigInt(value), 8); }
-  readU32(address) { return this.dv.getUint32(this.check(address, 4, 'read'), true); } writeU32(address, value) { const at = this.check(address, 4, 'write'); if (this.decodeCache !== undefined) this.decodeCache.writtenAt(at, 4); this.dv.setUint32(at, value >>> 0, true); this.after(at, 4); }
+  readShared(at, bytes) {
+    switch (bytes) {
+      case 2: return BigInt(Atomics.load(this.u16Shared ??= new Uint16Array(this.resizable), at >> 1)); case 4: return BigInt(Atomics.load(this.u32Shared ??= new Uint32Array(this.resizable), at >> 2));
+      case 8: return Atomics.load(this.u64Shared ??= new BigUint64Array(this.resizable), at >> 3);
+      default: { const v = this.u64Shared ??= new BigUint64Array(this.resizable); return Atomics.load(v, at >> 3) | (Atomics.load(v, (at >> 3) + 1) << 64n); }
+    }
+  }
+  writeShared(at, value, bytes) {
+    switch (bytes) {
+      case 2: Atomics.store(this.u16Shared ??= new Uint16Array(this.resizable), at >> 1, Number(value & 0xffffn)); break; case 4: Atomics.store(this.u32Shared ??= new Uint32Array(this.resizable), at >> 2, Number(value & 0xffffffffn)); break;
+      case 8: Atomics.store(this.u64Shared ??= new BigUint64Array(this.resizable), at >> 3, BigInt.asUintN(64, value)); break;
+      default: { const v = this.u64Shared ??= new BigUint64Array(this.resizable); Atomics.store(v, at >> 3, BigInt.asUintN(64, value)); Atomics.store(v, (at >> 3) + 1, BigInt.asUintN(64, value >> 64n)); }
+    }
+  }
+  readU32(address) { const at = this.check(address, 4, 'read'); return this.shared === true && (at & 3) === 0 ? Atomics.load(this.u32Shared ??= new Uint32Array(this.resizable), at >> 2) : this.dv.getUint32(at, true); }
+  writeU32(address, value) { const at = this.check(address, 4, 'write'); if (this.decodeCache !== undefined) this.decodeCache.writtenAt(at, 4); if (this.shared === true && (at & 3) === 0) Atomics.store(this.u32Shared ??= new Uint32Array(this.resizable), at >> 2, value >>> 0); else this.dv.setUint32(at, value >>> 0, true); this.after(at, 4); }
   // A 32-bit lock word the lab's own lock functions share with the Wasm fast paths (engine/wasm-host.js): with a shared memory, parallel guest Workers take
   // and release the same words with atomic compare-and-exchange while this Worker runs, so a plain read then write here could let two threads own one lock
   // (the owner written last wins, and its unlock then finds another owner). Aligned words use Atomics on a shared memory; everything else is plain.

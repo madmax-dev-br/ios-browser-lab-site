@@ -19,7 +19,7 @@ export function normalizePlugin(raw = {}) {
   const item = raw && typeof raw === 'object' ? raw : {};
   return {
     id: typeof item.id === 'string' && /^[\w-]{1,64}$/.test(item.id) ? item.id : newPluginId(),
-    name: String(item.name ?? '').trim().slice(0, MAX_NAME_CHARS) || 'Untitled plugin',
+    name: String(item.name ?? '').trim().slice(0, MAX_NAME_CHARS) || 'Untitled extension',
     code: String(item.code ?? '').slice(0, MAX_CODE_CHARS),
     enabled: item.enabled === true,
     packageFilter: String(item.packageFilter ?? '').trim().slice(0, 400),
@@ -30,9 +30,9 @@ export function normalizePlugin(raw = {}) {
 
 export function validatePlugin(plugin) {
   const errors = [];
-  if (!String(plugin.name ?? '').trim()) errors.push({ field: 'name', message: 'Give the plugin a name.' });
+  if (!String(plugin.name ?? '').trim()) errors.push({ field: 'name', message: 'Give the extension a name.' });
   if (String(plugin.code ?? '').length > MAX_CODE_CHARS) errors.push({ field: 'code', message: `The code exceeds ${MAX_CODE_CHARS} characters.` });
-  if (!String(plugin.code ?? '').trim()) errors.push({ field: 'code', message: 'Write the plugin code (or choose a template).' });
+  if (!String(plugin.code ?? '').trim()) errors.push({ field: 'code', message: 'Write the extension code (or choose a template, or add one from the store).' });
   return { errors };
 }
 
@@ -56,8 +56,9 @@ export function savePlugins(list, storage = undefined) {
 export const BLANK_TEMPLATE = {
   id: 'blank',
   name: 'Blank',
-  description: 'An empty plugin.',
-  code: `// Inspect live ViewModels / Swift @Observable stores and screen state.
+  description: 'An empty extension.',
+  code: `// Write here. Ready-made ones: the Extensions store (top of the page) or plugins.html#examples.
+// Inspect live ViewModels / Swift @Observable stores and screen state.
 // Available APIs: lab.viewModels(), lab.activity(), lab.instances(cls),
 // lab.inspect(handle), lab.field(handle, path), lab.watch(handle, path, fn),
 // lab.classes(match), lab.layoutBounds(), lab.find(target), lab.highlight(target),
@@ -168,5 +169,5 @@ lab.ui.text('Listening to network requests and console logs…', { id: 'net' });
 ]);
 
 export function blankPlugin() {
-  return normalizePlugin({ name: 'New plugin', code: BLANK_TEMPLATE.code, enabled: true });
+  return normalizePlugin({ name: 'New extension', code: BLANK_TEMPLATE.code, enabled: true });
 }

@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="dark light">
   <script>try { document.documentElement.dataset.theme = localStorage.getItem('iosweb-theme') === 'light' ? 'light' : 'dark'; } catch { document.documentElement.dataset.theme = 'dark'; }</script>
-  <title>Plugins · iOS Browser Lab</title>
-  <meta name="description" content="How to write and run plugins in iOS Browser Lab: live Swift/ObjC ViewModel inspection, the lab API, Plugin power, values and handles, limits, and ready-made examples to copy.">
+  <title>Extensions · iOS Browser Lab</title>
+  <meta name="description" content="How to write and run extensions in iOS Browser Lab: live Swift/ObjC ViewModel inspection, the lab API, Extension power, values and handles, limits, and ready-made examples to copy.">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-64 0 512 512'%3E%3Cpath fill='%238e8e93' d='M318.7 268.7c-.2-36.7 16.4-64.4 50-84.8-18.8-26.9-47.2-41.7-84.7-44.6-35.5-2.8-74.3 20.7-88.5 20.7-15 0-49.4-19.7-76.4-19.7C63.3 141.2 4 184.8 4 273.5q0 39.3 14.4 81.2c12.8 36.7 59 126.7 107.2 125.2 25.2-.6 43-17.9 75.8-17.9 31.8 0 48.3 17.9 76.4 17.9 48.6-.7 90.4-82.5 102.6-119.3-65.2-30.7-61.7-90-61.7-91.9zm-56.6-164.2c27.3-32.4 24.8-61.9 24-72.5-24.1 1.4-52 16.4-67.9 34.9-17.5 19.8-27.8 44.3-25.6 71.9 26.1 2 49.9-11.4 69.5-34.3z'/%3E%3C/svg%3E">
   <style>@import url("./css/styles.css") layer(legacy);</style>
   <link rel="stylesheet" href="./css/lab-tokens.css">
@@ -204,7 +204,7 @@ main{display:block;flex:none;min-height:0}
       <a href="./">Lab</a>
       <a href="./about.html">Architecture</a>
       <a href="./about.html#engines">Engines</a>
-      <a href="./plugins.html" aria-current="page">Plugins</a>
+      <a href="./plugins.html" aria-current="page">Extension API</a>
       <a href="./licenses.html" id="licenses-nav" hidden>Licenses</a>
     </nav>
     <button type="button" id="theme-toggle" class="theme-toggle" aria-label="Switch between light and dark theme"><span aria-hidden="true">◐</span></button>
@@ -217,7 +217,8 @@ main{display:block;flex:none;min-height:0}
         <ol>
           <li><a href="#what-they-are">What they are</a></li>
           <li><a href="#where-they-live">Where they live</a></li>
-          <li><a href="#adding">Adding a plugin</a></li>
+          <li><a href="#adding">Adding an extension</a></li>
+          <li><a href="#store">Extension store</a></li>
           <li><a href="#managing">Managing &amp; output cards</a></li>
           <li><a href="#bundle-filter">Bundle id filter</a></li>
           <li><a href="#export-import">Export &amp; import</a></li>
@@ -231,7 +232,7 @@ main{display:block;flex:none;min-height:0}
               <li><a href="#api-components">Components, highlight &amp; capture</a></li>
               <li><a href="#api-objects">ViewModels &amp; app objects</a></li>
               <li><a href="#api-heap">Classes, heap &amp; statics</a></li>
-              <li><a href="#api-buttons">Plugin buttons</a></li>
+              <li><a href="#api-buttons">Extension buttons</a></li>
               <li><a href="#api-actions">Acting on the lab</a></li>
               <li><a href="#api-output">Output &amp; utilities</a></li>
             </ol>
@@ -241,7 +242,7 @@ main{display:block;flex:none;min-height:0}
         <p class="toc-group">Limits &amp; architecture</p>
         <ol>
           <li><a href="#how-ios-works">How Swift/ObjC reading works</a></li>
-          <li><a href="#power">Plugin power &amp; limits</a></li>
+          <li><a href="#power">Extension power &amp; limits</a></li>
           <li><a href="#security">Security &amp; read-only rules</a></li>
         </ol>
         <p class="toc-group">Guides</p>
@@ -255,10 +256,10 @@ main{display:block;flex:none;min-height:0}
     <article class="doc">
       <header class="intro">
         <a class="back" href="./">‹ Back to the lab</a>
-        <h1>Plugins: inspect live ViewModels, Swift stores, and UI</h1>
-        <p class="lead">A plugin is a JavaScript script you run inside iOS Browser Lab. It inspects live Swift <code>@Observable</code> stores, Objective-C objects, ViewModels, screen elements, Console logs and Network requests, highlights components on the iPhone screen, and renders its output in the <b>Plugins</b> dock below the device — using the same <code>lab</code> API contracts as APK Browser Lab.</p>
+        <h1>Extensions: inspect live ViewModels, Swift stores, and UI</h1>
+        <p class="lead">An extension is a JavaScript script you run inside iOS Browser Lab. It inspects live Swift <code>@Observable</code> stores, Objective-C objects, ViewModels, screen elements, Console logs and Network requests, highlights components on the iPhone screen, and renders its output in the <b>Extensions</b> dock below the device — using the same <code>lab</code> API contracts as APK Browser Lab.</p>
         <ul class="jump">
-          <li><a href="#adding"><b>First plugin</b><span>Where to click, templates, and how scripts run.</span></a></li>
+          <li><a href="#adding"><b>First extension</b><span>Where to click, templates, and how scripts run.</span></a></li>
           <li><a href="#api"><b>API reference</b><span>Every <code>lab.*</code> call organized by topic.</span></a></li>
           <li><a href="#values"><b>Values &amp; handles</b><span>How Swift structs, arrays, strings and objects decode.</span></a></li>
           <li><a href="#examples"><b>Ready-made examples</b><span>Copy-and-paste recipes for ViewModels, watches and mocks.</span></a></li>
@@ -267,7 +268,7 @@ main{display:block;flex:none;min-height:0}
 
       <section id="what-they-are" aria-labelledby="h-what">
         <h2 id="h-what">What they are</h2>
-        <p>Each enabled plugin runs in its own isolated module Web Worker, separate from the page UI and from the ARM64 engine Worker. A slow or looping plugin can only freeze its own Worker — <b>Stop</b> terminates it immediately and <b>Restart</b> launches a clean one.</p>
+        <p>Each enabled extension runs in its own isolated module Web Worker, separate from the page UI and from the ARM64 engine Worker. A slow or looping extension can only freeze its own Worker — <b>Stop</b> terminates it immediately and <b>Restart</b> launches a clean one.</p>
         <figure class="diagram">
           <div class="diagram-box">
             <svg class="dg" viewBox="0 0 612 250" role="img" aria-labelledby="fig-plugins-cap">
@@ -279,15 +280,15 @@ main{display:block;flex:none;min-height:0}
                 <text class="t-lane ink-vm" x="326" y="26">Binary Engine Worker</text>
                 <rect class="glow" x="11" y="41" width="278" height="52" rx="11" style="--d:0s;--cycle:6s"/>
                 <rect class="node page" x="14" y="44" width="272" height="46" rx="8"/>
-                <text x="26" y="63" font-weight="600">Plugin Worker</text>
-                <text class="t-small" x="26" y="80">your code, one module Worker per plugin</text>
+                <text x="26" y="63" font-weight="600">Extension Worker</text>
+                <text class="t-small" x="26" y="80">your code, one module Worker per extension</text>
                 <rect class="glow" x="11" y="117" width="278" height="52" rx="11" style="--d:1.5s;--cycle:6s"/>
                 <rect class="node page" x="14" y="120" width="272" height="46" rx="8"/>
-                <text x="26" y="139" font-weight="600">Plugin Host</text>
+                <text x="26" y="139" font-weight="600">Extension Host</text>
                 <text class="t-small" x="26" y="156">screen, console, network, per-frame cache</text>
                 <rect class="glow" x="11" y="191" width="278" height="52" rx="11" style="--d:4.5s;--cycle:6s"/>
                 <rect class="node page" x="14" y="194" width="272" height="46" rx="8"/>
-                <text x="26" y="213" font-weight="600">Plugins Dock &amp; Overlays</text>
+                <text x="26" y="213" font-weight="600">Extensions Dock &amp; Overlays</text>
                 <text class="t-small" x="26" y="230">cards, buttons, highlights (max 10/s)</text>
                 <rect class="glow" x="323" y="117" width="278" height="52" rx="11" style="--d:3s;--cycle:6s"/>
                 <rect class="node vm" x="326" y="120" width="272" height="46" rx="8"/>
@@ -307,64 +308,65 @@ main{display:block;flex:none;min-height:0}
             </svg>
           </div>
           <button type="button" class="motion-control" aria-pressed="false">Pause animation</button>
-          <figcaption id="fig-plugins-cap"><strong>Figure 1.</strong> Data flow between a Plugin Worker, the page host, and the binary engine Worker.</figcaption>
+          <figcaption id="fig-plugins-cap"><strong>Figure 1.</strong> Data flow between an Extension Worker, the page host, and the binary engine Worker.</figcaption>
           <ol class="steps">
             <li>Your script runs inside its own Web Worker and calls methods on the global <code>lab</code> object.</li>
-            <li>The Plugin Host answers screen, layout bounds, highlight, screenshot, console, and network calls directly on the page — zero work on the engine.</li>
+            <li>The Extension Host answers screen, layout bounds, highlight, screenshot, console, and network calls directly on the page — zero work on the engine.</li>
             <li>Object inspection calls (<code>viewModels</code>, <code>inspect</code>, <code>field</code>, <code>instances</code>, <code>batch</code>) use a per-frame cache; misses go into the engine Worker's paced read-only queue between ARM64 execution slices.</li>
-            <li>Results return to your script; whatever you emit with <code>lab.ui.*</code> or <code>lab.highlight()</code> renders in the bottom <b>Plugins</b> dock and over the iPhone preview.</li>
+            <li>Results return to your script; whatever you emit with <code>lab.ui.*</code> or <code>lab.highlight()</code> renders in the bottom <b>Extensions</b> dock and over the iPhone preview.</li>
           </ol>
         </figure>
-        <p>With no plugin enabled, zero plugin Workers, timers, or engine hooks run.</p>
+        <p>With no extension enabled, zero extension Workers, timers, or engine hooks run.</p>
       </section>
 
       <section id="where-they-live" aria-labelledby="h-where">
         <h2 id="h-where">Where they live</h2>
         <ul>
-          <li><b>Controls:</b> open <b>Controls › Extensions › Plugins</b> on the left rail. The badge shows total and running plugin counts.</li>
-          <li><b>Output dock:</b> once at least one plugin exists, the <b>⚡ Plugins</b> tab appears in the bottom tool dock alongside Terminal, Execution log, Console, Network, Container, and Code.</li>
+          <li><b>Controls:</b> open <b>Controls › Extensions</b> on the left rail. The badge shows total and running extension counts.</li>
+          <li><b>Output dock:</b> once at least one extension exists, the <b>⧉ Extensions</b> tab appears last in the bottom tool dock, after Execution log, Console, Network, Diagnostics, Terminal, Container, Examples, Layout and Code.</li>
           <li><b>Toolbar buttons:</b> buttons registered with <code>placement: 'toolbar'</code> appear directly in the preview bar above the iPhone frame.</li>
-          <li><b>Persistence:</b> stored globally in this browser's <code>localStorage</code> (<code>iosweb.plugins.v1</code>) — up to <b>32 plugins</b> and <b>200,000 characters</b> of code per plugin.</li>
+          <li><b>Persistence:</b> stored globally in this browser's <code>localStorage</code> (<code>iosweb.plugins.v1</code>) — up to <b>32 extensions</b> and <b>200,000 characters</b> of code per extension.</li>
         </ul>
       </section>
 
       <section id="adding" aria-labelledby="h-adding">
-        <h2 id="h-adding">Adding a plugin</h2>
+        <h2 id="h-adding">Adding an extension</h2>
         <ol>
-          <li>Open <b>Controls › Extensions › Plugins</b> and click <b>Add plugin</b>.</li>
+          <li>Open <b>Controls › Extensions</b> and click <b>Add extension</b>.</li>
           <li>Pick a starter template from the <b>Template</b> dropdown (<i>Blank</i>, <i>Observe ViewModel / Store</i>, <i>Screen components &amp; highlight</i>, or <i>Network &amp; Console monitor</i>) or paste one of the <a href="#examples">examples below</a>.</li>
           <li>Give it a <b>Name</b>, adjust <b>Output display</b> if desired, and click <b>Save</b>.</li>
         </ol>
+        <p id="store"><b>From the store, in one click.</b> The <b>Extensions</b> button at the top of the lab page (and <b>Browse store</b> in Controls › Extensions) opens the extension store: every <a href="#examples">example</a> of this page, with a search and categories. <b>Code</b> shows an example's code before you add it; <b>Add</b> saves it switched on, as if you had pasted it into the editor and clicked Save, and its output appears in the Extensions panel below the device while an app runs. An example marked <i>needs setup</i> names things of your app (a field path, a class) and is added switched off, opened in the editor so you can adapt it first. The store reads its list from this page, so the two never disagree; each addition is recorded in the execution log. Added extensions are managed like any other (edit, turn off, remove) in Controls › Extensions.</p>
         <p>Your code runs as the body of an <code>async</code> function: top-level <code>await</code> works out of the box. Static <code>import</code> declarations are not supported inside the body, while dynamic <code>await import(url)</code> is. The editor supports <code>Tab</code> / <code>Shift+Tab</code> indentation, live JS syntax validation, and <code>Ctrl+M</code> to release Tab focus.</p>
       </section>
 
       <section id="managing" aria-labelledby="h-managing">
-        <h2 id="h-managing">Managing plugins &amp; output cards</h2>
-        <h3>In Controls › Extensions › Plugins</h3>
+        <h2 id="h-managing">Managing extensions &amp; output cards</h2>
+        <h3>In Controls › Extensions</h3>
         <ul>
-          <li><b>Switch:</b> toggles the plugin on or off (turning it off terminates its Worker and cleans up its modals and highlights).</li>
+          <li><b>Switch:</b> toggles the extension on or off (turning it off terminates its Worker and cleans up its modals and highlights).</li>
           <li><b>Row menu (<code>⋯</code>):</b> <i>Edit…</i>, <i>Duplicate</i>, <i>Move up</i>, <i>Move down</i>, and <i>Remove</i>.</li>
-          <li><b>Expand row:</b> shows status, bundle filter, code line count, output settings, last error, and any plugin buttons.</li>
+          <li><b>Expand row:</b> shows status, bundle filter, code line count, output settings, last error, and any extension buttons.</li>
         </ul>
-        <h3>In the Plugins output dock</h3>
+        <h3>In the Extensions output dock</h3>
         <ul>
           <li><b>Refresh:</b> fires <code>lab.on('refresh')</code> and flushes pending blocks in manual update mode.</li>
-          <li><b>⤢ Expand:</b> pops the plugin's live output blocks into a full-size modal that continues updating.</li>
-          <li><b>Stop / Restart:</b> terminates or recreates the plugin's Worker without changing its saved code.</li>
+          <li><b>⤢ Expand:</b> pops the extension's live output blocks into a full-size modal that continues updating.</li>
+          <li><b>Stop / Restart:</b> terminates or recreates the extension's Worker without changing its saved code.</li>
           <li><b>In-place updates:</b> blocks written with an <code>id</code> update in place and preserve scroll position.</li>
-          <li><b>Updates &amp; height:</b> choose <i>Automatic</i> or <i>Manual</i> updates and <i>Limited (320 px)</i>, <i>Full content</i>, or <i>Fixed px</i> block height in the Edit dialog — changing display options never restarts the plugin.</li>
+          <li><b>Updates &amp; height:</b> choose <i>Automatic</i> or <i>Manual</i> updates and <i>Limited (320 px)</i>, <i>Full content</i>, or <i>Fixed px</i> block height in the Edit dialog — changing display options never restarts the extension.</li>
         </ul>
       </section>
 
       <section id="bundle-filter" aria-labelledby="h-bundle">
         <h2 id="h-bundle">Bundle id filter</h2>
-        <p>New plugins apply to any app. If a saved or imported plugin specifies <code>packageFilter</code> (matching the app's <code>CFBundleIdentifier</code>), it only runs when the open bundle matches; otherwise it stays stopped with reason <code>only for …</code>. Editing a filtered plugin displays a banner with an <b>Apply to any app</b> button to clear the filter.</p>
-        <p>Wildcards with <code>*</code> and comma/space-separated lists are supported (for example <code>com.example.*</code>). Inside a plugin, <code>lab.info.bundleId</code> (and its alias <code>lab.info.packageName</code>) returns the current app's bundle identifier.</p>
+        <p>New extensions apply to any app. If a saved or imported extension specifies <code>packageFilter</code> (matching the app's <code>CFBundleIdentifier</code>), it only runs when the open bundle matches; otherwise it stays stopped with reason <code>only for …</code>. Editing a filtered extension displays a banner with an <b>Apply to any app</b> button to clear the filter.</p>
+        <p>Wildcards with <code>*</code> and comma/space-separated lists are supported (for example <code>com.example.*</code>). Inside an extension, <code>lab.info.bundleId</code> (and its alias <code>lab.info.packageName</code>) returns the current app's bundle identifier.</p>
       </section>
 
       <section id="export-import" aria-labelledby="h-export">
         <h2 id="h-export">Export &amp; import</h2>
-        <p>Use <b>Export JSON</b> and <b>Import JSON</b> in <b>Controls › Extensions › Plugins</b> to share just your plugins, or use <b>Configuration › Export / Import</b> at the top of Controls to include plugins alongside device settings, permissions, mocks, and blocked calls.</p>
+        <p>Use <b>Export JSON</b> and <b>Import JSON</b> in <b>Controls › Extensions</b> to share just your extensions, or use <b>Configuration › Export / Import</b> at the top of Controls to include extensions alongside device settings, permissions, mocks, and blocked calls.</p>
         <div class="code" data-name="ios-lab-plugins JSON format"><pre><code>{
   "format": "ios-lab-plugins",
   "version": 1,
@@ -379,12 +381,12 @@ main{display:block;flex:none;min-height:0}
     }
   ]
 }</code></pre></div>
-        <p class="note">Import matches existing plugins by <code>id</code> or case-insensitive <code>name</code> (replacing them) and appends new ones up to 32 plugins. Raw JSON arrays of plugins are also accepted.</p>
+        <p class="note">Import matches existing extensions by <code>id</code> or case-insensitive <code>name</code> (replacing them) and appends new ones up to 32 extensions. Raw JSON arrays of extensions are also accepted.</p>
       </section>
 
       <section id="api" aria-labelledby="h-api">
         <h2 id="h-api">The <code>lab</code> API</h2>
-        <p>All interactions go through the global <code>lab</code> object inside the plugin Worker. Async calls return Promises and reject with a structured <code>error.code</code> when something cannot be read (see <a href="#values">Values, handles &amp; errors</a>).</p>
+        <p>All interactions go through the global <code>lab</code> object inside the extension Worker. Async calls return Promises and reject with a structured <code>error.code</code> when something cannot be read (see <a href="#values">Values, handles &amp; errors</a>).</p>
 
         <nav class="api-index" aria-label="API index">
           <div>
@@ -466,9 +468,9 @@ main{display:block;flex:none;min-height:0}
             <div><dt><code>'ready'</code></dt><dd>Fired when the app paints its first real frame past the launch screen.</dd></div>
             <div><dt><code>'log'</code></dt><dd>Batched array of Console lines (every 250 ms): <code>{ seq, level, stream, tag, subsystem, category, message, time, wall }</code>.</dd></div>
             <div><dt><code>'network'</code></dt><dd>Batched array of new or updated Network requests (every 250 ms).</dd></div>
-            <div><dt><code>'refresh'</code></dt><dd>Fired when the user clicks <b>Refresh</b> on this plugin's card.</dd></div>
+            <div><dt><code>'refresh'</code></dt><dd>Fired when the user clicks <b>Refresh</b> on this extension's card.</dd></div>
             <div><dt><code>'frame'</code></dt><dd>Fired when the device frame rectangle changes.</dd></div>
-            <div><dt><code>'modal'</code></dt><dd>Low-level messages/close events for open plugin modals.</dd></div>
+            <div><dt><code>'modal'</code></dt><dd>Low-level messages/close events for open extension modals.</dd></div>
           </dl>
         </div>
         <div class="api" id="api-off">
@@ -514,12 +516,12 @@ main{display:block;flex:none;min-height:0}
           <h4 class="api-sig"><code>const hl = await lab.highlight(target, { color, label, fill, width, style, id, required })</code><code>await lab.highlights.list()</code><code>await lab.highlights.clear()</code></h4>
           <p>Draws a live highlight box over the iPhone screen (<code>#lab-highlight-layer</code>) that automatically re-matches on every painted frame as the user scrolls or navigates.</p>
           <dl class="facts">
-            <div><dt>Handle</dt><dd><code>{ id, state, update(changes), remove() }</code>. Pass <code>required: false</code> to keep the highlight armed while the target is off-screen. Highlights disappear automatically when the plugin stops.</dd></div>
+            <div><dt>Handle</dt><dd><code>{ id, state, update(changes), remove() }</code>. Pass <code>required: false</code> to keep the highlight armed while the target is off-screen. Highlights disappear automatically when the extension stops.</dd></div>
           </dl>
         </div>
         <div class="api" id="api-screenshot">
           <h4 class="api-sig"><code>await lab.screenshot({ key, target, bounds, padding, maxWidth, type })</code><code>await lab.capture(target, { padding, maxWidth, type })</code></h4>
-          <p>Captures the whole iPhone screen or crops a single component/rectangle from the composite canvas (no engine Worker work). Rate-limited to once every 500 ms per plugin.</p>
+          <p>Captures the whole iPhone screen or crops a single component/rectangle from the composite canvas (no engine Worker work). Rate-limited to once every 500 ms per extension.</p>
           <dl class="facts">
             <div><dt>Returns</dt><dd><code class="shape">{ blob, width, height, type, element?, matches? }</code> — pass directly to <code>lab.ui.image(shot)</code> or <code>await lab.dataUrl(shot)</code>.</dd></div>
           </dl>
@@ -550,7 +552,7 @@ main{display:block;flex:none;min-height:0}
         </div>
         <div class="api" id="api-watch">
           <h4 class="api-sig"><code>const stop = lab.watch(handle | { static: 'Module.Class' }, path, fn, { intervalMs = 500, depth, onError })</code></h4>
-          <p>Polls <code>field</code> (or <code>staticField</code>) and invokes <code>fn(value, previous)</code> only when the decoded value changes. Stops automatically if the object is freed (<code>collected</code>). Minimum interval is enforced by <a href="#power">Plugin power</a> (250 ms Normal, 100 ms High, 50 ms Max).</p>
+          <p>Polls <code>field</code> (or <code>staticField</code>) and invokes <code>fn(value, previous)</code> only when the decoded value changes. Stops automatically if the object is freed (<code>collected</code>). Minimum interval is enforced by <a href="#power">Extension power</a> (250 ms Normal, 100 ms High, 50 ms Max).</p>
         </div>
         <div class="api" id="api-batch">
           <h4 class="api-sig"><code>await lab.batch([[queryName, ...args], ...])</code></h4>
@@ -582,10 +584,10 @@ main{display:block;flex:none;min-height:0}
           <p>Lists Objective-C selectors and Swift methods declared on the object's class (and optionally its superclass chain).</p>
         </div>
 
-        <h3 id="api-buttons">Plugin buttons</h3>
+        <h3 id="api-buttons">Extension buttons</h3>
         <div class="api" id="api-button">
           <h4 class="api-sig"><code>const btn = await lab.button({ id, label, icon, title, variant, disabled, placement }, onClick)</code></h4>
-          <p>Creates or updates a button rendered by the lab (up to 12 buttons per plugin). Shorthand: <code>lab.button('Refresh now', onClick)</code>.</p>
+          <p>Creates or updates a button rendered by the lab (up to 12 buttons per extension). Shorthand: <code>lab.button('Refresh now', onClick)</code>.</p>
           <dl class="facts">
             <div><dt>Options</dt><dd><code>variant</code>: <code>'default'</code> | <code>'primary'</code> | <code>'danger'</code>. <code>placement</code>: <code>'plugin'</code> (inside the output card &amp; Controls row) or <code>'toolbar'</code> (in the preview bar above the iPhone).</dd></div>
             <div><dt>Callback</dt><dd><code>onClick({ id, by: 'user' | 'page', button })</code> may be <code>async</code>; the button shows a busy spinner until the promise settles.</dd></div>
@@ -594,7 +596,7 @@ main{display:block;flex:none;min-height:0}
         </div>
         <div class="api" id="api-buttons-ctl">
           <h4 class="api-sig"><code>await lab.buttons.list()</code><code>await lab.buttons.clear()</code></h4>
-          <p>Lists or removes all buttons registered by the current plugin.</p>
+          <p>Lists or removes all buttons registered by the current extension.</p>
         </div>
 
         <h3 id="api-actions">Acting on the lab</h3>
@@ -606,7 +608,7 @@ main{display:block;flex:none;min-height:0}
           <h4 class="api-sig"><code>const win = await lab.modal.open({ title, size = 'medium', html })</code></h4>
           <p>Opens a modal dialog (<code>'small'</code> | <code>'medium'</code> | <code>'large'</code> | <code>'full'</code>) hosting your HTML inside an isolated <code>&lt;iframe sandbox="allow-scripts allow-forms"&gt;</code>.</p>
           <dl class="facts">
-            <div><dt>Bridge</dt><dd>Inside the iframe, <code>window.lab.post(data)</code> sends data to the plugin and <code>window.lab.on(fn)</code> receives messages from <code>win.post(data)</code>. In the plugin: <code>win.update({ title, size, html })</code>, <code>win.post(data)</code>, <code>win.close()</code>, <code>win.onMessage(fn)</code>, <code>win.onClose(fn)</code>.</dd></div>
+            <div><dt>Bridge</dt><dd>Inside the iframe, <code>window.lab.post(data)</code> sends data to the extension and <code>window.lab.on(fn)</code> receives messages from <code>win.post(data)</code>. In the extension: <code>win.update({ title, size, html })</code>, <code>win.post(data)</code>, <code>win.close()</code>, <code>win.onMessage(fn)</code>, <code>win.onClose(fn)</code>.</dd></div>
           </dl>
         </div>
         <div class="api" id="api-reload">
@@ -621,11 +623,11 @@ main{display:block;flex:none;min-height:0}
         <h3 id="api-output">Output &amp; utilities</h3>
         <div class="api" id="api-ui">
           <h4 class="api-sig"><code>lab.ui.text(str, { id? })</code><code>lab.ui.kv(objOrPairs, { id? })</code><code>lab.ui.table(rows, columns?, { id? })</code><code>lab.ui.json(value, { id? })</code><code>lab.ui.image(blobOrShot, { id?, caption? })</code><code>lab.ui.badge(str)</code><code>lab.ui.clear()</code></h4>
-          <p>Writes safe, text-only output blocks to the plugin's card in the bottom <b>Plugins</b> dock. Never injects raw HTML. Using the same <code>id</code> updates a block in place and exposes its structured value in <code>window.iosLabPlugins.outputs(idOrName)</code>.</p>
+          <p>Writes safe, text-only output blocks to the extension's card in the bottom <b>Extensions</b> dock. Never injects raw HTML. Using the same <code>id</code> updates a block in place and exposes its structured value in <code>window.iosLabPlugins.outputs(idOrName)</code>.</p>
         </div>
         <div class="api" id="api-utils">
           <h4 class="api-sig"><code>await lab.dataUrl(blobOrShot)</code><code>await lab.sleep(ms)</code><code>lab.info</code></h4>
-          <p><code>dataUrl()</code> encodes a <code>Blob</code> or screenshot into a <code>data:</code> URL. <code>sleep(ms)</code> waits inside the plugin Worker. <code>lab.info</code> holds <code>{ id, name, packageName, bundleId }</code>.</p>
+          <p><code>dataUrl()</code> encodes a <code>Blob</code> or screenshot into a <code>data:</code> URL. <code>sleep(ms)</code> waits inside the extension Worker. <code>lab.info</code> holds <code>{ id, name, packageName, bundleId }</code>.</p>
         </div>
       </section>
 
@@ -666,9 +668,9 @@ main{display:block;flex:none;min-height:0}
               <tr><td><code>bad-query</code> / <code>bad-args</code></td><td>Unknown query name or invalid arguments.</td></tr>
               <tr><td><code>not-found</code></td><td>Target component, highlight, modal, or button was not found.</td></tr>
               <tr><td><code>no-frame</code></td><td>No painted frame available yet for screenshot/capture.</td></tr>
-              <tr><td><code>busy</code></td><td>Query queue is full or plugin exceeded 16 concurrent pending calls.</td></tr>
+              <tr><td><code>busy</code></td><td>Query queue is full or extension exceeded 16 concurrent pending calls.</td></tr>
               <tr><td><code>timeout</code></td><td><code>lab.waitReady()</code> timed out before the first real frame.</td></tr>
-              <tr><td><code>limit</code> / <code>stopped</code> / <code>unsupported</code></td><td>Resource cap reached, plugin stopped mid-call, or action unavailable.</td></tr>
+              <tr><td><code>limit</code> / <code>stopped</code> / <code>unsupported</code></td><td>Resource cap reached, extension stopped mid-call, or action unavailable.</td></tr>
             </tbody>
           </table>
         </div>
@@ -685,8 +687,8 @@ main{display:block;flex:none;min-height:0}
       </section>
 
       <section id="power" aria-labelledby="h-power">
-        <h2 id="h-power">Plugin power &amp; limits</h2>
-        <p>Adjust <b>Controls › Extensions › Plugins › Advanced › Plugin power</b> at any time (takes effect immediately without restarting the app). Live serving metrics appear directly below the selector while a plugin runs.</p>
+        <h2 id="h-power">Extension power &amp; limits</h2>
+        <p>Adjust <b>Controls › Extensions › Advanced › Extension power</b> at any time (takes effect immediately without restarting the app). Live serving metrics appear directly below the selector while an extension runs.</p>
         <div class="table-scroll">
           <table>
             <thead><tr><th>Level</th><th>Engine budget</th><th>Tap quiet window</th><th>Page VM gap</th><th>Min <code>watch</code></th><th>Heap scan page</th><th>Queue max</th></tr></thead>
@@ -699,15 +701,15 @@ main{display:block;flex:none;min-height:0}
         </div>
         <ul>
           <li><b>Per-frame cache:</b> identical queries on the same rendered frame are answered from the page cache without waking the engine Worker.</li>
-          <li><b>Bounded output:</b> max 50 blocks, 200 console lines, 20 recent errors, 12 buttons per plugin; max 500 rows × 20 columns per table, 10,000 chars per text block, 50,000 chars per JSON block, 8 MiB per image.</li>
+          <li><b>Bounded output:</b> max 50 blocks, 200 console lines, 20 recent errors, 12 buttons per extension; max 500 rows × 20 columns per table, 10,000 chars per text block, 50,000 chars per JSON block, 8 MiB per image.</li>
         </ul>
       </section>
 
       <section id="security" aria-labelledby="h-security">
         <h2 id="h-security">Security &amp; read-only rules</h2>
         <ul>
-          <li><b>No guest mutation:</b> plugin queries never write to guest memory or invoke app methods.</li>
-          <li><b>Origin awareness:</b> because a plugin Worker runs under the lab page's origin, it can make <code>fetch()</code> requests like any script on the page. Only run plugins you wrote or reviewed.</li>
+          <li><b>No guest mutation:</b> extension queries never write to guest memory or invoke app methods.</li>
+          <li><b>Origin awareness:</b> because an extension Worker runs under the lab page's origin, it can make <code>fetch()</code> requests like any script on the page. Only run extensions you wrote or reviewed.</li>
           <li><b>Sandboxed modals:</b> HTML passed to <code>lab.modal.open()</code> runs inside <code>&lt;iframe sandbox="allow-scripts allow-forms"&gt;</code> with an opaque origin — it cannot access the page DOM, <code>localStorage</code>, or the engine directly, and communicates only via <code>window.lab.post</code> / <code>window.lab.on</code>.</li>
         </ul>
       </section>
@@ -715,10 +717,10 @@ main{display:block;flex:none;min-height:0}
       <section id="console-api" aria-labelledby="h-console">
         <h2 id="h-console">Console &amp; JSON outputs</h2>
         <p>Every block written with an <code>id</code> is also readable as structured JSON from browser DevTools or automation via <code>window.iosLabPlugins</code>:</p>
-        <div class="code" data-name="Browser DevTools console"><pre><code>// Read all id-tagged output blocks of a plugin as plain JSON
+        <div class="code" data-name="Browser DevTools console"><pre><code>// Read all id-tagged output blocks of an extension as plain JSON
 window.iosLabPlugins.outputs('Observe ViewModel / Store');
 
-// Click a plugin button and wait for its handler to finish
+// Click an extension button and wait for its handler to finish
 await window.iosLabPlugins.clickButton('Observe ViewModel / Store', 'inspect-now');
 
 // Run any read-only query directly against the running iOS app
@@ -728,7 +730,7 @@ await window.iosLabPlugins.query('field', { handle: vms[0].handle, path: 'articl
 
       <section id="examples" aria-labelledby="h-examples">
         <h2 id="h-examples">Ready-made examples</h2>
-        <p>Copy any example below into <b>Controls › Extensions › Plugins › Add plugin</b> and click <b>Save</b>.</p>
+        <p>Each example is also in the <a href="#store">extension store</a> (<b>Extensions</b> at the top of the lab page), where one click adds it. To start from one by hand, copy it into <b>Controls › Extensions › Add extension</b> and click <b>Save</b>.</p>
         <ul class="ex-index">
           <li><a href="#ex-vm">1. Observe ViewModel / Store</a></li>
           <li><a href="#ex-watch">2. Watch a property &amp; run logic</a></li>
@@ -739,7 +741,7 @@ await window.iosLabPlugins.query('field', { handle: vms[0].handle, path: 'articl
           <li><a href="#ex-modal">7. Network mock &amp; custom HTML modal</a></li>
         </ul>
 
-        <h3 id="ex-vm">1. Observe ViewModel / Swift <code>@Observable</code> Store</h3>
+        <h3 id="ex-vm" data-store-category="state">1. Observe ViewModel / Swift <code>@Observable</code> Store</h3>
         <p>Finds every app-defined ViewModel / Store on screen, displays them in a table, inspects the first one's decoded fields, and adds a primary button to re-read on demand.</p>
         <div class="code" data-name="Observe ViewModel / Store"><pre><code>async function refresh() {
   const vms = (await lab.viewModels()).filter(item => !item.library);
@@ -763,7 +765,7 @@ lab.on('refresh', refresh);
 lab.on('screen', refresh);
 await refresh();</code></pre></div>
 
-        <h3 id="ex-watch">2. Watch a property &amp; trigger custom logic</h3>
+        <h3 id="ex-watch" data-store-category="state" data-store-setup>2. Watch a property &amp; trigger custom logic</h3>
         <p>Polls a nested ViewModel property and reacts whenever its value changes — useful for state assertions, logging transitions, or toggling mocks based on live app state.</p>
         <div class="code" data-name="Watch ViewModel property"><pre><code>let stopWatch = null;
 
@@ -790,7 +792,7 @@ lab.on('ready', attach);
 lab.on('refresh', attach);
 await attach();</code></pre></div>
 
-        <h3 id="ex-batch">3. Batch-read multiple properties in one round-trip</h3>
+        <h3 id="ex-batch" data-store-category="state" data-store-setup>3. Batch-read multiple properties in one round-trip</h3>
         <p>Reads several fields from a ViewModel in a single engine Worker turn using <code>lab.batch()</code>.</p>
         <div class="code" data-name="Batch ViewModel snapshot"><pre><code>async function readSnapshot() {
   const [vm] = (await lab.viewModels()).filter(v => !v.library);
@@ -810,7 +812,7 @@ await lab.button({ id: 'snap', label: 'Snapshot', placement: 'toolbar' }, readSn
 lab.on('refresh', readSnapshot);
 await readSnapshot();</code></pre></div>
 
-        <h3 id="ex-highlight">4. Screen components &amp; live highlight</h3>
+        <h3 id="ex-highlight" data-store-category="find">4. Screen components &amp; live highlight</h3>
         <p>Lists visible text elements from the current frame and highlights the matching component directly over the iPhone preview.</p>
         <div class="code" data-name="Screen components &amp; highlight"><pre><code>let activeHighlight = null;
 
@@ -836,8 +838,8 @@ lab.on('screen', scan);
 lab.on('refresh', scan);
 await scan();</code></pre></div>
 
-        <h3 id="ex-shot">5. Capture a screen or component image when ready</h3>
-        <p>Waits for the app's first real frame, captures the screen (or a matched component), and renders it directly inside the Plugins dock.</p>
+        <h3 id="ex-shot" data-store-category="screen">5. Capture a screen or component image when ready</h3>
+        <p>Waits for the app's first real frame, captures the screen (or a matched component), and renders it directly inside the Extensions dock.</p>
         <div class="code" data-name="Capture screenshot when ready"><pre><code>async function snap() {
   await lab.waitReady({ timeoutMs: 20000 });
   const shot = await lab.screenshot({ maxWidth: 420 });
@@ -849,7 +851,7 @@ lab.on('ready', snap);
 lab.on('refresh', snap);
 await snap();</code></pre></div>
 
-        <h3 id="ex-heap">6. Heap scan &amp; referrers for any class</h3>
+        <h3 id="ex-heap" data-store-category="state">6. Heap scan &amp; referrers for any class</h3>
         <p>Finds live instances of a class by pattern, inspects the first match, and lists which objects retain it on the heap.</p>
         <div class="code" data-name="Heap &amp; referrers"><pre><code>const pattern = 'Store';
 
@@ -881,8 +883,8 @@ await lab.button({ id: 'scan-heap', label: 'Scan heap' }, inspectHeap);
 lab.on('refresh', inspectHeap);
 await inspectHeap();</code></pre></div>
 
-        <h3 id="ex-modal">7. Dynamic Endpoint Mock + Interactive HTML Modal</h3>
-        <p>Combines a toolbar button, live network monitoring, programmatic Endpoint Mocks, and a sandboxed HTML modal that communicates bidirectionally with your plugin.</p>
+        <h3 id="ex-modal" data-store-category="data">7. Dynamic Endpoint Mock + Interactive HTML Modal</h3>
+        <p>Combines a toolbar button, live network monitoring, programmatic Endpoint Mocks, and a sandboxed HTML modal that communicates bidirectionally with your extension.</p>
         <div class="code" data-name="Mock toggle &amp; interactive modal"><pre><code>let mockId = null;
 const recent = [];
 
@@ -918,7 +920,7 @@ async function openInspectorModal() {
         mockId = null;
         win.post({ mock: 'removed' });
       } else {
-        const res = await lab.mock({ method: 'GET', url: '/api/status', status: 200, body: { ok: true, from: 'plugin' } });
+        const res = await lab.mock({ method: 'GET', url: '/api/status', status: 200, body: { ok: true, from: 'extension' } });
         mockId = res.id;
         win.post({ mock: 'installed', id: mockId });
       }
@@ -928,11 +930,11 @@ async function openInspectorModal() {
   });
 }
 
-await lab.button({ id: 'open-ui', label: 'Plugin UI', icon: '⚡', placement: 'toolbar' }, openInspectorModal);</code></pre></div>
+await lab.button({ id: 'open-ui', label: 'Extension UI', icon: '⧉', placement: 'toolbar' }, openInspectorModal);</code></pre></div>
       </section>
 
       <nav class="see-also" aria-label="Keep reading">
-        <a href="./"><b>iOS Browser Lab</b><span>Open an app and enable your first plugin.</span></a>
+        <a href="./"><b>iOS Browser Lab</b><span>Open an app and enable your first extension.</span></a>
         <a href="./about.html"><b>Architecture</b><span>How iOS Browser Lab runs arm64 apps in the browser.</span></a>
         <a href="./licenses.html" id="licenses-more"><b>Licenses</b><span>Third-party notices for served binaries.</span></a>
       </nav>

@@ -1,7 +1,7 @@
-// Background ARM64 -> WebAssembly compiler Worker (no COOP/COEP required).
-// Runs discover() + compileRegion() + moduleBytesMany() + WebAssembly.compile() over small transferred
-// code windows (32-512 KiB) in parallel across CPU cores so the engine Worker never stalls on JIT emission.
-import { compileEntriesInWindow } from './runtime/engine/translate.js?b=86bb584ba01d661847433957c947f0378b069609';
+// A compiler Worker (no COOP/COEP required; the page's ?engine-query=tcompile=worker): the engine Worker's tier finds a hot region's blocks itself (discover,
+// with what its interpreter ran) and posts them here; this Worker makes their bodies and module (compileBlocksBatch: the same bytes the tier makes on its own
+// thread) and compiles the module, then posts the module and the bodies back.
+import { compileBlocksBatch } from './runtime/engine/translate.js?b=4aeb103f5bf3ed5181ba28425e00841a9a2d1e66';
 
 let canTransferModule = true;
 
@@ -11,27 +11,15 @@ self.onmessage = async ({ data }) => {
   if (op !== 'compile') return;
   const t0 = performance.now();
   try {
-    const { entries, windows, config, epoch } = data;
-    const { wasmBytes, regions, failed } = compileEntriesInWindow(entries, windows, config);
-    if (!wasmBytes) {
-      postMessage({ id, epoch, mod: null, regions, failed, compileMs: performance.now() - t0 });
-      return;
-    }
+    const { bodies, writeMasks, wasmBytes } = compileBlocksBatch(data.list, data.config);
+    const transfer = bodies.map((b) => b.buffer);
     let mod = null;
-    if (canTransferModule) {
-      try { mod = await WebAssembly.compile(wasmBytes); } catch { mod = null; }
-    }
+    if (canTransferModule) { try { mod = await WebAssembly.compile(wasmBytes); } catch { mod = null; } }
     if (mod) {
-      try {
-        postMessage({ id, epoch, mod, regions, failed, compileMs: performance.now() - t0 });
-        return;
-      } catch {
-        // Older browser that cannot structured-clone WebAssembly.Module between Workers: fall back to transferring raw bytes.
-        canTransferModule = false;
-      }
+      try { postMessage({ id, mod, bodies, writeMasks, compileMs: performance.now() - t0 }, transfer); return; } catch { canTransferModule = false; }   // a browser that cannot clone a WebAssembly.Module between Workers: the bytes instead
     }
-    postMessage({ id, epoch, mod: null, wasmBytes, regions, failed, compileMs: performance.now() - t0 }, [wasmBytes.buffer]);
+    postMessage({ id, mod: null, wasmBytes, bodies, writeMasks, compileMs: performance.now() - t0 }, [wasmBytes.buffer, ...transfer]);
   } catch (error) {
-    postMessage({ id, epoch: data?.epoch ?? 0, error: String(error?.message ?? error) });
+    postMessage({ id, error: String(error?.message ?? error) });
   }
 };

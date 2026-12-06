@@ -3,18 +3,33 @@
 // Background threads (pthread_create / libdispatch) run their hot Wasm regions + pure-Wasm libSystem calls
 // truly in parallel on separate CPU cores while the main thread runs on the engine Worker.
 
+import { APKError } from './runtime/engine/apk-error.js?b=4aeb103f5bf3ed5181ba28425e00841a9a2d1e66';
+
+// The completion mailbox of a Worker (guest-thread-worker.mjs): 32 bytes of words, then the text of a trap
+const MAILBOX_BYTES = 32 + 512, REASON_TRAP = -1, EPOCH = 6, TRAP_LEN = 7, TRAP_TEXT_AT = 32;
+
 export function createGuestThreadPool(process, { count, query = '', onWake = null } = {}) {
   const mem = process?.memory, tier = mem?.tier;
   if (!mem?.shared || !tier?.shared || typeof Worker !== 'function' || typeof SharedArrayBuffer !== 'function') return null;
   const hw = typeof navigator === 'object' && Number.isFinite(navigator.hardwareConcurrency) ? navigator.hardwareConcurrency : 4;
   const n = Math.max(1, Math.min(4, count ?? Math.max(1, hw - 1)));
-  const url = new URL('./guest-thread-worker.mjs?b=86bb584ba01d661847433957c947f0378b069609', import.meta.url);
+  const url = new URL('./guest-thread-worker.mjs?b=4aeb103f5bf3ed5181ba28425e00841a9a2d1e66', import.meta.url);
   if (query) { for (const [k, v] of new URLSearchParams(query)) if (!url.searchParams.has(k)) url.searchParams.set(k, v); }
   const workers = [];
   const knownKeys = new Set();   // PC keys installed on the pool's Workers
   const activeByTid = new Map();
   let alive = true;
-  const metrics = { workers: 0, dispatches: 0, completed: 0, instructions: 0, errors: 0 };
+  const metrics = { workers: 0, dispatches: 0, completed: 0, instructions: 0, errors: 0, dropped: 0, resets: 0 };
+  // Translations the engine dropped: the Workers' copies go too. The epoch in every mailbox changes at once (a running Worker stops before its next region);
+  // the keys follow by message before any later 'install' or 'run' (flushDrops), and the Worker takes the new epoch with them.
+  let epoch = 0, pendingDrops = [];
+  const traps = [];   // a Worker's trap: thrown on the engine at the next poll (runOthers), which ends the run by name
+  const bumpEpoch = () => { epoch = (epoch + 1) | 0; for (const slot of workers) Atomics.store(slot.mailboxI32, EPOCH, epoch); };
+  function flushDrops() {
+    if (!pendingDrops.length) return;
+    const keys = pendingDrops; pendingDrops = [];
+    for (const slot of workers) { if (!slot.ok) continue; try { slot.worker.postMessage({ op: 'drop', keys, epoch }); } catch { slot.ok = false; } }
+  }
 
   const initConfig = {
     baseN: tier.baseN,
@@ -37,7 +52,8 @@ export function createGuestThreadPool(process, { count, query = '', onWake = nul
     const thread = slot.thread, S = slot.tierSlot;
     const pc = slot.mailboxF64[2];
     const steps = Atomics.load(slot.mailboxI32, 1) >>> 0;
-    const writeMask = Atomics.load(slot.mailboxI32, 2);
+    const writeMask = Atomics.load(slot.mailboxI32, 2), reason = Atomics.load(slot.mailboxI32, 3);
+    const trapText = reason === REASON_TRAP ? new TextDecoder().decode(slot.mailboxU8.slice(TRAP_TEXT_AT, TRAP_TEXT_AT + Atomics.load(slot.mailboxI32, TRAP_LEN))) : null;
     Atomics.store(slot.mailboxI32, 0, 0);
     slot.thread = null;
     slot.tierSlot = -1;
@@ -52,6 +68,13 @@ export function createGuestThreadPool(process, { count, query = '', onWake = nul
     metrics.completed++;
     metrics.instructions += steps;
     process.profiler?.parallelSlice?.(thread.cpu, performance.now() - slot.since, steps);   // the run's time profile: this thread's parallel wall time (macho/profile.js)
+    if (trapText !== null) {   // the thread stays 'parallel' (not scheduled again) until the trap is thrown on the engine
+      const where = process.describe?.(pc) ?? `0x${pc.toString(16)}`;
+      traps.push(new APKError(`ARM64 translated code: thread ${thread.tid} trapped in WebAssembly on a parallel guest Worker in the region at ${where}: ${trapText} (the region had run in part, so the thread cannot resume)`, { kind: 'arm64-parallel-trap', tid: thread.tid, pc, trap: trapText }));
+      metrics.errors++;
+      onWake?.();
+      return true;
+    }
     if (thread.state === 'parallel') thread.state = 'runnable';
     onWake?.();
     return true;
@@ -60,8 +83,8 @@ export function createGuestThreadPool(process, { count, query = '', onWake = nul
   for (let i = 0; i < n; i++) {
     try {
       const w = new Worker(url, { type: 'module', name: `lab-guest-${i}` });
-      const mailbox = new SharedArrayBuffer(32);
-      const slot = { worker: w, mailbox, mailboxI32: new Int32Array(mailbox), mailboxF64: new Float64Array(mailbox), ready: false, ok: true, thread: null, tierSlot: -1 };
+      const mailbox = new SharedArrayBuffer(MAILBOX_BYTES);
+      const slot = { worker: w, mailbox, mailboxI32: new Int32Array(mailbox), mailboxF64: new Float64Array(mailbox), mailboxU8: new Uint8Array(mailbox), ready: false, ok: true, thread: null, tierSlot: -1 };
       w.onmessage = ({ data }) => {
         if (data?.op === 'ready') { slot.ready = true; return; }
         if (data?.op === 'done') reapSlot(slot);
@@ -88,8 +111,23 @@ export function createGuestThreadPool(process, { count, query = '', onWake = nul
   metrics.workers = workers.length;
 
   // Broadcast every newly compiled WebAssembly.Module to all guest-thread Workers.
+  tier.onRegionKilled = (region) => {
+    if (!alive) return;
+    let known = false;
+    for (const pc of region.starts) { const key = pc - tier.baseN, live = tier.entries.get(key); if (live?.region && live.region !== region && live.fn) continue; if (knownKeys.delete(key)) { pendingDrops.push(key); known = true; } }
+    if (!known) return;   // never sent to the Workers (compiled before the pool, or still on its way)
+    metrics.dropped++;
+    bumpEpoch();
+  };
+  tier.onCodeCacheReset = () => {
+    if (!alive) return;
+    pendingDrops = []; knownKeys.clear(); metrics.resets++;
+    bumpEpoch();
+    for (const slot of workers) { if (!slot.ok) continue; try { slot.worker.postMessage({ op: 'clear', epoch }); } catch { slot.ok = false; } }
+  };
   tier.onModuleCompiled = (mod, meta) => {
     if (!alive || !mod || !meta?.length) return;
+    flushDrops();   // a key killed and compiled again: the drop must reach the Workers before the new install
     for (const m of meta) for (const s of m.starts) knownKeys.add(s - tier.baseN);
     for (const slot of workers) {
       if (!slot.ok) continue;
@@ -102,11 +140,13 @@ export function createGuestThreadPool(process, { count, query = '', onWake = nul
     pollCompleted() {
       let nReaped = 0;
       for (const slot of workers) if (reapSlot(slot)) nReaped++;
+      if (traps.length) throw traps.shift();
       return nReaped;
     },
     dispatch(thread) {
       if (!alive) return false;
       this.pollCompleted();
+      flushDrops();
       if (activeByTid.has(thread.tid)) return true;
       const cpu = thread.cpu;
       // Ensure CPU is attached to the shared tier state slot.
@@ -153,7 +193,7 @@ export function createGuestThreadPool(process, { count, query = '', onWake = nul
     terminate() {
       if (!alive) return;
       alive = false;
-      tier.onModuleCompiled = null;
+      tier.onModuleCompiled = null; tier.onRegionKilled = null; tier.onCodeCacheReset = null;
       tier.parallelActive = 0;
       for (const slot of workers) {
         slot.ok = false;

@@ -4,7 +4,7 @@
 // memcmp/bcmp, strlen, pthread_getspecific, and uncontended os_unfair_lock_{lock,trylock,unlock} directly
 // over guest memory (m.g) and state memory (m.s) with zero Wasm->JS crossing. Any out-of-bounds access,
 // code/watched page write, overflow, recursive lock, or lock contention falls back to the JS fastHost `m.j`.
-import { ATOMIC, Code, OP, T, uleb } from './wasm-emit.js?b=86bb584ba01d661847433957c947f0378b069609';
+import { ATOMIC, Code, OP, T, uleb } from './wasm-emit.js?b=4aeb103f5bf3ed5181ba28425e00841a9a2d1e66';
 
 export const WASM_HOST_KIND = {
   __chkstk_darwin: 1,
@@ -265,7 +265,9 @@ export function buildWasmHost({ guestMemory, stateMemory, sizeGlobal, jsFallback
     c.get(P_S).get(A0).i32(0).get(ME).atomic(ATOMIC.i32_rmw_cmpxchg, 0, 0, 2).op(OP.i32_eqz, OP.i64_extend_i32_u).mem(OP.i64_store, 1, SX);
     c.i32(0).op(OP.return);
     c.end();
-    // Kind 11: unlock (no waiters and atomic cmpxchg ME -> 0)
+    // Kind 11: unlock (no waiters and atomic cmpxchg ME -> 0). A thread that waits for this lock sets the waiters bit in the word itself (libsystem/pthread.js
+    // UNFAIR_WAITERS) before it sleeps, so the exchange fails and JavaScript's unlock wakes it: the process-wide count read first could miss a thread that
+    // began to wait between that read and the exchange.
     c.i32(lockWaitersAt).atomic(ATOMIC.i32_load, 1, 0, 2).op(OP.br_if, c.level - 1 - fb);
     c.get(A0).get(ME).i32(0).atomic(ATOMIC.i32_rmw_cmpxchg, 0, 0, 2).get(ME).op(OP.i32_ne).op(OP.br_if, c.level - 1 - fb);
     c.i32(0).op(OP.return);
@@ -699,9 +701,9 @@ export function buildWasmHost({ guestMemory, stateMemory, sizeGlobal, jsFallback
   c.get(A0).get(P1).i32(1).op(OP.i32_sub).mem(OP.i32_store, 0, 4);
   c.i32(0).op(OP.return);
   c.end();
-  if (shared) {
+  if (shared) {   // compare-and-exchange from the bare owner: a waiter sets the waiters bit in the word (libsystem/pthread.js UNFAIR_WAITERS), and then the unlock is JavaScript's, which wakes it
     c.i32(lockWaitersAt).atomic(ATOMIC.i32_load, 1, 0, 2).op(OP.br_if, c.level - 1 - fb);
-    c.get(A0).i32(0).atomic(ATOMIC.i32_store, 0, 0, 2);
+    c.get(A0).get(ME).i32(0).atomic(ATOMIC.i32_rmw_cmpxchg, 0, 0, 2).get(ME).op(OP.i32_ne).op(OP.br_if, c.level - 1 - fb);
   } else {
     c.i32(lockWaitersAt).mem(OP.i32_load, 1, 0).op(OP.br_if, c.level - 1 - fb);
     c.get(A0).i32(0).mem(OP.i32_store, 0, 0);
@@ -709,7 +711,7 @@ export function buildWasmHost({ guestMemory, stateMemory, sizeGlobal, jsFallback
   c.i32(0).op(OP.return);
   c.else();
   // tryunlock4objc: if owner != ME -> return 0; else if count > 0, count--, return 1; else if no waiters, owner = 0, return 1
-  c.get(P0).get(ME).op(OP.i32_ne).open(OP.if);
+  c.get(P0).i32(-2).op(OP.i32_and).get(ME).op(OP.i32_ne).open(OP.if);   // the owner, without the waiters bit (libsystem/pthread.js UNFAIR_WAITERS)
   c.get(P_S).i64(0).mem(OP.i64_store, 1, SX);
   c.i32(0).op(OP.return);
   c.end();
@@ -718,9 +720,9 @@ export function buildWasmHost({ guestMemory, stateMemory, sizeGlobal, jsFallback
   c.get(P_S).i64(1).mem(OP.i64_store, 1, SX);
   c.i32(0).op(OP.return);
   c.end();
-  if (shared) {
+  if (shared) {   // compare-and-exchange from the bare owner: a waiter sets the waiters bit in the word (libsystem/pthread.js UNFAIR_WAITERS), and then the unlock is JavaScript's, which wakes it
     c.i32(lockWaitersAt).atomic(ATOMIC.i32_load, 1, 0, 2).op(OP.br_if, c.level - 1 - fb);
-    c.get(A0).i32(0).atomic(ATOMIC.i32_store, 0, 0, 2);
+    c.get(A0).get(ME).i32(0).atomic(ATOMIC.i32_rmw_cmpxchg, 0, 0, 2).get(ME).op(OP.i32_ne).op(OP.br_if, c.level - 1 - fb);
   } else {
     c.i32(lockWaitersAt).mem(OP.i32_load, 1, 0).op(OP.br_if, c.level - 1 - fb);
     c.get(A0).i32(0).mem(OP.i32_store, 0, 0);

@@ -1,10 +1,10 @@
 // libpthread, os_unfair_lock and the once primitives of the lab's libSystem, over the engine's green threads (engine/threads.js).
 // Darwin layouts: pthread_mutex_t / pthread_cond_t / pthread_rwlock_t / pthread_once_t start with a 64-bit signature (the static initializers' values);
 // the lab keeps its state in the opaque bytes after it. pthread keys are TSD slots (TPIDRRO_EL0 + 8 * key), so inline TSD reads see the same values.
-import { tolerate } from './tolerant.js?b=86bb584ba01d661847433957c947f0378b069609';
-import { APKError } from '../engine/apk-error.js?b=86bb584ba01d661847433957c947f0378b069609';
-import { BLOCKED } from '../engine/cpu.js?b=86bb584ba01d661847433957c947f0378b069609';
-import { n, s32, u32, E } from './libc.js?b=86bb584ba01d661847433957c947f0378b069609';
+import { tolerate } from './tolerant.js?b=4aeb103f5bf3ed5181ba28425e00841a9a2d1e66';
+import { APKError } from '../engine/apk-error.js?b=4aeb103f5bf3ed5181ba28425e00841a9a2d1e66';
+import { BLOCKED } from '../engine/cpu.js?b=4aeb103f5bf3ed5181ba28425e00841a9a2d1e66';
+import { n, s32, u32, E } from './libc.js?b=4aeb103f5bf3ed5181ba28425e00841a9a2d1e66';
 
 const SIG = { MUTEX_INIT: 0x32AAABA7, RMUTEX_INIT: 0x32AAABA1, EMUTEX_INIT: 0x32AAABA2, FFMUTEX_INIT: 0x32AAABA3, MUTEX: 0x4D555458, COND_INIT: 0x3CB0B1BB, COND: 0x434F4E44, ONCE_INIT: 0x30B1BCBA, ONCE: 0x4F4E4345, RWLOCK_INIT: 0x2DA8B3B4, RWLOCK: 0x52574C4B };
 const TYPE = { NORMAL: 0, ERRORCHECK: 1, RECURSIVE: 2 };
@@ -192,30 +192,50 @@ export function addPthread(lib, data, ctx) {
   lib.pthread_rwlock_tryrdlock = (p, c) => { const l = n(c, 0), mem = p.memory; if (mem.readU32(l + 12)) return E.BUSY; mem.writeU32(l + 8, mem.readU32(l + 8) + 1); return 0; };
   lib.pthread_rwlock_trywrlock = (p, c) => { const l = n(c, 0), mem = p.memory; if (mem.readU32(l + 12) || mem.readU32(l + 8)) return E.BUSY; mem.writeU32(l + 12, T(p).current.tid); return 0; };
   lib.pthread_rwlock_unlock = (p, c) => { const l = n(c, 0), mem = p.memory; if (mem.readU32(l + 12) === T(p).current.tid) mem.writeU32(l + 12, 0); else if (mem.readU32(l + 8)) mem.writeU32(l + 8, mem.readU32(l + 8) - 1); else return E.PERM; T(p).wake(); return 0; };
-  // ---- os_unfair_lock (one 32-bit word: 0, or the owner's tid)
-  const unfairWaiters = new Set();
+  // ---- os_unfair_lock (one 32-bit word: 0, or the owner's thread port; bit 0, UNFAIR_WAITERS, set while a thread waits for it)
+  // The waiters bit is in the lock word itself, as Apple's (libplatform's OS_ULOCK_NOWAITERS_BIT, inverted: the lab's thread ports have bit 0 clear)
+  //: a waiter sets it with compare-and-exchange on the word, so the Wasm unlock fast path (engine/wasm-host.js, a compare-and-exchange from the bare
+  // owner port to 0) fails while anyone waits and leaves the unlock to this function, which wakes them. A process-wide waiter count checked before the
+  // release left a window: a thread that began to wait after the check and before the release was not woken (a lost wakeup on a parallel guest Worker).
+  // A woken thread that takes the lock keeps the bit while other threads still wait, so the next unlock wakes them too.
+  const UNFAIR_WAITERS = 1, owner = (word) => (word & ~UNFAIR_WAITERS) >>> 0;
+  const unfairWaiters = new Map();   // tid -> lock address it waits for
+  const othersWaitFor = (l, tid) => { for (const [t, at] of unfairWaiters) if (t !== tid && at === l) return true; return false; };
   const unfairLock = (p, c, l) => {
     const mem = p.memory, tid = T(p).current.tid, me = p.threadSelfPort(tid);
-    if (mem.readU32(l) === me) throw new APKError(`os_unfair_lock_lock: thread ${me} already owns the lock at ${p.describe(l)} (BUG IN CLIENT OF LIBPLATFORM: Trying to recursively lock an os_unfair_lock)`, { kind: 'process-abort' });
+    if (owner(mem.load32(l)) === me) throw new APKError(`os_unfair_lock_lock: thread ${me} already owns the lock at ${p.describe(l)} (BUG IN CLIENT OF LIBPLATFORM: Trying to recursively lock an os_unfair_lock)`, { kind: 'process-abort' });
     for (;;) {   // compare-and-exchange, as the mutex above: a parallel guest Worker may take the word between the wait and the write
-      const got = T(p).wait(c, () => mem.load32(l) === 0, { what: () => `an os_unfair_lock at ${p.describe(l)} held by thread ${mem.readU32(l)}`, on: () => ({ holders: [(mem.readU32(l) - p.threadSelfPort(0)) / 4] }) });
-      if (got === BLOCKED) { if (!unfairWaiters.has(tid)) { unfairWaiters.add(tid); mem.tier?.setLockWaiters?.(unfairWaiters.size); } return BLOCKED; }
-      if (mem.cas32(l, 0, me) === 0) break;
+      const got = T(p).wait(c, () => mem.load32(l) === 0, { what: () => `an os_unfair_lock at ${p.describe(l)} held by thread ${owner(mem.readU32(l))}`, on: () => ({ holders: [(owner(mem.readU32(l)) - p.threadSelfPort(0)) / 4] }) });
+      if (got === BLOCKED) {
+        if (!unfairWaiters.has(tid)) { unfairWaiters.set(tid, l); mem.tier?.setLockWaiters?.(unfairWaiters.size); }
+        for (let v = mem.load32(l); v !== 0 && (v & UNFAIR_WAITERS) === 0;) { const o = mem.cas32(l, v, v | UNFAIR_WAITERS); if (o === v) break; v = o; }   // the owner's unlock must wake this thread
+        return BLOCKED;
+      }
+      if (mem.cas32(l, 0, othersWaitFor(l, tid) ? me | UNFAIR_WAITERS : me) === 0) break;
     }
     if (unfairWaiters.delete(tid)) mem.tier?.setLockWaiters?.(unfairWaiters.size);
   };
+  /** Releases the unfair lock at `l` owned by the current thread (the waiters bit may be set: then the waiting threads run again). */
+  const unfairUnlock = (p, l, what) => {
+    const mem = p.memory, me = p.threadSelfPort(T(p).current.tid);
+    for (let v = mem.load32(l); ;) {
+      if (owner(v) !== me) throw new APKError(`${what} of a lock at ${p.describe(l)} this thread does not own (BUG IN CLIENT OF LIBPLATFORM: Unlock of an os_unfair_lock not owned by current thread)`, { kind: 'process-abort' });
+      const o = mem.cas32(l, v, 0); if (o === v) break; v = o;   // a waiter set the bit meanwhile
+    }
+    T(p).wake();
+  };
   lib.os_unfair_lock_lock = lib.os_unfair_lock_lock_with_options = lib.os_unfair_lock_lock_with_flags = (p, c) => unfairLock(p, c, n(c, 0));   // the options/flags (data synchronization, adaptive spin) only change how a device waits
   lib.os_unfair_lock_trylock = (p, c) => p.memory.cas32(n(c, 0), 0, p.threadSelfPort(T(p).current.tid)) === 0 ? 1 : 0;
-  lib.os_unfair_lock_unlock = (p, c) => { const l = n(c, 0), mem = p.memory, me = p.threadSelfPort(T(p).current.tid); if (mem.cas32(l, me, 0) !== me) throw new APKError(`os_unfair_lock_unlock of a lock at ${p.describe(l)} this thread does not own (BUG IN CLIENT OF LIBPLATFORM: Unlock of an os_unfair_lock not owned by current thread)`, { kind: 'process-abort' }); T(p).wake(); };
-  lib.os_unfair_lock_assert_owner = (p, c) => { if (p.memory.readU32(n(c, 0)) !== p.threadSelfPort(T(p).current.tid)) throw new APKError('os_unfair_lock_assert_owner failed', { kind: 'process-abort' }); };
-  lib.os_unfair_lock_assert_not_owner = (p, c) => { if (p.memory.readU32(n(c, 0)) === p.threadSelfPort(T(p).current.tid)) throw new APKError('os_unfair_lock_assert_not_owner failed', { kind: 'process-abort' }); };
-  lib.os_unfair_recursive_lock_lock_with_options = (p, c) => { const l = n(c, 0), mem = p.memory, me = p.threadSelfPort(T(p).current.tid); if (mem.readU32(l) === me) { mem.writeU32(l + 4, mem.readU32(l + 4) + 1); return; } const r = unfairLock(p, c, l); if (r === BLOCKED) return r; mem.writeU32(l + 4, 0); };
-  lib.os_unfair_recursive_lock_unlock = (p, c) => { const l = n(c, 0), mem = p.memory; const k = mem.readU32(l + 4); if (k) { mem.writeU32(l + 4, k - 1); return; } lib.os_unfair_lock_unlock(p, c); };
+  lib.os_unfair_lock_unlock = (p, c) => unfairUnlock(p, n(c, 0), 'os_unfair_lock_unlock');
+  lib.os_unfair_lock_assert_owner = (p, c) => { if (owner(p.memory.load32(n(c, 0))) !== p.threadSelfPort(T(p).current.tid)) throw new APKError('os_unfair_lock_assert_owner failed', { kind: 'process-abort' }); };
+  lib.os_unfair_lock_assert_not_owner = (p, c) => { if (owner(p.memory.load32(n(c, 0))) === p.threadSelfPort(T(p).current.tid)) throw new APKError('os_unfair_lock_assert_not_owner failed', { kind: 'process-abort' }); };
+  lib.os_unfair_recursive_lock_lock_with_options = (p, c) => { const l = n(c, 0), mem = p.memory, me = p.threadSelfPort(T(p).current.tid); if (owner(mem.load32(l)) === me) { mem.writeU32(l + 4, mem.readU32(l + 4) + 1); return; } const r = unfairLock(p, c, l); if (r === BLOCKED) return r; mem.writeU32(l + 4, 0); };
+  lib.os_unfair_recursive_lock_unlock = (p, c) => { const l = n(c, 0), mem = p.memory; const k = mem.readU32(l + 4); if (k) { mem.writeU32(l + 4, k - 1); return; } unfairUnlock(p, l, 'os_unfair_recursive_lock_unlock'); };
 
-  lib.os_unfair_recursive_lock_trylock = (p, c) => { const l = n(c, 0), mem = p.memory, me = p.threadSelfPort(T(p).current.tid), o = mem.cas32(l, 0, me); if (o === me) { mem.writeU32(l + 4, mem.readU32(l + 4) + 1); return 1; } if (o) return 0; mem.writeU32(l + 4, 0); return 1; };   // the owner word holds the thread's port, as the lock and the Wasm path write it; taken by compare-and-exchange (parallel guest Workers)
-  lib.os_unfair_recursive_lock_tryunlock4objc = (p, c) => { const l = n(c, 0), mem = p.memory; if (mem.readU32(l) !== p.threadSelfPort(T(p).current.tid)) return 0; const k = mem.readU32(l + 4); if (k) mem.writeU32(l + 4, k - 1); else { mem.store32(l, 0); T(p).wake(); } return 1; };
+  lib.os_unfair_recursive_lock_trylock = (p, c) => { const l = n(c, 0), mem = p.memory, me = p.threadSelfPort(T(p).current.tid), o = mem.cas32(l, 0, me); if (owner(o) === me) { mem.writeU32(l + 4, mem.readU32(l + 4) + 1); return 1; } if (o) return 0; mem.writeU32(l + 4, 0); return 1; };   // the owner word holds the thread's port, as the lock and the Wasm path write it; taken by compare-and-exchange (parallel guest Workers)
+  lib.os_unfair_recursive_lock_tryunlock4objc = (p, c) => { const l = n(c, 0), mem = p.memory; if (owner(mem.load32(l)) !== p.threadSelfPort(T(p).current.tid)) return 0; const k = mem.readU32(l + 4); if (k) mem.writeU32(l + 4, k - 1); else unfairUnlock(p, l, 'os_unfair_recursive_lock_tryunlock4objc'); return 1; };
   lib.os_unfair_recursive_lock_unlock_forked_child = (p, c) => { p.memory.writeU32(n(c, 0), 0); p.memory.writeU32(n(c, 0) + 4, 0); };
-  lib.os_unfair_recursive_lock_owned = (p, c) => p.memory.readU32(n(c, 0)) === p.threadSelfPort(T(p).current.tid) ? 1 : 0;   // the owner word holds the thread's port
+  lib.os_unfair_recursive_lock_owned = (p, c) => owner(p.memory.load32(n(c, 0))) === p.threadSelfPort(T(p).current.tid) ? 1 : 0;   // the owner word holds the thread's port
   lib.pthread_is_threaded_np = p => p.threads.threads.size > 1 ? 1 : 0;
   // ---- once: pthread_once (+8: 0 none, 1 running, 2 done) and dispatch_once (the predicate becomes ~0 when done)
   // The block runs as a TOP-LEVEL guest call of the thread (macho adaptation), as dispatch's work items do (libsystem/dispatch.js startItem): the argument registers

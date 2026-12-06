@@ -1,15 +1,16 @@
-// The "Plugins" section of the Controls panel and the "Plugins" output panel in the bottom dock
+// The "Your extensions" section of Controls › Extensions and the "Extensions" output panel in the bottom dock (the page says extensions; the code keeps
+// the name plugin, as the Android lab)
 // (matching apk-browser-lab's src/plugins-panel.js contracts).
 // Lists plugins one line each (switch, name, status; expandable details; Edit / Duplicate / Move / Remove menu;
 // Export / Import JSON; Plugin power selector) and manages the #pl-dialog code editor modal (with template picker)
 // and the #plugins-output bottom dock cards (Refresh, Expand, Stop, Restart, console/error drawers, lab.button).
 
-import { RENDER_MS } from './plugin-host.mjs?b=86bb584ba01d661847433957c947f0378b069609';
-import { syncButtons, buttonItems } from './plugin-buttons.mjs?b=86bb584ba01d661847433957c947f0378b069609';
-import { POWER, POWER_NOTES, loadPower, savePower, sanitizePower } from './plugin-power.mjs?b=86bb584ba01d661847433957c947f0378b069609';
-import { MAX_PLUGINS, PLUGIN_TEMPLATES, normalizePlugin, validatePlugin, loadPlugins, savePlugins, blankPlugin } from './plugin-store.mjs?b=86bb584ba01d661847433957c947f0378b069609';
-import { createCodeEditor, editKey } from '../lib/code-editor.js?b=86bb584ba01d661847433957c947f0378b069609';
-import { listRow, detailList } from '../lib/list-rows.js?b=86bb584ba01d661847433957c947f0378b069609';
+import { RENDER_MS } from './plugin-host.mjs?b=4aeb103f5bf3ed5181ba28425e00841a9a2d1e66';
+import { syncButtons, buttonItems } from './plugin-buttons.mjs?b=4aeb103f5bf3ed5181ba28425e00841a9a2d1e66';
+import { POWER, POWER_NOTES, loadPower, savePower, sanitizePower } from './plugin-power.mjs?b=4aeb103f5bf3ed5181ba28425e00841a9a2d1e66';
+import { MAX_PLUGINS, PLUGIN_TEMPLATES, normalizePlugin, validatePlugin, loadPlugins, savePlugins, blankPlugin } from './plugin-store.mjs?b=4aeb103f5bf3ed5181ba28425e00841a9a2d1e66';
+import { createCodeEditor, editKey } from '../lib/code-editor.js?b=4aeb103f5bf3ed5181ba28425e00841a9a2d1e66';
+import { listRow, detailList } from '../lib/list-rows.js?b=4aeb103f5bf3ed5181ba28425e00841a9a2d1e66';
 
 const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]):not([type=hidden]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
 const STATUS_LABEL = { rodando: 'running', iniciando: 'starting', parado: 'stopped', erro: 'error' };
@@ -72,7 +73,7 @@ export function renderBlock(doc, block) {
   if (block.kind === 'image') {
     const figure = el('figure', 'po-image');
     const image = el('img');
-    image.alt = block.caption || 'Plugin image';
+    image.alt = block.caption || 'Extension image';
     image.decoding = 'async';
     image.src = imageURL(block.blob);
     if (block.width) image.width = block.width;
@@ -102,7 +103,7 @@ export function releaseImages(liveBlobs) {
   }
 }
 
-const POWER_HELP = 'Plugins read at low priority: never during an operation or a VM event, never right after a tap.';
+const POWER_HELP = 'Extensions read at low priority: never during an operation or a VM event, never right after a tap.';
 
 /** Formats Worker serving numbers for the Controls › Extensions › Plugins › Advanced stats line. */
 export function powerStatsText(status) {
@@ -110,8 +111,8 @@ export function powerStatsText(status) {
   const stats = status.stats ?? {};
   const name = POWER[sanitizePower(status.level)].label;
   const round = (value) => Math.round((Number(value) || 0) * 10) / 10;
-  if (!stats.served && !stats.deferred && !stats.rejected) return `Plugin power ${name}: no plugin query yet.`;
-  return `Plugin power ${name}: ${stats.served} served${stats.batches ? ` (${stats.batches} batches of ${stats.batched} queries)` : ''}, ${round((stats.ms ?? 0) / 1000)} s of VM time, ${stats.deferred} deferred, ${stats.rejected} rejected, longest ${round(stats.maxMs)} ms${stats.queued ? `, ${stats.queued} waiting` : ''}.`;
+  if (!stats.served && !stats.deferred && !stats.rejected) return `Extension power ${name}: no extension query yet.`;
+  return `Extension power ${name}: ${stats.served} served${stats.batches ? ` (${stats.batches} batches of ${stats.batched} queries)` : ''}, ${round((stats.ms ?? 0) / 1000)} s of VM time, ${stats.deferred} deferred, ${stats.rejected} rejected, longest ${round(stats.maxMs)} ms${stats.queued ? `, ${stats.queued} waiting` : ''}.`;
 }
 
 export function createPluginsPanel({
@@ -201,7 +202,7 @@ export function createPluginsPanel({
       note.dataset.state = 'error';
       nodes.push(note);
     }
-    const edit = el('button', 'cp-button lr-edit', 'Edit plugin');
+    const edit = el('button', 'cp-button lr-edit', 'Edit extension');
     edit.type = 'button';
     edit.addEventListener('click', (event) => openDialog(plugin, event.currentTarget));
     nodes.push(edit);
@@ -233,9 +234,9 @@ export function createPluginsPanel({
     const status = $('pl-status');
     if (status) {
       status.textContent = !S.plugins.length
-        ? 'No plugins yet. Add a script to inspect live ViewModels, Swift stores, screen elements, console logs and network requests.'
+        ? 'No extensions yet. An extension is a short script that inspects live ViewModels, Swift stores, screen elements, console logs and network requests and shows what it finds in the Extensions panel below the device. Browse the store for ready-made ones.'
         : runningCount
-          ? 'The output of the running plugins is in the Plugins panel below the device.'
+          ? 'The output of the running extensions is in the Extensions panel below the device.'
           : '';
       status.dataset.empty = String(!S.plugins.length);
     }
@@ -253,7 +254,7 @@ export function createPluginsPanel({
     if (listNode) {
       listNode.replaceChildren(...S.plugins.map((plugin, index) => {
         const n = index + 1;
-        const label = `plugin ${n}: ${plugin.name}`;
+        const label = `extension ${n}: ${plugin.name}`;
         const info = el('span', 'lr-state em-meta');
         info.setAttribute('role', 'status');
         const li = listRow({
@@ -280,7 +281,7 @@ export function createPluginsPanel({
           ],
         });
         li.classList.add('pl-row');
-        li.append(buttonGroup(`Buttons of plugin ${plugin.name}`));
+        li.append(buttonGroup(`Buttons of extension ${plugin.name}`));
         return li;
       }));
     }
@@ -290,7 +291,7 @@ export function createPluginsPanel({
   function removeAt(index) {
     const plugin = S.plugins[index];
     if (!plugin) return;
-    if (globalThis.confirm && !globalThis.confirm(`Remove the plugin "${plugin.name}"?`)) return;
+    if (globalThis.confirm && !globalThis.confirm(`Remove the extension "${plugin.name}"?`)) return;
     S.plugins.splice(index, 1);
     S.expanded.delete(plugin.id);
     changed();
@@ -343,7 +344,7 @@ export function createPluginsPanel({
     if (!note) return;
     note.hidden = !S.packageFilter;
     const text = $('pl-package-text');
-    if (text) text.textContent = S.packageFilter ? `This plugin only runs when the open bundle id is ${S.packageFilter}.` : '';
+    if (text) text.textContent = S.packageFilter ? `This extension only runs when the open bundle id is ${S.packageFilter}.` : '';
   }
   $('pl-package-clear')?.addEventListener('click', () => { showPackage(''); $('pl-name')?.focus?.(); });
 
@@ -361,8 +362,8 @@ export function createPluginsPanel({
     templateSelect.addEventListener('change', () => {
       const tpl = PLUGIN_TEMPLATES.find((t) => t.id === templateSelect.value);
       if (!tpl) return;
-      if (!$('pl-name').value.trim() || PLUGIN_TEMPLATES.some((t) => t.name === $('pl-name').value.trim()) || $('pl-name').value.trim() === 'New plugin') {
-        $('pl-name').value = tpl.id === 'blank' ? 'New plugin' : tpl.name;
+      if (!$('pl-name').value.trim() || PLUGIN_TEMPLATES.some((t) => t.name === $('pl-name').value.trim()) || ['New plugin', 'New extension'].includes($('pl-name').value.trim())) {
+        $('pl-name').value = tpl.id === 'blank' ? 'New extension' : tpl.name;
       }
       codeEditor?.setValue(tpl.code, { silent: false });
       showErrors();
@@ -375,7 +376,7 @@ export function createPluginsPanel({
     S.opener = opener ?? doc.activeElement;
     S.submitted = false;
     const data = plugin ?? draft ?? blankPlugin();
-    $('pl-dialog-title').textContent = plugin ? 'Edit plugin' : 'Add plugin';
+    $('pl-dialog-title').textContent = plugin ? 'Edit extension' : 'Add extension';
     $('pl-name').value = data.name;
     showPackage(data.packageFilter ?? '');
     if (templateSelect) {
@@ -430,7 +431,7 @@ export function createPluginsPanel({
     if (at >= 0) S.plugins[at] = plugin;
     else {
       if (S.plugins.length >= MAX_PLUGINS) {
-        $('pl-err-code').textContent = `At most ${MAX_PLUGINS} plugins.`;
+        $('pl-err-code').textContent = `At most ${MAX_PLUGINS} extensions.`;
         $('pl-err-code').hidden = false;
         return;
       }
@@ -464,7 +465,7 @@ export function createPluginsPanel({
   // ---- Section buttons: Add, Export, Import ---------------------------------------------------------------------------
   $('pl-add')?.addEventListener('click', (event) => {
     if (S.plugins.length >= MAX_PLUGINS) {
-      $('pl-status').textContent = `At most ${MAX_PLUGINS} plugins.`;
+      $('pl-status').textContent = `At most ${MAX_PLUGINS} extensions.`;
       return;
     }
     openDialog(null, event.currentTarget, blankPlugin());
@@ -472,9 +473,10 @@ export function createPluginsPanel({
 
   $('pl-export')?.addEventListener('click', () => {
     if (!S.plugins.length) return;
+    // the format keeps its name (files exported before the rename import unchanged); only the file name says extensions
     const payload = { format: 'ios-lab-plugins', version: 1, exportedAt: new Date().toISOString(), plugins: S.plugins };
-    save(`ios-lab-plugins-${stamp(new Date())}.json`, JSON.stringify(payload, null, 2), 'application/json');
-    if ($('pl-status')) $('pl-status').textContent = `Exported ${S.plugins.length} plugin${S.plugins.length === 1 ? '' : 's'}.`;
+    save(`ios-lab-extensions-${stamp(new Date())}.json`, JSON.stringify(payload, null, 2), 'application/json');
+    if ($('pl-status')) $('pl-status').textContent = `Exported ${S.plugins.length} extension${S.plugins.length === 1 ? '' : 's'}.`;
   });
 
   $('pl-import')?.addEventListener('click', () => $('pl-import-file')?.click());
@@ -485,15 +487,15 @@ export function createPluginsPanel({
     try {
       const parsed = JSON.parse(await file.text());
       const items = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.plugins) ? parsed.plugins : null;
-      if (!items || !items.length) throw new Error('no plugins array found in the JSON file');
+      if (!items || !items.length) throw new Error('no extensions (plugins array) found in the JSON file');
       for (const [i, item] of items.entries()) {
         const { errors } = validatePlugin(item ?? {});
-        if (errors.length) throw new Error(`plugin #${i + 1}: ${errors[0].message}`);
+        if (errors.length) throw new Error(`extension #${i + 1}: ${errors[0].message}`);
       }
       upsert(items);
-      if ($('pl-status')) $('pl-status').textContent = `Imported ${items.length} plugin${items.length === 1 ? '' : 's'}.`;
+      if ($('pl-status')) $('pl-status').textContent = `Imported ${items.length} extension${items.length === 1 ? '' : 's'}.`;
     } catch (error) {
-      if ($('pl-status')) $('pl-status').textContent = `Could not import plugins: ${error?.message ?? error}`;
+      if ($('pl-status')) $('pl-status').textContent = `Could not import extensions: ${error?.message ?? error}`;
     }
   });
 
@@ -579,8 +581,8 @@ export function createPluginsPanel({
           if (item?.loading) { item.loading = null; setLoading(item, false); }
         }, listens ? REFRESH_WAIT_MS : REFRESH_MIN_MS);
       });
-      const stop = button('Stop', 'po-stop', `Stop plugin ${plugin.name}`, () => { host.stop(plugin.id); schedule(plugin.id); });
-      const restart = button('Restart', 'po-restart', `Restart plugin ${plugin.name}`, () => { host.restart(plugin.id); schedule(plugin.id); });
+      const stop = button('Stop', 'po-stop', `Stop extension ${plugin.name}`, () => { host.stop(plugin.id); schedule(plugin.id); });
+      const restart = button('Restart', 'po-restart', `Restart extension ${plugin.name}`, () => { host.restart(plugin.id); schedule(plugin.id); });
       const expand = button('⤢ Expand', 'po-expand', `Open the output of ${plugin.name} in a large window`, () => {
         const current = S.cards.get(plugin.id);
         if (!current || !modals) return;
@@ -591,7 +593,7 @@ export function createPluginsPanel({
           title: plugin.name,
           size: 'full',
           content: container,
-          label: 'plugin output',
+          label: 'extension output',
           onClose: () => { const item = S.cards.get(plugin.id); if (item) item.expanded = null; },
         });
         current.expanded = { modal, container };
@@ -600,7 +602,7 @@ export function createPluginsPanel({
       });
       expand.hidden = !modals;
       tools.append(refresh, expand, stop, restart);
-      const actions = buttonGroup(`Buttons of plugin ${plugin.name}`);
+      const actions = buttonGroup(`Buttons of extension ${plugin.name}`);
       const blocks = el('div', 'po-blocks');
       const errors = el('div', 'po-errors');
       const consoleBox = el('details', 'po-console');
@@ -656,8 +658,8 @@ export function createPluginsPanel({
           entry.blocks.replaceChildren(el('p', 'po-empty', status === 'rodando'
             ? 'No output yet (use lab.ui.text, kv, table or json).'
             : status === 'erro'
-              ? 'The plugin stopped with an error.'
-              : 'Plugin stopped.'));
+              ? 'The extension stopped with an error.'
+              : 'Extension stopped.'));
         }
       }
       entry.fresh.hidden = !(entry.pending && plugin.updates === 'manual');
@@ -714,7 +716,7 @@ export function createPluginsPanel({
       releaseImages(new Set((host.list?.() ?? []).flatMap((plugin) => plugin.output?.blocks ?? []).filter((block) => block.kind === 'image').map((block) => block.blob)));
     }
     if (!cards.length) {
-      container.replaceChildren(el('p', 'po-empty', S.plugins.length ? 'No plugin is on. Turn one on in Controls › Extensions › Plugins.' : 'No plugins.'));
+      container.replaceChildren(el('p', 'po-empty', S.plugins.length ? 'No extension is on. Turn one on in Controls › Extensions.' : 'No extensions.'));
     }
   }
 
@@ -781,7 +783,7 @@ export function createPluginsPanel({
     list: () => S.plugins.map((plugin) => ({ ...plugin })),
     save(spec = {}) {
       const at = spec.id === undefined || spec.id === null ? -1 : S.plugins.findIndex((plugin) => plugin.id === String(spec.id));
-      if (spec.id !== undefined && spec.id !== null && at < 0) throw Object.assign(new Error(`No plugin with id ${spec.id}.`), { code: 'not-found' });
+      if (spec.id !== undefined && spec.id !== null && at < 0) throw Object.assign(new Error(`No extension with id ${spec.id}.`), { code: 'not-found' });
       const base = at >= 0 ? S.plugins[at] : { enabled: true, packageFilter: '' };
       const fields = {};
       for (const key of ['name', 'code', 'enabled', 'packageFilter', 'updates', 'height']) {
@@ -790,7 +792,7 @@ export function createPluginsPanel({
       const draft = { ...base, ...fields };
       const { errors } = validatePlugin(draft);
       if (errors.length) throw Object.assign(new Error(errors.map((error) => error.message).join(' ')), { code: 'bad-args', errors });
-      if (at < 0 && S.plugins.length >= MAX_PLUGINS) throw Object.assign(new Error(`At most ${MAX_PLUGINS} plugins.`), { code: 'bad-args' });
+      if (at < 0 && S.plugins.length >= MAX_PLUGINS) throw Object.assign(new Error(`At most ${MAX_PLUGINS} extensions.`), { code: 'bad-args' });
       const plugin = normalizePlugin(at >= 0 ? draft : { ...draft, id: undefined });
       if (at >= 0) S.plugins[at] = plugin;
       else S.plugins.push(plugin);

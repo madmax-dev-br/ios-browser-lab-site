@@ -1,12 +1,12 @@
-// Pool of nested background compiler Workers inside the binary engine Worker.
-// Works without COOP/COEP (including GitHub Pages): transfers only tiny 32-512 KiB code windows around hot PCs
-// and receives compiled WebAssembly.Module objects back, keeping memory overhead minimal.
+// Pool of nested compiler Workers inside the binary engine Worker (?engine-query=tcompile=worker; off by default: the tier translates on its own thread).
+// Works without COOP/COEP (including GitHub Pages): posts the blocks of hot regions (found by the tier on its thread) and receives their bodies and the
+// compiled WebAssembly.Module back (compiler-worker.mjs, engine/translate.js compileBlocksBatch).
 
 export function createCompilerPool({ count, query = '' } = {}) {
   if (typeof Worker !== 'function') return null;
   const hw = typeof navigator === 'object' && Number.isFinite(navigator.hardwareConcurrency) ? navigator.hardwareConcurrency : 4;
   const n = Math.max(1, Math.min(4, count ?? Math.max(2, hw - 1)));
-  const url = new URL('./compiler-worker.mjs?b=86bb584ba01d661847433957c947f0378b069609', import.meta.url);
+  const url = new URL('./compiler-worker.mjs?b=4aeb103f5bf3ed5181ba28425e00841a9a2d1e66', import.meta.url);
   if (query) { for (const [k, v] of new URLSearchParams(query)) if (!url.searchParams.has(k)) url.searchParams.set(k, v); }
   const workers = [];
   const pending = new Map();

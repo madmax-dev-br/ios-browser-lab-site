@@ -1301,3 +1301,35 @@ body.cb-resizing{cursor:col-resize;user-select:none}
 .bc-row .hm-field input,.bc-row .hm-field select{width:100%;box-sizing:border-box}
 .cfg-plugins{margin:8px 0;padding-left:18px;font:400 13px/20px var(--sans);color:var(--ink)}
 .cfg-plugins-actions{display:flex;gap:8px;margin-top:12px}
+
+/* Extension store (plugins/extension-store.mjs): the top bar's Extensions button and the store modal (as the Android lab's lab-theme.css) */
+.topbar .ext-store-open{display:inline-flex;align-items:center;gap:6px;flex:none;margin:0 0 0 8px;padding:5px 12px;border:1px solid var(--line-strong);border-radius:var(--r-pill);background-color:var(--surface);color:var(--ink);font:500 14px/20px var(--sans);cursor:pointer;white-space:nowrap}
+.topbar .ext-store-open:hover{border-color:var(--ink)}
+.topbar .ext-store-open:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (max-width:700px){.topbar .ext-store-open{margin-left:auto}}
+.lab-modal.xs-modal .lab-modal-body{display:flex;flex-direction:column;gap:12px;min-height:0;padding:16px 20px;overflow:auto;font:400 13px/1.5 var(--sans)}
+.xs{display:flex;flex-direction:column;gap:12px;min-height:0}
+.xs-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;position:sticky;top:-16px;z-index:1;margin:-16px -20px 0;padding:16px 20px 10px;background-color:var(--surface);border-bottom:1px solid var(--line)}
+.xs-search{flex:1 1 220px;min-width:0;max-width:360px}
+.xs-chips{display:flex;flex-wrap:wrap;gap:6px}
+.lab-modal-scrim .xs-chip{padding:4px 12px;border:1px solid var(--line);border-radius:var(--r-pill);font:500 12px/18px var(--sans);background-color:transparent;color:var(--soft);cursor:pointer}
+.lab-modal-scrim .xs-chip[aria-pressed=true]{background-color:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.xs-note{margin:0;color:var(--muted);font-size:12px}
+.xs-note a,.xs-doc{color:var(--ink)}
+.xs-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px;align-items:start}
+.xs-card{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:12px;background-color:var(--surface-2);overflow:hidden}
+.xs-shot{display:block;width:100%;aspect-ratio:6/5;object-fit:cover;object-position:top center;background-color:var(--surface);border-bottom:1px solid var(--line)}
+.xs-noshot{display:flex;align-items:center;justify-content:center;aspect-ratio:auto;height:64px;font:600 22px/1 var(--mono);color:var(--muted)}
+.xs-body{display:flex;flex-direction:column;gap:6px;padding:12px 14px 14px;min-width:0}
+.lab-modal-scrim .xs-name{margin:0;font:600 14px/20px var(--sans);color:var(--ink)}
+.xs-tags{display:flex;flex-wrap:wrap;gap:4px}
+.xs-tag{padding:1px 8px;border-radius:var(--r-pill);background-color:var(--accent-soft);color:var(--soft);font:500 11px/16px var(--sans)}
+.xs-tag.xs-setup{background-color:transparent;border:1px solid var(--line-strong)}
+.xs-desc{margin:0;color:var(--soft);font-size:12.5px;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.xs-actions{display:flex;align-items:center;gap:8px;margin-top:4px}
+.xs-actions .cp-button{padding:5px 12px;font:500 12px/16px var(--sans)}
+.xs-doc{margin-left:auto;font-size:12px}
+.xs-code{margin:4px 0 0;max-height:260px;overflow:auto;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background-color:var(--surface);white-space:pre;font:400 11.5px/1.45 var(--mono);color:var(--ink)}
+.xs-empty{grid-column:1/-1;margin:24px 0;text-align:center;color:var(--muted)}
+.xs-status{margin:0;min-height:18px;font-size:12px;color:var(--soft)}
+.xs-status:empty{display:none}

@@ -75,8 +75,8 @@ export function syncButtons(container, items, { onClick, toolbar = false } = {})
       icon.textContent = button.icon; icon.hidden = !button.icon;
       label.textContent = button.label; label.hidden = !button.label;
       const tip = button.title || button.label || button.icon;
-      node.title = toolbar ? `${tip} · plugin ${pluginName}` : tip;
-      node.setAttribute('aria-label', toolbar ? `${button.label || button.title || button.icon} (plugin ${pluginName})` : (button.label || button.title || button.icon));
+      node.title = toolbar ? `${tip} · extension ${pluginName}` : tip;
+      node.setAttribute('aria-label', toolbar ? `${button.label || button.title || button.icon} (extension ${pluginName})` : (button.label || button.title || button.icon));
       node.disabled = !!button.disabled;
       node.setAttribute('aria-busy', button.busy ? 'true' : 'false');
       node.setAttribute('aria-disabled', button.busy || button.disabled ? 'true' : 'false');
