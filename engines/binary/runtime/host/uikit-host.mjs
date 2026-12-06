@@ -12,15 +12,15 @@
 //                binary draw list through uikit_host_present_binary (else text through onFrame)
 //   onEvent      (kind, detail) => void: every reported event (pasteboard writes, haptics, symbol placeholders, unsupported
 //                APIs, layout reports); they are also kept in ctx.uikitEvents
-import { fakeTextMetrics } from '../../../source-dev/host/text-metrics.mjs?b=07ef13a7acb2b97d48ce626e663d0b86ef902b9a';
-import { BLOCKED } from '../engine/cpu.js?b=07ef13a7acb2b97d48ce626e663d0b86ef902b9a';
+import { fakeTextMetrics } from '../../../source-dev/host/text-metrics.mjs?b=cfd6bed0118f4303322efb025342ea57e7d3907c';
+import { BLOCKED } from '../engine/cpu.js?b=cfd6bed0118f4303322efb025342ea57e7d3907c';
 
 const dec = new TextDecoder();
 // The compiled asset catalog reader for the catalogs of bundles other than the main one (an embedded framework's
 // Assets.car, read by UIKit from the app's files and handed over once): options.createCarAssets, else the abi front's
 // assets-car.mjs, found next to this file (the page's runtime/host copy) or in the repository's layout.
 let createCarAssetsShared = null;
-for (const rel of ['./assets-car.mjs?b=07ef13a7acb2b97d48ce626e663d0b86ef902b9a']) {
+for (const rel of ['./assets-car.mjs?b=cfd6bed0118f4303322efb025342ea57e7d3907c']) {
   try { ({ createCarAssets: createCarAssetsShared } = await import(new URL(rel, import.meta.url).href)); break; } catch {}
 }
 

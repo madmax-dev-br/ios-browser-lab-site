@@ -1,11 +1,11 @@
 // The device view: the iPhone frame on the preview stage, its system bars, the canvas the engine's frames are painted on, and input.
 // It is the iOS counterpart of the Android page's src/device-view.js: the whole device is scaled to the stage with a CSS transform (fitDevice), the screen is in points,
 // pointer and wheel events are converted to points and given to the engine, and the page (not the app) draws the status bar and the home indicator.
-import { paint } from './engines/source-dev/host/canvas-painter.mjs?b=07ef13a7acb2b97d48ce626e663d0b86ef902b9a';
-import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=07ef13a7acb2b97d48ce626e663d0b86ef902b9a';
-import { geometryFor } from './devices.mjs?b=07ef13a7acb2b97d48ce626e663d0b86ef902b9a';
-import { layoutStatusBar, drawStatusBar, clockText } from './ios/status-bar.mjs?b=07ef13a7acb2b97d48ce626e663d0b86ef902b9a';
-import { createGpuRenderer } from './gpu-renderer.mjs?b=07ef13a7acb2b97d48ce626e663d0b86ef902b9a';
+import { paint } from './engines/source-dev/host/canvas-painter.mjs?b=cfd6bed0118f4303322efb025342ea57e7d3907c';
+import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=cfd6bed0118f4303322efb025342ea57e7d3907c';
+import { geometryFor } from './devices.mjs?b=cfd6bed0118f4303322efb025342ea57e7d3907c';
+import { layoutStatusBar, drawStatusBar, clockText } from './ios/status-bar.mjs?b=cfd6bed0118f4303322efb025342ea57e7d3907c';
+import { createGpuRenderer } from './gpu-renderer.mjs?b=cfd6bed0118f4303322efb025342ea57e7d3907c';
 
 export function createDeviceView({ $, deviceState, input, onRenderer = () => {} }) {
   const device = $('ios-device'), screen = $('ios-screen'), canvas = $('ios-canvas'), home = $('ios-home'), stage = $('preview-stage');
