@@ -8,7 +8,7 @@
 //             sandbox (HOST-CONTRACT.md). The bytes are opaque to the embedder (a binary property list the framework
 //             writes). Default: an in-memory store for this run.
 //   onEvent   (kind, detail) => void: keychain loads and saves and named refusals (also in ctx.securityEvents)
-import { APKError } from '../engine/apk-error.js?b=ffb29e43423702d0e4ea809686cef217b2cfb0b6';
+import { APKError } from '../engine/apk-error.js?b=07ef13a7acb2b97d48ce626e663d0b86ef902b9a';
 
 const dec = new TextDecoder();
 /** An in-memory keychain store (tests, an embedder without one); `initial` the bytes of an earlier run. */

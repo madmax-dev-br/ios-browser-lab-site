@@ -5,7 +5,7 @@
 // started per idle period), stopped at once when a Run starts or the visitor turns it off (Controls › Execution › Advanced). A Run started meanwhile is told
 // which downloads are still in flight (stop()), and the Worker waits for those instead of fetching them a second time; each one that ends is announced on a
 // BroadcastChannel. Only the page's own static files are fetched; nothing else leaves the page.
-import { CACHE_NAME, WARM_CHANNEL, cacheKeyOf, closureOf, configFiles } from './sysimage.mjs?b=ffb29e43423702d0e4ea809686cef217b2cfb0b6';
+import { CACHE_NAME, WARM_CHANNEL, cacheKeyOf, closureOf, configFiles } from './sysimage.mjs?b=07ef13a7acb2b97d48ce626e663d0b86ef902b9a';
 
 const hex = (buffer) => [...new Uint8Array(buffer)].map((b) => b.toString(16).padStart(2, '0')).join('');
 const canDecompress = (format) => { try { new DecompressionStream(format); return true; } catch { return false; } };
@@ -51,8 +51,11 @@ export function createSystemImageWarm({ base, onEvent = () => {}, concurrency = 
   return {
     stats,
     /** Starts the warm-up for configuration `config` ('release' | 'debug'); `tcache`: the shipped translation caches too. Resolves when it ended or was stopped. */
-    start({ config = 'release', tcache = true } = {}) {
+    // `sharedMemory`: the variant of the translation cache for a memory shared with parallel guest Workers (<path>.shared.tcache), which a cross-origin isolated
+    // page's runs use (engines/binary/worker.mjs); by default chosen as the Worker chooses it when nothing turns parallel threads off
+    start({ config = 'release', tcache = true, sharedMemory = globalThis.crossOriginIsolated === true && typeof SharedArrayBuffer === 'function' } = {}) {
       if (started) return started;
+      const tcacheField = sharedMemory ? 'tcacheShared' : 'tcache', tcacheSuffix = sharedMemory ? '.shared.tcache' : '.tcache';
       started = (async () => {
         if (typeof caches !== 'object' || typeof crypto?.subtle?.digest !== 'function') { stats.state = 'unavailable (no Cache API or no SubtleCrypto in this context)'; return stats; }
         t0 = performance.now(); stats.state = 'running';
@@ -66,7 +69,7 @@ export function createSystemImageWarm({ base, onEvent = () => {}, concurrency = 
         for (const p of closureOf(files, manifest.common)) {
           const e = files[p]; if (!e || e.notPublished || e.onDemand || !e.sha256) continue;
           queue.push({ path: p, entry: e, url: urlOf(p, e) });
-          if (tcache && e.tcache && !e.link) queue.push({ path: `${p}.tcache`, entry: e.tcache, url: `${urlOf(p, e)}.tcache` });
+          if (tcache && e[tcacheField] && !e.link) queue.push({ path: `${p}${tcacheSuffix}`, entry: e[tcacheField], url: `${urlOf(p, e)}${tcacheSuffix}` });
         }
         stats.files = queue.length;
         onEvent(`system image warm-up: ${queue.length} files of the libraries every app maps (${config}), ${concurrency} at a time while the page is idle`);
