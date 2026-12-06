@@ -4,8 +4,8 @@
 // the thread stacks by src/arm64/process.js. An access outside it (the first page of the window included, so NULL plus a small offset) is a segmentation fault: it
 // stops the run with an error naming the address and the instruction, as SIGSEGV would end the process.
 // `u8` and `dv` are views of the buffer itself, indexed by address - base: code outside this file uses the methods, which take addresses.
-import { APKError } from './apk-error.js?b=4aeb103f5bf3ed5181ba28425e00841a9a2d1e66';
-import { Arm64Tier, tierSupported, pairLockIndex } from './translate.js?b=4aeb103f5bf3ed5181ba28425e00841a9a2d1e66';
+import { APKError } from './apk-error.js?b=635d95411e0452ba36de26ff4a56e55df2ca8906';
+import { Arm64Tier, tierSupported, pairLockIndex } from './translate.js?b=635d95411e0452ba36de26ff4a56e55df2ca8906';
 
 let sharedMem64Cache;
 /** True when this engine supports shared WebAssembly memory64 + growable SharedArrayBuffer views (requires COOP/COEP in browsers). */

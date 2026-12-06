@@ -5,7 +5,7 @@
 // Every other entry is marked `measured: false`: the size and scale are Apple's published logical resolutions, the insets and corner radius are estimates
 // until they are measured the same way. The page shows that mark next to the name.
 
-import { sanitizeHostMap, redirectsTextToHostMap } from './net-rules.mjs?b=4aeb103f5bf3ed5181ba28425e00841a9a2d1e66';
+import { sanitizeHostMap, redirectsTextToHostMap } from './net-rules.mjs?b=635d95411e0452ba36de26ff4a56e55df2ca8906';
 /** The enabled Redirect hosts rules as "from = to" lines (the engine's trace names them). */
 export const hostMapText = (rules) => (rules ?? []).filter((r) => r.enabled !== false && r.from && r.to).map((r) => `${r.from} = ${r.to}`).join('\n');
 
@@ -54,7 +54,9 @@ export const DEFAULT_SETTINGS = Object.freeze({
   device: DEFAULT_DEVICE, custom: { width: 402, height: 874, scale: 3 }, orientation: 'portrait', dynamicType: 3, dark: false, reduceMotion: false,
   locale: 'en', region: 'US', timeZone: 'UTC', hour24: false, battery: 100, charging: true, statusClock: 'fixed', statusTime: '09:41',   // full and charging, as the simulator references show it
   network: { connectivity: 'online', allowAll: true, hosts: '', proxy: '', hostMap: [] },   // hostMap: Redirect hosts, [{ from, to, enabled }] (the Android lab's shape, lib/host-map.js)
-  arm64Translate: true, compilerWorkers: true, parallelThreads: true, engine: 'binary', memoryMiB: 0, tolerate: 'off', fatalTrapMode: 'stop', faultReport: false, eventSeconds: 25,
+  arm64Translate: true, translateOnWorkers: false, cgRasterWasm: false, parallelThreads: true, engine: 'binary', memoryMiB: 0, tolerate: 'off', fatalTrapMode: 'stop', faultReport: false, eventSeconds: 25,
+  // translateOnWorkers: hot regions emitted and compiled on compiler Workers (?engine-query=tcompile=worker); cgRasterWasm: CoreGraphics' fills as native WebAssembly
+  // (?engine-query=cgwasm=1). Both off by default (new modes); the key replaces compilerWorkers, whose stored true (the old default) is dropped by sanitizeSettings
   keepContainer: true, frameGraph: false, safeArea: false, camera: 'pattern',
   location: { enabled: false, latitude: '', longitude: '', accuracy: '' },
   devModule: '', devSample: 0,
@@ -85,7 +87,7 @@ export function deviceConfigFor(settings) {
     appearance: settings.dark ? 'dark' : 'light', dynamicType: dt.id, locale: `${settings.locale}_${settings.region}`, language: settings.locale, region: settings.region, timeZone: settings.timeZone, hour24: settings.hour24,
     reduceMotion: settings.reduceMotion, systemVersion: SYSTEM_VERSION, battery: { level: settings.battery, charging: settings.charging },
     network: { connectivity: settings.network.connectivity, allowAll: settings.network.allowAll, hosts: settings.network.hosts, hostMap: settings.network.hostMap, redirects: hostMapText(settings.network.hostMap) },   // redirects: the same rules as text, for the engine's trace line
-    swiftuiConfig: settings.swiftuiConfig, launchArgs: parseArgs(settings.launchArgs), translationCache: settings.translationCache, systemTranslationCache: settings.systemTranslationCache === true, clock: settings.clock, keepContainer: settings.keepContainer, arm64Translate: settings.arm64Translate, compilerWorkers: settings.compilerWorkers !== false, parallelThreads: settings.parallelThreads !== false, memoryMiB: settings.memoryMiB, tolerate: settings.tolerate, fatalTrapMode: settings.fatalTrapMode ?? 'stop', faultReport: settings.faultReport === true, eventSeconds: settings.eventSeconds,
+    swiftuiConfig: settings.swiftuiConfig, launchArgs: parseArgs(settings.launchArgs), translationCache: settings.translationCache, systemTranslationCache: settings.systemTranslationCache === true, clock: settings.clock, keepContainer: settings.keepContainer, arm64Translate: settings.arm64Translate, translateOnWorkers: settings.translateOnWorkers === true, cgRasterWasm: settings.cgRasterWasm === true, parallelThreads: settings.parallelThreads !== false, memoryMiB: settings.memoryMiB, tolerate: settings.tolerate, fatalTrapMode: settings.fatalTrapMode ?? 'stop', faultReport: settings.faultReport === true, eventSeconds: settings.eventSeconds,
   };
 }
 

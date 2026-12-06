@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en">
-<head><meta name="lab-build" content="4aeb103f5bf3ed5181ba28425e00841a9a2d1e66">
+<head><meta name="lab-build" content="635d95411e0452ba36de26ff4a56e55df2ca8906">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="dark light">
@@ -191,7 +191,7 @@
                 </fieldset>
                 <fieldset class="cp-core" id="vm-threading" data-keywords="multithreading threads workers sharedarraybuffer coop coep isolation github pages performance">
                   <legend>Multithreading &amp; isolation</legend>
-                  <label class="cp-check" for="vm-compiler-workers"><input id="vm-compiler-workers" type="checkbox" role="switch" checked><span>Background compiler Workers<small>On by default everywhere (no COOP/COEP needed). Translates and compiles hot ARM64 regions on parallel CPU cores using small code slices. Applies at the next Run</small></span></label>
+                  <label class="cp-check" for="vm-compiler-workers"><input id="vm-compiler-workers" type="checkbox" role="switch"><span>Translate on compiler Workers<small>Off by default (no COOP/COEP needed). The engine still finds each hot ARM64 region on its own thread; Workers on other CPU cores then emit and compile its WebAssembly (the same code as without them), so the engine's thread does less translation work. Off: the engine translates on its own thread. The trace says which ran (also ?engine-query=tcompile=worker; the URL wins). Applies at the next Run</small></span></label>
                   <label class="cp-check" for="vm-parallel-threads"><input id="vm-parallel-threads" type="checkbox" role="switch" checked><span>Parallel guest threads (SharedArrayBuffer)<small>Runs background pthreads and libdispatch workers on separate CPU cores over shared Wasm memory when Cross-origin isolation is active (enabled automatically when run locally; falls back cleanly otherwise). Applies at the next Run</small></span></label>
                   <label class="cp-check" for="vm-coi"><input id="vm-coi" type="checkbox" role="switch"><span>Cross-origin isolation (COOP/COEP)<small>Off by default on GitHub Pages; active automatically when served locally (<code>node serve-local.mjs</code> or <code>serve.mjs</code>). Turning this on registers a local Service Worker (<code>coi-sw.js</code>) with <code>COEP: credentialless</code> and reloads the page to unlock <code>SharedArrayBuffer</code></small></span></label>
                   <p id="vm-coi-status" class="cp-note" role="status" aria-live="polite"></p>
@@ -204,6 +204,7 @@
                   <label class="cp-check" for="vm-systcache"><input id="vm-systcache" type="checkbox" role="switch"><span>Shipped translation cache of the system libraries<small>On by default. Code of the system libraries translated when the site was built is fetched with each library and used from the first run (checked against the library's instructions before it runs), with parallel background WebAssembly compilation. The trace and the run's report say how many regions were imported and used (opt out with ?engine-query=systcache=0). Applies at the next Run</small></span></label>
                   <label class="cp-check" for="vm-syswarm"><input id="vm-syswarm" type="checkbox" role="switch" checked><span>Fetch the system libraries while the page is idle<small>On by default. While you choose an app, the libraries every app maps are downloaded from this site at low priority into this browser's cache, so the first Run starts sooner; a Run stops it and waits for what is still downloading. Only this site's own files are fetched; said in the trace (off with ?engine-query=syswarm=0)</small></span></label>
                   <label class="cp-check" for="vm-keepworker"><input id="vm-keepworker" type="checkbox" role="switch"><span>Keep the engine Worker between Runs<small>On by default. A Run of the same app reuses the engine already loaded in this tab (faster re-runs); the ended run is released first. A crash, an error, a hang, another app or a new build of the lab gets a fresh engine. The trace and the run's report say which (off with ?engine-query=keepworker=0). Applies at the next Run</small></span></label>
+                  <label class="cp-check" for="vm-cgwasm"><input id="vm-cgwasm" type="checkbox" role="switch"><span>Native CoreGraphics rasterizer (WebAssembly)<small>Off by default. CoreGraphics' fills and clip masks run as WebAssembly compiled from the same open C source, over the app's memory, instead of as that library's arm64 code: the same pixels, usually sooner. Needs the translation tier's 64-bit memory; otherwise the arm64 code runs. The trace and the run's report say which path drew (also ?engine-query=cgwasm=1; the URL wins). Applies at the next Run</small></span></label>
                   <label class="cp-field" for="vm-clock"><span>Guest clock<small>Hybrid (default): the app's time follows the work it does while it runs and real time while it waits, so timers never fire ahead of the work before them on a slow computer. Host: the browser's clock throughout (the engine's ?engine-query=clock=host switch)</small></span><select id="vm-clock"><option value="hybrid">Hybrid (device time busy, real time idle)</option><option value="host">Host (the browser's clock)</option></select></label>
                   <div class="cp-item"><button id="clear-caches" class="cp-button" type="button" title="Deletes the downloaded system image and the translation cache from this browser">Clear caches</button><span id="cache-status" class="cp-note" role="status" aria-live="polite"></span></div>
                 </details>
@@ -401,6 +402,6 @@
       </form>
     </div>
   </div>
-  <script type="module" src="./app.mjs?b=4aeb103f5bf3ed5181ba28425e00841a9a2d1e66"></script>
+  <script type="module" src="./app.mjs?b=635d95411e0452ba36de26ff4a56e55df2ca8906"></script>
 </body>
 </html>
