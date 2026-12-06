@@ -8,9 +8,9 @@
 //   bundle.paths()     every file path, sorted
 //   bundle.has(path), bundle.size(path), await bundle.read(path) -> Uint8Array
 //   bundle.warnings    notes (a second .app in the archive, ...)
-import { parsePlist, urlSchemesFromPlist } from './plist.mjs?b=d09128587cfd8213d954cea7d345fd63e6de33e4';
-import { ZipArchive } from '../lib/zip-archive.js?b=d09128587cfd8213d954cea7d345fd63e6de33e4';
-import { FileZipArchive, rangeReadingAvailable } from '../lib/zip-file.js?b=d09128587cfd8213d954cea7d345fd63e6de33e4';
+import { parsePlist, urlSchemesFromPlist } from './plist.mjs?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
+import { ZipArchive } from '../lib/zip-archive.js?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
+import { FileZipArchive, rangeReadingAvailable } from '../lib/zip-file.js?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
 
 export class BundleError extends Error { constructor(message, code = 'bad-input') { super(message); this.name = 'BundleError'; this.code = code; } }
 
@@ -104,7 +104,7 @@ export function bundleFromZipFile(file) {
   for (const n of names) {
     if (!n.startsWith(root.prefix) || n.includes('/__MACOSX/')) continue;
     const e = archive.entries.get(n), rel = n.slice(root.prefix.length);
-    entries.set(rel, { size: e.size, read: async () => archive.extract(n, Math.min(MAX_FILE, Math.max(e.size, 0) + 1)), head: async (k) => { const r = archive.entryRange(n); return r.stored ? archive.rangeBytes(r.start, Math.min(k, r.length)) : (await archive.extract(n, Math.min(MAX_FILE, Math.max(e.size, 0) + 1))).subarray(0, k); } });
+    entries.set(rel, { size: e.size, read: async () => archive.extract(n, Math.min(MAX_FILE, Math.max(e.size, 0) + 1)), head: async (k) => archive.extractHead(n, k) });   // a head expands only what it returns (lib/zip-file.js)
   }
   const bundle = new Bundle({ name: root.name, kind: root.prefix.startsWith('Payload/') ? 'ipa' : 'zip', source: { name: file.name ?? 'app.ipa', size: file.size }, entries, warnings: others.map((o) => `The archive holds another app directory (${o.name}); the first one, ${root.name}, is used.`) });
   bundle.handOver = async () => ({ bytes: null, file, prefix: root.prefix, transfer: [] });

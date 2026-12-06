@@ -10,9 +10,9 @@
 //   - a Redirect host sends the exchange for one host to another destination; the app keeps its URL.
 // Never silent: every hit is marked on the request in the Network panel ("mocked by" / "blocked by you" / "via"), counted, written to the trace and listed in
 // the diagnostics summary. DOM-free: shared by the page (editing, storage) and the Worker (matching).
-import { MOCK_METHODS, MAX_MOCKS, defaultMock as androidDefaultMock, normalizeMock, validateMock, mockMatches, mockLabel } from './lib/endpoint-mocks.js?b=d09128587cfd8213d954cea7d345fd63e6de33e4';
-import { defaultBlock as androidDefaultBlock, normalizeBlock, validateBlock, blockMatches, blockLabel } from './lib/blocked-calls.js?b=d09128587cfd8213d954cea7d345fd63e6de33e4';
-import { mapUrl, sanitizeHostMap } from './lib/host-map.js?b=d09128587cfd8213d954cea7d345fd63e6de33e4';
+import { MOCK_METHODS, MAX_MOCKS, defaultMock as androidDefaultMock, normalizeMock, validateMock, mockMatches, mockLabel } from './lib/endpoint-mocks.js?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
+import { defaultBlock as androidDefaultBlock, normalizeBlock, validateBlock, blockMatches, blockLabel } from './lib/blocked-calls.js?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
+import { mapUrl, sanitizeHostMap } from './lib/host-map.js?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
 
 export const METHODS = MOCK_METHODS;
 export const MAX_RULES = MAX_MOCKS;

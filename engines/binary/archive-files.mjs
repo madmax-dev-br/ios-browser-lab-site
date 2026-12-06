@@ -2,11 +2,11 @@
 // map answers each path when the loader or the app reads it. A stored (uncompressed) entry is a view of the archive (no copy), checked against its CRC-32 the
 // first time; a deflated one is expanded on its first read (and checked) and kept. A large bundle whose embedded frameworks the app never loads costs only
 // the archive's own bytes. Same interface as the Map of path -> bytes it replaces (has, get, set, keys, size).
-import { ZipArchive } from '../../lib/zip-archive.js?b=d09128587cfd8213d954cea7d345fd63e6de33e4';
-import { FileZipArchive } from '../../lib/zip-file.js?b=d09128587cfd8213d954cea7d345fd63e6de33e4';
-import { crc32, inflateEntry } from '../../lib/zip-entry.js?b=d09128587cfd8213d954cea7d345fd63e6de33e4';
+import { ZipArchive } from '../../lib/zip-archive.js?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
+import { FileZipArchive } from '../../lib/zip-file.js?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
+import { crc32, inflateEntry } from '../../lib/zip-entry.js?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
 
-const INFLATE_SLOTS = 4;   // native expansions at once: each holds its compressed view and its output (a large app's binaries are tens to hundreds of MiB)
+const INFLATE_SLOTS = 4;   // native expansions at once: each holds its compressed view and its output (a large app's binaries are tens to hundreds of MiB); with an inflate pool (`pool`, inflate-pool.mjs) the pool's size
 
 export class ArchiveFiles {
   /** `bytes`: the archive; `prefix`: the app directory's path in it (Payload/<Name>.app/); `base`: the virtual path the app directory is mounted at. */
@@ -51,8 +51,14 @@ export class ArchiveFiles {
       await this.slot();
       try {
         if (this.cache.has(path)) return this.cache.get(path);
-        const bytes = await inflateEntry(this.zip.rangeBytes(range.start, range.length), { name, size: e.size, limit: e.size + 1 });
-        if (bytes.length !== e.size || crc32(bytes) !== e.crc) throw new Error(`the archive entry ${name} does not match its CRC-32`);
+        let bytes = null, checked = false;
+        if (this.pool) {   // inflate-pool.mjs: expanded and checked (CRC-32, size) on an inflate Worker, read there from the archive's File; the engine thread's own path if that fails
+          try { bytes = await this.pool.inflate({ source: this.zip.file instanceof Blob ? this.zip.file : this.zip.rangeBytes(range.start, range.length).slice(), start: range.start, length: range.length, size: e.size, crc: e.crc, name }); checked = true; this.stats.inflatedPool = (this.stats.inflatedPool ?? 0) + 1; }
+          catch (error) { this.stats.poolFailures = (this.stats.poolFailures ?? 0) + 1; this.poolError ??= error?.message ?? String(error); bytes = null; }
+          if (this.cache.has(path)) return this.cache.get(path);
+        }
+        if (!bytes) bytes = await inflateEntry(this.zip.rangeBytes(range.start, range.length), { name, size: e.size, limit: e.size + 1 });
+        if (!checked && (bytes.length !== e.size || crc32(bytes) !== e.crc)) throw new Error(`the archive entry ${name} does not match its CRC-32`);
         if (this.cache.has(path)) return this.cache.get(path);   // the CPU path expanded it meanwhile (a synchronous read during the walk)
         this.cache.set(path, bytes); this.stats.inflated++; this.stats.inflatedNative = (this.stats.inflatedNative ?? 0) + 1; this.stats.bytesExpanded += bytes.length; this.onInflate?.(path, e, bytes);
         return bytes;
@@ -60,7 +66,7 @@ export class ArchiveFiles {
     })();
     this.pending.set(path, job); return job;
   }
-  slot() { this.busy ??= 0; if (this.busy < INFLATE_SLOTS) { this.busy++; return Promise.resolve(); } return new Promise((resolve) => (this.waiting ??= []).push(resolve)); }
+  slot() { this.busy ??= 0; if (this.busy < (this.pool?.size ?? INFLATE_SLOTS)) { this.busy++; return Promise.resolve(); } return new Promise((resolve) => (this.waiting ??= []).push(resolve)); }
   unslot() { const next = this.waiting?.shift(); if (next) next(); else this.busy--; }
   /** dyld released the image (vfs.release): the expanded copy is dropped; `exists` and `list` still answer, and a later read expands the entry from the archive again (counted in stats.rereads). */
   drop(path) { if (!this.names.has(path)) return 0; const n = this.cache.get(path)?.length ?? 0; this.cache.delete(path); this.overrides.delete(path); (this.dropped ??= new Set()).add(path); return this.cache.has(path) ? 0 : this.sizeOf(path); }

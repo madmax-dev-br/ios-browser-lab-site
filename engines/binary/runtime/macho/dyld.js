@@ -2,11 +2,11 @@
 // @rpath, @executable_path and @loader_path resolved inside the app bundle and the system image), applies chained fixups or the legacy rebase/bind opcodes, binds
 // two-level (flat fallback recorded), runs initializers and terminators, sets up thread-local variables, and answers the dyld API (macho/dyld-api.js).
 // Libraries the lab implements itself (libSystem) are "HLE images": their exports are lab functions and data objects.
-import { APKError } from '../engine/apk-error.js?b=d09128587cfd8213d954cea7d345fd63e6de33e4';
-import { parseMachO, LazyExports, symtabExports, cstr, decodeName, describeSlices, MH, S, EXPORT, VM_PROT } from './macho.js?b=d09128587cfd8213d954cea7d345fd63e6de33e4';
-import { chainedImports, walkChains, walkRebaseOpcodes, walkBindOpcodes, ORDINAL } from './fixups.js?b=d09128587cfd8213d954cea7d345fd63e6de33e4';
-import { PAGE, UNRESOLVED_BASE } from './process.js?b=d09128587cfd8213d954cea7d345fd63e6de33e4';
-import { tolerate } from '../libsystem/tolerant.js?b=d09128587cfd8213d954cea7d345fd63e6de33e4';
+import { APKError } from '../engine/apk-error.js?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
+import { parseMachO, LazyExports, symtabExports, cstr, decodeName, describeSlices, MH, S, EXPORT, VM_PROT } from './macho.js?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
+import { chainedImports, walkChains, walkRebaseOpcodes, walkBindOpcodes, ORDINAL } from './fixups.js?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
+import { PAGE, UNRESOLVED_BASE } from './process.js?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
+import { tolerate } from '../libsystem/tolerant.js?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
 const COMPLEX_NAMES = new Set(['cabs', 'cacos', 'cacosh', 'carg', 'casin', 'casinh', 'catan', 'catanh', 'ccos', 'ccosh', 'cexp', 'cimag', 'clog', 'conj', 'cpow', 'cproj', 'creal', 'csin', 'csinh', 'csqrt', 'ctan', 'ctanh'].flatMap(n => [`_${n}`, `_${n}f`, `_${n}l`]));
 const UNRESOLVED_HI = Math.floor(UNRESOLVED_BASE / 4294967296);
 
@@ -251,6 +251,7 @@ export class Dyld {
     // the file's bytes are not needed past this point: after mapping, the loader reads only __LINKEDIT (load commands were parsed), which is now in the guest
     // memory unchanged until the fixups (they write data segments). Compacting here releases each file as soon as it is mapped, before the next one is loaded.
     this.compact(image);
+    this.onMapped?.(image, this);   // launch.js onImageMapped: the image's segments are in guest memory (its fixups come later, its code runs later still)
     this.log(`dyld: mapped ${path} at 0x${base.toString(16)} (slide 0x${slide.toString(16)}, ${segs.map(s => `${s.name} ${s.protection}`).join(', ')}; platform ${m.build?.platformName ?? '?'} ${m.build?.minos ?? ''}${m.codeSignature ? `; LC_CODE_SIGNATURE ${m.codeSignature.datasize} bytes, not verified` : ''})`);
     return image;
   }

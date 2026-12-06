@@ -6,7 +6,7 @@
 //   - Data the compiler placed inside a code section (LC_DATA_IN_CODE ranges, a literal pool, padding) decodes as whatever it happens to be: such words are
 //     skipped where the image says so, and the 0 word (UDF #0, the usual padding) is counted apart; the rest are named "may be data" only when they decode as
 //     unallocated.
-import { Arm64Cpu, Arm64Unsupported } from '../engine/cpu.js?b=d09128587cfd8213d954cea7d345fd63e6de33e4';
+import { Arm64Cpu, Arm64Unsupported } from '../engine/cpu.js?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
 
 const PURE_INSTRUCTIONS = 0x80000000, SOME_INSTRUCTIONS = 0x400;   // section attributes (S_ATTR_PURE_INSTRUCTIONS, S_ATTR_SOME_INSTRUCTIONS)
 const REFUSED = Symbol('scan: access refused');
@@ -91,10 +91,22 @@ class VerdictCache {
  * words: [hex...], first: [describe...] }], zeroWords, dataSkipped }], total, distinct, ms }. `limit` bounds the locations kept per reason.
  */
 export function scanInstructions(process, images, { limit = 3 } = {}) {
-  const t0 = performance.now(), cpu = scanCpu(), cache = new VerdictCache(), out = [];
+  const t0 = performance.now(), scan = createScan(process, { limit });
+  for (const image of images) scan.add(image);
+  return { ...scan.finish(images), ms: Math.round(performance.now() - t0) };
+}
+
+/**
+ * The same scan one image at a time (an embedder scans each image as the loader maps it, then asks for the result of the final list): add(image) scans one image,
+ * finish(images) returns what scanInstructions(process, images) returns for that list (an image of it not added yet is scanned then). An image's findings do not
+ * depend on the other images nor on the order (the decoder looks only at a word's bits); `distinct` counts the words of every image added, so finish refuses a list
+ * that leaves out an added image (it throws: the caller scans the list again). `ms` is the time spent in add and finish.
+ */
+export function createScan(process, { limit = 3 } = {}) {
+  const cpu = scanCpu(), cache = new VerdictCache(), results = new Map();
   const fastKeys = cache.fastKeys, fastVals = cache.fastVals, FAST = fastKeys.length - 1;
-  let total = 0;
-  for (const image of images) {
+  let spent = 0;
+  const scanImage = (image) => {
     const reasons = new Map(), skip = dataInCode(image); let words = 0, zeroWords = 0, dataSkipped = 0;
     const note = (word, at, v) => {   // a word the engine refuses: counted by reason (insertion order = first occurrence in word order, as the report sorts by count)
       const data = looksLikeData(word, v), key = data ? `data:${v}` : v;   // a refused word that is most likely data in the code is counted apart, with its reason kept
@@ -141,14 +153,24 @@ export function scanInstructions(process, images, { limit = 3 } = {}) {
         if (code !== 1) note(word, at, cache.reasons[code - 2]);
       }
     }
-    total += words;
     const unsupported = [...reasons.values()].map(({ byClass, ...r }) => {
       const all = [...byClass.values()].sort((a, b) => b.count - a.count);
       return { ...r, classes: all.slice(0, MAX_CLASSES), moreClasses: Math.max(0, all.length - MAX_CLASSES) };
     }).sort((a, b) => b.count - a.count);
-    out.push({ image: image.shortName, words, unsupported, zeroWords, dataSkipped });
-  }
-  return { images: out, total, distinct: cache.size, ms: Math.round(performance.now() - t0), found: out.reduce((a, i) => a + i.unsupported.reduce((b, r) => b + r.count, 0), 0) };
+    return { image: image.shortName, words, unsupported, zeroWords, dataSkipped };
+  };
+  const add = (image) => { if (results.has(image)) return; const t = performance.now(); results.set(image, scanImage(image)); spent += performance.now() - t; };
+  return {
+    add,
+    has: (image) => results.has(image),
+    finish(images) {
+      const want = new Set(images);
+      for (const image of results.keys()) if (!want.has(image)) throw new Error(`the scan holds ${image.shortName}, which the list leaves out`);
+      for (const image of images) if (!results.has(image)) { const t1 = performance.now(); results.set(image, scanImage(image)); spent += performance.now() - t1; }
+      const out = images.map((image) => results.get(image));
+      return { images: out, total: out.reduce((a, i) => a + i.words, 0), distinct: cache.size, ms: Math.round(spent), found: out.reduce((a, i) => a + i.unsupported.reduce((b, r) => b + r.count, 0), 0) };
+    },
+  };
 }
 
 /** The scan as text lines (the command line and the page's diagnostics summary print these). */

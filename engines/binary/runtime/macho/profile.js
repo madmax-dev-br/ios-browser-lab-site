@@ -121,7 +121,8 @@ export function timeTables({ recs, outside, wallMs, totalSamples, name, stackFra
     const ms = r.guestMs + r.hostMs + r.compileMs;
     return { thread: r.label, main: !!r.main, ms: ms1(ms), percent: pctT(ms), guestMs: ms1(r.guestMs), sampledMs: ms1(r.sampledMs), unsampledMs: ms1(r.pending), hostMs: ms1(r.hostMs), compileMs: ms1(r.compileMs),
       instructions: r.instructions ?? 0, samples: r.samples, functions, libraries, lab, stacks,
-      ...(r.parallelSlices ? { parallel: { ms: ms1(r.parallelMs), slices: r.parallelSlices, instructions: r.parallelSteps } } : {}), ...(r.noTranslationSlot ? { noTranslationSlot: true } : {}) };
+      ...(r.parallelSlices ? { parallel: { ms: ms1(r.parallelMs), slices: r.parallelSlices, instructions: r.parallelSteps } } : {}), ...(r.noTranslationSlot ? { noTranslationSlot: true } : {}),
+      ...(r.sched ? { sched: { blockedMs: ms1(r.sched.blockedMs), readyMs: ms1(r.sched.readyMs), waits: r.sched.waits } } : {}) };
   }).sort((a, b) => (b.main - a.main) || b.ms - a.ms || b.instructions - a.instructions);
   const outsideRows = [...outside].filter(([, ms]) => ms > 0).sort((a, b) => b[1] - a[1]).map(([what, ms]) => ({ what, ms: ms1(ms), percent: pctT(ms) }));
   const accounted = threads.reduce((a, t) => a + t.ms, 0) + outsideRows.reduce((a, o) => a + o.ms, 0);
@@ -203,11 +204,14 @@ function timeReport(process, prof, name, stackFrames) {
   const recs = [...prof.recs.values()].map((r) => {
     const t = r.thread ?? [...(process.threads?.threads?.values() ?? [])].find(x => x.cpu === r.cpu) ?? null;
     const host = new Map(); for (const [i, [ms, calls]] of r.host) { const n = hostName(i), e = host.get(n) ?? [0, 0]; e[0] += ms; e[1] += calls; host.set(n, e); }
-    return { ...r, host, main: t?.main === true, label: t ? threadLabel(t) : 'a guest call outside the thread list', instructions: r.cpu?.steps ?? 0,
+    // the scheduler's ledger (engine/threads.js schedWoken / schedRuns), with the stretch in progress at the report
+    const sched = t ? { blockedMs: (t.blockedMs ?? 0) + (t.state === 'waiting' && t.waitSince !== undefined ? now - t.waitSince : 0), readyMs: (t.readyMs ?? 0) + (t.readySince !== undefined ? now - t.readySince : 0), waits: t.waitCount ?? 0 } : null;
+    return { ...r, host, sched, main: t?.main === true, label: t ? threadLabel(t) : 'a guest call outside the thread list', instructions: r.cpu?.steps ?? 0,
       ...(t && t.state !== 'done' && t.cpu?.tierWanted === true && t.cpu.tier === undefined ? { noTranslationSlot: true } : {}) };
   });
   const tables = timeTables({ recs, outside: prof.outside, wallMs: now - prof.t0, totalSamples: prof.samples, name, stackFrames });
   const tier = process.memory?.tier, c = tier?.counters, steps = [...(process.threads?.threads?.values() ?? [])].reduce((a, t) => a + (t.cpu?.steps ?? 0), 0);
+  const k = process.clock; if (typeof k?.stats === 'function') tables.clock = k.stats();
   tables.path = c ? { tier: 'translation', translatedPercent: steps ? Math.round((Math.min(c.executed ?? 0, steps) / steps) * 1000) / 10 : 0, compileMs: Math.round((c.compileMs + (c.cacheMs ?? 0) + (c.sysCacheMs ?? 0)) * 10) / 10, ...(c.parallelExecuted ? { parallelInstructions: c.parallelExecuted } : {}) } : { tier: 'interpreter' };
   return tables;
 }
@@ -220,11 +224,22 @@ export function timeLines(tp) {
   L.push(`time profile: ${ms(tp.wallMs)} of wall time, per thread (${ms(tp.accountedMs)} accounted); each sample weighs the wall time its thread spent in guest code since its previous sample; lab functions, translation and the time outside guest code are timed apart`);
   if (sampled) L.push(`  columns: % wall = of the wall time; % guest = of all sampled guest time (${ms(tp.sampledMs ?? 0)}); % instr = of all samples (instructions); % guest well above % instr: code slow per instruction`);
   const p = tp.path; L.push(`  execution path: ${p?.tier === 'translation' ? `translation tier on: ${p.translatedPercent}% of the instructions ran translated, the rest in the interpreter; translating and installing code took ${ms(p.compileMs)}${p.parallelInstructions ? `; ${p.parallelInstructions} instructions ran on parallel Workers` : ''}` : 'interpreter only (translation off)'}`);
+  const k = tp.clock;
+  if (k && k.hostMs > 0) {
+    const r = k.deviceMs / k.hostMs;
+    L.push(`  guest clock (${k.mode}): ${ms(k.deviceMs)} of device time in ${ms(k.hostMs)} of host time (${Math.round(r * 100)}%): ${ms(k.idleMs)} host time while every thread waited, ${ms(k.advancedMs)} jumps to a timer, ${ms(Math.max(0, k.workMs))} from the instructions run (1 ns each) and clock reads${r < 0.5 ? `; the app's timers, animations and timeouts take about ${(1 / Math.max(r, 0.001)).toFixed(1)} times their length in host time` : ''}`);
+  }
+  const sch = tp.threads.filter(t => t.sched);
+  if (sch.length) {
+    const sum = f => sch.reduce((a, t) => a + t.sched[f], 0);
+    L.push(`  scheduler (host time, ${sch.length} threads): running ${ms(tp.threads.reduce((a, t) => a + t.ms + (t.parallel?.ms ?? 0), 0))} (on the engine, and on parallel Workers), runnable without running ${ms(sum('readyMs'))} (waiting for a turn on the engine or a free Worker), blocked ${ms(sum('blockedMs'))} in ${sum('waits')} waits`);
+  }
   const rows = [...tp.threads.filter(t => t.ms >= 1 || t.main).map(t => `${t.thread} ${ms(t.ms)} (${t.percent}%)`), ...tp.outside.map(o => `${o.what} ${ms(o.ms)} (${o.percent}%)`)];
   L.push(`  where the wall time went: ${rows.join('; ')}`);
   const worth = t => t.ms >= 1 || t.samples > 0 || t.parallel, listed = tp.threads.filter(worth), shown = listed.slice(0, 8);   // a thread that ran under 1 ms and was never sampled is only counted
   for (const t of shown) {
     L.push(`  ${t.thread}: ${ms(t.ms)} (${t.percent}% of the wall time) = guest code ${ms(t.guestMs)} (${ms(t.sampledMs)} in ${t.samples} samples, ${ms(t.unsampledMs)} after its last sample), lab functions ${ms(t.hostMs)}, translation ${ms(t.compileMs)}; ${t.instructions} instructions${t.noTranslationSlot ? '; interpreter only: no translation slot was free' : ''}`);
+    if (t.sched) L.push(`    scheduler: runnable without running ${ms(t.sched.readyMs)}, blocked ${ms(t.sched.blockedMs)} in ${t.sched.waits} waits`);
     if (t.parallel) L.push(`    on parallel Workers: ${t.parallel.slices} slices, ${ms(t.parallel.ms)} of wall time in parallel with this Worker (dispatch to reap), ${t.parallel.instructions} instructions; not sampled (the Worker's WebAssembly has no heartbeat)`);
     if (t.functions.length) { L.push(`     % wall  % guest  % instr        ms  function (self, by time)`); for (const f of t.functions) L.push(`    ${pad(f.percent.toFixed(1), 6)}%  ${pad(f.guestPercent.toFixed(1), 6)}%  ${pad(f.instrPercent.toFixed(1), 6)}%  ${pad(f.ms.toFixed(1), 8)}  ${f.function}`); }
     if (t.unsampledMs > 0 && t.functions.length) L.push(`    ${pad((tp.wallMs ? Math.round((t.unsampledMs / tp.wallMs) * 1000) / 10 : 0).toFixed(1), 6)}%        -        -  ${pad(t.unsampledMs.toFixed(1), 8)}  (guest code after its last sample: no function)`);

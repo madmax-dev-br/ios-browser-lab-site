@@ -5,22 +5,23 @@
 //   launchSliced(options)    async: main runs in slices of instructions with the embedder's turn between them (a browser Worker handles messages there); the
 //                            main thread is suspendable, so its waits (dispatch_main, a mutex, a join) return to the embedder, which runs the other threads
 //                            and sleeps (a timer, not a spin) until the wait can end. Same start-up code, same result record.
-import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=d09128587cfd8213d954cea7d345fd63e6de33e4';
+import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
 export { formatInstructionScan };
-import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=d09128587cfd8213d954cea7d345fd63e6de33e4';
-import { APKError } from '../engine/apk-error.js?b=d09128587cfd8213d954cea7d345fd63e6de33e4';
-import { RETURN_SENTINEL } from '../engine/cpu.js?b=d09128587cfd8213d954cea7d345fd63e6de33e4';
-import { MachProcess } from './process.js?b=d09128587cfd8213d954cea7d345fd63e6de33e4';
-import { VirtualClock } from '../engine/clock.js?b=d09128587cfd8213d954cea7d345fd63e6de33e4';
-import { Dyld, asBytes } from './dyld.js?b=d09128587cfd8213d954cea7d345fd63e6de33e4';
-import { parseMachO } from './macho.js?b=d09128587cfd8213d954cea7d345fd63e6de33e4';
-import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=d09128587cfd8213d954cea7d345fd63e6de33e4';
-import { ProcessExit } from '../libsystem/libc.js?b=d09128587cfd8213d954cea7d345fd63e6de33e4';
-import { provenance, decode, threadsReport, threadsLines, weakSymbolicReference } from './provenance.js?b=d09128587cfd8213d954cea7d345fd63e6de33e4';
-import { sampleProgress, recentRate, stallReport } from './stall.js?b=d09128587cfd8213d954cea7d345fd63e6de33e4';
-import { Profiler, profileReport, profileLines } from './profile.js?b=d09128587cfd8213d954cea7d345fd63e6de33e4';
-import { ApiAccounts, apiAccountsReport, apiAccountsLines } from './api-accounts.js?b=d09128587cfd8213d954cea7d345fd63e6de33e4';
-import { cgRasterOption, cgRasterReport, cgRasterLines } from '../libsystem/cg-raster.js?b=d09128587cfd8213d954cea7d345fd63e6de33e4';
+import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
+import { APKError } from '../engine/apk-error.js?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
+import { RETURN_SENTINEL } from '../engine/cpu.js?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
+import { schedRuns, schedWoken } from '../engine/threads.js?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
+import { MachProcess } from './process.js?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
+import { VirtualClock } from '../engine/clock.js?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
+import { Dyld, asBytes } from './dyld.js?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
+import { parseMachO } from './macho.js?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
+import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
+import { ProcessExit } from '../libsystem/libc.js?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
+import { provenance, decode, threadsReport, threadsLines, weakSymbolicReference } from './provenance.js?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
+import { sampleProgress, recentRate, stallReport } from './stall.js?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
+import { Profiler, profileReport, profileLines } from './profile.js?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
+import { ApiAccounts, apiAccountsReport, apiAccountsLines } from './api-accounts.js?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
+import { cgRasterOption, cgRasterReport, cgRasterLines } from '../libsystem/cg-raster.js?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
 export { threadsLines, profileLines };
 
 /** The persistent translation cache provider for runs that do not pass one: { load(executable) -> Uint8Array | null, save(executable, Uint8Array) }. */
@@ -54,7 +55,7 @@ export function metadataVfs(vfs) {
   rec.meta = path => seen.get(path) ?? own?.(path) ?? null; rec.meta.labRecorder = true;
   return rec;
 }
-function prepare({ executable, args = [], env = {}, vfs, exists = null, release = () => {}, identity = null, isDir = () => false, write = () => {}, osLog = () => {}, osSignpost = null, log = () => {}, translate = true, extraHle = [], home = null, stopFlag = null, onLoaded = null, translationCache = defaultTranslationCache, systemTranslationCache = null, container = null, tolerant = false, network = null, clock = defaultClock, device = null, faultReport = false, apiAccounts = true, hostCrypto = true, cgRasterWasm = undefined, heartbeat = null, fatalTrapMode = 'stop', debugger: dbg = null, onTrapParked = null, sharedMemory = false, compilerPool = null, timeProfile = true }, result) {
+function prepare({ executable, args = [], env = {}, vfs, exists = null, release = () => {}, identity = null, isDir = () => false, write = () => {}, osLog = () => {}, osSignpost = null, log = () => {}, translate = true, extraHle = [], home = null, stopFlag = null, onLoaded = null, translationCache = defaultTranslationCache, systemTranslationCache = null, container = null, tolerant = false, network = null, clock = defaultClock, device = null, faultReport = false, apiAccounts = true, hostCrypto = true, cgRasterWasm = undefined, heartbeat = null, fatalTrapMode = 'stop', debugger: dbg = null, onTrapParked = null, sharedMemory = false, compilerPool = null, timeProfile = true, onImageMapped = null }, result) {
   // clock: 'virtual' (or { nsPerInstruction, readNs, startEpochMs }): guest time from the instructions run and the waits, not the host's (engine/clock.js);
   // a scripted run (tests, an embedder replaying events) is then the same at any host speed. Default: the host's clocks.
   // clock: 'hybrid': the same while a thread can run, host time 1:1 while every thread waits (engine/clock.js): proposed for a live app, not the default
@@ -100,6 +101,7 @@ function prepare({ executable, args = [], env = {}, vfs, exists = null, release 
   let pathMonitor = 0;   // the device's current path, for objects that carry one (a connection's): one monitor of the engine's, never started
   libSystem.lib.services_engine_current_path ??= p => { const nw = services[1].lib; if (!pathMonitor) pathMonitor = nw.nw_path_monitor_create(p); return nw.nw_path_monitor_copy_current_path(p, { x: [BigInt(pathMonitor)] }); };
   const dyld = new Dyld(process, { vfs, hle, log, exists: exists ?? vfs.exists ?? null, release: vfs.release ?? release, identity: identity ?? vfs.identity ?? null });
+  if (typeof onImageMapped === 'function') dyld.onMapped = onImageMapped;   // the embedder hears each image once it is in guest memory (before its fixups and any code), e.g. to scan its code meanwhile
   Object.assign(result, { process, dyld, ctx });
   const t0 = result.t0;
   // argv, envp, apple[], ProgramVars
@@ -541,7 +543,7 @@ async function launchSlicedInner(options) {
       sampleProgress(process, stepsOf(process));   // the recent instruction rate (macho/stall.js)
       process.signals?.deliver(process, mainRecord);   // a signal another thread sent to the main thread: its handler runs before the slice (libsystem/signals.js)
       let outcome, dt = 0;
-      const s0 = performance.now();
+      const s0 = performance.now(); schedRuns(mainRecord, s0);   // the run's report: how long main was runnable before this slice (engine/threads.js)
       try {
         outcome = cpu.run(RETURN_SENTINEL, budget);
         dt = performance.now() - s0;
@@ -595,7 +597,11 @@ async function launchSlicedInner(options) {
             if (process.clock?.hybrid) {   // hybrid: every thread waits for a time, so the host's time passes for the guest until the timer (or an embedder event)
               const ms = Math.max(0, Math.min(timer - process.clock.peek(), sliceMs)), t2 = performance.now(), sleep = new Promise(r => setTimeout(r, ms));
               await idle(embedder && options.waitForEmbedder ? Promise.race([sleep, options.waitForEmbedder()]) : sleep); const dt = performance.now() - t2; result.idleMs += dt;
-              process.clock.idle(Math.min(dt, timer - process.clock.peek())); if (shouldStop()) throw new StopRequested('message'); continue;
+              // the whole host time slept passes for the guest, also past the timer: a browser's timer comes late (4 ms at least once nested, more in a busy page),
+              // and cutting the idle time at the timer lost that lateness at every wait. With threads that wait a millisecond or two at a time (a runtime's
+              // timer and helper threads) the guest's clock then ran several times slower than the host's: a 16 ms frame timer took 120 ms, and every
+              // timer, animation and timeout of an interaction stretched the same way. The timer is late as on a loaded device, never early.
+              process.clock.idle(dt); if (shouldStop()) throw new StopRequested('message'); continue;
             }
             if (process.clock) { process.clock.advanceTo(timer); if (performance.now() - lastYield >= sliceNow()) await turn(); continue; }   // a virtual clock jumps to the timer (the host does not sleep)
             const ms = Math.max(0, Math.min(timer - threads.now(), sliceMs)); result.idleMs += ms;
@@ -603,12 +609,13 @@ async function launchSlicedInner(options) {
             await idle(embedder && options.waitForEmbedder ? Promise.race([sleep, options.waitForEmbedder()]) : sleep); if (shouldStop()) throw new StopRequested('message');
           } else if (performance.now() - lastYield >= sliceNow()) await turn();
         }
-        mainRecord.state = 'running'; mainRecord.embedderWait = false; result.idle = null;
+        mainRecord.state = 'running'; mainRecord.embedderWait = false; result.idle = null; schedWoken(mainRecord);
         if (performance.now() - lastYield >= sliceNow()) await turn();
         continue;
       }
       if (outcome !== 'yield') throw new APKError(`ARM64 interpreter: the main thread's call ended as '${outcome}' (pc 0x${cpu.pc.toString(16)})`, { kind: 'arm64-threads' });
       if (!process.clock || process.clock.hybrid) { const sl = sliceNow(); budget = dt < sl * 0.6 ? Math.min(budget * 2, 16e6) : dt > sl * 1.6 ? Math.max(Math.floor(budget / 2), 20000) : budget; }   // a virtual clock keeps the slice fixed: how the threads interleave then does not depend on the host's speed
+      mainRecord.readySince = performance.now();   // preempted at the end of its slice: runnable until its next one
       await turn();
       if (threads.runOthers(mainRecord) === 'debug') await drainBgDebug();   // the other threads get a turn between the main thread's slices too (a worker an embedder event just woke runs while main computes)
     }

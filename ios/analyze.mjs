@@ -1,8 +1,8 @@
 // Describes an iOS app bundle without running it: Info.plist, the main executable's Mach-O, embedded frameworks and what the page shows in its "App" summary.
 // analyzeBundle(bundle) -> appInfo (plain data, structured-clone safe except for bigint addresses, which are kept as bigint).
 // Refusals are named: each is { code, title, message } and `canRun` is false while any is present.
-import { parsePlist, PlistError, urlSchemesFromPlist } from './plist.mjs?b=d09128587cfd8213d954cea7d345fd63e6de33e4';
-import { readContainer, parseMachO, readImports, importsByLibrary, readCodeSignature, sectionBytes, MachOError, CPU, PLATFORMS, libraryShortName } from './macho.mjs?b=d09128587cfd8213d954cea7d345fd63e6de33e4';
+import { parsePlist, PlistError, urlSchemesFromPlist } from './plist.mjs?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
+import { readContainer, parseMachO, readImports, importsByLibrary, readCodeSignature, sectionBytes, MachOError, CPU, PLATFORMS, libraryShortName } from './macho.mjs?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
 
 export const REFUSALS = {
   'no-info-plist': (d) => ({ title: 'No Info.plist', message: `${d.bundle} has no Info.plist at its top: an iOS app bundle always has one, so this is not an app bundle the lab can open.` }),
@@ -204,11 +204,14 @@ export async function analyzeBundle(bundle) {
   const imageCandidates = paths.filter((p) => (/\.dylib$/.test(p) && !/\//.test(p.replace(/^Frameworks\//, ''))) || /^Frameworks\/[^/]+\.framework\/[^/]+$/.test(p) || /^Frameworks\/[^/]+\.dylib$/.test(p));
   info.debugDylib = paths.find((p) => /^[^/]+\.debug\.dylib$/.test(p)) ?? null;
   const frameworkSeen = new Set();
-  for (const path of imageCandidates) {
-    if (path === exePath) continue;
+  const imagePaths = imageCandidates.filter((path) => { if (path === exePath) return false; const framework = /^Frameworks\/([^/]+)\.framework\//.exec(path)?.[1]; return !(framework && path.split('/').pop() !== framework); });   // Info.plist, _CodeSignature, resources inside the framework are not images
+  // the images are read several at a time (a head is a short read of the archive that waits on the file and the browser's deflate), and taken in order
+  const analysed = new Map(), WINDOW = 8; let next = 0;
+  const start = () => { if (next < imagePaths.length) { const path = imagePaths[next++], p = analyzeMachO(bundle, path, { deep: path === info.debugDylib }); p.catch(() => {}); analysed.set(path, p); } };
+  for (let i = 0; i < WINDOW; i++) start();
+  for (const path of imagePaths) {
     const framework = /^Frameworks\/([^/]+)\.framework\//.exec(path)?.[1];
-    if (framework && path.split('/').pop() !== framework) continue;   // Info.plist, _CodeSignature, resources inside the framework are not images
-    const result = await analyzeMachO(bundle, path, { deep: path === info.debugDylib });
+    const result = await analysed.get(path); analysed.delete(path); start();
     if (!result.ok) { info.warnings.push(`${path} is not a readable Mach-O image (${result.error}).`); continue; }
     info.images.push(result);
     if (result.encryption && result.encryption.cryptid !== 0 && !info.refusals.some((r) => r.code === 'encrypted' && r.message.includes(path))) info.refusals.push(refusal('encrypted', { path, cryptid: result.encryption.cryptid, is64: true }));

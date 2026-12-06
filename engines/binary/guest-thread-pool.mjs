@@ -3,7 +3,8 @@
 // Background threads (pthread_create / libdispatch) run their hot Wasm regions + pure-Wasm libSystem calls
 // truly in parallel on separate CPU cores while the main thread runs on the engine Worker.
 
-import { APKError } from './runtime/engine/apk-error.js?b=d09128587cfd8213d954cea7d345fd63e6de33e4';
+import { APKError } from './runtime/engine/apk-error.js?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
+import { schedRuns } from './runtime/engine/threads.js?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
 
 // The completion mailbox of a Worker (guest-thread-worker.mjs): 32 bytes of words, then the text of a trap
 const MAILBOX_BYTES = 32 + 512, REASON_TRAP = -1, EPOCH = 6, TRAP_LEN = 7, TRAP_TEXT_AT = 32;
@@ -13,7 +14,7 @@ export function createGuestThreadPool(process, { count, query = '', onWake = nul
   if (!mem?.shared || !tier?.shared || typeof Worker !== 'function' || typeof SharedArrayBuffer !== 'function') return null;
   const hw = typeof navigator === 'object' && Number.isFinite(navigator.hardwareConcurrency) ? navigator.hardwareConcurrency : 4;
   const n = Math.max(1, Math.min(4, count ?? Math.max(1, hw - 1)));
-  const url = new URL('./guest-thread-worker.mjs?b=d09128587cfd8213d954cea7d345fd63e6de33e4', import.meta.url);
+  const url = new URL('./guest-thread-worker.mjs?b=83d442cb8edc021bc841ca073996fbf4986aaf4d', import.meta.url);
   if (query) { for (const [k, v] of new URLSearchParams(query)) if (!url.searchParams.has(k)) url.searchParams.set(k, v); }
   const workers = [];
   const knownKeys = new Set();   // PC keys installed on the pool's Workers
@@ -76,7 +77,7 @@ export function createGuestThreadPool(process, { count, query = '', onWake = nul
       onWake?.();
       return true;
     }
-    if (thread.state === 'parallel') thread.state = 'runnable';
+    if (thread.state === 'parallel') { thread.state = 'runnable'; thread.readySince = performance.now(); }   // the scheduler's ledger (engine/threads.js schedRuns)
     onWake?.();
     return true;
   }
@@ -171,7 +172,7 @@ export function createGuestThreadPool(process, { count, query = '', onWake = nul
       if ((cpu.engineDepth ?? 0) > 0 || cpu.onWorker || thread.state !== 'runnable') throw new APKError(`parallel guest threads: thread ${thread.tid} (${thread.state}) was about to run on a Worker while ${cpu.onWorker ? `Worker ${cpu.onWorker.worker} runs it` : (cpu.engineDepth ?? 0) > 0 ? 'the engine runs it' : 'it is not runnable'}`, { kind: 'arm64-threads', tid: thread.tid });
       tier.syncIn(cpu, S);
       cpu.onWorker = { tid: thread.tid, worker: workers.indexOf(idle) };
-      thread.state = 'parallel';
+      thread.state = 'parallel'; schedRuns(thread);
       idle.thread = thread;
       idle.tierSlot = S;
       activeByTid.set(thread.tid, idle);

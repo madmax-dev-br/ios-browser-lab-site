@@ -1,7 +1,7 @@
 // A compiler Worker (no COOP/COEP required; the page's ?engine-query=tcompile=worker): the engine Worker's tier finds a hot region's blocks itself (discover,
 // with what its interpreter ran) and posts them here; this Worker makes their bodies and module (compileBlocksBatch: the same bytes the tier makes on its own
 // thread) and compiles the module, then posts the module and the bodies back.
-import { compileBlocksBatch } from './runtime/engine/translate.js?b=d09128587cfd8213d954cea7d345fd63e6de33e4';
+import { compileBlocksBatch } from './runtime/engine/translate.js?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
 
 let canTransferModule = true;
 

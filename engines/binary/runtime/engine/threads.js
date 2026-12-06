@@ -4,8 +4,8 @@
 // A thread at the top of its own run is suspended (its pc stays on the waiting call, retried later); code called synchronously from Java (a native method, a
 // JNI_OnLoad) cannot suspend the Java thread, so its wait runs the other native threads itself until the condition holds. When every thread waits and nothing
 // can wake one, the run fails naming the wait (a deadlock or a missing waker), never silently.
-import { APKError } from './apk-error.js?b=d09128587cfd8213d954cea7d345fd63e6de33e4';
-import { Arm64Cpu, BLOCKED, RETURN_SENTINEL } from './cpu.js?b=d09128587cfd8213d954cea7d345fd63e6de33e4';
+import { APKError } from './apk-error.js?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
+import { Arm64Cpu, BLOCKED, RETURN_SENTINEL } from './cpu.js?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
 const ART_BLOCKED = 0;   // macho adaptation: Darwin threads start with no signal blocked (the Android lab's ART mask does not apply); a 32-bit mask (libsystem/signals.js)
 
 // macho adaptation: a synchronous wait with nothing else to run sleeps until its time (Atomics.wait where the engine allows it, a Node main thread or a Worker; a clock
@@ -36,6 +36,12 @@ export const JAVA_NATIVE_QUANTUM = 1 << 18;   // instructions a Java thread's pa
 // The record has a page to itself, as in bionic (it sits in the thread's own mapping), so code that reads past the fields it knows stays in readable memory.
 export const PTHREAD_INTERNAL = Object.freeze({ tid: 0x10, cachedPid: 0x14, attrFlags: 0x18, stackBase: 0x20, stackSize: 0x28, guardSize: 0x30, schedPolicy: 0x38, schedPriority: 0x3c, joinState: 0x50, startRoutine: 0x60, startArg: 0x68, alternateSignalStack: 0x80, stackTop: 0x90 });
 export const SIGNAL_STACK_SIZE = 0x4000 + 0x1000, GUARD_SIZE = 0x1000;   // SIGNAL_STACK_SIZE_WITHOUT_GUARD (16 KiB) + PTHREAD_GUARD_SIZE
+
+// The scheduler's own ledger, per thread, for the run's report (macho/profile.js; host time, never seen by the guest): blockedMs, the time in waits the thread was
+// suspended in (from the wait to the turn it was found ready); readyMs, the time it was runnable without running (waiting for its turn on the engine between the
+// other threads' slices, or for a free parallel Worker); waitCount. The parallel pool (lab-ui guest-thread-pool.mjs) calls the same two at dispatch and reap.
+export function schedWoken(thread, now = performance.now()) { if (thread.waitSince !== undefined) thread.blockedMs = (thread.blockedMs ?? 0) + Math.max(0, now - thread.waitSince); thread.waitSince = undefined; thread.readySince = now; }
+export function schedRuns(thread, now = performance.now()) { if (thread.readySince !== undefined) { thread.readyMs = (thread.readyMs ?? 0) + Math.max(0, now - thread.readySince); thread.readySince = undefined; } }
 
 export class NativeThreads {
   constructor(process, { queueTask = null, now = () => performance.now(), log = () => {} } = {}) {
@@ -126,7 +132,7 @@ export class NativeThreads {
     p.initThreadTls(tp);
     const cpu = new Arm64Cpu(p.memory, { host: (c, index) => p.dispatchHost(c, index), maxSteps: p.cpu.maxSteps });
     cpu.describe = p.cpu.describe; cpu.clockMs = p.cpu.clockMs; cpu.cntfrq = p.cpu.cntfrq; cpu.progress = p.cpu.progress; cpu.watched = p.cpu.watched; cpu.threadLabel = p.cpu.threadLabel; cpu.sp = region + stackSize; cpu.tpidr = BigInt(tp); cpu.x[0] = BigInt(arg); cpu.x[30] = BigInt(this.exitEntry); cpu.pc = Number(start); cpu.nested = 0;
-    const thread = { tid: this.nextTid++, cpu, state: 'runnable', createdMs: p.now?.() ?? 0, tp, errno: tp - 0xf0, keys: new Map(), waiters: [], result: 0n, stack: { base: region, size: stackSize }, start: Number(start), arg: Number(arg), sigmask: this.current.sigmask ?? ART_BLOCKED, parent: this.current };   // a new thread inherits its creator's signal mask
+    const thread = { tid: this.nextTid++, cpu, state: 'runnable', readySince: performance.now(), createdMs: p.now?.() ?? 0, tp, errno: tp - 0xf0, keys: new Map(), waiters: [], result: 0n, stack: { base: region, size: stackSize }, start: Number(start), arg: Number(arg), sigmask: this.current.sigmask ?? ART_BLOCKED, parent: this.current };   // a new thread inherits its creator's signal mask
     p.setThreadSelf?.(tp, thread.tid);   // macho adaptation: __TSD_MACH_THREAD_SELF (macho/process.js)
     this.threads.set(thread.tid, thread); this.log(`ARM64 native thread ${thread.tid} started at 0x${Number(start).toString(16)}`);
     const self = this.selfOf(thread);
@@ -145,7 +151,7 @@ export class NativeThreads {
     if (ready()) return true;
     // a thread that waits is not a runaway: a long-lived thread (an event loop, a garbage collector's worker) gets the whole instruction budget again for its next stretch of
     // work, as an outermost native call does (src/arm64/cpu.js beginCall); the budget still ends a thread that computes without ever waiting
-    if (this.canSuspend(cpu)) { Object.assign(this.current, { state: 'waiting', ready, deadline, what, wakeAt, external, waitOn: on, waitSince: performance.now() }); if (this.current.dispatchWorker && !this.current.workerIdle) this.onWorkerBlocked?.(); return BLOCKED; }   // macho adaptation: a blocked dispatch worker may need another (libsystem/dispatch.js ensureWorkers)   // a suspended thread is preemptible: no instruction budget counts it (src/arm64/cpu.js runaway)
+    if (this.canSuspend(cpu)) { Object.assign(this.current, { state: 'waiting', ready, deadline, what, wakeAt, external, waitOn: on, waitSince: performance.now() }); this.current.waitCount = (this.current.waitCount ?? 0) + 1; if (this.current.dispatchWorker && !this.current.workerIdle) this.onWorkerBlocked?.(); return BLOCKED; }   // macho adaptation: a blocked dispatch worker may need another (libsystem/dispatch.js ensureWorkers)   // a suspended thread is preemptible: no instruction budget counts it (src/arm64/cpu.js runaway)
     const caller = this.current;
     // a bound on waits that drive the other threads from inside a call the lab made into guest code: each one holds part of the JavaScript stack, so
     // a chain of them would end in a JavaScript stack overflow; it stops by name instead (macho adaptation)
@@ -199,7 +205,7 @@ export class NativeThreads {
       if (thread === caller || thread.main || thread.state === 'done' || thread.suspendCount) continue;   // thread_suspend (libsystem/mach-host.js): no slice until thread_resume
       if (thread.state === 'running') continue;   // already running further up the JS stack (its wait drives this one): slicing it again would re-enter its interpreter in the middle of a call
       if (thread.state === 'parallel') { progressed = true; continue; }   // actively executing in Wasm on a background Worker core over SharedArrayBuffer
-      if (thread.state === 'waiting') { if (thread.ready() || this.now() >= thread.deadline || this.now() >= (thread.wakeAt?.() ?? Infinity) || this.signalFor(thread)) { thread.state = 'runnable'; thread.embedderWait = false; } else continue; }
+      if (thread.state === 'waiting') { if (thread.ready() || this.now() >= thread.deadline || this.now() >= (thread.wakeAt?.() ?? Infinity) || this.signalFor(thread)) { thread.state = 'runnable'; thread.embedderWait = false; schedWoken(thread); } else continue; }
       if (pool && !this.signalFor(thread) && !this.process.memory.debugger?.breakpoints?.size && pool.dispatch(thread)) { progressed = true; continue; }
       const r = this.slice(thread);
       if (r === 'debug') return 'debug';
@@ -237,7 +243,7 @@ export class NativeThreads {
   /** A timer of the process is due, or a signal waits that this thread takes (src/arm64/timers.js, src/arm64/signals.js): it runs for the handler. */
   signalFor(thread) { const p = this.process; return this.now() >= (p.timerDeadline?.() ?? Infinity) || p.signals?.deliverable?.(p, thread) === true; }
   slice(thread) {
-    const previous = this.current, p = this.process; this.current = thread; p.activeCpu = thread.cpu; thread.state = 'running';
+    const previous = this.current, p = this.process; this.current = thread; p.activeCpu = thread.cpu; thread.state = 'running'; schedRuns(thread);
     // macho adaptation: a switch between threads clears the exclusive monitors, as the exception return of a context switch does on the device: a
     // load-exclusive before the switch can no longer make a store-exclusive after it succeed (another thread may have taken the lock word in between)
     if (thread !== previous) { thread.cpu.exclusive = null; if (previous?.cpu) previous.cpu.exclusive = null; }
@@ -249,7 +255,7 @@ export class NativeThreads {
       }
       if (outcome === 'exited' || thread.state === 'done') { thread.state = 'done'; thread.cpu.tier?.detach(thread.cpu); return true; }   // its translation slot goes to the next thread (engine/translate.js detach)
       if (outcome === 'blocked') return true;   // state set to 'waiting' by wait()
-      thread.state = 'runnable'; return true;
+      thread.state = 'runnable'; thread.readySince = performance.now(); return true;
     } catch (error) {
       if (error?.details?.kind === 'arm64-brk' && !thread.main) {
         if (p.fatalTrapMode === 'park') {
