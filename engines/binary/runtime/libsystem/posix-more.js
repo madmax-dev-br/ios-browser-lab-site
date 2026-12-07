@@ -1,10 +1,10 @@
 // More of libSystem, each one exact for the arguments it accepts (tests/src/posix-more.c against macOS; NEEDED-FROM-LIBSYSTEM.md lists what is still missing):
 // fcntl (descriptor flags, status flags, duplication, POSIX record locks in a process that is alone, Darwin's sync and path commands), getline / getdelim,
 // strncasecmp_l / strcasecmp_l, readdir_r, remquo / remquof, statvfs / fstatvfs, uname, dispatch_apply and MB_CUR_MAX.
-import { APKError } from '../engine/apk-error.js?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6';
-import { varargs } from './format.js?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6';
-import { refuse } from './tolerant.js?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6';
-import { n, s32, u32, setErrno, E } from './libc.js?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6';
+import { APKError } from '../engine/apk-error.js?b=e4106d8c01cbd0aec0c5ef11acb2fb0f488e0074';
+import { varargs } from './format.js?b=e4106d8c01cbd0aec0c5ef11acb2fb0f488e0074';
+import { refuse } from './tolerant.js?b=e4106d8c01cbd0aec0c5ef11acb2fb0f488e0074';
+import { n, s32, u32, setErrno, E } from './libc.js?b=e4106d8c01cbd0aec0c5ef11acb2fb0f488e0074';
 
 const F = { DUPFD: 0, GETFD: 1, SETFD: 2, GETFL: 3, SETFL: 4, GETOWN: 5, SETOWN: 6, GETLK: 7, SETLK: 8, SETLKW: 9, FLUSH_DATA: 40, CHKCLEAN: 41, PREALLOCATE: 42, SETSIZE: 43,
   RDADVISE: 44, RDAHEAD: 45, NOCACHE: 48, GETPATH: 50, FULLFSYNC: 51, DUPFD_CLOEXEC: 67, BARRIERFSYNC: 85 };
