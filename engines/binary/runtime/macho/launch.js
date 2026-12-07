@@ -5,23 +5,23 @@
 //   launchSliced(options)    async: main runs in slices of instructions with the embedder's turn between them (a browser Worker handles messages there); the
 //                            main thread is suspendable, so its waits (dispatch_main, a mutex, a join) return to the embedder, which runs the other threads
 //                            and sleeps (a timer, not a spin) until the wait can end. Same start-up code, same result record.
-import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=5923a43eb21b807fe3817d18d3f25a7c3df9354b';
+import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=485f71f35345ccbfb1b480cf02d00546028e131a';
 export { formatInstructionScan };
-import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=5923a43eb21b807fe3817d18d3f25a7c3df9354b';
-import { APKError } from '../engine/apk-error.js?b=5923a43eb21b807fe3817d18d3f25a7c3df9354b';
-import { RETURN_SENTINEL } from '../engine/cpu.js?b=5923a43eb21b807fe3817d18d3f25a7c3df9354b';
-import { schedRuns, schedWoken } from '../engine/threads.js?b=5923a43eb21b807fe3817d18d3f25a7c3df9354b';
-import { MachProcess } from './process.js?b=5923a43eb21b807fe3817d18d3f25a7c3df9354b';
-import { VirtualClock } from '../engine/clock.js?b=5923a43eb21b807fe3817d18d3f25a7c3df9354b';
-import { Dyld, asBytes } from './dyld.js?b=5923a43eb21b807fe3817d18d3f25a7c3df9354b';
-import { parseMachO } from './macho.js?b=5923a43eb21b807fe3817d18d3f25a7c3df9354b';
-import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=5923a43eb21b807fe3817d18d3f25a7c3df9354b';
-import { ProcessExit } from '../libsystem/libc.js?b=5923a43eb21b807fe3817d18d3f25a7c3df9354b';
-import { provenance, decode, threadsReport, threadsLines, weakSymbolicReference } from './provenance.js?b=5923a43eb21b807fe3817d18d3f25a7c3df9354b';
-import { sampleProgress, recentRate, stallReport } from './stall.js?b=5923a43eb21b807fe3817d18d3f25a7c3df9354b';
-import { Profiler, profileReport, profileLines } from './profile.js?b=5923a43eb21b807fe3817d18d3f25a7c3df9354b';
-import { ApiAccounts, apiAccountsReport, apiAccountsLines } from './api-accounts.js?b=5923a43eb21b807fe3817d18d3f25a7c3df9354b';
-import { cgRasterOption, cgRasterReport, cgRasterLines } from '../libsystem/cg-raster.js?b=5923a43eb21b807fe3817d18d3f25a7c3df9354b';
+import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=485f71f35345ccbfb1b480cf02d00546028e131a';
+import { APKError } from '../engine/apk-error.js?b=485f71f35345ccbfb1b480cf02d00546028e131a';
+import { RETURN_SENTINEL } from '../engine/cpu.js?b=485f71f35345ccbfb1b480cf02d00546028e131a';
+import { schedRuns, schedWoken } from '../engine/threads.js?b=485f71f35345ccbfb1b480cf02d00546028e131a';
+import { MachProcess } from './process.js?b=485f71f35345ccbfb1b480cf02d00546028e131a';
+import { VirtualClock } from '../engine/clock.js?b=485f71f35345ccbfb1b480cf02d00546028e131a';
+import { Dyld, asBytes } from './dyld.js?b=485f71f35345ccbfb1b480cf02d00546028e131a';
+import { parseMachO } from './macho.js?b=485f71f35345ccbfb1b480cf02d00546028e131a';
+import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=485f71f35345ccbfb1b480cf02d00546028e131a';
+import { ProcessExit } from '../libsystem/libc.js?b=485f71f35345ccbfb1b480cf02d00546028e131a';
+import { provenance, decode, threadsReport, threadsLines, weakSymbolicReference } from './provenance.js?b=485f71f35345ccbfb1b480cf02d00546028e131a';
+import { sampleProgress, recentRate, stallReport } from './stall.js?b=485f71f35345ccbfb1b480cf02d00546028e131a';
+import { Profiler, profileReport, profileLines } from './profile.js?b=485f71f35345ccbfb1b480cf02d00546028e131a';
+import { ApiAccounts, apiAccountsReport, apiAccountsLines } from './api-accounts.js?b=485f71f35345ccbfb1b480cf02d00546028e131a';
+import { cgRasterOption, cgRasterReport, cgRasterLines } from '../libsystem/cg-raster.js?b=485f71f35345ccbfb1b480cf02d00546028e131a';
 export { threadsLines, profileLines };
 
 /** The persistent translation cache provider for runs that do not pass one: { load(executable) -> Uint8Array | null, save(executable, Uint8Array) }. */

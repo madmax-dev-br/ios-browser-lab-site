@@ -5,17 +5,18 @@
 // as `imagebitmap` events before the frame that names them.
 // Waiting for input needs no SharedArrayBuffer: with an empty queue `events` answers `{ kind: 'wait', ms }`, the guest's main thread idles on a timer (a resumable work item), the sliced launcher
 // returns to the Worker's message loop, and the page's messages fill the queue meanwhile. The frame timer the graph asks for (`nextUpdate` seconds) is a `frame` event once it is due.
-import { swiftuiHost } from './runtime/host/swiftui-host.mjs?b=5923a43eb21b807fe3817d18d3f25a7c3df9354b';
-import { createHostServices } from './runtime/host/host-services.mjs?b=5923a43eb21b807fe3817d18d3f25a7c3df9354b';
-import { createCarAssets } from './runtime/host/assets-car.mjs?b=5923a43eb21b807fe3817d18d3f25a7c3df9354b';
-import { installLibSystemAdditions } from './runtime/host/libsystem-additions.mjs?b=5923a43eb21b807fe3817d18d3f25a7c3df9354b';
-import { installFoundationHost } from './runtime/host/foundation-host.mjs?b=5923a43eb21b807fe3817d18d3f25a7c3df9354b';
-import { installNetworkHost } from './runtime/host/network-host.mjs?b=5923a43eb21b807fe3817d18d3f25a7c3df9354b';
-import { installWebSocketHost } from './runtime/libsystem/websocket.js?b=5923a43eb21b807fe3817d18d3f25a7c3df9354b';
-import { resolveDocument, toPath } from './web-files.mjs?b=5923a43eb21b807fe3817d18d3f25a7c3df9354b';
+import { swiftuiHost } from './runtime/host/swiftui-host.mjs?b=485f71f35345ccbfb1b480cf02d00546028e131a';
+import { createHostServices } from './runtime/host/host-services.mjs?b=485f71f35345ccbfb1b480cf02d00546028e131a';
+import { createCarAssets } from './runtime/host/assets-car.mjs?b=485f71f35345ccbfb1b480cf02d00546028e131a';
+import { installLibSystemAdditions } from './runtime/host/libsystem-additions.mjs?b=485f71f35345ccbfb1b480cf02d00546028e131a';
+import { installFoundationHost } from './runtime/host/foundation-host.mjs?b=485f71f35345ccbfb1b480cf02d00546028e131a';
+import { installNetworkHost } from './runtime/host/network-host.mjs?b=485f71f35345ccbfb1b480cf02d00546028e131a';
+import { installWebSocketHost } from './runtime/libsystem/websocket.js?b=485f71f35345ccbfb1b480cf02d00546028e131a';
+import { resolveDocument, toPath } from './web-files.mjs?b=485f71f35345ccbfb1b480cf02d00546028e131a';
+import { takeCoalesced } from './input-coalesce.mjs?b=485f71f35345ccbfb1b480cf02d00546028e131a';
 // the UIKit host (../uikit/host-additions/uikit-host.mjs, copied by tools/sync-binary-engine.sh when that front has it): a UIKit-lifecycle app's main loop
 // (UIApplicationMain) asks it for events and presents through it; a SwiftUI-lifecycle app asks swiftui-host. Both read the one queue below.
-let uikitHle = null; try { ({ uikitHle } = await import('./runtime/host/uikit-host.mjs?b=5923a43eb21b807fe3817d18d3f25a7c3df9354b')); } catch { /* not in this runtime: a UIKit-lifecycle app stops at its first uikit_host_* call, by name */ }
+let uikitHle = null; try { ({ uikitHle } = await import('./runtime/host/uikit-host.mjs?b=485f71f35345ccbfb1b480cf02d00546028e131a')); } catch { /* not in this runtime: a UIKit-lifecycle app stops at its first uikit_host_* call, by name */ }
 export const UIKIT_HOST_AVAILABLE = () => !!uikitHle;
 
 const IDLE_WAIT_MS = 16;
@@ -90,18 +91,9 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
   // with nothing but frame requests (and further moves of that touch) in between, then one frame; wheel events at the head are added up into one (positions of the last). A down, an up, a cancel, a move of
   // another touch or any other event ends the run and is never dropped; the order of everything else is kept. A slow drag (one move in the queue at a time) delivers every move.
   const coalesced = () => {
-    const head = queue[0]; if (!head) return undefined;
-    const sameRun = head.kind === 'pointer' && head.phase === 'move' ? (q) => q.kind === 'pointer' && q.phase === 'move' && (q.id ?? 0) === (head.id ?? 0) : head.kind === 'wheel' ? (q) => q.kind === 'wheel' : null;
-    if (!sameRun) return queue.shift();
-    let last = 0;
-    for (let i = 1; i < queue.length; i++) { const q = queue[i]; if (q.kind === 'frame') continue; else if (sameRun(q)) last = i; else break; }
-    if (last === 0) return queue.shift();
-    let dropped = 0, frames = 0, out = queue[last];
-    if (head.kind === 'wheel') { let dx = 0, dy = 0; for (let i = 0; i <= last; i++) if (queue[i].kind === 'wheel') { dx += queue[i].dx; dy += queue[i].dy; } out = { ...queue[last], dx, dy }; }
-    for (let i = 0; i < last; i++) { if (queue[i].kind === 'frame') frames++; else dropped++; }
-    queue.splice(0, last + 1); if (frames) queue.unshift({ kind: 'frame', timeMs: performance.now() - t0 });
-    stats.coalesced = (stats.coalesced ?? 0) + dropped; stats.coalescedFrames = (stats.coalescedFrames ?? 0) + frames;
-    return out;
+    const r = takeCoalesced(queue, () => performance.now() - t0); if (!r) return undefined;
+    if (r.dropped || r.frames) { stats.coalesced = (stats.coalesced ?? 0) + r.dropped; stats.coalescedFrames = (stats.coalescedFrames ?? 0) + r.frames; }
+    return r.event;
   };
   const pullEvent = ({ nextUpdate } = {}) => {
     const head = queue[0], e = coalesced(); if (e && INPUT_KINDS[e.kind]) { const t = Math.min(head && INPUT_KINDS[head.kind] ? head.timeMs ?? Infinity : Infinity, e.timeMs ?? Infinity); if (t < pendingInputAt) pendingInputAt = t; }
