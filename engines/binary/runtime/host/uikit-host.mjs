@@ -6,21 +6,23 @@
 // options:
 //   textMetrics  { measure(spec, text), metrics(spec) }   (default: the deterministic fake metrics of the wasm route's tests)
 //   surface      { width, height, scale, scheme }          (default 402 x 874 @3x light: the lab's device screen)
-//   images       { image(name, scale, dark) -> [id, pw, ph, scale, template, ...] | null, color(name, dark) -> [r, g, b, a] | null }
+//   images       { image(name, scale, dark) -> [id, pw, ph, scale, template, ...] | null, color(name, dark) -> [r, g, b, a] | null,
+//                  pending(name, scale, dark) -> null | () => ready (a rendition decoded asynchronously: the lookup waits for the embedder) }
+//   wake         () => void: wakes a guest thread waiting for the embedder (a HEIF image of another bundle's catalog decoded)
 //   openURL      (url) => boolean: the embedder opens (or refuses) a URL the app asked UIApplication to open; default: refused
 //   onBinaryFrame (bytes: Uint8Array, timeMs, process) => stop: given, uikit_host_frame_formats answers 1 and frames come as the
 //                binary draw list through uikit_host_present_binary (else text through onFrame)
 //   onEvent      (kind, detail) => void: every reported event (pasteboard writes, haptics, symbol placeholders, unsupported
 //                APIs, layout reports); they are also kept in ctx.uikitEvents
-import { fakeTextMetrics } from '../../../source-dev/host/text-metrics.mjs?b=485f71f35345ccbfb1b480cf02d00546028e131a';
-import { BLOCKED } from '../engine/cpu.js?b=485f71f35345ccbfb1b480cf02d00546028e131a';
+import { fakeTextMetrics } from '../../../source-dev/host/text-metrics.mjs?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6';
+import { BLOCKED } from '../engine/cpu.js?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6';
 
 const dec = new TextDecoder();
 // The compiled asset catalog reader for the catalogs of bundles other than the main one (an embedded framework's
 // Assets.car, read by UIKit from the app's files and handed over once): options.createCarAssets, else the abi front's
 // assets-car.mjs, found next to this file (the page's runtime/host copy) or in the repository's layout.
 let createCarAssetsShared = null;
-for (const rel of ['./assets-car.mjs?b=485f71f35345ccbfb1b480cf02d00546028e131a']) {
+for (const rel of ['./assets-car.mjs?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6']) {
   try { ({ createCarAssets: createCarAssetsShared } = await import(new URL(rel, import.meta.url).href)); break; } catch {}
 }
 
@@ -44,7 +46,14 @@ export function uikitHost(process, ctx, options = {}) {
     const url = str(c.x[0], c.x[1]); const ok = !!options.openURL?.(url);
     report('openURL', { url, opened: ok }); return ok ? 1 : 0;
   };
+  // a rendition the embedder decodes asynchronously (a HEIF image: the browser's HEVC decoder): the calling thread waits for
+  // the embedder until its pixels are ready (images.pending), then the lookup is answered as for any other image
+  const waitDecoded = (p, c, assets, name, scale, dark, what) => {
+    const wait = assets?.pending?.(name, scale, dark);
+    return wait ? p.waitForEmbedder(c, wait, { what: `${what} "${name}" (the browser decodes its HEIF image)` }) : 0;
+  };
   lib._uikit_host_image_info = (p, c) => {
+    if (waitDecoded(p, c, options.images, str(c.x[0], c.x[1]), c.getD(0), Number(c.x[2]) !== 0, 'uikit_host_image_info') === BLOCKED) return BLOCKED;
     const r = options.images?.image?.(str(c.x[0], c.x[1]), c.getD(0), Number(c.x[2]) !== 0) ?? null;
     if (!r) return 0; out8(c.x[3], r); return 1;
   };
@@ -184,7 +193,7 @@ export function uikitHost(process, ctx, options = {}) {
     const make = options.createCarAssets ?? createCarAssetsShared;
     if (!make) { report('unsupported', { api: `asset catalog of the bundle at ${path} (no catalog reader in this host)` }); return 0; }
     try {
-      const assets = make(mem().bytes(Number(c.x[2]), Number(c.x[3])).slice(), { report: (m) => report('approximation', { api: `assets ${path}: ${m}` }) });
+      const assets = make(mem().bytes(Number(c.x[2]), Number(c.x[3])).slice(), { report: (m) => report('approximation', { api: `assets ${path}: ${m}` }), onDecoded: () => options.wake?.() });
       cars.set(path, { assets, decoded: new Map() }); return 1;
     } catch (e) { report('unsupported', { api: `asset catalog of the bundle at ${path} (${e.message})` }); return 0; }
   };
@@ -193,6 +202,7 @@ export function uikitHost(process, ctx, options = {}) {
   lib._uikit_host_car_image = (p, c) => {
     const car = carOf(c); if (!car) return 0;
     const name = str(c.x[2], c.x[3]), dark = Number(c.x[4]) !== 0;
+    if (waitDecoded(p, c, car.assets, name, c.getD(0), dark, 'uikit_host_car_image') === BLOCKED) return BLOCKED;
     const r = car.assets.image(name, c.getD(0), dark); if (!r) return 0;
     const enc = car.assets.encoded?.(r[0]);
     if (enc) {

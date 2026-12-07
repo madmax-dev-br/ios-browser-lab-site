@@ -28,13 +28,14 @@
 //   'font'         f      a font the app registered at run time: { op: 'register', family (the lab's CSS family), names [postscript, full, family], desc (names and metrics in
 //                         font units), bytes (ArrayBuffer, transferred) } or { op: 'unregister', names }: the page loads the bytes as a FontFace for the painter (app.mjs)
 //   optional:      'network' {id, method, url, status, ms, size, error?}, 'images' [{ path, base: bigint|string, size, uuid, arch }], 'container' {tree...}, 'symbols' [...], 'trace' string
+//                  'thrown' { total, groups, recent, groupsOverflow, notes, hooks }: the errors the app threw, caught or not (macho/thrown-errors.js snapshot(), at most every 500 ms)
 //
 // ---- the Worker protocol (WorkerEngine) --------------------------------------------------------------------------------------------------------------
 //   page -> worker   { id, op, args }   op in: loadApp start setDevice setEnvironment pointer wheel key stop available      (replied with { id, ok, value } or { id, ok: false, error })
 //   worker -> page   { event, data }    the events above; the worker also answers { id } requests
 //   A Worker engine is a module Worker (type: 'module'); it may import anything under its own directory. It receives files as ArrayBuffers (transferred).
 
-import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=485f71f35345ccbfb1b480cf02d00546028e131a';
+import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6';
 
 export const PROTOCOL = 4;   // the page <-> Worker messages; the Worker answers `hello` with its own (worker.mjs PROTOCOL): a difference is a tab with an older copy of one of them
 export class EngineUnavailable extends Error {

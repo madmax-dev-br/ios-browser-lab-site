@@ -8,10 +8,12 @@
 //   car.decodeImage(rendition)   -> {width, height, rgba (premultiplied RGBA8), straightRGBA()}
 //   car.select(name, traits)     -> the rendition iOS would pick (see select.mjs)
 //   car.undecodable()            -> what cannot be decoded, by name
-import { BomStore } from './bom.mjs?b=485f71f35345ccbfb1b480cf02d00546028e131a';
-import { lzfseDecode, lzvnDecode } from './lzfse.mjs?b=485f71f35345ccbfb1b480cf02d00546028e131a';
-import { decodeDmp2 } from './deepmap.mjs?b=485f71f35345ccbfb1b480cf02d00546028e131a';
-import { selectRendition } from './select.mjs?b=485f71f35345ccbfb1b480cf02d00546028e131a';
+//   car.heifFile(rendition)      -> the HEIF file of a HEVC-coded rendition (heif.mjs reads it, heif-decode.mjs decodes it
+//                                   asynchronously with the browser's HEVC decoder; decodeImage refuses it by name)
+import { BomStore } from './bom.mjs?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6';
+import { lzfseDecode, lzvnDecode } from './lzfse.mjs?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6';
+import { decodeDmp2 } from './deepmap.mjs?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6';
+import { selectRendition } from './select.mjs?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6';
 
 export class CarError extends Error {}
 /** thrown for a rendition whose payload kind the reader does not decode; .kind names it */
@@ -412,7 +414,8 @@ export class CarFile {
       res = { width, height, rgba, source: 'packed', atlas: atlas.csi.name, compression: a.compression, containers: a.containers, lossy: a.lossy };
     } else if (r.type === 'image' || r.type === 'packed') {
       const p = r.csi.payload;
-      if (r.compression === 'jpeg' || r.compression === 'heif') throw new Undecodable(r.compression, 'encoded image data, see rawData()');
+      if (r.compression === 'jpeg') throw new Undecodable(r.compression, 'encoded image data, see rawData()');
+      if (r.compression === 'heif' || r.compression === 'hevc') throw new Undecodable(r.compression, 'HEVC-coded HEIF image: decoded asynchronously by a browser HEVC decoder (heifFile(), heif-decode.mjs), not by decodeImage()');
       const W = r.csi.width, H = r.csi.height, fmt = r.csi.pixelFormat;
       const { compression, chunks } = celmChunks(p, H);
       const px = new Uint8Array(W * H * (BPP[fmt] || 4));
@@ -436,6 +439,39 @@ export class CarFile {
     if (rd.tag(0) !== 'DWAR') throw new CarError(`rendition "${r.name}" has no raw data`);
     const flags = rd.u32(4), len = rd.u32(8), d = p.subarray(12, 12 + len);
     return flags & 1 ? inflateGeneric(d, len * 4) : d;
+  }
+
+  /** true for a rendition whose pixels are a HEVC-coded HEIF image ('RAWD' pixel format 'HEIF', or 'CELM' compression 9) */
+  isHeif(r) { return !r.link && (r.compression === 'heif' || r.compression === 'hevc'); }
+
+  /** the rendition whose HEIF image must be decoded for r: r itself, or the packed atlas it links to; null when none is HEIF */
+  heifSource(r) { const src = r.link ? this.linkTarget(r.link, r) : r; return src && this.isHeif(src) ? src : null; }
+
+  /** hand over the pixels a HEVC decoder produced for a HEIF rendition (straight RGBA8): decodeImage() of it, and of the
+   * images linked into it, answers them from then on */
+  provideDecoded(src, { width, height, rgba, ...info }) {
+    if (width !== src.width || height !== src.height) throw new CarError(`HEIF rendition "${src.name}" decoded to ${width}x${height}, its header says ${src.width}x${src.height}`);
+    const pm = new Uint8Array(rgba.length);
+    for (let i = 0; i < rgba.length; i += 4) { const a = rgba[i + 3]; pm[i + 3] = a; for (let k = 0; k < 3; k++) pm[i + k] = a === 255 ? rgba[i + k] : Math.round(rgba[i + k] * a / 255); }
+    const res = { width, height, rgba: pm, stored: 'HEIF', compression: src.compression, chunks: 1, containers: [], lossy: true, ...info };
+    res.straightRGBA = () => rgba.slice();   // a copy: callers transfer what they get
+    this._cache.set(src, res);
+    for (const [r, v] of this._cache) if (r !== src && r.link && this.linkTarget(r.link, r) === src && v !== res) this._cache.delete(r);
+    return res;
+  }
+
+  /** the HEIF file of such a rendition: the 'RAWD' data as it is, or the file inside the 'CELM' payload, which is
+   * `u32 1, u32 length` then the file (FORMAT.md section 10) */
+  heifFile(r) {
+    if (r.compression === 'heif') return this.rawData(r);
+    if (r.compression !== 'hevc') throw new CarError(`rendition "${r.name}" is not a HEIF image (${r.compression})`);
+    const p = r.csi.payload, rd = new Reader(p);
+    if (rd.tag(0) !== 'MLEC') throw new CarError(`rendition "${r.name}": missing "CELM" header`);
+    const n = rd.u32(12), d = p.subarray(16, 16 + n), dr = new Reader(d);
+    if (d.length < 8 || dr.u32(0) !== 1) throw new CarError(`rendition "${r.name}": hevc payload starts with ${dr.u32(0)}, not 1`);
+    const len = dr.u32(4);
+    if (8 + len > d.length) throw new CarError(`rendition "${r.name}": hevc payload of ${len} bytes in ${d.length - 8}`);
+    return d.subarray(8, 8 + len);
   }
 
   /** the rendition iOS would pick; traits {scale, idiom, appearance, gamut, sizeClassHorizontal, sizeClassVertical, deploymentTarget} */

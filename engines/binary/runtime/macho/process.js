@@ -3,12 +3,12 @@
 // Layout: the window starts 1 MiB below 0x100000000 (so everything below 4 GiB, __PAGEZERO, faults as on a device), images and regions are placed upward from
 // 0x100000000 (the main executable lands at its preferred address), the per-thread TSD block (what TPIDRRO_EL0 points at) sits above each thread's stack.
 // No process.* (Node) here: the module runs in a browser Worker too.
-import { missingLibSystemSymbol } from '../libsystem/unavailable.js?b=485f71f35345ccbfb1b480cf02d00546028e131a';
-import { APKError } from '../engine/apk-error.js?b=485f71f35345ccbfb1b480cf02d00546028e131a';
-import { Arm64Cpu, HOST_BASE, BLOCKED } from '../engine/cpu.js?b=485f71f35345ccbfb1b480cf02d00546028e131a';
-import { Arm64Memory } from '../engine/memory.js?b=485f71f35345ccbfb1b480cf02d00546028e131a';
-import { NativeThreads } from '../engine/threads.js?b=485f71f35345ccbfb1b480cf02d00546028e131a';
-import { WASM_HOST_KIND, WASM_HEAP_MAX, HS, FREE_TAG_SHIFT, FREE_ADDR_MASK, wasmHostOn } from '../engine/wasm-host.js?b=485f71f35345ccbfb1b480cf02d00546028e131a';
+import { missingLibSystemSymbol } from '../libsystem/unavailable.js?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6';
+import { APKError } from '../engine/apk-error.js?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6';
+import { Arm64Cpu, HOST_BASE, BLOCKED } from '../engine/cpu.js?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6';
+import { Arm64Memory } from '../engine/memory.js?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6';
+import { NativeThreads } from '../engine/threads.js?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6';
+import { WASM_HOST_KIND, WASM_HEAP_MAX, HS, FREE_TAG_SHIFT, FREE_ADDR_MASK, wasmHostOn } from '../engine/wasm-host.js?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6';
 
 export const WINDOW_BASE = 0x100000000 - 0x100000;
 export const IMAGE_BASE = 0x100000000;
@@ -449,6 +449,18 @@ export class MachProcess {
     if (typeof result === 'object' && result !== null && 'float' in result) { if (Number.isNaN(result.float)) cpu.vWriteBig(0, result.nanBits ?? 0x7fc00000n, 4); else cpu.setS(0, result.float); return; }
     if (typeof result === 'object' && result !== null && 'pair' in result) { cpu.x[0] = BigInt.asUintN(64, BigInt(result.pair[0])); cpu.x[1] = BigInt.asUintN(64, BigInt(result.pair[1])); return; }
     cpu.x[0] = BigInt.asUintN(64, BigInt(result));
+  }
+  /** Whether a guest address is a lab function (its stub or its host entry): a thread stopped there stopped inside that lab function's call. */
+  isLabFunction(address) { return (address >= HOST_BASE && address < UNRESOLVED_BASE) || this.stubIndex(address) >= 0; }
+  /** A named stop (APKError) on `thread`: the stop records that thread and, when the thread stopped inside a lab function (a framework's "not implemented", a
+   *  refusal raised by its host function), the call site of that lab function, unless the stop named them itself. The report's WHERE is then that thread and
+   *  that call, not whichever thread was the main or the only busy one. Done when the stop leaves the thread (engine/threads.js slice, macho/launch.js), not
+   *  on each lab call. */
+  stopOnThread(error, thread) {
+    const d = error?.details ?? (error ? (error.details = {}) : null); if (!d || d.threadId !== undefined || !thread) return;
+    d.threadId = thread.tid;
+    const cpu = thread.cpu, pc = cpu ? Number(cpu.pc) : 0;
+    if ((d.caller === undefined || d.caller === null) && pc && this.isLabFunction(pc)) d.caller = this.describe(Number(cpu.x[30]) - 4);
   }
   call(address, args = [], options) { return this.activeCpu.call(address, args, options); }
   /**

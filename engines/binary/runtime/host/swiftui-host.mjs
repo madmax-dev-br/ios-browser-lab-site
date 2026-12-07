@@ -4,9 +4,9 @@
 // lifecycle of OpenUserlandAppHost.swift: surface, next_event, present.
 // Interface of a lab function: (process, cpu) => result, integer arguments in cpu.x[i], double arguments in
 // cpu.getD(i) (separately numbered), { double } for a double result.
-import { APKError } from '../engine/apk-error.js?b=485f71f35345ccbfb1b480cf02d00546028e131a';
-import { BLOCKED } from '../engine/cpu.js?b=485f71f35345ccbfb1b480cf02d00546028e131a';
-import { createHostServices, hostServiceImports } from './host-services.mjs?b=485f71f35345ccbfb1b480cf02d00546028e131a';
+import { APKError } from '../engine/apk-error.js?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6';
+import { BLOCKED } from '../engine/cpu.js?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6';
+import { createHostServices, hostServiceImports } from './host-services.mjs?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6';
 
 const dec = new TextDecoder();
 export const FRAMES_KEPT = 16;   // presented frames kept on the process (ctx.swiftuiFrames): the last ones
@@ -54,7 +54,11 @@ export function swiftuiHost(process, ctx, libSystem, options = {}) {
     return 0;
   };
   lib._swiftui_host_image_info = (p, c) => {
-    const name = str(c.x[0], c.x[1]), r = options.images?.image?.(name, c.getD(0), Number(c.x[2]) !== 0) ?? null;
+    const name = str(c.x[0], c.x[1]);
+    // a rendition the embedder decodes asynchronously (a HEIF image: the browser's HEVC decoder) holds the calling thread until its pixels are ready
+    const wait = options.images?.pending?.(name, c.getD(0), Number(c.x[2]) !== 0);
+    if (wait) { const w = p.waitForEmbedder(c, wait, { what: `swiftui_host_image_info "${name}" (the browser decodes its HEIF image)` }); if (w === BLOCKED) return w; }
+    const r = options.images?.image?.(name, c.getD(0), Number(c.x[2]) !== 0) ?? null;
     trace('image_info', { name, found: !!r });
     if (!r) return 0; out8(c.x[3], r); return 1;
   };

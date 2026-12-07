@@ -5,18 +5,18 @@
 // as `imagebitmap` events before the frame that names them.
 // Waiting for input needs no SharedArrayBuffer: with an empty queue `events` answers `{ kind: 'wait', ms }`, the guest's main thread idles on a timer (a resumable work item), the sliced launcher
 // returns to the Worker's message loop, and the page's messages fill the queue meanwhile. The frame timer the graph asks for (`nextUpdate` seconds) is a `frame` event once it is due.
-import { swiftuiHost } from './runtime/host/swiftui-host.mjs?b=485f71f35345ccbfb1b480cf02d00546028e131a';
-import { createHostServices } from './runtime/host/host-services.mjs?b=485f71f35345ccbfb1b480cf02d00546028e131a';
-import { createCarAssets } from './runtime/host/assets-car.mjs?b=485f71f35345ccbfb1b480cf02d00546028e131a';
-import { installLibSystemAdditions } from './runtime/host/libsystem-additions.mjs?b=485f71f35345ccbfb1b480cf02d00546028e131a';
-import { installFoundationHost } from './runtime/host/foundation-host.mjs?b=485f71f35345ccbfb1b480cf02d00546028e131a';
-import { installNetworkHost } from './runtime/host/network-host.mjs?b=485f71f35345ccbfb1b480cf02d00546028e131a';
-import { installWebSocketHost } from './runtime/libsystem/websocket.js?b=485f71f35345ccbfb1b480cf02d00546028e131a';
-import { resolveDocument, toPath } from './web-files.mjs?b=485f71f35345ccbfb1b480cf02d00546028e131a';
-import { takeCoalesced } from './input-coalesce.mjs?b=485f71f35345ccbfb1b480cf02d00546028e131a';
+import { swiftuiHost } from './runtime/host/swiftui-host.mjs?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6';
+import { createHostServices } from './runtime/host/host-services.mjs?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6';
+import { createCarAssets } from './runtime/host/assets-car.mjs?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6';
+import { installLibSystemAdditions } from './runtime/host/libsystem-additions.mjs?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6';
+import { installFoundationHost } from './runtime/host/foundation-host.mjs?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6';
+import { installNetworkHost } from './runtime/host/network-host.mjs?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6';
+import { installWebSocketHost } from './runtime/libsystem/websocket.js?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6';
+import { resolveDocument, toPath } from './web-files.mjs?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6';
+import { takeCoalesced } from './input-coalesce.mjs?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6';
 // the UIKit host (../uikit/host-additions/uikit-host.mjs, copied by tools/sync-binary-engine.sh when that front has it): a UIKit-lifecycle app's main loop
 // (UIApplicationMain) asks it for events and presents through it; a SwiftUI-lifecycle app asks swiftui-host. Both read the one queue below.
-let uikitHle = null; try { ({ uikitHle } = await import('./runtime/host/uikit-host.mjs?b=485f71f35345ccbfb1b480cf02d00546028e131a')); } catch { /* not in this runtime: a UIKit-lifecycle app stops at its first uikit_host_* call, by name */ }
+let uikitHle = null; try { ({ uikitHle } = await import('./runtime/host/uikit-host.mjs?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6')); } catch { /* not in this runtime: a UIKit-lifecycle app stops at its first uikit_host_* call, by name */ }
 export const UIKIT_HOST_AVAILABLE = () => !!uikitHle;
 
 const IDLE_WAIT_MS = 16;
@@ -77,10 +77,16 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
     noteInput(event);
     if (event.kind === 'frame' && queue.length && queue[queue.length - 1].kind === 'frame') { queue[queue.length - 1] = event; onWake(); return; }
     queue.push(event); stats.events[event.kind] = (stats.events[event.kind] ?? 0) + 1; if (stats.lifecycle?.startsWith('UIKit') && event.kind !== 'frame' && event.kind !== 'wait') queue.push({ kind: 'frame', timeMs: performance.now() - t0 }); onWake(); } };
-  let images = null; const sentBitmaps = new Set();
+  let images = null, heifStats = () => null; const sentBitmaps = new Set();
+  const noWebCodecs = new URLSearchParams(globalThis.location?.search ?? '').get('webcodecs') === '0';
+  if (noWebCodecs) trace('HEVC decoding: off (?engine-query=webcodecs=0: the run behaves as in a browser without a WebCodecs VideoDecoder; HEIF images of asset catalogs fail by name)');
   if (carBytes) {
-    const car = createCarAssets(carBytes, { report: (m) => trace(`assets: ${m}`) });
+    // a HEIF rendition is decoded by the browser's HEVC decoder (WebCodecs VideoDecoder in this Worker) when the app first looks it up: the lookup holds the
+    // calling thread (images.pending, the host's waitForEmbedder) and the decode's end wakes the run; ?engine-query=webcodecs=0 runs as a browser without one
+    const car = createCarAssets(carBytes, { report: (m) => trace(`assets: ${m}`), onDecoded: onWake, ...(noWebCodecs ? { heif: false } : {}) });
+    heifStats = car.heifStats;
     images = {
+      pending: (name, scale, dark) => car.pending(name, scale, dark),
       image(name, scale, dark) { const r = car.image(name, scale, dark); if (r && !sentBitmaps.has(r[0])) { sentBitmaps.add(r[0]); const bm = car.bitmap(r[0]); if (bm) { stats.images++; send('imagebitmap', { id: r[0], width: bm.width, height: bm.height, rgba: bm.rgba }, [bm.rgba.buffer]); } } return r; },
       color: (name, dark) => car.color(name, dark),
       why: (name, scale, dark) => car.why(name, scale, dark),   // the reason of a lookup that answered nothing (UIKit's report of nil lookups)
@@ -191,7 +197,8 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
       },
       unregister: (names) => { textMetrics.unregisterFont?.(names); send('font', { op: 'unregister', names }); },
     } : undefined,
-    createCarAssets,   // the catalog reader for the catalogs of embedded frameworks (uikit_host_car_open / _image / _color): given here, never found by a probing import
+    createCarAssets: (bytes, opts) => createCarAssets(bytes, { ...opts, ...(noWebCodecs ? { heif: false } : {}) }),   // the catalog reader for the catalogs of embedded frameworks (uikit_host_car_open / _image / _color): given here, never found by a probing import
+    wake: onWake,   // a HEIF image of such a catalog decoded: the waiting thread runs again
     onFrame: (json, timeMs, p) => presentFrame(json, timeMs, p, 'uikit_host_present'),
     ...(binaryFrames ? { onBinaryFrame: (bytes, timeMs, p) => presentBinary(bytes, timeMs, p, 'uikit_host_present_binary') } : {}),
     // the app's own launch screen (Info.plist's launch storyboard or UILaunchScreen), laid out by UIKit before the application delegate exists and handed over on its own channel: shown in place of the page's splash
@@ -230,5 +237,6 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
     openURL: (url) => { trace(`the app asked to open ${url}: shown to the user on the page as a request, not opened`); send('openurl', { url }); return false; },
     onEvent: (kind, detail) => { uikitEvents.push({ kind, detail }); trace(`uikit ${kind}: ${typeof detail === 'string' ? detail : JSON.stringify(detail).slice(0, 300)}`); },
   }) : [])];
+  Object.defineProperty(stats, 'heif', { enumerable: true, get: heifStats });   // the main catalog's HEIF images: decoded, failed, by which decoder (the run's report)
   return { hle, hles, uikitEvents, push, get networkLog() { return networkCtx?.labNetworkLog ?? []; }, close() { closed = true; wake?.(); onWake(); }, stats, timeMs: () => (process ? process.now() : performance.now()) - t0, setWake(fn) { wake = fn; }, setAppFiles(f) { appFiles = f; } };
 }

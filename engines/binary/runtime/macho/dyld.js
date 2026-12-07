@@ -2,11 +2,11 @@
 // @rpath, @executable_path and @loader_path resolved inside the app bundle and the system image), applies chained fixups or the legacy rebase/bind opcodes, binds
 // two-level (flat fallback recorded), runs initializers and terminators, sets up thread-local variables, and answers the dyld API (macho/dyld-api.js).
 // Libraries the lab implements itself (libSystem) are "HLE images": their exports are lab functions and data objects.
-import { APKError } from '../engine/apk-error.js?b=485f71f35345ccbfb1b480cf02d00546028e131a';
-import { parseMachO, LazyExports, symtabExports, cstr, decodeName, describeSlices, MH, S, EXPORT, VM_PROT } from './macho.js?b=485f71f35345ccbfb1b480cf02d00546028e131a';
-import { chainedImports, walkChains, walkRebaseOpcodes, walkBindOpcodes, ORDINAL } from './fixups.js?b=485f71f35345ccbfb1b480cf02d00546028e131a';
-import { PAGE, UNRESOLVED_BASE } from './process.js?b=485f71f35345ccbfb1b480cf02d00546028e131a';
-import { tolerate } from '../libsystem/tolerant.js?b=485f71f35345ccbfb1b480cf02d00546028e131a';
+import { APKError } from '../engine/apk-error.js?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6';
+import { parseMachO, LazyExports, symtabExports, cstr, decodeName, describeSlices, MH, S, EXPORT, VM_PROT } from './macho.js?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6';
+import { chainedImports, walkChains, walkRebaseOpcodes, walkBindOpcodes, ORDINAL } from './fixups.js?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6';
+import { PAGE, UNRESOLVED_BASE } from './process.js?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6';
+import { tolerate } from '../libsystem/tolerant.js?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6';
 const COMPLEX_NAMES = new Set(['cabs', 'cacos', 'cacosh', 'carg', 'casin', 'casinh', 'catan', 'catanh', 'ccos', 'ccosh', 'cexp', 'cimag', 'clog', 'conj', 'cpow', 'cproj', 'creal', 'csin', 'csinh', 'csqrt', 'ctan', 'ctanh'].flatMap(n => [`_${n}`, `_${n}f`, `_${n}l`]));
 const UNRESOLVED_HI = Math.floor(UNRESOLVED_BASE / 4294967296);
 
@@ -385,7 +385,7 @@ export class Dyld {
       return this.process.unresolvedAddress(name, ordinal === ORDINAL.FLAT_LOOKUP ? 'flat namespace' : 'weak-definition lookup', image.shortName, { how: () => `${ordinal === ORDINAL.FLAT_LOOKUP ? 'BIND_SPECIAL_DYLIB_FLAT_LOOKUP (-2)' : 'BIND_SPECIAL_DYLIB_WEAK_LOOKUP (-3)'}: every loaded image searched in load order (${this.images.length} images and the lab's libSystem), none exports it${this.definedElsewhere(name)}` });
     }
     const v = this.lookupIn(dep, name, new Set(), null, false);   // (no trace: most binds succeed, and a trace is text made per library searched); a resolver's stub, as dyld binds
-    if (v !== null) { if (v === 0 || v === 0n) (this.zeroFound ??= new Set()).add(`${image.path}\0${ordinal}\0${name}`); return v; }   // an absolute symbol of value 0: found, so not a weak import nobody provides
+    if (v !== null) { if (v === 0 || v === 0n) (this.zeroFound ??= new Set()).add(`${image.path}\0${ordinal}\0${name}`); return this.process.thrown !== undefined ? this.process.thrown.interpose(name, v, image) : v; }   // thrown errors: objc_exception_throw through a lab function that records it (macho/thrown-errors.js)   // an absolute symbol of value 0: found, so not a weak import nobody provides
     if (dep && !dep.missing && !dep.hle) {   // two-level lookup failed: the flat fallback, recorded
       const hit = this.flatLookup(name, null, false);
       if (hit) { this.note('flat', `${image.shortName}: ${name} expected in ${libName}, found by flat fallback in ${hit.where}`); return hit.value; }

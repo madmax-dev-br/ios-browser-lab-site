@@ -10,10 +10,26 @@
 //   bitmap(id, dpr) -> { width, height, rgba (straight alpha) } | null   (for a painter)
 //   encoded(id) -> { bytes, type: 'jpeg' } | null   (a JPEG rendition's file, for a decoder on the app's side)
 //   why(name, scale, dark) -> the reason image() answers null or the bitmap fails, by name | null
+//   pending(name, scale, dark) -> null, or a function answering true once the rendition's pixels are ready: a HEIF (HEVC)
+//                                rendition is decoded asynchronously by the browser's HEVC decoder (WebCodecs VideoDecoder,
+//                                ../../assetscar/reader/heif-decode.mjs), started by the first pending() of it; the host
+//                                function that asked holds the calling guest thread until then (process.waitForEmbedder), and
+//                                onDecoded() is called when the decode settles (the embedder wakes the run). Where the browser
+//                                has no HEVC decoder the lookup answers nil and why() names that, never a placeholder.
+//   heifStats() -> { decoded, alphaApproximate, alphaApproximateNote, failed, ms, decoders: [...], last: [...] }   (for the run's report)
 // Group ids are assigned in the order of first request per (appearance, scale, name), as image-assets.mjs does per (appearance, name).
 // A colour stored in another colour space than sRGB, or a rendition the reader cannot decode, is reported through
 // `report` (never converted silently).
-import { openCar } from '../assetscar/reader/car.mjs?b=485f71f35345ccbfb1b480cf02d00546028e131a';
+import { openCar } from '../assetscar/reader/car.mjs?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6';
+import { parseHeif, describeHeif } from '../assetscar/reader/heif.mjs?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6';
+import { decodeHeifImage } from '../assetscar/reader/heif-decode.mjs?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6';
+
+// A HEIF image with alpha whose alpha plane the browser's HEVC decoder handed back in limited range: the lab expands it, but on macOS
+// VideoToolbox larger alpha planes come back offset by 16 and clipped instead of scaled, which cannot be told apart from the frame, so the
+// result is approximate. Accepted by the owner on 2026-12-07 (no size-based correction). N is the largest edge error
+// measured against the Mac ImageIO oracle on the 21-heif-images app (assetscar/FORMAT.md section 10).
+export const HEIF_ALPHA_APPROXIMATE_LEVELS = 36;
+export const HEIF_ALPHA_APPROXIMATE = `alpha approximate (browser HEVC decoder returns limited-range alpha; up to ${HEIF_ALPHA_APPROXIMATE_LEVELS} levels at edges)`;
 
 const TEMPLATE = { template: 1, original: 2 };
 
@@ -46,15 +62,52 @@ export function toExtendedSRGB(space, comps) {
   return null;
 }
 
-export function createCarAssets(bytes, { report = () => {}, gamut = 'P3' } = {}) {
+// options.heif: the HEVC decoder environment ({ VideoDecoder, EncodedVideoChunk }, the global ones by default), or false: this
+// embedder offers none (named as such); options.onDecoded(): a HEIF decode settled (the embedder wakes the waiting thread)
+export function createCarAssets(bytes, { report = () => {}, gamut = 'P3', heif = undefined, onDecoded = () => {} } = {}) {
   const car = openCar(bytes);
   const groups = [], ids = new Map();
   const select = (name, scale, dark) => car.select(name, { idiom: 'phone', scale: Math.round(scale) || 3, appearance: dark ? 'dark' : 'light', gamut });
+  // HEIF renditions: one decode per source rendition (an image, or the atlas images link into): { status: 'decoding' | 'ready' | 'failed', why }
+  const heifState = new Map(), hs = { decoded: 0, alphaApproximate: 0, failed: 0, ms: 0, decoders: new Set(), last: [] };
+  const heifEnv = heif === false ? null : { VideoDecoder: heif?.VideoDecoder ?? globalThis.VideoDecoder, EncodedVideoChunk: heif?.EncodedVideoChunk ?? globalThis.EncodedVideoChunk };
+  const noDecoder = heif === false ? 'this embedder offers no HEVC (H.265) decoder' : 'this browser has no WebCodecs VideoDecoder, so it cannot decode HEVC (H.265)';
+  const heifStart = (name, src) => {
+    let st = heifState.get(src);
+    if (st) return st;
+    const fail = (why) => { st.status = 'failed'; st.why = why; hs.failed++; hs.last.push(`"${name}": ${why}`); if (hs.last.length > 8) hs.last.shift(); report(`image "${name}": its HEIF rendition is not decoded: ${why} (${renditionDetails(car, src)})`); };
+    st = { status: 'decoding', why: null }; heifState.set(src, st);
+    let desc;
+    try { desc = describeHeif(parseHeif(car.heifFile(src))); } catch (e) { fail(`the HEIF file cannot be read (${e.message})`); return st; }
+    st.desc = desc;
+    if (!heifEnv || typeof heifEnv.VideoDecoder !== 'function') { fail(noDecoder); return st; }
+    const t0 = performance.now();
+    decodeHeifImage(desc, heifEnv).then((d) => {
+      car.provideDecoded(src, { width: d.width, height: d.height, rgba: d.rgba });
+      const ms = performance.now() - t0, dec = d.decoder;
+      const alphaApprox = !!desc.alpha && dec.alphaSamplesRange === 'limited';
+      if (alphaApprox) hs.alphaApproximate++;
+      st.status = 'ready'; hs.decoded++; hs.ms += ms; hs.decoders.add(`${dec.name} ${dec.codec}${dec.alphaCodec ? ` + alpha ${dec.alphaCodec}` : ''}`);
+      st.decoder = dec;
+      report(`image "${name}": HEIF rendition decoded by the browser's ${dec.name} (${dec.codec}${dec.alphaCodec ? `, alpha plane ${dec.alphaCodec}` : ''}; ${dec.items} coded item${dec.items === 1 ? '' : 's'}${dec.grid ? `, grid of ${dec.grid}` : ''}; ${dec.frameFormat} frames, samples ${dec.samplesRange} range; Y'CbCr ${dec.matrix} ${dec.imageRange} range converted by the lab, chroma upsampled bilinearly) in ${ms.toFixed(0)} ms: ${d.width}x${d.height}${desc.alpha ? ' with alpha' : ''}${desc.icc ? `, colour profile ${desc.icc.description ?? 'ICC'} not applied` : ''}${alphaApprox ? `; ${HEIF_ALPHA_APPROXIMATE} (assetscar/FORMAT.md section 10)` : ''} (an approximation of the system decoder: within the tolerance measured in assetscar/FORMAT.md section 10)`);
+    }, (e) => fail(e.kind === 'heif-no-hevc-decoder' ? e.message : `the browser's HEVC decoder failed (${e.message})`)).finally(() => onDecoded());
+    return st;
+  };
+  const heifOf = (r) => (r && r.type === 'image' ? car.heifSource(r) : null);
   return {
     car,
+    pending(name, scale, dark) {
+      const r = select(name, scale, dark), src = heifOf(r);
+      if (!src) return null;
+      const st = heifStart(name, src);
+      return st.status === 'decoding' ? () => st.status !== 'decoding' : null;
+    },
+    heifStats: () => ({ decoded: hs.decoded, alphaApproximate: hs.alphaApproximate, alphaApproximateNote: hs.alphaApproximate ? HEIF_ALPHA_APPROXIMATE : null, failed: hs.failed, ms: Math.round(hs.ms), decoders: [...hs.decoders], last: [...hs.last] }),
     image(name, scale, dark) {
       const r = select(name, scale, dark);
       if (!r || r.type !== 'image') return null;
+      const src = heifOf(r);
+      if (src && heifStart(name, src).status !== 'ready') return null;   // decoding (the host waits with pending() first) or failed: nil, why() says why
       const key = `${dark ? 1 : 0}:${Math.round(scale) || 3}:${name}`;   // a rendition per appearance and scale (a trait collection may ask for another scale than the screen's)
       let id = ids.get(key);
       if (id === undefined) { id = groups.length; groups.push({ name, dark, rendition: r }); ids.set(key, id); }
@@ -94,6 +147,14 @@ export function createCarAssets(bytes, { report = () => {}, gamut = 'P3' } = {})
       if (r.type === 'data') return `"${name}" is a data set, not an image`;
       if (r.type !== 'image') return `"${name}" found, but its rendition kind ${r.type} is not an image the lab reads (${renditionDetails(car, r)})`;
       if (r.compression === 'jpeg') return null;   // decoded by the app's side (encoded())
+      const src = heifOf(r);
+      if (src) {
+        const st = heifState.get(src);
+        if (!st) { if (!heifEnv || typeof heifEnv.VideoDecoder !== 'function') return `"${name}" found, but its rendition is a HEIF (HEVC-coded) image and ${noDecoder} (${renditionDetails(car, r)})`; return `"${name}" found; its HEIF rendition has not been decoded yet (${renditionDetails(car, r)})`; }
+        if (st.status === 'failed') return `"${name}" found, but its HEIF (HEVC-coded) rendition could not be decoded: ${st.why} (${renditionDetails(car, r)})`;
+        if (st.status === 'decoding') return `"${name}" found; its HEIF rendition is still being decoded by the browser (${renditionDetails(car, r)})`;
+        return null;
+      }
       try { car.decodeImage(r); return null; } catch (e) { return `"${name}" found, but its rendition could not be decoded (${e.message}; ${renditionDetails(car, r)})`; }
     },
     // the encoded file of a JPEG rendition (the lab's ImageIO decodes it on the app's side): { bytes, type } | null

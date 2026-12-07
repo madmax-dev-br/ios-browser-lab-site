@@ -1,9 +1,10 @@
 // The text of Controls › Execution › Diagnostics summary: what the last run did and where it stopped, in one text the visitor copies and sends.
 // It names nothing of the visitor's machine beyond the browser's name and version, and any host path that reaches it is cut (scrubPaths).
 
-import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=485f71f35345ccbfb1b480cf02d00546028e131a';
-import { stallSentence, stallLines, stallThreadLines } from './engine-api.mjs?b=485f71f35345ccbfb1b480cf02d00546028e131a';
-import { shortSymbol, shortSwiftNamesIn } from './swift-names.mjs?b=485f71f35345ccbfb1b480cf02d00546028e131a';
+import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6';
+import { stallSentence, stallLines, stallThreadLines } from './engine-api.mjs?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6';
+import { shortSymbol, shortSwiftNamesIn } from './swift-names.mjs?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6';
+import { thrownPriorityLine, thrownSectionLines } from './thrown-errors.mjs?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6';
 
 /** What an end message adds to the stop it repeats (the last line the app wrote to stderr before abort(), as the Worker appends it):
  *  printed after 'as in "stopped at" above', so the reason of an uncaught exception is never hidden. */
@@ -112,6 +113,7 @@ export const SECTIONS = Object.freeze({
   stop: 'Stop details',
   time: 'Where the time went',
   next: 'Next likely stops',
+  thrown: 'Thrown errors',
   tolerated: 'Tolerated, approximated and refused',
   app: 'App',
   run: 'Run',
@@ -356,7 +358,7 @@ export function nextStopFullLines({ dg, failure, exit, reports = [] }) {
   if (libs.length > LIBS) L.push(`  … ${libs.length - LIBS} more libraries (${libs.slice(LIBS).reduce((a, [, e]) => a + e.size, 0)} symbols)`);
   return L;
 }
-export function diagnosticsSummary({ rules = null, installed = null, info, report, exit, reports = [], settings, build, network = [], webViews = [], steadyMemory = null, failure = null, traceTail = [], imageFiles = null, swiftcore = null, swiftLoaded = null, sysfwEvents = [], importAnalysis = null, storedNotes = [] }) {
+export function diagnosticsSummary({ rules = null, installed = null, info, report, exit, reports = [], settings, build, network = [], webViews = [], steadyMemory = null, failure = null, traceTail = [], imageFiles = null, swiftcore = null, swiftLoaded = null, sysfwEvents = [], importAnalysis = null, storedNotes = [], thrown = null }) {
   const mib = (n) => `${((n ?? 0) / 1048576).toFixed(1)} MiB`, dg = report?.diagnostics ?? null, ran = !!(report || exit);
   const mode = dg?.mode ?? report?.mode ?? (settings?.tolerate === 'report' ? 'tolerant' : 'strict');
   const S = Object.fromEntries(Object.keys(SECTIONS).map((k) => [k, []]));
@@ -364,6 +366,8 @@ export function diagnosticsSummary({ rules = null, installed = null, info, repor
   const httpErrors = httpErrorSummary(network);
   const browserFetchFailures = network.filter((e) => e.failure?.reason === 'browser-fetch-rejected').length;
   S.priority.push(...priorityLines({ dg, failure, exit, reports, report, importAnalysis, build, info, mode, sysfwEvents, httpErrors, browserFetchFailures }));
+  { const line = thrownPriorityLine(thrown ?? dg?.thrown, { width: PRIORITY_WIDTH, stopped: !!(dg?.stop || failure || (exit && exit.reason !== 'exit' && exit.reason !== 'stopped')) });   // the errors the app threw and caught (thrown-errors.mjs)
+    if (line) { S.priority.splice(S.priority.length ? 1 : 0, 0, clip(line)); S.priority.length = Math.min(S.priority.length, PRIORITY_MAX_LINES); } }
   // 1. RESULT
   S.result.push(...headlineLines({ dg, failure, exit, reports, settings, report, importAnalysis }));
   // 2. Stop details: the page's FAILED block, the engine's stop, its cause, the end, the fault or trap report (every thread and the detailed crash report have their own sections, at the end)
@@ -396,6 +400,8 @@ export function diagnosticsSummary({ rules = null, installed = null, info, repor
   }
   // 3. Next likely stops: the one complete place
   S.next.push(...nextStopLines({ dg, failure, exit, reports, importAnalysis }));
+  // 3b. Thrown errors: every Swift error and Objective-C exception the app threw, caught or not (thrown-errors.mjs; the page's latest snapshot, else the report's)
+  S.thrown.push(...thrownSectionLines(thrown ?? dg?.thrown ?? null));
   // 4. App: the bundle, its executable and platform, its installation, the libraries it links and how each was found
   { const L = S.app;
     if (info) {
@@ -472,6 +478,7 @@ export function diagnosticsSummary({ rules = null, installed = null, info, repor
       if (steadyMemory) L.push(`memory steady state: guest mapped ${mib(steadyMemory.first.mapped)} / guest heap live ${mib(steadyMemory.first.heapLive)} at the first frame; ${mib(steadyMemory.steady.mapped)} / ${mib(steadyMemory.steady.heapLive)} ${(steadyMemory.afterMs / 1000).toFixed(1)} s later (what the Worker can read; the browser's footprint, with V8 garbage and WebAssembly code, is larger and is measured from outside by tools/chrome-memory.mjs --idle 30; see macho/NOTES-FOR-LAB-UI.md)`);
       if (m) L.push(`memory: ${m.kind}; ${mib(m.sizeBytes)} grown, ${mib(m.mappedBytes)} mapped, guest heap ${mib(m.heapLiveBytes)} live / ${mib(m.heapPeakBytes)} peak${m.jsHeapUsed ? `; JS heap ${mib(m.jsHeapUsed)}` : ''}`);
       L.push(`system image: ${s.networkFiles ?? 0} files from the network (${mib(s.transferBytes)} transferred, ${mib(s.networkBytes)} uncompressed), ${s.cacheFiles ?? 0} from the cache; ${s.syncFetches?.length ?? 0} fetched while running${s.fallbacks?.length ? `; fallbacks: ${s.fallbacks.slice(0, 4).join('; ')}` : ''}`);
+      const hf = report.ui?.heif; if (hf && (hf.decoded || hf.failed)) L.push(`asset catalog HEIF images: ${hf.decoded} decoded by the browser's HEVC decoder (${hf.decoders.join('; ') || 'none'}, ${hf.ms} ms; colour conversion by the lab)${hf.alphaApproximate ? `, ${hf.alphaApproximate} with ${hf.alphaApproximateNote}` : ''}${hf.failed ? `, ${hf.failed} NOT decoded: ${hf.last.join('; ')}` : ''}`);
       const f = report.appFiles; if (f && (f.releasedBytes || f.expanded || f.preloaded)) L.push(`app files: ${mib(f.releasedBytes)} released after mapping (${f.releasedImages} images); read again afterwards: ${f.rereads} (${mib(f.bytesReread)}); expanded on demand: ${f.expanded} (${mib(f.bytesExpanded)})${f.preloaded ? `; ${f.preloaded} (${mib(f.bytesPreloaded)}) taken from the copies the page kept from an earlier Run of this app (no inflate)` : ''}`);
       if (report.tcache?.rejected) L.push(`translation cache: REJECTED (${report.tcache.rejected}); the run translated without it`);
       if (report.systcache?.enabled && report.systcache.text) L.push(`${report.systcache.text}; ${report.systcache.used} used, ${report.systcache.refused} refused by the instruction check`);
@@ -504,7 +511,7 @@ export function diagnosticsSummary({ rules = null, installed = null, info, repor
     L.push(`lab build: ${build?.revision ? `${build.revision}${build.built ? ` (${build.built})` : ''}` : 'local (no build-info.json)'}; browser: ${browserName()}; engine: ${settings?.engine ?? '—'}; mode: ${mode}`);
     if (buildNotes.length) L.push(...buildNotes.slice(0, 4));
     const trapMode = report?.fatalTrapMode ?? settings?.fatalTrapMode ?? 'stop';
-    L.push(`engine settings: mode ${mode}${trapMode !== 'stop' ? `; fatal traps ${trapMode}` : ''}; guest clock ${report?.clock ?? settings?.clock ?? 'hybrid'}; SwiftUI image ${report?.swiftuiConfig ?? settings?.swiftuiConfig ?? 'release'}; translation cache ${settings?.translationCache === false ? 'off' : 'on'}; system translation cache ${report?.systcache?.enabled ?? settings?.systemTranslationCache === true ? 'on' : 'off'}; translate on compiler Workers ${(report?.multithreading?.translateOnWorkers?.on ?? settings?.translateOnWorkers === true) ? 'on' : 'off'}; CoreGraphics rasterizer ${(report?.cgRaster ? report.cgRaster.on : settings?.cgRasterWasm === true) ? 'native WebAssembly' : 'arm64 code'}; keep app data ${settings?.keepContainer === false ? 'off' : 'on'}; detailed crash report ${settings?.faultReport === true ? 'on' : 'off'}; translation ${report?.tierTuning ?? (settings?.arm64Translate === false ? 'off' : 'on')}`);
+    L.push(`engine settings: mode ${mode}${trapMode !== 'stop' ? `; fatal traps ${trapMode}` : ''}; thrown errors ${(thrown ?? dg?.thrown) ? 'recorded' : settings?.thrownErrors === false ? 'not recorded' : 'recorded unless ?engine-query=thrown=0'}; guest clock ${report?.clock ?? settings?.clock ?? 'hybrid'}; SwiftUI image ${report?.swiftuiConfig ?? settings?.swiftuiConfig ?? 'release'}; translation cache ${settings?.translationCache === false ? 'off' : 'on'}; system translation cache ${report?.systcache?.enabled ?? settings?.systemTranslationCache === true ? 'on' : 'off'}; translate on compiler Workers ${(report?.multithreading?.translateOnWorkers?.on ?? settings?.translateOnWorkers === true) ? 'on' : 'off'}; CoreGraphics rasterizer ${(report?.cgRaster ? report.cgRaster.on : settings?.cgRasterWasm === true) ? 'native WebAssembly' : 'arm64 code'}; keep app data ${settings?.keepContainer === false ? 'off' : 'on'}; detailed crash report ${settings?.faultReport === true ? 'on' : 'off'}; translation ${report?.tierTuning ?? (settings?.arm64Translate === false ? 'off' : 'on')}`);
     { const rt = swiftLoaded ?? swiftRuntimeOfImage(swiftcore); if (rt) L.push(swiftRuntimeLine(rt, { fromRun: !!swiftLoaded, choice: swiftcore?.choice })); }
     { const d = report?.deviceIdentity; if (d) { const gib = (n) => `${+(n / 1073741824).toFixed(2)} GiB`; L.push(`device identity (the same for every app): iOS ${d.osVersion} (${d.osBuild}), ${d.machine}, ${d.cpuCount} CPUs, memory ${gib(d.memoryBytes)}, app memory limit (appMemoryLimitBytes) ${gib(d.appMemoryLimitBytes)} (${d.appMemoryLimitBytes} bytes), page size ${d.pageSize}, disk ${gib(d.diskBytes)} (${gib(d.diskFreeBytes)} free)`); } }
     if (report) S.browser.push(`browser features: ${Object.entries(report.features ?? {}).map(([k, v]) => `${k} ${v ? 'yes' : 'no'}`).join(', ')}`);

@@ -5,23 +5,24 @@
 //   launchSliced(options)    async: main runs in slices of instructions with the embedder's turn between them (a browser Worker handles messages there); the
 //                            main thread is suspendable, so its waits (dispatch_main, a mutex, a join) return to the embedder, which runs the other threads
 //                            and sleeps (a timer, not a spin) until the wait can end. Same start-up code, same result record.
-import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=485f71f35345ccbfb1b480cf02d00546028e131a';
+import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6';
 export { formatInstructionScan };
-import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=485f71f35345ccbfb1b480cf02d00546028e131a';
-import { APKError } from '../engine/apk-error.js?b=485f71f35345ccbfb1b480cf02d00546028e131a';
-import { RETURN_SENTINEL } from '../engine/cpu.js?b=485f71f35345ccbfb1b480cf02d00546028e131a';
-import { schedRuns, schedWoken } from '../engine/threads.js?b=485f71f35345ccbfb1b480cf02d00546028e131a';
-import { MachProcess } from './process.js?b=485f71f35345ccbfb1b480cf02d00546028e131a';
-import { VirtualClock } from '../engine/clock.js?b=485f71f35345ccbfb1b480cf02d00546028e131a';
-import { Dyld, asBytes } from './dyld.js?b=485f71f35345ccbfb1b480cf02d00546028e131a';
-import { parseMachO } from './macho.js?b=485f71f35345ccbfb1b480cf02d00546028e131a';
-import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=485f71f35345ccbfb1b480cf02d00546028e131a';
-import { ProcessExit } from '../libsystem/libc.js?b=485f71f35345ccbfb1b480cf02d00546028e131a';
-import { provenance, decode, threadsReport, threadsLines, weakSymbolicReference } from './provenance.js?b=485f71f35345ccbfb1b480cf02d00546028e131a';
-import { sampleProgress, recentRate, stallReport } from './stall.js?b=485f71f35345ccbfb1b480cf02d00546028e131a';
-import { Profiler, profileReport, profileLines } from './profile.js?b=485f71f35345ccbfb1b480cf02d00546028e131a';
-import { ApiAccounts, apiAccountsReport, apiAccountsLines } from './api-accounts.js?b=485f71f35345ccbfb1b480cf02d00546028e131a';
-import { cgRasterOption, cgRasterReport, cgRasterLines } from '../libsystem/cg-raster.js?b=485f71f35345ccbfb1b480cf02d00546028e131a';
+import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6';
+import { APKError } from '../engine/apk-error.js?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6';
+import { RETURN_SENTINEL } from '../engine/cpu.js?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6';
+import { schedRuns, schedWoken } from '../engine/threads.js?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6';
+import { MachProcess } from './process.js?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6';
+import { VirtualClock } from '../engine/clock.js?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6';
+import { Dyld, asBytes } from './dyld.js?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6';
+import { parseMachO } from './macho.js?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6';
+import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6';
+import { ProcessExit } from '../libsystem/libc.js?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6';
+import { provenance, decode, threadsReport, threadsLines, weakSymbolicReference } from './provenance.js?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6';
+import { sampleProgress, recentRate, stallReport } from './stall.js?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6';
+import { Profiler, profileReport, profileLines } from './profile.js?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6';
+import { ApiAccounts, apiAccountsReport, apiAccountsLines } from './api-accounts.js?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6';
+import { cgRasterOption, cgRasterReport, cgRasterLines } from '../libsystem/cg-raster.js?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6';
+import { ThrownErrors } from './thrown-errors.js?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6';
 export { threadsLines, profileLines };
 
 /** The persistent translation cache provider for runs that do not pass one: { load(executable) -> Uint8Array | null, save(executable, Uint8Array) }. */
@@ -55,7 +56,7 @@ export function metadataVfs(vfs) {
   rec.meta = path => seen.get(path) ?? own?.(path) ?? null; rec.meta.labRecorder = true;
   return rec;
 }
-function prepare({ executable, args = [], env = {}, vfs, exists = null, release = () => {}, identity = null, isDir = () => false, write = () => {}, osLog = () => {}, osSignpost = null, log = () => {}, translate = true, extraHle = [], home = null, stopFlag = null, onLoaded = null, translationCache = defaultTranslationCache, systemTranslationCache = null, container = null, tolerant = false, network = null, clock = defaultClock, device = null, faultReport = false, apiAccounts = true, hostCrypto = true, cgRasterWasm = undefined, heartbeat = null, fatalTrapMode = 'stop', debugger: dbg = null, onTrapParked = null, sharedMemory = false, compilerPool = null, timeProfile = true, onImageMapped = null }, result) {
+function prepare({ executable, args = [], env = {}, vfs, exists = null, release = () => {}, identity = null, isDir = () => false, write = () => {}, osLog = () => {}, osSignpost = null, log = () => {}, translate = true, extraHle = [], home = null, stopFlag = null, onLoaded = null, translationCache = defaultTranslationCache, systemTranslationCache = null, container = null, tolerant = false, network = null, clock = defaultClock, device = null, faultReport = false, apiAccounts = true, hostCrypto = true, cgRasterWasm = undefined, heartbeat = null, fatalTrapMode = 'stop', debugger: dbg = null, onTrapParked = null, sharedMemory = false, compilerPool = null, timeProfile = true, onImageMapped = null, thrownErrors = true, onThrow = null }, result) {
   // clock: 'virtual' (or { nsPerInstruction, readNs, startEpochMs }): guest time from the instructions run and the waits, not the host's (engine/clock.js);
   // a scripted run (tests, an embedder replaying events) is then the same at any host speed. Default: the host's clocks.
   // clock: 'hybrid': the same while a thread can run, host time 1:1 while every thread waits (engine/clock.js): proposed for a live app, not the default
@@ -72,6 +73,8 @@ function prepare({ executable, args = [], env = {}, vfs, exists = null, release 
   // a run that builds the shipped system translation cache (tools/build-system-tcache.mjs: systemTranslationCache { record: true }): every region records its
   // relocations and keeps its body from the first one on (engine/translate.js exportSystemCache); nothing the guest sees changes
   if (translate && systemTranslationCache?.record === true) { const tier = process.memory.translationTier?.(); if (tier) { tier.recordRelocs = true; tier.keepBytes = true; } }
+  // the errors the app throws, caught or not (macho/thrown-errors.js; on unless thrownErrors: false): objc_exception_throw is bound to a lab function from the first bind on
+  if (thrownErrors !== false) process.thrown = new ThrownErrors(process, { onThrow: typeof onThrow === 'function' ? onThrow : null });
   if (faultReport === true) { process.faultReportOn = true; process.heapHistoryOn = true; }   // the full fault report at a crash, and the heap history it shows (a debug setting, off by default: macho/process.js faultReport)
   process.hostCrypto = hostCrypto !== false;   // PBKDF2's iterations and SecKey's big numbers computed by the host (libsystem/host-crypto.js, host-bignum.js); false: the guest's own code (the page's ?disable=hostcrypto)
   process.cgRasterWasmOption = cgRasterOption(cgRasterWasm);   // CoreGraphics' fills and clip masks as native WebAssembly (libsystem/cg-raster.js): the module's bytes, true (Node: the build's file), or off (the default; the page's ?engine-query=cgwasm=1)
@@ -133,6 +136,7 @@ function finishStart({ process, dyld, ctx, libSystem, mem, argv, argvArr, envp, 
     log(result.systemTranslationCache.text);
   }
   if (tier && systemTranslationCache?.record === true) result.exportSystemTranslationCache = () => tier.exportSystemCache(systemImagesOf(dyld));
+  process.thrown?.attachSwift(dyld);   // libswiftCore's will-throw hooks (macho/thrown-errors.js), before any initializer can throw
   onLoaded?.({ process, dyld, loadMs: result.loadMs });
   for (const img of dyld.libSystemImages) dyld.runInitializers(img);
   // libSystem's initializer runs before every other image's (dyld forces it); on a device its libdispatch_init calls _objc_init (_os_object_init), which
@@ -164,9 +168,14 @@ export function diagnostics(result, process, dyld, error) {
   const libraries = dyld?.main ? dyld.libraryStates() : [];
   const by = state => libraries.filter(l => l.state.startsWith(state)).length;
   const stop = error && !(error instanceof ProcessExit) && !(error instanceof StopRequested) ? { kind: error.details?.kind ?? error.name ?? 'error', symbol: error.details?.symbol ?? null, library: error.details?.library ?? null, message: String(error.message).slice(0, 600), ...(error.details?.kind === 'internal' ? { phase: error.details.phase, image: error.details.image, at: error.details.at, stack: error.details.stack } : {}), ...(error.details?.faultReport ? { faultReport: error.details.faultReport } : {}) } : null;
+  // a named stop that left the main thread inside a lab function (another thread's is named when it leaves that thread: engine/threads.js slice)
+  if (stop && error instanceof APKError && error.details?.threadId === undefined && process) {
+    const main = [...(process.threads?.threads?.values() ?? [])].find(t => t.main), pc = main?.cpu ? Number(main.cpu.pc) : 0;
+    if (main && pc && process.isLabFunction(pc)) process.stopOnThread(error, main);
+  }
   if (stop && error.details?.threadId !== undefined) {
     stop.threadId = error.details.threadId;
-    stop.caller = error.details.caller ?? null;
+    const c = error.details.caller; stop.caller = typeof c === 'number' && process ? process.describe(c) : c ?? null;   // a guest address some stops carry: named
   }
   // Swift's runtime stops with "failed to demangle superclass of X from mangled name 'So<n>NameC'" when an Objective-C superclass cannot be found by
   // name (a generic or resilient class made at run time): when that class is a missing import, say so
@@ -187,6 +196,7 @@ export function diagnostics(result, process, dyld, error) {
     ignoredCategories: dyld?.deferredCategories ?? [],
     tolerantClasses: process ? [...process.tolerantClasses.values()] : [], tolerantStubs, tolerantStubCalls: tolerantStubs.reduce((a, t) => a + t.count, 0), tolerantStubsNotListed: process?.tolerantDropped ?? 0,
     parkedTraps: process?.parkedTraps ?? [],
+    thrown: process?.thrown ? process.thrown.snapshot() : null,   // the errors the app threw, caught or not (macho/thrown-errors.js)
     stop, exitStatus: result.status ?? null, stoppedByEmbedder: !!result.stopped,
   };
 }
@@ -317,7 +327,7 @@ export function analyzeLoadedImports(p, dyld, { executable = dyld.main?.path, sc
 }
 export function analyzeImports(options) {
   const result = { mode: 'analysis', steps: 0 };
-  const s = prepare({ ...options, translate: false }, result), dyld = s.dyld; dyld.loadMain(options.executable);
+  const s = prepare({ ...options, translate: false, thrownErrors: false }, result), dyld = s.dyld; dyld.loadMain(options.executable);
   const p = s.process;
   const out = analyzeLoadedImports(p, dyld, { executable: options.executable, scanInstructions: options.scanInstructions });
   return { ...out, ...(options.keepLoader ? { dyld, process: p } : {}) };   // keepLoader: the loaded process too (tools/exports-diff.mjs --binds reads the bound slots)

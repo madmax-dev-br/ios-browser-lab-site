@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en">
-<head><meta name="lab-build" content="485f71f35345ccbfb1b480cf02d00546028e131a">
+<head><meta name="lab-build" content="1b8cd0fa586972f83dcd77e3b5137022df86dcd6">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="dark light">
@@ -218,6 +218,7 @@
                 <label class="cp-field" for="tolerate-missing"><span>Tolerant mode<small>Off (strict, the default): a missing function, class or selector stops the app by name where it is first used. On: a call to a missing function answers zero/nil and a missing class is nil, each one named and counted in the diagnostics summary ("tolerant stubs that ran"); never a value chosen to make a check pass. Applies at the next Run</small></span><select id="tolerate-missing"><option value="off">Off (strict)</option><option value="report">On (tolerant: zero/nil, reported)</option></select></label>
                 <label class="cp-field" for="fatal-trap-mode"><span>Fatal traps (BRK)<small>Stop (default): a Swift fatalError, failed precondition or BRK trap stops the app. Park background thread: parks a crashing background thread so the app stays running (main-thread traps pause in the debugger; every parked trap is recorded in the Console and Diagnostics summary). Pause in debugger: pauses any BRK trap in Code › Debugger so you can inspect registers, backtrace and step or skip. Applies immediately</small></span><select id="fatal-trap-mode"><option value="stop">Stop the app (default)</option><option value="park">Park background thread (keep running)</option><option value="pause">Pause in debugger</option></select></label>
                 <label class="cp-check" for="fault-report"><input id="fault-report" type="checkbox" role="switch"><span>Detailed crash report<small>Off by default; slower (every allocation is recorded). When a run stops with a segmentation fault, a bad free or a trap, the diagnostics summary adds the registers, the app's memory around each pointer register (a few words each: the app's own data), every thread's backtrace and the heap history of those blocks. "Copy without the app's name" removes the app's image names and paths but not those words of memory: read the report before you send it. Applies at the next Run</small></span></label>
+                <label class="cp-check" for="thrown-errors"><input id="thrown-errors" type="checkbox" role="switch"><span>Record thrown errors<small>On by default: every Swift error and Objective-C exception the app throws is recorded, caught or not, with its type, case and the app's frames, in the diagnostics summary (Thrown errors) and the trace. Costs about 5 µs per throw, nothing when the app does not throw. Applies at the next Run</small></span></label>
                 <label class="cp-field" for="vm-event-time"><span>Maximum time per event<small>How long the engine runs one event before ending it with the report; applies immediately</small></span><select id="vm-event-time"><option value="25">25 s (default)</option><option value="60">60 s</option><option value="120">2 min</option><option value="300">5 min</option></select></label>
               </section>
               <section class="cp-sub" id="cp-sub-diagsum" aria-labelledby="cp-diagsum-title" data-keywords="diagnostics summary copy report send failed"><h4 class="cp-subtitle" id="cp-diagsum-title">Diagnostics summary<span id="diag-summary-badge" class="cp-badge">no run</span></h4>
@@ -403,6 +404,6 @@
       </form>
     </div>
   </div>
-  <script type="module" src="./app.mjs?b=485f71f35345ccbfb1b480cf02d00546028e131a"></script>
+  <script type="module" src="./app.mjs?b=1b8cd0fa586972f83dcd77e3b5137022df86dcd6"></script>
 </body>
 </html>
