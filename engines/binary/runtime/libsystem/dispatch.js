@@ -3,10 +3,10 @@
 // Timers (dispatch_after, timer sources) use the process clocks. What the lab does not run fails by name; vouchers do not exist (voucher_copy is NULL).
 // Swift jobs (dispatch_async_swift_job) run as libdispatch runs them: the job's metadata is a DispatchClassMetadata whose VTableInvoke (metadata + 48 with
 // ObjC interop: Kind, Opaque, OpaqueObjC[3], VTableType, VTableInvoke) is called with (job, NULL, 0).
-import { tolerate } from './tolerant.js?b=561ad4e9250c6b41cc2859ea8fe7d21531b833ef';
-import { APKError } from '../engine/apk-error.js?b=561ad4e9250c6b41cc2859ea8fe7d21531b833ef';
-import { BLOCKED } from '../engine/cpu.js?b=561ad4e9250c6b41cc2859ea8fe7d21531b833ef';
-import { n, s32, u32 } from './libc.js?b=561ad4e9250c6b41cc2859ea8fe7d21531b833ef';
+import { tolerate } from './tolerant.js?b=aca2b71776ddc782d3c09f70725d985d9f0dc24f';
+import { APKError } from '../engine/apk-error.js?b=aca2b71776ddc782d3c09f70725d985d9f0dc24f';
+import { BLOCKED } from '../engine/cpu.js?b=aca2b71776ddc782d3c09f70725d985d9f0dc24f';
+import { n, s32, u32 } from './libc.js?b=aca2b71776ddc782d3c09f70725d985d9f0dc24f';
 
 const NOW = 0n, FOREVER = 0xffffffffffffffffn, MONO = 1n << 63n, WALL = 1n << 62n;
 
