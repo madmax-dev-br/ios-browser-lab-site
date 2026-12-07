@@ -3,8 +3,8 @@
 // Background threads (pthread_create / libdispatch) run their hot Wasm regions + pure-Wasm libSystem calls
 // truly in parallel on separate CPU cores while the main thread runs on the engine Worker.
 
-import { APKError } from './runtime/engine/apk-error.js?b=530b25a2a60097f4a063dfcf380f4223bd7480ac';
-import { schedRuns } from './runtime/engine/threads.js?b=530b25a2a60097f4a063dfcf380f4223bd7480ac';
+import { APKError } from './runtime/engine/apk-error.js?b=5923a43eb21b807fe3817d18d3f25a7c3df9354b';
+import { schedRuns } from './runtime/engine/threads.js?b=5923a43eb21b807fe3817d18d3f25a7c3df9354b';
 
 // The mailbox of a Worker (guest-thread-worker.mjs, which lists the layout): the completion words, the run the engine hands over (CMD and its arguments, no
 // message: a Worker between slices waits on EVT with Atomics.wait), the count of messages sent (installs, drops, clears: a Worker takes them before a run),
@@ -22,7 +22,7 @@ export function createGuestThreadPool(process, { count, query = '', onWake = nul
   const hw = typeof navigator === 'object' && Number.isFinite(navigator.hardwareConcurrency) ? navigator.hardwareConcurrency : 4;
   const asked = Number(new URLSearchParams(query).get('guestworkers'));   // ?engine-query=guestworkers=N: an investigation's pool size (1..16)
   const n = Number.isInteger(asked) && asked > 0 ? Math.min(16, asked) : Math.max(1, Math.min(4, count ?? Math.max(1, hw - 1)));
-  const url = new URL('./guest-thread-worker.mjs?b=530b25a2a60097f4a063dfcf380f4223bd7480ac', import.meta.url);
+  const url = new URL('./guest-thread-worker.mjs?b=5923a43eb21b807fe3817d18d3f25a7c3df9354b', import.meta.url);
   if (query) { for (const [k, v] of new URLSearchParams(query)) if (!url.searchParams.has(k)) url.searchParams.set(k, v); }
   const workers = [];
   const knownKeys = new Set();   // PC keys installed on the pool's Workers
@@ -149,7 +149,10 @@ export function createGuestThreadPool(process, { count, query = '', onWake = nul
     for (const slot of workers) if (slot.ok) post(slot, { op: 'install', mod, meta });
   };
 
+  // a pc a Worker can start a slice at: the entry of a region the Workers have (installed in every Worker) and the engine still has compiled
+  const canTake = (pc) => { const key = pc - tier.baseN; if (!knownKeys.has(key)) return false; const e = tier.entries.get(key); return e !== undefined && e.fn !== null; };
   const pool = {
+    canTake,
     get size() { return workers.filter((w) => w.ok).length; },
     /** Workers free for a slice now (engine/threads.js runOthers: a thread that cannot go to one yet gets a short hop on the engine, then goes). */
     get idle() { if (!alive) return 0; let k = 0; for (const slot of workers) if (slot.ok && slot.ready && (!slot.thread || Atomics.load(slot.mailboxI32, 0) === 2)) k++; return k; },
@@ -176,10 +179,7 @@ export function createGuestThreadPool(process, { count, query = '', onWake = nul
           if (S >= 0) { cpu.tier = tier; cpu.tierSlot = S; } else return false;
         } else return false;
       }
-      const key = cpu.pc - tier.baseN;
-      if (!knownKeys.has(key)) return false;
-      const e = tier.entries.get(key);
-      if (!e || e.fn === null) return false;
+      if (!canTake(cpu.pc)) return false;
       let idle = null;
       for (const slot of workers) {
         if (slot.ok && slot.ready && !slot.thread) { idle = slot; break; }

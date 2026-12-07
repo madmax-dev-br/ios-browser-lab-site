@@ -4,7 +4,7 @@
 // memcmp/bcmp, strlen, pthread_getspecific, and uncontended os_unfair_lock_{lock,trylock,unlock} directly
 // over guest memory (m.g) and state memory (m.s) with zero Wasm->JS crossing. Any out-of-bounds access,
 // code/watched page write, overflow, recursive lock, or lock contention falls back to the JS fastHost `m.j`.
-import { ATOMIC, Code, OP, T, uleb } from './wasm-emit.js?b=530b25a2a60097f4a063dfcf380f4223bd7480ac';
+import { ATOMIC, Code, OP, T, uleb } from './wasm-emit.js?b=5923a43eb21b807fe3817d18d3f25a7c3df9354b';
 
 export const WASM_HOST_KIND = {
   __chkstk_darwin: 1,

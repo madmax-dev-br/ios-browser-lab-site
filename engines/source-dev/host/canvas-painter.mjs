@@ -39,8 +39,8 @@
 //   path data d: 0 x y | 1 x y | 2 cx cy x y | 3 c1x c1y c2x c2y x y | 4 (move line quad cubic close)
 // What the painter cannot paint is returned by name (and the walker lists its own in
 // frame.unsupported).
-import { fontCSS } from './text-metrics.mjs?b=530b25a2a60097f4a063dfcf380f4223bd7480ac';
-import { paintImageCommand } from './image-painter.mjs?b=530b25a2a60097f4a063dfcf380f4223bd7480ac';
+import { fontCSS } from './text-metrics.mjs?b=5923a43eb21b807fe3817d18d3f25a7c3df9354b';
+import { paintImageCommand } from './image-painter.mjs?b=5923a43eb21b807fe3817d18d3f25a7c3df9354b';
 
 const clamp8 = (v) => Math.round(Math.min(1, Math.max(0, v)) * 255);
 const css = ([r, g, b, a]) => `rgba(${clamp8(r)}, ${clamp8(g)}, ${clamp8(b)}, ${Math.min(1, Math.max(0, a))})`;
@@ -84,16 +84,19 @@ function pathFor(ctx, c) {
     return true;
   }
   ctx.beginPath();
+  // a negative width or height is the rectangle standardized, as CoreGraphics reads a CGRect (CGRectStandardize); the canvas's ellipse and
+  // roundRect throw on a negative radius (a view laid out mid-transition can have one: UIKit sends its layer's bounds as they are)
+  const x = c.w < 0 ? c.x + c.w : c.x, y = c.h < 0 ? c.y + c.h : c.y, w = Math.abs(c.w), h = Math.abs(c.h);
   switch (c.kind) {
     case 'rect':
       ctx.rect(c.x, c.y, c.w, c.h);
       return true;
     case 'ellipse':
-      ctx.ellipse(c.x + c.w / 2, c.y + c.h / 2, c.w / 2, c.h / 2, 0, 0, 2 * Math.PI);
+      ctx.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, 2 * Math.PI);
       return true;
     case 'roundedRect': {
-      const r = Math.min(c.rx, c.ry, c.w / 2, c.h / 2);
-      ctx.roundRect(c.x, c.y, c.w, c.h, r);
+      const r = Math.max(0, Math.min(c.rx, c.ry, w / 2, h / 2));
+      ctx.roundRect(x, y, w, h, r);
       return true;
     }
     default:

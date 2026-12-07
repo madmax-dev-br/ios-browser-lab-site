@@ -6,16 +6,16 @@
 // entry (a libc or JNI function the lab provides, src/arm64/libc.js, src/arm64/jni.js; code reaches it through the 16-byte stub src/arm64/process.js gives each one): branching there calls the JavaScript body with the AAPCS64 argument
 // registers and returns to X30. An encoding this interpreter does not implement stops the run with an Arm64Unsupported error naming the encoding: nothing is
 // emulated by approximation.
-import { APKError } from './apk-error.js?b=530b25a2a60097f4a063dfcf380f4223bd7480ac';
-import { executeNeon } from './neon.js?b=530b25a2a60097f4a063dfcf380f4223bd7480ac';
-import { fma, fmaf } from './fma.js?b=530b25a2a60097f4a063dfcf380f4223bd7480ac';
-import { halfToNumber, numberToHalf, convertNaN } from './half.js?b=530b25a2a60097f4a063dfcf380f4223bd7480ac';
+import { APKError } from './apk-error.js?b=5923a43eb21b807fe3817d18d3f25a7c3df9354b';
+import { executeNeon } from './neon.js?b=5923a43eb21b807fe3817d18d3f25a7c3df9354b';
+import { fma, fmaf } from './fma.js?b=5923a43eb21b807fe3817d18d3f25a7c3df9354b';
+import { halfToNumber, numberToHalf, convertNaN } from './half.js?b=5923a43eb21b807fe3817d18d3f25a7c3df9354b';
 const nudgeView = new DataView(new ArrayBuffer(8));
 /** the double next to v towards the sign of `toward` (one ulp: it cannot cross a single-precision boundary, only break a tie the way the exact value would) */
 const nudge = (v, toward) => { nudgeView.setFloat64(0, v); const b = nudgeView.getBigUint64(0); nudgeView.setBigUint64(0, (toward > 0) === (v > 0) ? b + 1n : b - 1n); return nudgeView.getFloat64(0); };
-import { executePrecise } from './fp-precise-exec.js?b=530b25a2a60097f4a063dfcf380f4223bd7480ac';
-import { ALL_FLAGS, FMT, FpState, minmax, fma as fmaBits } from './fp-precise.js?b=530b25a2a60097f4a063dfcf380f4223bd7480ac';
-import { DecodeCache, decodeTuning } from './decode-cache.js?b=530b25a2a60097f4a063dfcf380f4223bd7480ac';
+import { executePrecise } from './fp-precise-exec.js?b=5923a43eb21b807fe3817d18d3f25a7c3df9354b';
+import { ALL_FLAGS, FMT, FpState, minmax, fma as fmaBits } from './fp-precise.js?b=5923a43eb21b807fe3817d18d3f25a7c3df9354b';
+import { DecodeCache, decodeTuning } from './decode-cache.js?b=5923a43eb21b807fe3817d18d3f25a7c3df9354b';
 
 export const M64 = (1n << 64n) - 1n, M32 = 0xffffffffn;
 // Top Byte Ignore (macho adaptation): Darwin arm64 user space runs with TCR_EL1.TBI0 set and, on the PAC hardware every iOS 17/18 device has, TBID0 (TBI for data
@@ -168,12 +168,16 @@ export class Arm64Cpu {
   runInner(stopAt, budget = Infinity) {
     if (this.tierWanted === true && this.tier === undefined && this.exited !== true) { const t = this.mem.translationTier?.(); if (t && t.free.length) this.attachTier(t); }
     const mem = this.mem, cache = mem.decodeCache ??= new DecodeCache(mem), tier = this.tier, blocks = decodeTuning.blocks, dbg = mem.debugger ?? null; let left = budget;
+    // a hop (engine/threads.js slice): the scheduler gives this thread to a parallel guest Worker as soon as its pc is code the Workers run (hopAt(pc), lab-ui
+    // guest-thread-pool.mjs takes): the run yields there, before translated code would run it on the engine. Only the outermost run of this CPU: a guest call
+    // made by a lab function (a nested run) returns to that function as always.
+    const hopAt = this.engineDepth === 1 ? this.hopAt : undefined;
     while (this.pc !== stopAt) {
       const dbgActive = dbg !== null && (dbg.breakpoints?.size > 0 || dbg.pauseRequested === true || this.singleStep === true);
       if (this.pc >= HOST_BASE) {
         const returnTo = Number(this.x[30]); if (this.host(this, (this.pc - HOST_BASE) / 16) === BLOCKED) return 'blocked'; if (this.exited) return 'exited'; if (this.jumpTo !== undefined) { this.pc = this.jumpTo; this.jumpTo = undefined; } else this.pc = returnTo;   // jumpTo: longjmp's target
         if (this.singleStep === true) { this.singleStep = false; return 'step'; }
-        if (!dbgActive && tier !== undefined && this.pc < HOST_BASE && this.pc !== stopAt) left -= tier.enter(this, stopAt, left);
+        if (!dbgActive && tier !== undefined && this.pc < HOST_BASE && this.pc !== stopAt) { if (hopAt !== undefined && hopAt(this.pc)) return 'yield'; left -= tier.enter(this, stopAt, left); }
         continue;
       }
       if (!dbgActive && blocks) {   // macho adaptation: one lookup per straight-line block (decode-cache.js block), each instruction with the same budget, heartbeat and pc as below
@@ -187,7 +191,7 @@ export class Arm64Cpu {
           this.pc = at + 4;
           steps[i](this);
           if (this.svcBlocked) { this.svcBlocked = false; return 'blocked'; }
-          if (this.pc !== at + 4) { if (tier !== undefined && this.pc < HOST_BASE && this.pc !== stopAt) left -= tier.enter(this, stopAt, left); break; }
+          if (this.pc !== at + 4) { if (tier !== undefined && this.pc < HOST_BASE && this.pc !== stopAt) { if (hopAt !== undefined && hopAt(this.pc)) return 'yield'; left -= tier.enter(this, stopAt, left); } break; }
           if (at === this.tierResume) { this.tierResume = -1; if (tier !== undefined && this.pc !== stopAt) { const k = tier.enter(this, stopAt, left); if (k > 0) { left -= k; break; } } }   // after an instruction the tier refused (translate.js resume)
           if (cache.epoch !== epoch || this.pc === stopAt) break;   // the block's page was written (its code may have changed), or the caller's stop address
         }
@@ -210,7 +214,7 @@ export class Arm64Cpu {
       step(this);
       if (this.svcBlocked) { this.svcBlocked = false; return 'blocked'; }
       if (this.singleStep === true) { this.singleStep = false; return 'step'; }
-      if (!dbgActive && tier !== undefined && (this.pc !== at + 4 || at === this.tierResume) && this.pc < HOST_BASE && this.pc !== stopAt) { if (at === this.tierResume) this.tierResume = -1; left -= tier.enter(this, stopAt, left); }
+      if (!dbgActive && tier !== undefined && (this.pc !== at + 4 || at === this.tierResume) && this.pc < HOST_BASE && this.pc !== stopAt) { if (at === this.tierResume) this.tierResume = -1; if (hopAt !== undefined && hopAt(this.pc)) return 'yield'; left -= tier.enter(this, stopAt, left); }
     }
     return 'done';
   }

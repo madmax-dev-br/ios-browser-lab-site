@@ -1,9 +1,9 @@
 // libSystem's C library at the symbol boundary (libsystem_c, libsystem_malloc, libsystem_platform, libsystem_kernel's file calls): lab functions the guest
 // calls through real-code stubs. Layouts are Darwin arm64's (FILE, jmp_buf, _RuneLocale, struct stat, struct timespec). Anything not here is an unresolved
 // import that stops by name when called.
-import { APKError } from '../engine/apk-error.js?b=530b25a2a60097f4a063dfcf380f4223bd7480ac';
-import { formatC, slots, varargs, latinToBytes } from './format.js?b=530b25a2a60097f4a063dfcf380f4223bd7480ac';
-import { parseCFloat, roundBinary, bitsToNumber, BINARY32, BINARY64 } from '../engine/strtod.js?b=530b25a2a60097f4a063dfcf380f4223bd7480ac';
+import { APKError } from '../engine/apk-error.js?b=5923a43eb21b807fe3817d18d3f25a7c3df9354b';
+import { formatC, slots, varargs, latinToBytes } from './format.js?b=5923a43eb21b807fe3817d18d3f25a7c3df9354b';
+import { parseCFloat, roundBinary, bitsToNumber, BINARY32, BINARY64 } from '../engine/strtod.js?b=5923a43eb21b807fe3817d18d3f25a7c3df9354b';
 
 export class ProcessExit extends Error { constructor(status) { super(`exit(${status})`); this.status = status; } }
 
@@ -13,8 +13,8 @@ export const ERRNO_TEXT = ["Undefined error: 0", "Operation not permitted", "No 
 
 // an argument as a Number. Pointers lose their top byte (Top Byte Ignore, engine/cpu.js TBI): the userspace libc the lab stands in for reads through tagged
 // pointers like any load. (xnu's system calls would refuse a tagged buffer with EFAULT; the lab's file and mach calls accept it: a known difference.)
-import { fpHostCall } from './fp-host.js?b=530b25a2a60097f4a063dfcf380f4223bd7480ac';
-import { C as CTYPE_C, UTF8 as CTYPE_UTF8 } from './ctype-tables.js?b=530b25a2a60097f4a063dfcf380f4223bd7480ac';
+import { fpHostCall } from './fp-host.js?b=5923a43eb21b807fe3817d18d3f25a7c3df9354b';
+import { C as CTYPE_C, UTF8 as CTYPE_UTF8 } from './ctype-tables.js?b=5923a43eb21b807fe3817d18d3f25a7c3df9354b';
 export const n = (c, i) => Number(c.x[i] & 0x00ffffffffffffffn);
 export const s32 = (c, i) => Number(BigInt.asIntN(32, c.x[i]));
 export const u32 = (c, i) => Number(c.x[i] & 0xffffffffn);
@@ -174,9 +174,26 @@ export function addLibc(lib, data, ctx) {
   lib.strtoul = lib.strtoull = lib.strtouq = lib.strtoumax = (p, c) => parseInt64(p, c, false);
   lib.atoi = (p, c) => { c.x[1] = 0n; c.x[2] = 10n; return BigInt.asUintN(64, BigInt(BigInt.asIntN(32, parseInt64(p, c, true)))); };
   lib.atol = lib.atoll = (p, c) => { c.x[1] = 0n; c.x[2] = 10n; return parseInt64(p, c, true); };
+  const EXACT_POW10 = Array.from({ length: 23 }, (_, k) => Number(`1e${k}`));   // 1e0 .. 1e22: each exactly a double
   const strtod = (p, c, format) => {
     const mem = p.memory, at = n(c, 0), end = n(c, 1); let i = at; while ([32, 9, 10, 11, 12, 13].includes(mem.byte(i))) i++;
-    let s = ''; for (let k = i; k < i + 4096 && mem.byte(k); k++) s += String.fromCharCode(mem.byte(k));
+    // only the bytes a number can be made of (sign, digits, '.', letters of hex digits, exponents, inf / nan, and nan's "(chars)") are read: the longest prefix
+    // parseCFloat matches is made of them, so stopping at the first other byte gives the same result without reading the text after the number (a number in a
+    // JSON document was followed by up to 4096 bytes read one by one, about 90 us a call)
+    let s = ''; for (let k = i, b; k < i + 4096 && (b = mem.byte(k)) && ((b >= 48 && b <= 57) || ((b | 32) >= 97 && (b | 32) <= 122) || b === 43 || b === 45 || b === 46 || b === 40 || b === 41 || b === 95); k++) s += String.fromCharCode(b);
+    // the common decimal (a JSON number): at most 15 significant digits and a power of ten up to 22 are exact doubles, so one multiplication or division by
+    // it is the correctly rounded result (Clinger's fast path); everything else (more digits, larger exponents, hex, inf, nan, binary32) takes the exact path
+    if (format === BINARY64) {
+      const m = /^([+-]?)(\d*)(?:\.(\d*))?(?:[eE]([+-]?\d+))?/.exec(s), int = m[2], frac = m[3] ?? '';
+      if ((int.length || frac.length) && !/^[+-]?0[xX]/.test(s)) {
+        const digits = (int + frac).replace(/^0+/, ''), e = Number(m[4] ?? 0) - frac.length;
+        if (digits.length <= 15 && (digits.length === 0 || Math.abs(e) <= 22)) {
+          if (end) mem.writePtr(end, i + m[0].length);
+          const v = digits.length === 0 ? 0 : e < 0 ? Number(digits) / EXACT_POW10[-e] : Number(digits) * EXACT_POW10[e];
+          return m[1] === '-' ? -v : v;
+        }
+      }
+    }
     const parsed = parseCFloat(s);
     if (!parsed.length) { if (end) mem.writePtr(end, at); return 0; }
     if (end) mem.writePtr(end, i + parsed.length);

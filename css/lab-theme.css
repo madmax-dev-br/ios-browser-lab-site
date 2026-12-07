@@ -1296,6 +1296,9 @@ body.cb-resizing{cursor:col-resize;user-select:none}
 .cp-config{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 12px;padding:12px 20px 0}
 .cp-config-title{font:600 13px/20px var(--sans);color:var(--muted);margin-right:auto}
 .cp-config-status{flex-basis:100%;margin:0}.cp-config-status:empty{display:none}
+.reset-settings{display:flex;flex-direction:column;gap:10px;font:400 13px/1.5 var(--sans)}
+.reset-settings p{margin:0}.reset-settings ul{margin:0;padding-left:18px}.reset-settings h3{margin:0;font:600 13px/20px var(--sans)}
+.reset-settings-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:4px}
 .bc-scope{margin-right:6px;padding:0 5px;border-radius:4px;font:600 12px/16px var(--sans);background-color:var(--warn-soft);color:var(--warn)}
 .bc-row .hm-fields{display:flex;flex-direction:column;align-items:stretch;gap:8px}
 .bc-row .hm-field input,.bc-row .hm-field select{width:100%;box-sizing:border-box}

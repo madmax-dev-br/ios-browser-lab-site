@@ -4,8 +4,8 @@
 // A thread at the top of its own run is suspended (its pc stays on the waiting call, retried later); code called synchronously from Java (a native method, a
 // JNI_OnLoad) cannot suspend the Java thread, so its wait runs the other native threads itself until the condition holds. When every thread waits and nothing
 // can wake one, the run fails naming the wait (a deadlock or a missing waker), never silently.
-import { APKError } from './apk-error.js?b=530b25a2a60097f4a063dfcf380f4223bd7480ac';
-import { Arm64Cpu, BLOCKED, RETURN_SENTINEL } from './cpu.js?b=530b25a2a60097f4a063dfcf380f4223bd7480ac';
+import { APKError } from './apk-error.js?b=5923a43eb21b807fe3817d18d3f25a7c3df9354b';
+import { Arm64Cpu, BLOCKED, RETURN_SENTINEL } from './cpu.js?b=5923a43eb21b807fe3817d18d3f25a7c3df9354b';
 const ART_BLOCKED = 0;   // macho adaptation: Darwin threads start with no signal blocked (the Android lab's ART mask does not apply); a 32-bit mask (libsystem/signals.js)
 
 // macho adaptation: a synchronous wait with nothing else to run sleeps until its time (Atomics.wait where the engine allows it, a Node main thread or a Worker; a clock
@@ -282,7 +282,9 @@ export class NativeThreads {
     try {
       p.signals?.deliver(p, thread);   // a signal sent to this thread while it was not running: its handler runs first (src/arm64/signals.js)
       const adaptive = this.adaptiveSlices === true && sliceState === 0 && !hop, budget = adaptive ? (thread.sliceBudget ?? SLICE) : hop ? HOP_SLICE : nextSlice(), t0 = adaptive ? performance.now() : 0;
-      const outcome = thread.cpu.run(-1, budget);
+      // a hop stops where a parallel Worker can take the thread (engine/cpu.js runInner hopAt): its pc on the entry of code the Workers have
+      if (hop) thread.cpu.hopAt = this.parallelPool.canTake;
+      let outcome; try { outcome = thread.cpu.run(-1, budget); } finally { if (hop) thread.cpu.hopAt = undefined; }
       if (adaptive && outcome === 'yield') { const dt = performance.now() - t0; thread.sliceBudget = dt < BG_SLICE_MS * 0.6 ? Math.min(budget * 2, BG_SLICE_MAX) : dt > BG_SLICE_MS * 1.6 ? Math.max(Math.floor(budget / 2), SLICE) : budget; }
       if (outcome === 'breakpoint' || outcome === 'step' || outcome === 'pause') {
         thread.state = 'runnable'; this.debugStop = { reason: outcome, thread }; return 'debug';
