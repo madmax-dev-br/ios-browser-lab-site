@@ -17,10 +17,10 @@
 //   - Each name gets one address for the run, and a connection to that address goes to the name.
 //   - Offline, a name gives EAI_NONAME, as a device without a network does.
 // - Interfaces (getifaddrs): lo0 always; en0 (Wi-Fi) or pdp_ip0 (cellular) while online, with the device's addresses (libsystem/device.js).
-import { BLOCKED } from '../engine/cpu.js?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
-import { APKError } from '../engine/apk-error.js?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
-import { n, s32, u32, setErrno, E } from './libc.js?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
-import { refuse } from './tolerant.js?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
+import { BLOCKED } from '../engine/cpu.js?b=530b25a2a60097f4a063dfcf380f4223bd7480ac';
+import { APKError } from '../engine/apk-error.js?b=530b25a2a60097f4a063dfcf380f4223bd7480ac';
+import { n, s32, u32, setErrno, E } from './libc.js?b=530b25a2a60097f4a063dfcf380f4223bd7480ac';
+import { refuse } from './tolerant.js?b=530b25a2a60097f4a063dfcf380f4223bd7480ac';
 
 const AF = { UNIX: 1, INET: 2, INET6: 30 }, SOCK = { STREAM: 1, DGRAM: 2 };
 const ERR = { AFNOSUPPORT: 47, PROTONOSUPPORT: 43, PROTOTYPE: 41, NOTSOCK: 38, ADDRINUSE: 48, ADDRNOTAVAIL: 49, NETUNREACH: 51, CONNRESET: 54, ISCONN: 56, NOTCONN: 57, CONNREFUSED: 61, OPNOTSUPP: 102, INPROGRESS: 36, ALREADY: 37, DESTADDRREQ: 39, MSGSIZE: 40 };

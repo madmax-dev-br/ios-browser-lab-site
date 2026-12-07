@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en">
-<head><meta name="lab-build" content="83d442cb8edc021bc841ca073996fbf4986aaf4d">
+<head><meta name="lab-build" content="530b25a2a60097f4a063dfcf380f4223bd7480ac">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="dark light">
@@ -205,7 +205,7 @@
                   <label class="cp-check" for="vm-syswarm"><input id="vm-syswarm" type="checkbox" role="switch" checked><span>Fetch the system libraries while the page is idle<small>On by default. While you choose an app, the libraries every app maps are downloaded from this site at low priority into this browser's cache, so the first Run starts sooner; a Run stops it and waits for what is still downloading. Only this site's own files are fetched; said in the trace (off with ?engine-query=syswarm=0)</small></span></label>
                   <label class="cp-check" for="vm-keepworker"><input id="vm-keepworker" type="checkbox" role="switch"><span>Keep the engine Worker between Runs<small>On by default. A Run of the same app reuses the engine already loaded in this tab (faster re-runs); the ended run is released first. A crash, an error, a hang, another app or a new build of the lab gets a fresh engine. The trace and the run's report say which (off with ?engine-query=keepworker=0). Applies at the next Run</small></span></label>
                   <label class="cp-check" for="vm-cgwasm"><input id="vm-cgwasm" type="checkbox" role="switch"><span>Native CoreGraphics rasterizer (WebAssembly)<small>Off by default. CoreGraphics' fills and clip masks run as WebAssembly compiled from the same open C source, over the app's memory, instead of as that library's arm64 code: the same pixels, usually sooner. Needs the translation tier's 64-bit memory; otherwise the arm64 code runs. The trace and the run's report say which path drew (also ?engine-query=cgwasm=1; the URL wins). Applies at the next Run</small></span></label>
-                  <label class="cp-field" for="vm-clock"><span>Guest clock<small>Hybrid (default): the app's time follows the work it does while it runs and real time while it waits, so timers never fire ahead of the work before them on a slow computer. Host: the browser's clock throughout (the engine's ?engine-query=clock=host switch)</small></span><select id="vm-clock"><option value="hybrid">Hybrid (device time busy, real time idle)</option><option value="host">Host (the browser's clock)</option></select></label>
+                  <label class="cp-field" for="vm-clock"><span>Guest clock<small>Hybrid (default): the app's time follows the work it does while it runs and real time while it waits, so timers never fire ahead of the work before them on a slow computer. Host: the browser's clock throughout (the engine's ?engine-query=clock=host switch). Paced (off by default, to try): hybrid, but while the app runs its time per instruction is measured from this computer's own pace (about every 100 ms) instead of 1 ns, so its timers, debounces and animations last about their length while it computes; the report's guest clock line gives the measured value (?engine-query=clock=paced)</small></span><select id="vm-clock"><option value="hybrid">Hybrid (device time busy, real time idle)</option><option value="paced">Paced (hybrid, time per instruction measured)</option><option value="host">Host (the browser's clock)</option></select></label>
                   <div class="cp-item"><button id="clear-caches" class="cp-button" type="button" title="Deletes the downloaded system image and the translation cache from this browser">Clear caches</button><span id="cache-status" class="cp-note" role="status" aria-live="polite"></span></div>
                 </details>
               </section>
@@ -402,6 +402,6 @@
       </form>
     </div>
   </div>
-  <script type="module" src="./app.mjs?b=83d442cb8edc021bc841ca073996fbf4986aaf4d"></script>
+  <script type="module" src="./app.mjs?b=530b25a2a60097f4a063dfcf380f4223bd7480ac"></script>
 </body>
 </html>

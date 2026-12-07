@@ -20,12 +20,12 @@
 //  - Invalidation: a page's translations and decoded instructions go when the page is written by the interpreter or a lab function (src/arm64/decode-cache.js), when it is
 //    mprotect'ed or unmapped, and translated stores to such a page leave the translated code before storing, so the interpreter's write drops them first. Code written or
 //    unpacked at run time is decoded again before it runs.
-import { decodeBitMasks } from './cpu.js?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
-import { DecodeCache } from './decode-cache.js?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
-import { ATOMIC, Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF, VX } from './wasm-emit.js?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
-import { buildWasmHost, WASM_HEAP_BYTES, HS } from './wasm-host.js?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
-import { fma as fmaJs, fmaf as fmafJs } from './fma.js?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
-import { APKError } from './apk-error.js?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
+import { decodeBitMasks } from './cpu.js?b=530b25a2a60097f4a063dfcf380f4223bd7480ac';
+import { DecodeCache } from './decode-cache.js?b=530b25a2a60097f4a063dfcf380f4223bd7480ac';
+import { ATOMIC, Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF, VX } from './wasm-emit.js?b=530b25a2a60097f4a063dfcf380f4223bd7480ac';
+import { buildWasmHost, WASM_HEAP_BYTES, HS, WASM_COUNT_AT, WASM_COUNTED_KINDS } from './wasm-host.js?b=530b25a2a60097f4a063dfcf380f4223bd7480ac';
+import { fma as fmaJs, fmaf as fmafJs } from './fma.js?b=530b25a2a60097f4a063dfcf380f4223bd7480ac';
+import { APKError } from './apk-error.js?b=530b25a2a60097f4a063dfcf380f4223bd7480ac';
 
 const PAGE = 4096, SLOT = 1024, MAX_SLOTS = 4096, HEAT_ENTRIES = 1 << 20;
 // The pair locks (macho adaptation, parallel guest threads): with a memory shared with parallel guest Workers, every 16-byte pair atomic (LDXP / STXP / CASP of
@@ -1968,9 +1968,11 @@ export class Arm64Tier {
     // the fast host-call path: the embedder (macho/process.js) sets memory.hostFast = { hostBase, stubsBase, safe(index), dispatch(cpu, index) } before guest code runs
     this.host = tierTuning.host === false ? null : memory.hostFast ?? null; this.slotCpu = new Map(); this.lastSlot = -1; this.lastCpu = null;
     if (this.host) {
-      const jsHost = (S, index) => this.fastHost(S, index);
-      const wasmHost = tierTuning.wasmLibc !== false ? buildWasmHost({ guestMemory: memory.wasmMemory, stateMemory: this.state, sizeGlobal: this.sizeGlobal, jsFallback: jsHost, baseN: this.baseN, bitmapLimit: this.bitmapBytes - 16, hostKindAt: this.hostKindAt, lockWaitersAt: this.lockWaitersAt, defaultZoneAt: this.defaultZoneAt, heapStateAt: this.heapStateAt, mainThreadPort: this.host.mainThreadPort ?? 0, shared: this.shared, maxGuestPages: this.maxGuestPages, maxStatePages: this.maxStatePages }) : null;
-      this.imports.m.h = wasmHost ?? jsHost;
+      // directCall: the interpreter called the Wasm host itself (callWasmHost); a call it hands back is answered by the interpreter's own dispatch
+      const jsHost = (S, index) => (this.directCall ? 1 : this.fastHost(S, index));
+      const wasmHost = tierTuning.wasmLibc !== false ? buildWasmHost({ guestMemory: memory.wasmMemory, stateMemory: this.state, sizeGlobal: this.sizeGlobal, jsFallback: jsHost, baseN: this.baseN, bitmapLimit: this.bitmapBytes - 16, hostKindAt: this.hostKindAt, lockWaitersAt: this.lockWaitersAt, defaultZoneAt: this.defaultZoneAt, heapStateAt: this.heapStateAt, mainThreadPort: this.host.mainThreadPort ?? 0, shared: this.shared, maxGuestPages: this.maxGuestPages, maxStatePages: this.maxStatePages, slotsAt: this.slotsAt }) : null;
+      if (this.slotsAt !== Math.ceil(this.bitmapBytes / 1024) * 1024 || SLOT !== 1024) throw new APKError('ARM64 translation tier: the register-file slots are not where engine/wasm-host.js (a guest-thread Worker) finds them', { kind: 'arm64-tier' });
+      this.imports.m.h = wasmHost ?? jsHost; this.wasmHost = wasmHost; this.directCall = false; this.hostCountsDone = new Float64Array(WASM_COUNTED_KINDS.length);
       if (wasmHost && this.host.wasmKinds) for (let i = 0; i < this.host.wasmKinds.length; i++) if (this.host.wasmKinds[i]) this.bytes[this.hostKindAt + i] = this.host.wasmKinds[i];
       if (this.host.defaultZone) { this.big[this.defaultZoneAt >> 3] = BigInt(this.host.defaultZone); this.big[(this.heapStateAt + HS.DEFAULT_ZONE) >> 3] = BigInt(this.host.defaultZone); }
       if (this.host.heapZone) this.big[(this.heapStateAt + HS.HEAP_ZONE) >> 3] = BigInt(this.host.heapZone);
@@ -1990,7 +1992,7 @@ export class Arm64Tier {
     const S = this.slotsAt + index * SLOT, holder = this.slotCpu.get(S)?.deref();
     // one register file per CPU: a slot still held by another attached CPU is never handed out again (two CPUs on one slot run each other's registers)
     if (holder !== undefined && holder !== cpu && holder.tier === this && holder.tierSlot === S) throw new APKError(`ARM64 translation tier: register-file slot ${index} would be given to a second CPU while another CPU still holds it`, { kind: 'arm64-threads', slot: index });
-    this.bytes.fill(0, S, S + SLOT); this.slotCpu.set(S, new WeakRef(cpu));
+    this.harvestHostCounts(S); this.bytes.fill(0, S, S + SLOT); this.slotCpu.set(S, new WeakRef(cpu));
     this.released.register(cpu, index, cpu);   // a CPU that is gone without detach gives its slot back when it is collected
     const xbuf = new BigUint64Array(this.state.buffer, S + SX, 32); xbuf.set(cpu.x); cpu.x = xbuf;
     const vbuf = new Uint8Array(this.state.buffer, S + SV, 512); vbuf.set(cpu.vbuf); cpu.vbuf = vbuf; cpu.vview = new DataView(this.state.buffer, S + SV, 512); cpu.vwords = undefined;
@@ -2006,7 +2008,7 @@ export class Arm64Tier {
     const own = new Uint8Array(512); own.set(cpu.vbuf); cpu.vbuf = own; cpu.vview = new DataView(own.buffer); cpu.vwords = undefined;
     if (cpu.onWorker) throw new APKError(`ARM64 translation tier: thread ${cpu.onWorker.tid} ended on the engine while its registers are on parallel guest Worker ${cpu.onWorker.worker}`, { kind: 'arm64-threads' });
     const index = (S - this.slotsAt) / SLOT; if (this.free.includes(index)) throw new APKError(`ARM64 translation tier: register-file slot ${index} freed twice`, { kind: 'arm64-threads', slot: index });
-    this.released.unregister(cpu); this.slotCpu.delete(S); if (this.lastSlot === S) { this.lastSlot = -1; this.lastCpu = null; } this.free.push(index);
+    this.harvestHostCounts(S, true); this.released.unregister(cpu); this.slotCpu.delete(S); if (this.lastSlot === S) { this.lastSlot = -1; this.lastCpu = null; } this.free.push(index);
     cpu.tier = undefined; cpu.tierSlot = undefined; cpu.tierWanted = false;
     this.counters.slotsReleased = (this.counters.slotsReleased ?? 0) + 1;
   }
@@ -2117,6 +2119,17 @@ export class Arm64Tier {
     if (heapAddr) this.big[(this.heapStateAt + HS.HEAP_ZONE) >> 3] = BigInt(heapAddr);
   }
   setHeapHistory(on) { this.i32[(this.heapStateAt + HS.HISTORY) >> 2] = on ? 1 : 0; }
+  /** The interpreter's call of lab function `index` on the thread of slot S, answered by the Wasm host (engine/wasm-host.js) when it can: true when done
+   *  (X0 / X1 are in the slot, the thread's own registers), false when the Wasm handed it back (nothing changed: the caller dispatches it in JavaScript). */
+  callWasmHost(S, index) {
+    const h = this.wasmHost; if (!h) return false;
+    this.directCall = true; let r; try { r = h(S, index); } finally { this.directCall = false; }
+    return r === 0;
+  }
+  /** The Wasm host's call counters of slot S (WASM_COUNTED_KINDS), added to the totals of the threads that ended: before the slot is zeroed for another. */
+  harvestHostCounts(S, zero = false) { if (!this.hostCountsDone) return; const at = (S + WASM_COUNT_AT) >> 2; for (let i = 0; i < WASM_COUNTED_KINDS.length; i++) { this.hostCountsDone[i] += this.i32[at + i] >>> 0; if (zero) this.i32[at + i] = 0; } }
+  /** The Wasm host's calls by kind (WASM_COUNTED_KINDS order) of the thread on slot S (counted since it was attached), or of the threads that ended (S undefined). */
+  hostCounts(S) { if (!this.hostCountsDone) return null; if (S === undefined) return [...this.hostCountsDone]; const at = (S + WASM_COUNT_AT) >> 2; return WASM_COUNTED_KINDS.map((k, i) => this.i32[at + i] >>> 0); }
   fastHost(S, index) {
     const h = this.host; if (!h.safe(index)) return 1;
     let cpu = S === this.lastSlot ? this.lastCpu : null;

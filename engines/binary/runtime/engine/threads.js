@@ -4,8 +4,8 @@
 // A thread at the top of its own run is suspended (its pc stays on the waiting call, retried later); code called synchronously from Java (a native method, a
 // JNI_OnLoad) cannot suspend the Java thread, so its wait runs the other native threads itself until the condition holds. When every thread waits and nothing
 // can wake one, the run fails naming the wait (a deadlock or a missing waker), never silently.
-import { APKError } from './apk-error.js?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
-import { Arm64Cpu, BLOCKED, RETURN_SENTINEL } from './cpu.js?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
+import { APKError } from './apk-error.js?b=530b25a2a60097f4a063dfcf380f4223bd7480ac';
+import { Arm64Cpu, BLOCKED, RETURN_SENTINEL } from './cpu.js?b=530b25a2a60097f4a063dfcf380f4223bd7480ac';
 const ART_BLOCKED = 0;   // macho adaptation: Darwin threads start with no signal blocked (the Android lab's ART mask does not apply); a 32-bit mask (libsystem/signals.js)
 
 // macho adaptation: a synchronous wait with nothing else to run sleeps until its time (Atomics.wait where the engine allows it, a Node main thread or a Worker; a clock
@@ -27,6 +27,10 @@ const SLICE = 20000;  // instructions a thread runs before the next one is given
 const sliceSeed = Number(globalThis.process?.env?.LAB_THREAD_SLICE_SEED);
 let sliceState = Number.isFinite(sliceSeed) && sliceSeed > 0 ? sliceSeed >>> 0 : 0;
 const nextSlice = () => { if (!sliceState) return SLICE; sliceState ^= sliceState << 13; sliceState >>>= 0; sliceState ^= sliceState >>> 17; sliceState ^= sliceState << 5; sliceState >>>= 0; return 1000 + (sliceState % 39000); };
+// macho adaptation: the sliced launcher with a host-timed clock (hybrid or real; launch.js sets adaptiveSlices) gives each thread a slice of about BG_SLICE_MS of
+// host time instead of SLICE instructions: 20000 translated instructions take ~20 us, and the scheduler's pass around them (dispatch to a parallel Worker,
+// the waiting threads' checks) cost as much again. A virtual clock and LAB_THREAD_SLICE_SEED keep the instruction counts (the interleaving does not depend on the host).
+const BG_SLICE_MS = 2, BG_SLICE_MAX = 1 << 22, HOP_SLICE = 2000;
 const PUMP_MS = 4;   // the delay of the next background pump while native threads can run
 const NEEDS_JAVA_THREAD = /^(?:jni:|egl[A-Z]|gl[A-Z]|A[A-Z])/;   // JNI functions, EGL / GL (bound to the Java thread's EGL thread) and the NDK's Android functions (ALooper, AAsset, ANativeWindow, ...)
 export const JAVA_NATIVE_QUANTUM = 1 << 18;   // instructions a Java thread's parkable native call runs before the thread is preempted (continueFromJava)
@@ -134,12 +138,12 @@ export class NativeThreads {
     cpu.describe = p.cpu.describe; cpu.clockMs = p.cpu.clockMs; cpu.cntfrq = p.cpu.cntfrq; cpu.progress = p.cpu.progress; cpu.watched = p.cpu.watched; cpu.threadLabel = p.cpu.threadLabel; cpu.sp = region + stackSize; cpu.tpidr = BigInt(tp); cpu.x[0] = BigInt(arg); cpu.x[30] = BigInt(this.exitEntry); cpu.pc = Number(start); cpu.nested = 0;
     const thread = { tid: this.nextTid++, cpu, state: 'runnable', readySince: performance.now(), createdMs: p.now?.() ?? 0, tp, errno: tp - 0xf0, keys: new Map(), waiters: [], result: 0n, stack: { base: region, size: stackSize }, start: Number(start), arg: Number(arg), sigmask: this.current.sigmask ?? ART_BLOCKED, parent: this.current };   // a new thread inherits its creator's signal mask
     p.setThreadSelf?.(tp, thread.tid);   // macho adaptation: __TSD_MACH_THREAD_SELF (macho/process.js)
-    this.threads.set(thread.tid, thread); this.log(`ARM64 native thread ${thread.tid} started at 0x${Number(start).toString(16)}`);
+    this.threads.set(thread.tid, thread); this.order = null; this.log(`ARM64 native thread ${thread.tid} started at 0x${Number(start).toString(16)}`);
     const self = this.selfOf(thread);
     this.schedulePump();
     return self;
   }
-  finish(thread, value) { thread.state = 'done'; thread.result = value; this.log(`ARM64 native thread ${thread.tid} ended`); this.wake(); }
+  finish(thread, value) { thread.state = 'done'; thread.result = value; this.order = null; this.log(`ARM64 native thread ${thread.tid} ended`); this.wake(); }
   /** Can the thread that is running now be suspended at this call (true), or must its wait be driven synchronously (false)? */
   canSuspend(cpu) { const t = this.current; return (!t.main || this.mainSuspendable === true) && (!t.java || t.parkable === true) && t.cpu === cpu && (cpu.nested ?? 0) === 0; }   // mainSuspendable: macho adaptation (launchSliced runs main in slices)
   /** The waiting primitive for host functions: returns BLOCKED (the call is retried when the thread runs again) or, for a synchronous caller, runs the other threads until `ready()`. */
@@ -196,21 +200,49 @@ export class NativeThreads {
   /** The earliest time a waiting thread other than `caller` is woken by time alone (its deadline or timer). */
   nextTimer(caller) { let at = Math.min(this.process.kernelNextTimer?.() ?? Infinity, this.process.timerDeadline?.() ?? Infinity); for (const t of this.threads.values()) if (t !== caller && !t.main && t.state === 'waiting') at = Math.min(at, t.deadline, t.wakeAt?.() ?? Infinity); return at; }
   setParallelPool(pool) { this.parallelPool = pool ?? null; }
-  /** Runs one slice of every other thread that can run; true when any of them ran (or is actively running on a parallel Worker). */
-  runOthers(caller) {
+  /**
+   * Runs one slice of every other thread that can run; true when any of them ran (or is actively running on a parallel Worker). `ranHere` says afterwards
+   * whether any of them woke or ran on this engine (false: the only progress was on parallel Workers, which the caller may wait for: the pool's waitCompletion).
+   * With a pool of parallel Workers (lab-ui guest-thread-pool.mjs) a thread goes to a free Worker when its pc is code the Workers have and its trips there
+   * are worth it (pool.worth); otherwise it gets a slice here.
+   * macho adaptation, for the sliced launcher (macho/launch.js), with options:
+   *   until()    the caller's own wait is over: the pass stops after the slice that ended it, so the waiting thread (the main thread) runs next instead of
+   *              waiting for every other thread's slice; the next pass starts where this one stopped (`cursor`), so every thread still gets its turn
+   *   engineMs   the engine time the slices of this pass may take (the main thread is runnable between its own slices: the others get a share of the
+   *              engine, not all of it); the threads past it keep their turn for the next pass, and a parallel Worker can still take them in this one
+   * Without options (a synchronous wait, a virtual clock) every runnable thread gets one slice, in thread order, as before.
+   */
+  runOthers(caller, { until = null, engineMs = Infinity } = {}) {
     let progressed = this.process.kernelPump?.() === true;   // the other processes (src/process-kernel.js): a child this thread waits for, or that writes the pipe it reads
-    const pool = this.parallelPool;
+    const pool = this.parallelPool, dbg = this.process.memory.debugger;
     if (pool?.pollCompleted?.()) progressed = true;
-    for (const thread of [...this.threads.values()]) {
-      if (thread === caller || thread.main || thread.state === 'done' || thread.suspendCount) continue;   // thread_suspend (libsystem/mach-host.js): no slice until thread_resume
+    const list = this.order ??= [...this.threads.values()].filter(t => !t.main && t.state !== 'done'), n = list.length, rotate = until !== null || engineMs !== Infinity;
+    const start = rotate && this.cursor < n ? this.cursor : 0, t0 = engineMs !== Infinity ? performance.now() : 0;
+    let capped = false; this.ranHere = false;
+    for (let k = 0; k < n; k++) {
+      const i = start + k < n ? start + k : start + k - n, thread = list[i];
+      if (thread === caller || thread.state === 'done' || thread.suspendCount) continue;   // thread_suspend (libsystem/mach-host.js): no slice until thread_resume
       if (thread.state === 'running') continue;   // already running further up the JS stack (its wait drives this one): slicing it again would re-enter its interpreter in the middle of a call
       if (thread.state === 'parallel') { progressed = true; continue; }   // actively executing in Wasm on a background Worker core over SharedArrayBuffer
-      if (thread.state === 'waiting') { if (thread.ready() || this.now() >= thread.deadline || this.now() >= (thread.wakeAt?.() ?? Infinity) || this.signalFor(thread)) { thread.state = 'runnable'; thread.embedderWait = false; schedWoken(thread); } else continue; }
-      if (pool && !this.signalFor(thread) && !this.process.memory.debugger?.breakpoints?.size && pool.dispatch(thread)) { progressed = true; continue; }
-      const r = this.slice(thread);
-      if (r === 'debug') return 'debug';
+      if (thread.state === 'waiting') {
+        const now = this.now();
+        if (thread.ready() || now >= thread.deadline || now >= (thread.wakeAt?.() ?? Infinity) || this.signalFor(thread)) { thread.state = 'runnable'; thread.embedderWait = false; schedWoken(thread); this.ranHere = true; } else continue;
+      }
+      const parallel = pool !== null && !this.signalFor(thread) && !dbg?.breakpoints?.size && (pool.worth?.(thread) ?? true);
+      if (parallel && pool.dispatch(thread)) { progressed = true; continue; }
+      if (capped) continue;   // its turn on the engine comes in the next pass (the cursor is on the first one skipped)
+      // a Worker is free but the thread cannot go there yet (its pc is on a lab function, or code the Workers do not have): a short slice on the engine (a hop:
+      // the lab function and the code up to the next translated entry), then a Worker at once; a long slice on the engine only while every Worker is busy
+      const hop = parallel && pool.idle > 0;
+      const r = this.slice(thread, hop); this.ranHere = true;
+      if (r === 'debug') { if (rotate) this.cursor = i + 1; return 'debug'; }
       progressed = r || progressed;
+      if (hop && thread.state === 'runnable' && !this.signalFor(thread) && !pool.dispatch(thread)) pool.missed?.(thread);   // the hop did not reach code a Worker runs: a trip of no instructions (worth)
+      else if (pool !== null) pool.pollCompleted();   // a Worker that finished during this slice is free for the next threads of this pass, not only the next pass
+      if (until !== null && until()) { this.cursor = i + 1; return true; }
+      if (engineMs !== Infinity && performance.now() - t0 >= engineMs) { capped = true; this.cursor = i + 1; }
     }
+    if (rotate && !capped) this.cursor = start;
     return progressed;
   }
   /**
@@ -242,14 +274,16 @@ export class NativeThreads {
   }
   /** A timer of the process is due, or a signal waits that this thread takes (src/arm64/timers.js, src/arm64/signals.js): it runs for the handler. */
   signalFor(thread) { const p = this.process; return this.now() >= (p.timerDeadline?.() ?? Infinity) || p.signals?.deliverable?.(p, thread) === true; }
-  slice(thread) {
+  slice(thread, hop = false) {
     const previous = this.current, p = this.process; this.current = thread; p.activeCpu = thread.cpu; thread.state = 'running'; schedRuns(thread);
     // macho adaptation: a switch between threads clears the exclusive monitors, as the exception return of a context switch does on the device: a
     // load-exclusive before the switch can no longer make a store-exclusive after it succeed (another thread may have taken the lock word in between)
     if (thread !== previous) { thread.cpu.exclusive = null; if (previous?.cpu) previous.cpu.exclusive = null; }
     try {
       p.signals?.deliver(p, thread);   // a signal sent to this thread while it was not running: its handler runs first (src/arm64/signals.js)
-      const outcome = thread.cpu.run(-1, nextSlice());
+      const adaptive = this.adaptiveSlices === true && sliceState === 0 && !hop, budget = adaptive ? (thread.sliceBudget ?? SLICE) : hop ? HOP_SLICE : nextSlice(), t0 = adaptive ? performance.now() : 0;
+      const outcome = thread.cpu.run(-1, budget);
+      if (adaptive && outcome === 'yield') { const dt = performance.now() - t0; thread.sliceBudget = dt < BG_SLICE_MS * 0.6 ? Math.min(budget * 2, BG_SLICE_MAX) : dt > BG_SLICE_MS * 1.6 ? Math.max(Math.floor(budget / 2), SLICE) : budget; }
       if (outcome === 'breakpoint' || outcome === 'step' || outcome === 'pause') {
         thread.state = 'runnable'; this.debugStop = { reason: outcome, thread }; return 'debug';
       }

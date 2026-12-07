@@ -4,7 +4,7 @@
 // memcmp/bcmp, strlen, pthread_getspecific, and uncontended os_unfair_lock_{lock,trylock,unlock} directly
 // over guest memory (m.g) and state memory (m.s) with zero Wasm->JS crossing. Any out-of-bounds access,
 // code/watched page write, overflow, recursive lock, or lock contention falls back to the JS fastHost `m.j`.
-import { ATOMIC, Code, OP, T, uleb } from './wasm-emit.js?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
+import { ATOMIC, Code, OP, T, uleb } from './wasm-emit.js?b=530b25a2a60097f4a063dfcf380f4223bd7480ac';
 
 export const WASM_HOST_KIND = {
   __chkstk_darwin: 1,
@@ -58,13 +58,31 @@ export const WASM_HOST_KIND = {
 //   +56  i32 heapHistoryOn (non-zero forces JS fallback for heap history recording)
 //   +60  i32 mutexWaiters  (count of threads waiting on any pthread_mutex)
 //   +64  i32 heapLock      (atomic spinlock word for concurrent Wasm/JS heap operations when shared=true)
-//   +72  256 * i64         (intrusive freelist heads for 16..4096 B classes; cls = (size >> 4) - 1)
+//   +72  256 * i64         (intrusive freelist heads for 16..4096 B classes; cls = (size >> 4) - 1; shared=true: tagged, FREE_TAG_SHIFT)
 export const WASM_HEAP_CLASSES = 256;
 export const WASM_HEAP_MAX = WASM_HEAP_CLASSES * 16;   // 4096 bytes
 export const WASM_HEAP_BYTES = 72 + WASM_HEAP_CLASSES * 8;   // 2120 bytes
 export const HS = { ARENA: 0, ARENA_END: 8, LIVE: 16, PEAK: 24, BLOCKS: 32, DEFAULT_ZONE: 40, HEAP_ZONE: 48, HISTORY: 56, MUTEX_WAITERS: 60, HEAP_LOCK: 64, FREELISTS: 72 };
+// Shared memory (parallel guest threads): the free lists are lock-free stacks. A list head is (tag << 36) | the first free payload's address (guest addresses
+// stay below 2^36, process.js ADDRESS_LIMIT); every push and pop changes the head with one compare-and-exchange that also counts the tag up, so a head
+// that was popped and pushed again in between is never taken for the one read (the ABA problem). The order of the lists is the unshared heap's (last freed,
+// first reused), so a run with one thread gets the same blocks at the same addresses in both memories. Only the arena (the bump of a new 1 MiB stretch)
+// keeps the heap lock. The live / peak / blocks numbers are atomic in a shared memory (no lock around them either).
+export const FREE_TAG_SHIFT = 36n, FREE_ADDR_MASK = (1n << 36n) - 1n;
+// The WebAssembly tier of lab functions, one switch per function: a name in wasmHostOff (or 'all') is not given a kind when the process binds it
+// (macho/process.js hostEntry), so every call of it goes to its JavaScript twin, the lab function in libsystem/ (translated code through the tier's
+// fastHost, the interpreter through process.dispatchHost). Set before the run starts: ?engine-query=disable=wasmlab-<name>,... or wasmlab (all) on the
+// page (lab-ui page/engines/binary/worker.mjs), wasmHostOff.add(name) in Node; tests/wasm-twins.test.mjs checks each twin against the Wasm version.
+export const wasmHostOff = new Set();
+export const wasmHostOn = name => !wasmHostOff.has('all') && !wasmHostOff.has(name);
+// Calls the Wasm host answered without JavaScript, counted per register-file slot (engine/translate.js slot bytes COUNT_AT.., free after SEXCLVAL2), for the
+// run's report (macho/profile.js): the malloc family only, by kind (a kind is every name of WASM_HOST_KIND with that number). A call the Wasm hands to
+// JavaScript is not counted here (the time profile's lab-function ledger counts and times it).
+export const WASM_COUNT_AT = 968;
+export const WASM_COUNTED_KINDS = Object.freeze([20, 21, 22, 23, 24, 25, 37, 38, 12]);   // the counter of kind WASM_COUNTED_KINDS[i] is the i32 at COUNT_AT + 4 * i
+const HEAP_USED = 0x4d42414c, HEAP_FREE = 0x4642414c;
 
-const SX = 0, STPIDRRO = 832;
+const SX = 0, STPIDRRO = 832, LOCK_SPIN = 4096;
 const ENC = new TextEncoder();
 const sec = (out, id, body) => { out.push(id); uleb(out, body.length); for (let i = 0; i < body.length; i++) out.push(body[i]); };
 const str = (out, s) => { const b = ENC.encode(s); uleb(out, b.length); for (let i = 0; i < b.length; i++) out.push(b[i]); };
@@ -73,20 +91,84 @@ const str = (out, s) => { const b = ENC.encode(s); uleb(out, b.length); for (let
  * Builds the single Wasm dispatcher function `h(S: i32, index: i32) -> i32` for `tier`.
  * Returns `null` if bulk-memory/memory64 compilation fails (caller falls back to JS fastHost).
  */
-export function buildWasmHost({ guestMemory, stateMemory, sizeGlobal, jsFallback, baseN, bitmapLimit, hostKindAt, lockWaitersAt, defaultZoneAt, heapStateAt, mainThreadPort = 0, shared = false, maxGuestPages = 0, maxStatePages = 0 }) {
+// slotsAt: the first register-file slot in state memory (engine/translate.js: the write bitmap rounded up to a slot); a guest-thread Worker passes only
+// bitmapLimit, from which it follows
+export function buildWasmHost({ guestMemory, stateMemory, sizeGlobal, jsFallback, baseN, bitmapLimit, hostKindAt, lockWaitersAt, defaultZoneAt, heapStateAt, mainThreadPort = 0, shared = false, maxGuestPages = 0, maxStatePages = 0, slotsAt = Math.ceil((bitmapLimit + 16) / 1024) * 1024 }) {
   // params: 0 = S (i32), 1 = index (i32)
   // locals (i64): 2=A0, 3=A1, 4=A2, 5=SZ, 6=T0, 7=T1, 8=T2, 9=T3
-  // locals (i32): 10=KIND, 11=P0, 12=P1, 13=ME, 14=CLS
+  // locals (i32): 10=KIND, 11=P0, 12=P1, 13=ME, 14=CLS, 15=LK (the heap lock's spin count), 16=CNTA (the state address of this call's counter, or 0)
+  // locals (i64): 17=B0, 18=B1 (a free list's head; the live number), 19=B2 (scratch; the peak number)
   const P_S = 0, P_IDX = 1;
   const A0 = 2, A1 = 3, A2 = 4, SZ = 5, T0 = 6, T1 = 7, T2 = 8, T3 = 9;
-  const KIND = 10, P0 = 11, P1 = 12, ME = 13, CLS = 14;
+  const KIND = 10, P0 = 11, P1 = 12, ME = 13, CLS = 14, LK = 15, CNTA = 16, B0 = 17, B1 = 18, B2 = 19;
+  const MASK = FREE_ADDR_MASK, TAG = FREE_TAG_SHIFT;
   const base = BigInt(baseN);
 
   const c = new Code();
-  const emitFallback = () => { c.get(P_S).get(P_IDX).op(OP.call, 0).op(OP.return); };
+  // the fallback: this call is not the Wasm's (its counter goes back), JavaScript answers it (or, on a guest-thread Worker, the engine)
+  const emitFallback = () => {
+    c.get(CNTA).open(OP.if); c.get(CNTA).get(CNTA).mem(OP.i32_load, 1, 0).i32(1).op(OP.i32_sub).mem(OP.i32_store, 1, 0); c.end();
+    c.get(P_S).get(P_IDX).op(OP.call, 0).op(OP.return);
+  };
+  // The heap's live / peak / blocks numbers: plain in an unshared memory (one thread at a time); atomic in a shared one, where the thread caches change them
+  // outside the heap lock. statsAlloc(size): live += size, blocks += 1, peak = max(peak, live); statsFree(size): live -= size, blocks -= 1;
+  // statsResize(delta local, an i64 that may be negative): live += delta, peak = max(peak, live).
+  const LIVE = heapStateAt + HS.LIVE, PEAK = heapStateAt + HS.PEAK, BLOCKS = heapStateAt + HS.BLOCKS;
+  const raisePeak = () => {   // B1 = the live number after the change
+    if (!shared) { c.get(B1).i32(PEAK).mem(OP.i64_load, 1, 0).op(OP.i64_gt_u).open(OP.if); c.i32(PEAK).get(B1).mem(OP.i64_store, 1, 0); c.end(); return; }
+    const done = c.open(OP.block), retry = c.open(OP.loop);
+    c.i32(PEAK).atomic(ATOMIC.i64_load, 1, 0, 3).tee(B2).get(B1).op(OP.i64_ge_u).op(OP.br_if, c.level - 1 - done);
+    c.i32(PEAK).get(B2).get(B1).atomic(ATOMIC.i64_rmw_cmpxchg, 1, 0, 3).get(B2).op(OP.i64_ne).op(OP.br_if, c.level - 1 - retry);
+    c.end(); c.end();
+  };
+  const statsResize = (delta) => {
+    if (shared) c.i32(LIVE).get(delta).atomic(ATOMIC.i64_rmw_add, 1, 0, 3).get(delta).op(OP.i64_add).set(B1);
+    else { c.i32(LIVE).mem(OP.i64_load, 1, 0).get(delta).op(OP.i64_add).set(B1); c.i32(LIVE).get(B1).mem(OP.i64_store, 1, 0); }
+    raisePeak();
+  };
+  const statsAlloc = (size) => {
+    statsResize(size);
+    if (shared) c.i32(BLOCKS).i64(1).atomic(ATOMIC.i64_rmw_add, 1, 0, 3).op(OP.drop);
+    else c.i32(BLOCKS).i32(BLOCKS).mem(OP.i64_load, 1, 0).i64(1).op(OP.i64_add).mem(OP.i64_store, 1, 0);
+  };
+  const statsFree = (size) => {
+    if (shared) { c.i32(LIVE).get(size).atomic(ATOMIC.i64_rmw_sub, 1, 0, 3).op(OP.drop); c.i32(BLOCKS).i64(1).atomic(ATOMIC.i64_rmw_sub, 1, 0, 3).op(OP.drop); return; }
+    c.i32(LIVE).i32(LIVE).mem(OP.i64_load, 1, 0).get(size).op(OP.i64_sub).mem(OP.i64_store, 1, 0);
+    c.i32(BLOCKS).i32(BLOCKS).mem(OP.i64_load, 1, 0).i64(1).op(OP.i64_sub).mem(OP.i64_store, 1, 0);
+  };
+  // Shared memory: pop the free list at state address CLS (the class of the size in `size`): out = the payload's guest address, off its offset, hdr the
+  // header's offset, len = size + 16; to emptyLbl when the list is empty, to failLbl (nothing changed) when the block is outside memory or on a watched page.
+  const popShared = ({ out, off, hdr, len, size, emptyLbl, failLbl }) => {
+    const retry = c.open(OP.loop);
+    c.get(CLS).atomic(ATOMIC.i64_load, 1, 0, 3).tee(B1).i64(MASK).op(OP.i64_and).tee(out).op(OP.i64_eqz).op(OP.br_if, c.level - 1 - emptyLbl);
+    c.get(out).i64(base).op(OP.i64_sub).tee(off).i64(16).op(OP.i64_sub).set(hdr);
+    c.get(size).i64(16).op(OP.i64_add).set(len);
+    checkRange(hdr, len, failLbl);
+    checkWritablePages(hdr, len, failLbl);
+    c.get(CLS).get(B1).get(B1).i64(TAG).op(OP.i64_shr_u).i64(1).op(OP.i64_add).i64(TAG).op(OP.i64_shl).get(off).mem(OP.i64_load, 0, 0).op(OP.i64_or)
+      .atomic(ATOMIC.i64_rmw_cmpxchg, 1, 0, 3).get(B1).op(OP.i64_ne).op(OP.br_if, c.level - 1 - retry);
+    c.end();
+  };
+  // Shared memory: push the block at guest address `ptr` (payload offset `off`) on the free list at CLS.
+  const pushShared = (ptr, off) => {
+    const retry = c.open(OP.loop);
+    c.get(off).get(CLS).atomic(ATOMIC.i64_load, 1, 0, 3).tee(B1).i64(MASK).op(OP.i64_and).mem(OP.i64_store, 0, 0);
+    c.get(CLS).get(B1).get(B1).i64(TAG).op(OP.i64_shr_u).i64(1).op(OP.i64_add).i64(TAG).op(OP.i64_shl).get(ptr).op(OP.i64_or)
+      .atomic(ATOMIC.i64_rmw_cmpxchg, 1, 0, 3).get(B1).op(OP.i64_ne).op(OP.br_if, c.level - 1 - retry);
+    c.end();
+  };
+  // The heap lock (shared memory): a short bounded spin before the JavaScript fallback. Every holder (this function on another thread, or process.js
+  // _withHeapLock) keeps it for a few dozen instructions, so a busy lock is nearly always free again within the spin; a holder that is descheduled leaves the
+  // call to the fallback (on a parallel guest Worker: the end of the slice) after LOCK_SPIN tries instead of spinning without end.
   const tryLockHeap = (fb) => {
     if (!shared || !heapStateAt) return;
-    c.i32(heapStateAt + HS.HEAP_LOCK).i32(0).i32(1).atomic(ATOMIC.i32_rmw_cmpxchg, 1, 0, 2).op(OP.br_if, c.level - 1 - fb);
+    c.i32(0).set(LK);
+    const got = c.open(OP.block), spin = c.open(OP.loop);
+    c.i32(heapStateAt + HS.HEAP_LOCK).i32(0).i32(1).atomic(ATOMIC.i32_rmw_cmpxchg, 1, 0, 2).op(OP.i32_eqz).op(OP.br_if, c.level - 1 - got);
+    c.get(LK).i32(1).op(OP.i32_add).tee(LK).i32(LOCK_SPIN).op(OP.i32_lt_u).op(OP.br_if, c.level - 1 - spin);
+    c.end();
+    c.op(OP.br, c.level - 1 - fb);
+    c.end();
   };
   const unlockHeap = () => {
     if (!shared || !heapStateAt) return;
@@ -130,6 +212,15 @@ export function buildWasmHost({ guestMemory, stateMemory, sizeGlobal, jsFallback
   // Bounds-check index < 65536 and load kind byte from hostKindAt.
   c.get(P_IDX).i32(65536).op(OP.i32_ge_u).op(OP.br_if, c.level - 1 - fb);
   c.get(P_IDX).mem(OP.i32_load8_u, 1, hostKindAt).tee(KIND).op(OP.i32_eqz).op(OP.br_if, c.level - 1 - fb);
+  // the call's counter (WASM_COUNTED_KINDS): +1 now, -1 again at the fallback
+  c.get(KIND).i32(20).op(OP.i32_sub).i32(6).op(OP.i32_lt_u).open(OP.if);
+  c.get(P_S).get(KIND).i32(2).op(OP.i32_shl).op(OP.i32_add).i32(WASM_COUNT_AT - 80).op(OP.i32_add).set(CNTA);
+  c.else();
+  c.get(KIND).i32(37).op(OP.i32_eq).open(OP.if); c.get(P_S).i32(WASM_COUNT_AT + 24).op(OP.i32_add).set(CNTA); c.end();
+  c.get(KIND).i32(38).op(OP.i32_eq).open(OP.if); c.get(P_S).i32(WASM_COUNT_AT + 28).op(OP.i32_add).set(CNTA); c.end();
+  c.get(KIND).i32(12).op(OP.i32_eq).open(OP.if); c.get(P_S).i32(WASM_COUNT_AT + 32).op(OP.i32_add).set(CNTA); c.end();
+  c.end();
+  c.get(CNTA).open(OP.if); c.get(CNTA).get(CNTA).mem(OP.i32_load, 1, 0).i32(1).op(OP.i32_add).mem(OP.i32_store, 1, 0); c.end();
 
   // Kind 1: __chkstk_darwin (no-op)
   c.get(KIND).i32(1).op(OP.i32_eq).open(OP.if);
@@ -460,11 +551,24 @@ export function buildWasmHost({ guestMemory, stateMemory, sizeGlobal, jsFallback
     c.end();
     // CLS = state address of freelist slot: heapStateAt + HS.FREELISTS + ((size >> 4) - 1) * 8
     c.get(A2).op(OP.i32_wrap_i64).i32(4).op(OP.i32_shr_u).i32(1).op(OP.i32_sub).i32(3).op(OP.i32_shl).i32(heapStateAt + HS.FREELISTS).op(OP.i32_add).set(CLS);
+    // Shared memory: the free list without the lock
+    if (shared) {
+      const empty = c.open(OP.block);
+      popShared({ out: T0, off: A0, hdr: T1, len: A1, size: A2, emptyLbl: empty, failLbl: fb });
+      c.get(T1).get(A2).mem(OP.i64_store, 0, 0);
+      c.get(T1).i32(HEAP_USED).mem(OP.i32_store, 0, 8);
+      c.get(T1).i32(0).mem(OP.i32_store, 0, 12);
+      statsAlloc(A2);
+      c.get(ME).open(OP.if); c.get(A0).i32(0).get(A2).op(0xfc, 0x0b, 0x00); c.end();
+      c.get(P_S).get(T0).mem(OP.i64_store, 1, SX);
+      c.i32(0).op(OP.return);
+      c.end();
+    }
     // Lock shared heap state while popping freelist or bumping arena
     tryLockHeap(fb);
     const mFb = shared ? c.open(OP.block) : fb;
-    // Try freelist pop first
-    c.get(CLS).mem(OP.i64_load, 1, 0).tee(T0).op(OP.i64_eqz).open(OP.if);
+    // Try freelist pop first (shared memory: it was empty just now, the lock is for the arena)
+    if (shared) c.i32(1).open(OP.if); else c.get(CLS).mem(OP.i64_load, 1, 0).tee(T0).op(OP.i64_eqz).open(OP.if);
     // Freelist empty -> bump from active 1 MiB arena
     c.i32(heapStateAt + HS.ARENA).mem(OP.i64_load, 1, 0).tee(A1).op(OP.i64_eqz).op(OP.br_if, c.level - 1 - mFb);
     c.get(A1).get(A2).op(OP.i64_add).i64(16).op(OP.i64_add).tee(T0).i32(heapStateAt + HS.ARENA_END).mem(OP.i64_load, 1, 0).op(OP.i64_gt_u).op(OP.br_if, c.level - 1 - mFb);
@@ -490,14 +594,8 @@ export function buildWasmHost({ guestMemory, stateMemory, sizeGlobal, jsFallback
     c.get(T1).get(A2).mem(OP.i64_store, 0, 0);
     c.get(T1).i32(0x4d42414c).mem(OP.i32_store, 0, 8);
     c.get(T1).i32(0).mem(OP.i32_store, 0, 12);
-    // Update live / peak / blocks stats while holding lock
-    c.i32(heapStateAt + HS.LIVE).mem(OP.i64_load, 1, 0).get(A2).op(OP.i64_add).set(A1);
-    c.i32(heapStateAt + HS.LIVE).get(A1).mem(OP.i64_store, 1, 0);
-    c.get(A1).i32(heapStateAt + HS.PEAK).mem(OP.i64_load, 1, 0).op(OP.i64_gt_u).open(OP.if);
-    c.i32(heapStateAt + HS.PEAK).get(A1).mem(OP.i64_store, 1, 0);
-    c.end();
-    c.i32(heapStateAt + HS.BLOCKS).i32(heapStateAt + HS.BLOCKS).mem(OP.i64_load, 1, 0).i64(1).op(OP.i64_add).mem(OP.i64_store, 1, 0);
     unlockHeap();
+    statsAlloc(A2);
     // Zero payload for calloc (block is exclusively ours now, outside lock)
     c.get(ME).open(OP.if);
     c.get(A0).i32(0).get(A2).op(0xfc, 0x0b, 0x00);
@@ -532,22 +630,20 @@ export function buildWasmHost({ guestMemory, stateMemory, sizeGlobal, jsFallback
       .get(A2).i64(15).op(OP.i64_and, OP.i64_eqz, OP.i32_eqz, OP.i32_or)
       .op(OP.br_if, c.level - 1 - fb);
     checkWritablePages(T1, A1, fb);
-    tryLockHeap(fb);
-    // Re-check HEAP_USED inside lock in shared mode to prevent double-free races
-    if (shared) {
-      c.get(T1).mem(OP.i32_load, 0, 8).i32(0x4d42414c).op(OP.i32_ne).open(OP.if);
-      unlockHeap();
-      c.op(OP.br, c.level - 1 - fb);
-      c.end();
-    }
-    // Mark HEAP_FREE (0x4642414c) and push onto intrusive freelist
-    c.get(T1).i32(0x4642414c).mem(OP.i32_store, 0, 8);
+    // shared memory: the mark goes from in use to free with one atomic exchange (a block freed twice at once by two threads: one of them sees it freed),
+    // so the header must be aligned for it
+    if (shared) c.get(T1).i64(15).op(OP.i64_and, OP.i64_eqz, OP.i32_eqz).op(OP.br_if, c.level - 1 - fb);
     c.get(A2).op(OP.i32_wrap_i64).i32(4).op(OP.i32_shr_u).i32(1).op(OP.i32_sub).i32(3).op(OP.i32_shl).i32(heapStateAt + HS.FREELISTS).op(OP.i32_add).set(CLS);
-    c.get(A0).get(CLS).mem(OP.i64_load, 1, 0).mem(OP.i64_store, 0, 0);
-    c.get(CLS).get(T0).mem(OP.i64_store, 1, 0);
-    c.i32(heapStateAt + HS.LIVE).i32(heapStateAt + HS.LIVE).mem(OP.i64_load, 1, 0).get(A2).op(OP.i64_sub).mem(OP.i64_store, 1, 0);
-    c.i32(heapStateAt + HS.BLOCKS).i32(heapStateAt + HS.BLOCKS).mem(OP.i64_load, 1, 0).i64(1).op(OP.i64_sub).mem(OP.i64_store, 1, 0);
-    unlockHeap();
+    if (shared) {   // no lock: claim the mark, push
+      c.get(T1).i32(HEAP_USED).i32(HEAP_FREE).atomic(ATOMIC.i32_rmw_cmpxchg, 0, 8, 2).i32(HEAP_USED).op(OP.i32_ne).op(OP.br_if, c.level - 1 - fb);
+      pushShared(T0, A0);
+    } else {
+      // Mark HEAP_FREE (0x4642414c) and push onto intrusive freelist
+      c.get(T1).i32(0x4642414c).mem(OP.i32_store, 0, 8);
+      c.get(A0).get(CLS).mem(OP.i64_load, 1, 0).mem(OP.i64_store, 0, 0);
+      c.get(CLS).get(T0).mem(OP.i64_store, 1, 0);
+    }
+    statsFree(A2);
     c.i32(0).op(OP.return);
     c.end();
 
@@ -767,7 +863,14 @@ export function buildWasmHost({ guestMemory, stateMemory, sizeGlobal, jsFallback
     const rFb = shared ? c.open(OP.block) : fb;
     // Allocate new block of size A2: newGuestPtr -> T0, newPayloadOff -> A0
     c.get(A2).op(OP.i32_wrap_i64).i32(4).op(OP.i32_shr_u).i32(1).op(OP.i32_sub).i32(3).op(OP.i32_shl).i32(heapStateAt + HS.FREELISTS).op(OP.i32_add).set(CLS);
-    c.get(CLS).mem(OP.i64_load, 1, 0).tee(T0).op(OP.i64_eqz).open(OP.if);
+    let have = -1;
+    if (shared) {   // the free list's pop is lock-free (other threads pop and push without the lock): the arena only when it is empty
+      have = c.open(OP.block); const empty = c.open(OP.block);
+      popShared({ out: T0, off: A0, hdr: B0, len: B2, size: A2, emptyLbl: empty, failLbl: rFb });
+      c.op(OP.br, c.level - 1 - have);
+      c.end();
+      c.i32(1).open(OP.if);
+    } else c.get(CLS).mem(OP.i64_load, 1, 0).tee(T0).op(OP.i64_eqz).open(OP.if);
     // Arena bump
     c.i32(heapStateAt + HS.ARENA).mem(OP.i64_load, 1, 0).tee(T0).op(OP.i64_eqz).op(OP.br_if, c.level - 1 - rFb);
     c.get(T0).get(A2).op(OP.i64_add).i64(16).op(OP.i64_add).i32(heapStateAt + HS.ARENA_END).mem(OP.i64_load, 1, 0).op(OP.i64_gt_u).op(OP.br_if, c.level - 1 - rFb);
@@ -789,6 +892,7 @@ export function buildWasmHost({ guestMemory, stateMemory, sizeGlobal, jsFallback
     c.get(A0).i64(16).op(OP.i64_add).set(A0);   // restore newPayloadOff
     c.get(CLS).get(A0).mem(OP.i64_load, 0, 0).mem(OP.i64_store, 1, 0);
     c.end();
+    if (shared) c.end();   // the popped block's way joins here
     // Write new header at [A0 - 16]
     c.get(A0).i64(16).op(OP.i64_sub).set(T1);
     c.get(T1).get(A2).mem(OP.i64_store, 0, 0);
@@ -799,15 +903,12 @@ export function buildWasmHost({ guestMemory, stateMemory, sizeGlobal, jsFallback
     // Free old block: mark HEAP_FREE at [T3 - 16] and push T2 onto oldSize freelist
     c.get(T3).i64(16).op(OP.i64_sub).i32(0x4642414c).mem(OP.i32_store, 0, 8);
     c.get(A1).op(OP.i32_wrap_i64).i32(4).op(OP.i32_shr_u).i32(1).op(OP.i32_sub).i32(3).op(OP.i32_shl).i32(heapStateAt + HS.FREELISTS).op(OP.i32_add).set(CLS);
-    c.get(T3).get(CLS).mem(OP.i64_load, 1, 0).mem(OP.i64_store, 0, 0);
-    c.get(CLS).get(T2).mem(OP.i64_store, 1, 0);
-    // Update live / peak: live += newSize - oldSize (blocks unchanged)
-    c.i32(heapStateAt + HS.LIVE).mem(OP.i64_load, 1, 0).get(A2).op(OP.i64_add).get(A1).op(OP.i64_sub).set(T1);
-    c.i32(heapStateAt + HS.LIVE).get(T1).mem(OP.i64_store, 1, 0);
-    c.get(T1).i32(heapStateAt + HS.PEAK).mem(OP.i64_load, 1, 0).op(OP.i64_gt_u).open(OP.if);
-    c.i32(heapStateAt + HS.PEAK).get(T1).mem(OP.i64_store, 1, 0);
-    c.end();
+    if (shared) pushShared(T2, T3);
+    else { c.get(T3).get(CLS).mem(OP.i64_load, 1, 0).mem(OP.i64_store, 0, 0); c.get(CLS).get(T2).mem(OP.i64_store, 1, 0); }
     unlockHeap();
+    // live += newSize - oldSize (blocks unchanged)
+    c.get(A2).get(A1).op(OP.i64_sub).set(T1);
+    statsResize(T1);
     c.get(P_S).get(T0).mem(OP.i64_store, 1, SX);
     c.i32(0).op(OP.return);
     if (shared) { c.end(); unlockHeap(); c.op(OP.br, c.level - 1 - fb); }
@@ -832,8 +933,8 @@ export function buildWasmHost({ guestMemory, stateMemory, sizeGlobal, jsFallback
   const exps = [1]; str(exps, 'h'); exps.push(0x00, 1);
   sec(mod, 7, exps);
   const body = [];
-  // 2 local groups: 8 x i64, 5 x i32
-  const head = [2, 8, T.i64, 5, T.i32];
+  // 3 local groups: 8 x i64, 7 x i32, 3 x i64 (B0-B2)
+  const head = [3, 8, T.i64, 7, T.i32, 3, T.i64];
   uleb(body, 1);
   uleb(body, head.length + c.b.length + 1);
   for (let i = 0; i < head.length; i++) body.push(head[i]);

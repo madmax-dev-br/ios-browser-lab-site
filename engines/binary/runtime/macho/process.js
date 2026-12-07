@@ -3,17 +3,20 @@
 // Layout: the window starts 1 MiB below 0x100000000 (so everything below 4 GiB, __PAGEZERO, faults as on a device), images and regions are placed upward from
 // 0x100000000 (the main executable lands at its preferred address), the per-thread TSD block (what TPIDRRO_EL0 points at) sits above each thread's stack.
 // No process.* (Node) here: the module runs in a browser Worker too.
-import { missingLibSystemSymbol } from '../libsystem/unavailable.js?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
-import { APKError } from '../engine/apk-error.js?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
-import { Arm64Cpu, HOST_BASE, BLOCKED } from '../engine/cpu.js?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
-import { Arm64Memory } from '../engine/memory.js?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
-import { NativeThreads } from '../engine/threads.js?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
-import { WASM_HOST_KIND, WASM_HEAP_MAX, HS } from '../engine/wasm-host.js?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
+import { missingLibSystemSymbol } from '../libsystem/unavailable.js?b=530b25a2a60097f4a063dfcf380f4223bd7480ac';
+import { APKError } from '../engine/apk-error.js?b=530b25a2a60097f4a063dfcf380f4223bd7480ac';
+import { Arm64Cpu, HOST_BASE, BLOCKED } from '../engine/cpu.js?b=530b25a2a60097f4a063dfcf380f4223bd7480ac';
+import { Arm64Memory } from '../engine/memory.js?b=530b25a2a60097f4a063dfcf380f4223bd7480ac';
+import { NativeThreads } from '../engine/threads.js?b=530b25a2a60097f4a063dfcf380f4223bd7480ac';
+import { WASM_HOST_KIND, WASM_HEAP_MAX, HS, FREE_TAG_SHIFT, FREE_ADDR_MASK, wasmHostOn } from '../engine/wasm-host.js?b=530b25a2a60097f4a063dfcf380f4223bd7480ac';
 
 export const WINDOW_BASE = 0x100000000 - 0x100000;
 export const IMAGE_BASE = 0x100000000;
 export const PAGE = 0x4000;   // arm64 iOS pages are 16 KiB
 const HOST_STUBS = 65536, STUB_BYTES = 32;
+// the Wasm host's kinds (engine/wasm-host.js) the interpreter may hand to it (process.dispatchHost): they read only X0-X3 and memory (not the thread's TSD
+// or a lock owner), never block and never call guest code
+const DIRECT_KINDS = new Uint8Array(64); for (const k of [2, 3, 4, 5, 6, 7, 12, 15, 16, 18, 19, 20, 21, 22, 23, 24, 25, 29, 30, 37, 38]) DIRECT_KINDS[k] = 1;
 const HEAP_LARGE = 256 * 1024, HEAP_USED = 0x4d42414c, HEAP_FREE = 0x4642414c;   // 'LABM' / 'LABF' marks in a block's header
 export const TSD_SLOTS = 768, TSD_BYTES = TSD_SLOTS * 8;
 export const ADDRESS_LIMIT = 0xFC0000000;   // objc4's isa masks keep 36 address bits: every guest address stays below 63 GiB (asserted)
@@ -34,7 +37,7 @@ export class MachProcess {
       '__chkstk_darwin', 'malloc_default_zone', 'wmemchr', 'os_signpost_enabled', 'os_signpost_id_generate', 'dyld_program_sdk_at_least']);   // __chkstk_darwin: every function with a frame over a page probes through it (64k calls in a push transition, tools/push-profile.mjs)
     this.fastIndex = [];
     this.wasmKinds = [];
-    this.memory.hostFast = { hostBase: HOST_BASE, stubsBase: 0, BLOCKED, mainThreadPort: this.threadSelfPort(this.pid), safe: index => this.fastIndex[index] === true, wasmKinds: this.wasmKinds, dispatch: (cpu, index) => this.dispatchHost(cpu, index) };
+    this.memory.hostFast = { hostBase: HOST_BASE, stubsBase: 0, BLOCKED, mainThreadPort: this.threadSelfPort(this.pid), safe: index => this.fastIndex[index] === true, wasmKinds: this.wasmKinds, dispatch: (cpu, index) => this.dispatchHost(cpu, index, true) };
     this.cpu = new Arm64Cpu(this.memory, { host: (cpu, index) => this.dispatchHost(cpu, index), maxSteps });
     this._ensureHeap();
     this.translate = translate; this.log = log; this.stdout = stdout; this.stderr = stderr; this.now = now; this.wallMs = wallMs; this.clock = clock;
@@ -245,15 +248,33 @@ export class MachProcess {
     }
     return this.heap;
   }
-  _withHeapLock(fn) {
-    const tier = this.memory.tier, hs = tier?.heapStateAt;
-    if (!this.memory.shared || !hs) return fn();
-    const lockIdx = (hs + HS.HEAP_LOCK) >> 2, i32 = tier.i32;
-    while (Atomics.compareExchange(i32, lockIdx, 0, 1) !== 0) { /* wait for parallel Wasm worker to finish short heap op */ }
-    try { return fn(); } finally { Atomics.store(i32, lockIdx, 0); }
+  /** The heap's numbers after a block of `size` bytes is allocated (count 1) or freed (size negative, count -1): atomic in a shared memory, where the Wasm
+   *  host's free-list operations (engine/wasm-host.js FREE_TAG_SHIFT) change them outside the heap lock. */
+  _heapCount(size, count) {
+    const heap = this.heap, tier = this.memory.tier, hs = tier?.heapStateAt;
+    if (!hs || !this.memory.shared) { heap.live += size; heap.blocks = (heap.blocks ?? 0) + count; if (size > 0 && heap.live > heap.peak) heap.peak = heap.live; return; }
+    const big = tier.big, iLive = (hs + HS.LIVE) >> 3, iPeak = (hs + HS.PEAK) >> 3, iBlocks = (hs + HS.BLOCKS) >> 3;
+    if (count > 0) Atomics.add(big, iBlocks, 1n); else if (count < 0) Atomics.sub(big, iBlocks, 1n);
+    if (size < 0) { Atomics.sub(big, iLive, BigInt(-size)); return; }
+    const live = Atomics.add(big, iLive, BigInt(size)) + BigInt(size);
+    for (let peak = Atomics.load(big, iPeak); live > peak;) { const old = Atomics.compareExchange(big, iPeak, peak, live); if (old === peak) break; peak = old; }
+  }
+  /** Shared memory: the free list of a small class (state word `slot`) is a tagged lock-free stack (engine/wasm-host.js FREE_TAG_SHIFT): pop and push with
+   *  compare-and-exchange, as the Wasm host does without the heap lock. */
+  _popShared(slot) {
+    const big = this.memory.tier.big, mem = this.memory;
+    for (;;) { const h = Atomics.load(big, slot), ptr = Number(h & FREE_ADDR_MASK); if (!ptr) return 0; const nh = BigInt.asUintN(64, (((h >> FREE_TAG_SHIFT) + 1n) << FREE_TAG_SHIFT) | BigInt(mem.readPtr(ptr))); if (Atomics.compareExchange(big, slot, h, nh) === h) return ptr; }
+  }
+  _pushShared(slot, ptr) {
+    const big = this.memory.tier.big, mem = this.memory;
+    for (;;) { const h = Atomics.load(big, slot); mem.writePtr(ptr, Number(h & FREE_ADDR_MASK)); const nh = BigInt.asUintN(64, (((h >> FREE_TAG_SHIFT) + 1n) << FREE_TAG_SHIFT) | BigInt(ptr)); if (Atomics.compareExchange(big, slot, h, nh) === h) return; }
   }
   malloc(size, align = 16) {
-    return this._withHeapLock(() => this._mallocUnlocked(size, align));
+    const tier = this.memory.tier, hs = tier?.heapStateAt;
+    if (!this.memory.shared || !hs) return this._mallocUnlocked(size, align);
+    const lockIdx = (hs + HS.HEAP_LOCK) >> 2, i32 = tier.i32;
+    while (Atomics.compareExchange(i32, lockIdx, 0, 1) !== 0) { /* a parallel guest Worker's Wasm holds it for a few dozen instructions */ }
+    try { return this._mallocUnlocked(size, align); } finally { Atomics.store(i32, lockIdx, 0); }
   }
   _mallocUnlocked(size, align = 16) {
     size = Math.max(16, Math.ceil(Number(size) / 16) * 16);
@@ -272,8 +293,9 @@ export class MachProcess {
       else { block = heap.aligned.get(`${align}:${size}`)?.pop(); specialFlag = 1; }
     } else if (align <= 16) {
       if (hs && size <= WASM_HEAP_MAX) {
-        const slot = ((hs + HS.FREELISTS) >> 3) + ((size >> 4) - 1), head = Number(tier.big[slot]);
-        if (head) { tier.big[slot] = BigInt(mem.readPtr(head)); block = head; }
+        const slot = ((hs + HS.FREELISTS) >> 3) + ((size >> 4) - 1);
+        if (mem.shared) { const head = this._popShared(slot); if (head) block = head; }
+        else { const head = Number(tier.big[slot]); if (head) { tier.big[slot] = BigInt(mem.readPtr(head)); block = head; } }
       } else {
         block = heap.classes[size >> 4]?.pop();
       }
@@ -295,22 +317,27 @@ export class MachProcess {
       }
     }
     mem.writeU32(block - 16, size % 4294967296); mem.writeU32(block - 12, Math.floor(size / 4294967296)); mem.writeU32(block - 8, HEAP_USED); mem.writeU32(block - 4, specialFlag);
-    heap.live += size; heap.blocks = (heap.blocks ?? 0) + 1; if (heap.live > heap.peak) heap.peak = heap.live;
+    this._heapCount(size, 1);
     if (this._heapHistoryOn) this.heapEvent('malloc', block, size);
     return block;
   }
   free(ptr) {
-    return this._withHeapLock(() => this._freeUnlocked(ptr));
+    const tier = this.memory.tier, hs = tier?.heapStateAt;
+    if (!this.memory.shared || !hs) return this._freeUnlocked(ptr);
+    const lockIdx = (hs + HS.HEAP_LOCK) >> 2, i32 = tier.i32;
+    while (Atomics.compareExchange(i32, lockIdx, 0, 1) !== 0) { /* as malloc */ }
+    try { return this._freeUnlocked(ptr); } finally { Atomics.store(i32, lockIdx, 0); }
   }
   _freeUnlocked(ptr) {
     ptr = Number(ptr); if (!ptr) return; const heap = this._ensureHeap(), mem = this.memory, tier = mem.tier, hs = tier?.heapStateAt;
     if (!heap || !mem.contains(ptr - 16, 16) || mem.readU32(ptr - 8) !== HEAP_USED) { const hist = this.heapHistory?.get(ptr); throw new APKError(`free() of 0x${ptr.toString(16)}, which malloc did not return (or freed twice), called from ${this.describe(Number(this.activeCpu.x[30]) - 4)}\nguest threads at the bad free:\n${this.allThreadsBacktrace()}\n${hist ? `the history of 0x${ptr.toString(16)} (LAB_HEAP_HISTORY):\n${hist.map(e => `  ${e.op}${e.size ? ` (${e.size} bytes)` : ''} by ${e.thread} at instruction ${e.steps}, from ${e.caller}${e.frames.map(f => ` < ${f}`).join('')}`).join('\n')}` : this._heapHistoryOn ? `no malloc or free of 0x${ptr.toString(16)} was recorded` : 'run with LAB_HEAP_HISTORY=1 to record the history of every address'}`, { kind: 'macho-heap' }) }
-    const size = mem.readU32(ptr - 16) + mem.readU32(ptr - 12) * 4294967296; mem.writeU32(ptr - 8, HEAP_FREE); heap.live -= size; heap.blocks--;
+    const size = mem.readU32(ptr - 16) + mem.readU32(ptr - 12) * 4294967296; mem.writeU32(ptr - 8, HEAP_FREE); this._heapCount(-size, -1);
     if (this._heapHistoryOn) this.heapEvent('free', ptr, size);
     const alignKey = heap.alignedOf?.get(ptr);
     if (alignKey !== undefined) { (heap.aligned.get(alignKey) ?? heap.aligned.set(alignKey, []).get(alignKey)).push(ptr); return; }
     if (hs && size <= WASM_HEAP_MAX) {
       const slot = ((hs + HS.FREELISTS) >> 3) + ((size >> 4) - 1);
+      if (mem.shared) { this._pushShared(slot, ptr); return; }
       mem.writePtr(ptr, Number(tier.big[slot]));
       tier.big[slot] = BigInt(ptr);
       return;
@@ -332,7 +359,7 @@ export class MachProcess {
     const index = this.hostFns.length; this.hostFns.push(fn); this.hostIndex.set(name, index); this.hostNames.push(name);
     if (this.fastHost.has(name)) {
       this.fastIndex[index] = true;
-      const wk = WASM_HOST_KIND[name] ?? 0;
+      const wk = wasmHostOn(name) ? WASM_HOST_KIND[name] ?? 0 : 0;   // the Wasm tier, unless switched off for this name (its JavaScript twin then answers)
       if (wk) { this.wasmKinds[index] = wk; this.memory.tier?.setHostKind?.(index, wk); }
     }
     return this.hostStub(index);
@@ -380,7 +407,16 @@ export class MachProcess {
       if (history.length > 8) history.shift();
     }
   }
-  dispatchHost(cpu, index) {
+  /** The interpreter's call of a lab function the Wasm host answers (DIRECT_KINDS): the Wasm host runs it on the thread's slot, as for translated code,
+   *  without the JavaScript allocator; false when it is not one, the thread has no slot, or the Wasm hands it back (then dispatchHost runs it). */
+  hostDirect(cpu, index) {
+    const k = this.wasmKinds[index]; if (k === undefined || DIRECT_KINDS[k] === 0) return false;
+    const tier = this.memory.tier; return cpu.tier === tier && tier !== undefined && cpu.tierSlot !== undefined && tier.callWasmHost(cpu.tierSlot, index);
+  }
+  /** A lab function's call (`index`; 'svc' a system call) on `cpu`. viaTier: from translated code's fast path (engine/translate.js fastHost), which tried the
+   *  Wasm host already; the interpreter's calls try it first (hostDirect). */
+  dispatchHost(cpu, index, viaTier = false) {
+    if (viaTier === false && this.hostDirect(cpu, index)) return;
     const familyOf = u => u.library === '/usr/lib/libSystem.B.dylib' ? missingLibSystemSymbol(u.name) : null;   // a family libSystem does not provide by design (libsystem/unavailable.js)
     if (index >= (UNRESOLVED_BASE - HOST_BASE) / 16) {
       const u = this.unresolved[index - (UNRESOLVED_BASE - HOST_BASE) / 16], caller = Number(cpu.x[30]) - 4;

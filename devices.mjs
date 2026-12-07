@@ -5,7 +5,7 @@
 // Every other entry is marked `measured: false`: the size and scale are Apple's published logical resolutions, the insets and corner radius are estimates
 // until they are measured the same way. The page shows that mark next to the name.
 
-import { sanitizeHostMap, redirectsTextToHostMap } from './net-rules.mjs?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
+import { sanitizeHostMap, redirectsTextToHostMap } from './net-rules.mjs?b=530b25a2a60097f4a063dfcf380f4223bd7480ac';
 /** The enabled Redirect hosts rules as "from = to" lines (the engine's trace names them). */
 export const hostMapText = (rules) => (rules ?? []).filter((r) => r.enabled !== false && r.from && r.to).map((r) => `${r.from} = ${r.to}`).join('\n');
 
@@ -107,7 +107,7 @@ export function sanitizeSettings(raw) {
   // Redirect hosts: the list as kept; settings saved before it (a text "host = http://127.0.0.1:8080" per line, network.redirects) are read into the same rules
   out.network.hostMap = Array.isArray(raw?.network?.hostMap) ? sanitizeHostMap(raw.network.hostMap) : redirectsTextToHostMap(typeof raw?.network?.redirects === 'string' ? raw.network.redirects : '');
   if (out.device !== 'custom' && !DEVICES.some((d) => d.id === out.device)) out.device = DEFAULT_DEVICE;
-  if (out.clock !== 'hybrid' && out.clock !== 'host') out.clock = 'hybrid';
+  if (out.clock !== 'hybrid' && out.clock !== 'host' && out.clock !== 'paced') out.clock = 'hybrid';
   if (out.renderer !== 'cpu' && out.renderer !== 'gpu') out.renderer = 'cpu';   // the page's renderer (Controls › Execution › Rendering): CPU by default, GPU experimental
   if (!['stop', 'park', 'pause'].includes(out.fatalTrapMode)) out.fatalTrapMode = 'stop';
   out.dynamicType = Math.min(DYNAMIC_TYPE.length - 1, Math.max(0, Math.round(out.dynamicType)));

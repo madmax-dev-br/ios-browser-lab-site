@@ -1,9 +1,9 @@
 // The text of Controls › Execution › Diagnostics summary: what the last run did and where it stopped, in one text the visitor copies and sends.
 // It names nothing of the visitor's machine beyond the browser's name and version, and any host path that reaches it is cut (scrubPaths).
 
-import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
-import { stallSentence, stallLines, stallThreadLines } from './engine-api.mjs?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
-import { shortSymbol, shortSwiftNamesIn } from './swift-names.mjs?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
+import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=530b25a2a60097f4a063dfcf380f4223bd7480ac';
+import { stallSentence, stallLines, stallThreadLines } from './engine-api.mjs?b=530b25a2a60097f4a063dfcf380f4223bd7480ac';
+import { shortSymbol, shortSwiftNamesIn } from './swift-names.mjs?b=530b25a2a60097f4a063dfcf380f4223bd7480ac';
 
 /** What an end message adds to the stop it repeats (the last line the app wrote to stderr before abort(), as the Worker appends it):
  *  printed after 'as in "stopped at" above', so the reason of an uncaught exception is never hidden. */
@@ -468,7 +468,7 @@ export function diagnosticsSummary({ rules = null, installed = null, info, repor
       const t = report.timings ?? {}, m = report.memory, s = report.stats ?? {};
       L.push(`timings: dependencies ${Math.round(t.fetchMs ?? 0)} ms, load ${Math.round(t.loadMs ?? 0)} ms, first frame ${report.ui?.firstFrameMs ? `${Math.round(report.ui.firstFrameMs)} ms` : 'none'}, run ${Math.round(t.runMs ?? 0)} ms; ${report.instructions ?? 0} instructions; tier ${report.tier ?? '—'}${report.tierReason ? ` (${report.tierReason})` : ''}; SwiftUI ${report.swiftuiConfig ?? '—'}`);
       if (report.omitted?.length || report.postError) L.push(`report message bounded by the Worker${report.postError ? ` (posting it as it was failed: ${report.postError})` : ''}: ${report.omitted?.length ?? 0} part(s) left out: ${(report.omitted ?? []).slice(0, 8).map((o) => `${o.path}: ${o.why}`).join('; ')}${(report.omitted?.length ?? 0) > 8 ? '; …' : ''}`);
-      L.push(`guest clock: ${report.clock ?? 'host'}${report.clock === 'hybrid' ? ' (device time while the app works, real time while every thread waits)' : ''}`);
+      L.push(`guest clock: ${report.clock ?? 'host'}${report.clock === 'hybrid' ? ' (device time while the app works, real time while every thread waits)' : report.clock === 'paced' ? ' (device time while the app works, at the time per instruction measured from the run\'s pace; real time while every thread waits)' : ''}`);
       if (steadyMemory) L.push(`memory steady state: guest mapped ${mib(steadyMemory.first.mapped)} / guest heap live ${mib(steadyMemory.first.heapLive)} at the first frame; ${mib(steadyMemory.steady.mapped)} / ${mib(steadyMemory.steady.heapLive)} ${(steadyMemory.afterMs / 1000).toFixed(1)} s later (what the Worker can read; the browser's footprint, with V8 garbage and WebAssembly code, is larger and is measured from outside by tools/chrome-memory.mjs --idle 30; see macho/NOTES-FOR-LAB-UI.md)`);
       if (m) L.push(`memory: ${m.kind}; ${mib(m.sizeBytes)} grown, ${mib(m.mappedBytes)} mapped, guest heap ${mib(m.heapLiveBytes)} live / ${mib(m.heapPeakBytes)} peak${m.jsHeapUsed ? `; JS heap ${mib(m.jsHeapUsed)}` : ''}`);
       L.push(`system image: ${s.networkFiles ?? 0} files from the network (${mib(s.transferBytes)} transferred, ${mib(s.networkBytes)} uncompressed), ${s.cacheFiles ?? 0} from the cache; ${s.syncFetches?.length ?? 0} fetched while running${s.fallbacks?.length ? `; fallbacks: ${s.fallbacks.slice(0, 4).join('; ')}` : ''}`);

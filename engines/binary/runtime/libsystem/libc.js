@@ -1,9 +1,9 @@
 // libSystem's C library at the symbol boundary (libsystem_c, libsystem_malloc, libsystem_platform, libsystem_kernel's file calls): lab functions the guest
 // calls through real-code stubs. Layouts are Darwin arm64's (FILE, jmp_buf, _RuneLocale, struct stat, struct timespec). Anything not here is an unresolved
 // import that stops by name when called.
-import { APKError } from '../engine/apk-error.js?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
-import { formatC, slots, varargs, latinToBytes } from './format.js?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
-import { parseCFloat, roundBinary, bitsToNumber, BINARY32, BINARY64 } from '../engine/strtod.js?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
+import { APKError } from '../engine/apk-error.js?b=530b25a2a60097f4a063dfcf380f4223bd7480ac';
+import { formatC, slots, varargs, latinToBytes } from './format.js?b=530b25a2a60097f4a063dfcf380f4223bd7480ac';
+import { parseCFloat, roundBinary, bitsToNumber, BINARY32, BINARY64 } from '../engine/strtod.js?b=530b25a2a60097f4a063dfcf380f4223bd7480ac';
 
 export class ProcessExit extends Error { constructor(status) { super(`exit(${status})`); this.status = status; } }
 
@@ -13,8 +13,8 @@ export const ERRNO_TEXT = ["Undefined error: 0", "Operation not permitted", "No 
 
 // an argument as a Number. Pointers lose their top byte (Top Byte Ignore, engine/cpu.js TBI): the userspace libc the lab stands in for reads through tagged
 // pointers like any load. (xnu's system calls would refuse a tagged buffer with EFAULT; the lab's file and mach calls accept it: a known difference.)
-import { fpHostCall } from './fp-host.js?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
-import { C as CTYPE_C, UTF8 as CTYPE_UTF8 } from './ctype-tables.js?b=83d442cb8edc021bc841ca073996fbf4986aaf4d';
+import { fpHostCall } from './fp-host.js?b=530b25a2a60097f4a063dfcf380f4223bd7480ac';
+import { C as CTYPE_C, UTF8 as CTYPE_UTF8 } from './ctype-tables.js?b=530b25a2a60097f4a063dfcf380f4223bd7480ac';
 export const n = (c, i) => Number(c.x[i] & 0x00ffffffffffffffn);
 export const s32 = (c, i) => Number(BigInt.asIntN(32, c.x[i]));
 export const u32 = (c, i) => Number(c.x[i] & 0xffffffffn);
@@ -22,10 +22,10 @@ export const setErrno = (p, value) => { p.memory.writeU32(p.errnoAddress, value)
 
 export function addLibc(lib, data, ctx) {
   const enc = new TextEncoder();
-  const bytesOf = (p, ptr, max = Infinity) => { const all = p.memory.cString(ptr); return max < all.length ? all.subarray(0, max) : all; };
+  const bytesOf = (p, ptr, max = Infinity) => { const all = p.memory.cString(ptr, Infinity); return max < all.length ? all.subarray(0, max) : all; };
   const strOf = (p, ptr) => p.readString(ptr);
   const fmtOpts = p => ({ readString: (ptr, max) => bytesOf(p, ptr, max ?? Infinity), readWide: (ptr, max) => { const out = []; for (let a = ptr; out.length < (max ?? Infinity); a += 4) { const cp = p.memory.readU32(a); if (!cp) break; out.push(cp); } return out; }, storeCount: (at, count, size) => p.memory.write(at, BigInt(count), size) , wide: ctx.ctypeUtf8?.(p) ? 'utf8' : 'c' });
-  const format = (p, fmtPtr, args) => latinToBytes(formatC(p.memory.cString(fmtPtr), args, fmtOpts(p)));
+  const format = (p, fmtPtr, args) => latinToBytes(formatC(p.memory.cString(fmtPtr, Infinity), args, fmtOpts(p)));
 
   // ---- memory and strings (the guest's own bytes; nothing is decoded)
   lib.memcpy = lib.memmove = (p, c) => { const d = n(c, 0), s = n(c, 1), len = n(c, 2); if (len) p.memory.move(d, s, len); return d; };
@@ -38,6 +38,8 @@ export function addLibc(lib, data, ctx) {
   for (const [name, w] of [['memset_pattern4', 4], ['memset_pattern8', 8], ['memset_pattern16', 16]]) lib[name] = (p, c) => { const pat = p.memory.bytes(n(c, 1), w).slice(), d = n(c, 0), len = n(c, 2), buf = new Uint8Array(len); for (let i = 0; i < len; i++) buf[i] = pat[i % w]; if (len) p.memory.copyIn(d, buf); };
   lib.memcmp = lib.bcmp = (p, c) => { const len = n(c, 2); if (!len) return 0; const a = p.memory.bytes(n(c, 0), len), b = p.memory.bytes(n(c, 1), len); for (let i = 0; i < len; i++) if (a[i] !== b[i]) return BigInt.asUintN(64, BigInt(a[i] - b[i])); return 0; };
   lib.memchr = (p, c) => { const len = n(c, 2), at = n(c, 0), ch = u32(c, 1) & 0xff; if (!len) return 0; const b = p.memory.bytes(at, len); const i = b.indexOf(ch); return i < 0 ? 0 : at + i; };
+  // C strings are read whole (cString(at, Infinity)), as libc reads them: the engine's default 1 MiB bound (engine/memory.js, for the lab's own name lookups)
+  // made strdup of a long string (a big screen's frame text) fault.
   // strlen and strcmp read the bytes in place (no view per string): objc's string-keyed tables call strcmp millions of times while an app with thousands of
   // classes starts (tools/startup-profile.mjs). The same answers and the same faults as through memory.cString: a bad start address, or no NUL before the end
   const unterminated = (mem, address, at) => mem.fault(address, mem.size - at, 'unterminated string read');
@@ -54,31 +56,31 @@ export function addLibc(lib, data, ctx) {
   };
   lib.strncmp = (p, c) => { const len = n(c, 2); if (!len) return 0; return ret(cmp(bytesOf(p, n(c, 0), len), bytesOf(p, n(c, 1), len), len)); };
   const lower = b => b >= 65 && b <= 90 ? b + 32 : b;
-  lib.strcasecmp = (p, c) => ret(cmp(p.memory.cString(n(c, 0)).map(lower), p.memory.cString(n(c, 1)).map(lower)));
+  lib.strcasecmp = (p, c) => ret(cmp(p.memory.cString(n(c, 0), Infinity).map(lower), p.memory.cString(n(c, 1), Infinity).map(lower)));
   lib.strncasecmp = (p, c) => { const len = n(c, 2); if (!len) return 0; return ret(cmp(bytesOf(p, n(c, 0), len).map(lower), bytesOf(p, n(c, 1), len).map(lower), len)); };
-  lib.strcpy = lib.__strcpy_chk = lib.stpcpy = (p, c) => { const s = p.memory.cString(n(c, 1)).slice(), d = n(c, 0); p.memory.copyIn(d, s); p.memory.setByte(d + s.length, 0); return d; };
-  lib.stpcpy = (p, c) => { const s = p.memory.cString(n(c, 1)).slice(), d = n(c, 0); p.memory.copyIn(d, s); p.memory.setByte(d + s.length, 0); return d + s.length; };
+  lib.strcpy = lib.__strcpy_chk = lib.stpcpy = (p, c) => { const s = p.memory.cString(n(c, 1), Infinity).slice(), d = n(c, 0); p.memory.copyIn(d, s); p.memory.setByte(d + s.length, 0); return d; };
+  lib.stpcpy = (p, c) => { const s = p.memory.cString(n(c, 1), Infinity).slice(), d = n(c, 0); p.memory.copyIn(d, s); p.memory.setByte(d + s.length, 0); return d + s.length; };
   lib.strncpy = lib.__strncpy_chk = (p, c) => { const d = n(c, 0), len = n(c, 2), s = bytesOf(p, n(c, 1), len).slice(), buf = new Uint8Array(len); buf.set(s); if (len) p.memory.copyIn(d, buf); return d; };
-  lib.strlcpy = lib.__strlcpy_chk = (p, c) => { const d = n(c, 0), size = n(c, 2), s = p.memory.cString(n(c, 1)).slice(); if (size) { const k = Math.min(s.length, size - 1); p.memory.copyIn(d, s.subarray(0, k)); p.memory.setByte(d + k, 0); } return s.length; };
-  lib.strlcat = lib.__strlcat_chk = (p, c) => { const d = n(c, 0), size = n(c, 2), s = p.memory.cString(n(c, 1)).slice(); let dl = 0; while (dl < size && p.memory.byte(d + dl)) dl++; if (dl === size) return size + s.length; const k = Math.min(s.length, size - dl - 1); p.memory.copyIn(d + dl, s.subarray(0, k)); p.memory.setByte(d + dl + k, 0); return dl + s.length; };
-  lib.strcat = lib.__strcat_chk = (p, c) => { const d = n(c, 0), dl = p.memory.cString(d).length, s = p.memory.cString(n(c, 1)).slice(); p.memory.copyIn(d + dl, s); p.memory.setByte(d + dl + s.length, 0); return d; };
-  lib.strncat = lib.__strncat_chk = (p, c) => { const d = n(c, 0), dl = p.memory.cString(d).length, s = bytesOf(p, n(c, 1), n(c, 2)).slice(); p.memory.copyIn(d + dl, s); p.memory.setByte(d + dl + s.length, 0); return d; };
+  lib.strlcpy = lib.__strlcpy_chk = (p, c) => { const d = n(c, 0), size = n(c, 2), s = p.memory.cString(n(c, 1), Infinity).slice(); if (size) { const k = Math.min(s.length, size - 1); p.memory.copyIn(d, s.subarray(0, k)); p.memory.setByte(d + k, 0); } return s.length; };
+  lib.strlcat = lib.__strlcat_chk = (p, c) => { const d = n(c, 0), size = n(c, 2), s = p.memory.cString(n(c, 1), Infinity).slice(); let dl = 0; while (dl < size && p.memory.byte(d + dl)) dl++; if (dl === size) return size + s.length; const k = Math.min(s.length, size - dl - 1); p.memory.copyIn(d + dl, s.subarray(0, k)); p.memory.setByte(d + dl + k, 0); return dl + s.length; };
+  lib.strcat = lib.__strcat_chk = (p, c) => { const d = n(c, 0), dl = p.memory.cString(d, Infinity).length, s = p.memory.cString(n(c, 1), Infinity).slice(); p.memory.copyIn(d + dl, s); p.memory.setByte(d + dl + s.length, 0); return d; };
+  lib.strncat = lib.__strncat_chk = (p, c) => { const d = n(c, 0), dl = p.memory.cString(d, Infinity).length, s = bytesOf(p, n(c, 1), n(c, 2)).slice(); p.memory.copyIn(d + dl, s); p.memory.setByte(d + dl + s.length, 0); return d; };
   // stpncpy: copies at most len bytes, pads with NULs, returns the end of the copied string (or dst + len when it was cut)
   lib.stpncpy = lib.__stpncpy_chk = (p, c) => { const d = n(c, 0), len = n(c, 2), s = bytesOf(p, n(c, 1), len).slice(), buf = new Uint8Array(len); buf.set(s); if (len) p.memory.copyIn(d, buf); return d + Math.min(s.length, len); };
-  lib.strchrnul = (p, c) => { const at = n(c, 0), ch = u32(c, 1) & 0xff, s = p.memory.cString(at); if (ch === 0) return at + s.length; const i = s.indexOf(ch); return at + (i < 0 ? s.length : i); };
-  lib.strchr = (p, c) => { const at = n(c, 0), ch = u32(c, 1) & 0xff, s = p.memory.cString(at); if (ch === 0) return at + s.length; const i = s.indexOf(ch); return i < 0 ? 0 : at + i; };
-  lib.strrchr = (p, c) => { const at = n(c, 0), ch = u32(c, 1) & 0xff, s = p.memory.cString(at); if (ch === 0) return at + s.length; const i = s.lastIndexOf(ch); return i < 0 ? 0 : at + i; };
+  lib.strchrnul = (p, c) => { const at = n(c, 0), ch = u32(c, 1) & 0xff, s = p.memory.cString(at, Infinity); if (ch === 0) return at + s.length; const i = s.indexOf(ch); return at + (i < 0 ? s.length : i); };
+  lib.strchr = (p, c) => { const at = n(c, 0), ch = u32(c, 1) & 0xff, s = p.memory.cString(at, Infinity); if (ch === 0) return at + s.length; const i = s.indexOf(ch); return i < 0 ? 0 : at + i; };
+  lib.strrchr = (p, c) => { const at = n(c, 0), ch = u32(c, 1) & 0xff, s = p.memory.cString(at, Infinity); if (ch === 0) return at + s.length; const i = s.lastIndexOf(ch); return i < 0 ? 0 : at + i; };
   const find = (hay, needle) => { outer: for (let i = 0; i + needle.length <= hay.length; i++) { for (let j = 0; j < needle.length; j++) if (hay[i + j] !== needle[j]) continue outer; return i; } return -1; };
-  lib.strstr = (p, c) => { const at = n(c, 0), i = find(p.memory.cString(at), p.memory.cString(n(c, 1))); return i < 0 ? 0 : at + i; };
-  lib.strnstr = (p, c) => { const at = n(c, 0), i = find(bytesOf(p, at, n(c, 2)), p.memory.cString(n(c, 1))); return i < 0 ? 0 : at + i; };
-  lib.strcasestr = (p, c) => { const at = n(c, 0), i = find(p.memory.cString(at).map(lower), p.memory.cString(n(c, 1)).map(lower)); return i < 0 ? 0 : at + i; };
-  lib.strspn = (p, c) => { const s = p.memory.cString(n(c, 0)), set = new Set(p.memory.cString(n(c, 1))); let i = 0; while (i < s.length && set.has(s[i])) i++; return i; };
-  lib.strcspn = (p, c) => { const s = p.memory.cString(n(c, 0)), set = new Set(p.memory.cString(n(c, 1))); let i = 0; while (i < s.length && !set.has(s[i])) i++; return i; };
-  lib.strpbrk = (p, c) => { const at = n(c, 0), s = p.memory.cString(at), set = new Set(p.memory.cString(n(c, 1))); for (let i = 0; i < s.length; i++) if (set.has(s[i])) return at + i; return 0; };
-  lib.strdup = (p, c) => { const s = p.memory.cString(n(c, 0)).slice(), d = p.malloc(s.length + 1); p.memory.copyIn(d, s); p.memory.setByte(d + s.length, 0); return d; };
+  lib.strstr = (p, c) => { const at = n(c, 0), i = find(p.memory.cString(at, Infinity), p.memory.cString(n(c, 1), Infinity)); return i < 0 ? 0 : at + i; };
+  lib.strnstr = (p, c) => { const at = n(c, 0), i = find(bytesOf(p, at, n(c, 2)), p.memory.cString(n(c, 1), Infinity)); return i < 0 ? 0 : at + i; };
+  lib.strcasestr = (p, c) => { const at = n(c, 0), i = find(p.memory.cString(at, Infinity).map(lower), p.memory.cString(n(c, 1), Infinity).map(lower)); return i < 0 ? 0 : at + i; };
+  lib.strspn = (p, c) => { const s = p.memory.cString(n(c, 0), Infinity), set = new Set(p.memory.cString(n(c, 1), Infinity)); let i = 0; while (i < s.length && set.has(s[i])) i++; return i; };
+  lib.strcspn = (p, c) => { const s = p.memory.cString(n(c, 0), Infinity), set = new Set(p.memory.cString(n(c, 1), Infinity)); let i = 0; while (i < s.length && !set.has(s[i])) i++; return i; };
+  lib.strpbrk = (p, c) => { const at = n(c, 0), s = p.memory.cString(at, Infinity), set = new Set(p.memory.cString(n(c, 1), Infinity)); for (let i = 0; i < s.length; i++) if (set.has(s[i])) return at + i; return 0; };
+  lib.strdup = (p, c) => { const s = p.memory.cString(n(c, 0), Infinity).slice(), d = p.malloc(s.length + 1); p.memory.copyIn(d, s); p.memory.setByte(d + s.length, 0); return d; };
   lib.strndup = (p, c) => { const s = bytesOf(p, n(c, 0), n(c, 1)).slice(), d = p.malloc(s.length + 1); p.memory.copyIn(d, s); p.memory.setByte(d + s.length, 0); return d; };
   const tok = (p, start, delimAt, savePtr) => {
-    const mem = p.memory, delims = new Set(mem.cString(delimAt)); let at = start || mem.readPtr(savePtr); if (!at) return 0;
+    const mem = p.memory, delims = new Set(mem.cString(delimAt, Infinity)); let at = start || mem.readPtr(savePtr); if (!at) return 0;
     while (mem.byte(at) && delims.has(mem.byte(at))) at++;
     if (!mem.byte(at)) { mem.writePtr(savePtr, 0); return 0; }
     let end = at; while (mem.byte(end) && !delims.has(mem.byte(end))) end++;
@@ -87,7 +89,7 @@ export function addLibc(lib, data, ctx) {
   };
   lib.strtok_r = (p, c) => tok(p, n(c, 0), n(c, 1), n(c, 2));
   lib.strtok = (p, c) => { ctx.strtokSave ??= p.malloc(8); return tok(p, n(c, 0), n(c, 1), ctx.strtokSave); };
-  lib.strsep = (p, c) => { const mem = p.memory, sp = n(c, 0), s = mem.readPtr(sp); if (!s) return 0; const delims = new Set(mem.cString(n(c, 1))); let e = s; while (mem.byte(e) && !delims.has(mem.byte(e))) e++; if (mem.byte(e)) { mem.setByte(e, 0); mem.writePtr(sp, e + 1); } else mem.writePtr(sp, 0); return s; };
+  lib.strsep = (p, c) => { const mem = p.memory, sp = n(c, 0), s = mem.readPtr(sp); if (!s) return 0; const delims = new Set(mem.cString(n(c, 1), Infinity)); let e = s; while (mem.byte(e) && !delims.has(mem.byte(e))) e++; if (mem.byte(e)) { mem.setByte(e, 0); mem.writePtr(sp, e + 1); } else mem.writePtr(sp, 0); return s; };
   const errText = e => (e >= 0 && e < ERRNO_TEXT.length ? ERRNO_TEXT[e] : undefined) ?? `Unknown error: ${e}`;
   lib.strerror = (p, c) => { const e = s32(c, 0); ctx.strerror ??= new Map(); if (!ctx.strerror.has(e)) ctx.strerror.set(e, p.allocString(errText(e))); return ctx.strerror.get(e); };
   lib.strerror_r = (p, c) => {   // as macOS: an unknown value writes "Unknown error: N" and returns EINVAL; a short buffer gets the text cut to fit (NUL-terminated) and ERANGE
@@ -126,7 +128,7 @@ export function addLibc(lib, data, ctx) {
   lib.abort = (p, c) => { const last = (ctx.logRecords ?? []).slice(-3).map(r => r.message.trim()).filter(m => m && m !== ctx.crashMessage?.trim());   /* the crash message is named once */ throw new APKError(`abort() called from ${p.describe(Number(c.x[30]) - 4)} (SIGABRT)${ctx.crashMessage ? `; crash message: ${ctx.crashMessage}` : ''}${last.length ? `; last log messages: ${last.join(' | ')}` : ''}`, { kind: 'process-abort', signal: 6 }); };
   lib.__stack_chk_fail = (p, c) => { throw new APKError(`__stack_chk_fail: stack buffer overflow detected in ${p.describe(Number(c.x[30]) - 4)} (SIGABRT)`, { kind: 'process-abort', signal: 6 }); };
   lib.__assert_rtn = (p, c) => { throw new APKError(`Assertion failed: (${strOf(p, n(c, 3))}), function ${strOf(p, n(c, 0))}, file ${strOf(p, n(c, 1))}, line ${s32(c, 2)}. (SIGABRT)`, { kind: 'process-abort', signal: 6 }); };
-  lib.abort_report_np = (p, c) => { throw new APKError(`abort_report_np: ${formatC(p.memory.cString(n(c, 0)), varargs(c), fmtOpts(p))} (SIGABRT)`, { kind: 'process-abort', signal: 6 }); };
+  lib.abort_report_np = (p, c) => { throw new APKError(`abort_report_np: ${formatC(p.memory.cString(n(c, 0), Infinity), varargs(c), fmtOpts(p))} (SIGABRT)`, { kind: 'process-abort', signal: 6 }); };
   lib._tlv_bootstrap = (p, c) => { throw new APKError(`_tlv_bootstrap called from ${p.describe(Number(c.x[30]) - 4)}: a thread-local variable descriptor the loader did not set up`, { kind: 'macho-tlv' }); };
   lib.abort_with_reason = (p, c) => { throw new APKError(`abort_with_reason(namespace ${u32(c, 0)}, code 0x${c.x[1].toString(16)}): ${n(c, 2) ? strOf(p, n(c, 2)) : ''} (called from ${p.describe(Number(c.x[30]) - 4)}; SIGABRT)`, { kind: 'process-abort', signal: 6 }); };
   lib.abort_with_payload = (p, c) => { throw new APKError(`abort_with_payload(namespace ${u32(c, 0)}, code 0x${c.x[1].toString(16)}): ${n(c, 4) ? strOf(p, n(c, 4)) : ''} (SIGABRT)`, { kind: 'process-abort', signal: 6 }); };
