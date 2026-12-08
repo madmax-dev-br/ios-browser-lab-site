@@ -11,7 +11,7 @@
 // decoder) runs it then. Checked by tests/number-registers.test.mjs (random words and random instruction streams against the decoder, the BigInt closures
 // and the translation tier).
 
-import { decodeBitMasks } from './cpu.js?b=a2789fbc2900bd99bff7de91c435b8a225dd0540';
+import { decodeBitMasks } from './cpu.js?b=27b253f6b458a7eb52ff9802f2dc32a42e0c7f3c';
 
 const bit = (word, n) => (word >>> n) & 1, field = (word, lo, width) => (word >>> lo) & ((1 << width) - 1);
 const signExtend = (value, bits) => (value << (32 - bits)) >> (32 - bits);

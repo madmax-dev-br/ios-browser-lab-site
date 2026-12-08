@@ -11,10 +11,10 @@
 //   car.undecodable()            -> what cannot be decoded, by name
 //   car.heifFile(rendition)      -> the HEIF file of a HEVC-coded rendition (heif.mjs reads it, heif-decode.mjs decodes it
 //                                   asynchronously with the browser's HEVC decoder; decodeImage refuses it by name)
-import { BomStore } from './bom.mjs?b=a2789fbc2900bd99bff7de91c435b8a225dd0540';
-import { lzfseDecode, lzvnDecode } from './lzfse.mjs?b=a2789fbc2900bd99bff7de91c435b8a225dd0540';
-import { decodeDmp2 } from './deepmap.mjs?b=a2789fbc2900bd99bff7de91c435b8a225dd0540';
-import { selectRendition, selectAppIcon } from './select.mjs?b=a2789fbc2900bd99bff7de91c435b8a225dd0540';
+import { BomStore } from './bom.mjs?b=27b253f6b458a7eb52ff9802f2dc32a42e0c7f3c';
+import { lzfseDecode, lzvnDecode } from './lzfse.mjs?b=27b253f6b458a7eb52ff9802f2dc32a42e0c7f3c';
+import { decodeDmp2 } from './deepmap.mjs?b=27b253f6b458a7eb52ff9802f2dc32a42e0c7f3c';
+import { selectRendition, selectAppIcon } from './select.mjs?b=27b253f6b458a7eb52ff9802f2dc32a42e0c7f3c';
 
 export class CarError extends Error {}
 /** thrown for a rendition whose payload kind the reader does not decode; .kind names it */

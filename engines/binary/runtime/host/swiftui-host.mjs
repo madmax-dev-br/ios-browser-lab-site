@@ -4,9 +4,9 @@
 // lifecycle of OpenUserlandAppHost.swift: surface, next_event, present.
 // Interface of a lab function: (process, cpu) => result, integer arguments in cpu.x[i], double arguments in
 // cpu.getD(i) (separately numbered), { double } for a double result.
-import { APKError } from '../engine/apk-error.js?b=a2789fbc2900bd99bff7de91c435b8a225dd0540';
-import { BLOCKED } from '../engine/cpu.js?b=a2789fbc2900bd99bff7de91c435b8a225dd0540';
-import { createHostServices, hostServiceImports } from './host-services.mjs?b=a2789fbc2900bd99bff7de91c435b8a225dd0540';
+import { APKError } from '../engine/apk-error.js?b=27b253f6b458a7eb52ff9802f2dc32a42e0c7f3c';
+import { BLOCKED } from '../engine/cpu.js?b=27b253f6b458a7eb52ff9802f2dc32a42e0c7f3c';
+import { createHostServices, hostServiceImports } from './host-services.mjs?b=27b253f6b458a7eb52ff9802f2dc32a42e0c7f3c';
 
 const dec = new TextDecoder();
 export const FRAMES_KEPT = 16;   // presented frames kept on the process (ctx.swiftuiFrames): the last ones

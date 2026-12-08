@@ -4,9 +4,9 @@
 // V8 is a port of fdlibm (<= 1 ulp): close to Apple's libm but NOT guaranteed bit-identical with it; the float variants round that double result to float once.
 // The special functions (erf, erfc, lgamma, tgamma, the Bessel functions) are FreeBSD msun's, ported (libsystem/msun.js); their float variants are the
 // double function rounded to float, as Apple's lgammaf_r and tgammaf are (tests/src/special-math.c measures the distance to Apple's libm in ulps).
-import { msun } from './msun.js?b=a2789fbc2900bd99bff7de91c435b8a225dd0540';
-import { fpHostCall } from './fp-host.js?b=a2789fbc2900bd99bff7de91c435b8a225dd0540';
-import { fma, fmaf } from '../engine/fma.js?b=a2789fbc2900bd99bff7de91c435b8a225dd0540';   // one rounding, as the FMADD instruction (engine/fma.js)
+import { msun } from './msun.js?b=27b253f6b458a7eb52ff9802f2dc32a42e0c7f3c';
+import { fpHostCall } from './fp-host.js?b=27b253f6b458a7eb52ff9802f2dc32a42e0c7f3c';
+import { fma, fmaf } from '../engine/fma.js?b=27b253f6b458a7eb52ff9802f2dc32a42e0c7f3c';   // one rounding, as the FMADD instruction (engine/fma.js)
 const D = c => c.getD(0), D1 = c => c.getD(1), F = c => c.getS(0), F1 = c => c.getS(1);
 const view = new DataView(new ArrayBuffer(8));
 const bitsOf = x => { view.setFloat64(0, x); return view.getBigUint64(0); };
