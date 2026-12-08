@@ -5,7 +5,7 @@
 // OSAtomic*Barrier, OSSpinLock*, uuid_*, CC_SHA1_*) into ../macho/libsystem/extra.js; those copies were deleted here.
 // Not provided on purpose (they stay unresolved and stop by name): the BSD sockets and getifaddrs of the attribute graph's
 // debug server, backtrace_image_offsets.
-import { n } from '../libsystem/libc.js?b=aca2b71776ddc782d3c09f70725d985d9f0dc24f';
+import { n } from '../libsystem/libc.js?b=a38e82a3537d4148536a97cac507b1aab185e7de';
 
 // _availability_version_check (the device's answer to #available) moved into ../macho/libsystem (device.js, one device identity,
 // ../macho/DEVICE-IDENTITY.md); this front's copy was deleted.

@@ -87,6 +87,8 @@
 .sb-app:focus-visible{outline:2px solid #fff;outline-offset:3px;border-radius:14px}
 .sb-icon{width:60px;height:60px;border-radius:13.4px;overflow:hidden;background:linear-gradient(160deg,#636366,#3a3a3c);display:flex;align-items:center;justify-content:center;box-shadow:0 1px 3px rgba(0,0,0,.35)}
 .sb-icon img{width:100%;height:100%;display:block}
+.sb-icon img.icon-dark,.ios-screen[data-appearance=dark] .sb-icon img.icon-light{display:none}
+.ios-screen[data-appearance=dark] .sb-icon img.icon-dark{display:block}
 .sb-icon .sb-placeholder{color:#f2f2f7;font:600 26px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 .sb-label{max-width:72px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-shadow:0 1px 2px rgba(0,0,0,.6)}
 .sb-menu{position:absolute;top:64px;left:50%;transform:translateX(-50%);z-index:3;display:flex;flex-direction:column;min-width:170px;border-radius:12px;overflow:hidden;background:rgba(44,44,46,.97);box-shadow:0 6px 20px rgba(0,0,0,.45)}
@@ -197,3 +199,4 @@
 .ci-leaf{padding-left:11px}
 .ci-view{display:inline}.ci-class{font-weight:600;color:#252a35}.ci-vc{color:#6159e8}.ci-frame{color:#7a8191}.ci-flag{color:#a8740c}.ci-text{color:#2d8a4b}.ci-note{color:#a8740c}
 :root[data-theme=dark] .ci-class{color:#e2e4ea}:root[data-theme=dark] .ci-vc{color:#a9a4ff}:root[data-theme=dark] .ci-text{color:#5fc283}
+.ios-layout-bounds{position:absolute;left:0;top:0;width:100%;height:100%;z-index:50;pointer-events:none;overflow:hidden}

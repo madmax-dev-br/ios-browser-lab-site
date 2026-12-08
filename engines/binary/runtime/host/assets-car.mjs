@@ -9,6 +9,8 @@
 //   data(name) -> { bytes (Uint8Array, byte-identical to the data set's file), uti } | null   (NSDataAsset)
 //   bitmap(id, dpr) -> { width, height, rgba (straight alpha) } | null   (for a painter)
 //   encoded(id) -> { bytes, type: 'jpeg' } | null   (a JPEG rendition's file, for a decoder on the app's side)
+//   appIcon(name, { dark, pixels }) -> { width, height, rgba (straight alpha), from } | { why }: the app's icon (Info.plist's
+//                            CFBundleIconName) for the home screen, its light or dark variant (reader/select.mjs selectAppIcon)
 //   why(name, scale, dark) -> the reason image() answers null or the bitmap fails, by name | null
 //   pending(name, scale, dark) -> null, or a function answering true once the rendition's pixels are ready: a HEIF (HEVC)
 //                                rendition is decoded asynchronously by the browser's HEVC decoder (WebCodecs VideoDecoder,
@@ -20,9 +22,9 @@
 // Group ids are assigned in the order of first request per (appearance, scale, name), as image-assets.mjs does per (appearance, name).
 // A colour stored in another colour space than sRGB, or a rendition the reader cannot decode, is reported through
 // `report` (never converted silently).
-import { openCar } from '../assetscar/reader/car.mjs?b=aca2b71776ddc782d3c09f70725d985d9f0dc24f';
-import { parseHeif, describeHeif } from '../assetscar/reader/heif.mjs?b=aca2b71776ddc782d3c09f70725d985d9f0dc24f';
-import { decodeHeifImage } from '../assetscar/reader/heif-decode.mjs?b=aca2b71776ddc782d3c09f70725d985d9f0dc24f';
+import { openCar } from '../assetscar/reader/car.mjs?b=a38e82a3537d4148536a97cac507b1aab185e7de';
+import { parseHeif, describeHeif } from '../assetscar/reader/heif.mjs?b=a38e82a3537d4148536a97cac507b1aab185e7de';
+import { decodeHeifImage } from '../assetscar/reader/heif-decode.mjs?b=a38e82a3537d4148536a97cac507b1aab185e7de';
 
 // A HEIF image with alpha whose alpha plane the browser's HEVC decoder handed back in limited range: the lab expands it, but on macOS
 // VideoToolbox larger alpha planes come back offset by 16 and clipped instead of scaled, which cannot be told apart from the frame, so the
@@ -156,6 +158,14 @@ export function createCarAssets(bytes, { report = () => {}, gamut = 'P3', heif =
         return null;
       }
       try { car.decodeImage(r); return null; } catch (e) { return `"${name}" found, but its rendition could not be decoded (${e.message}; ${renditionDetails(car, r)})`; }
+    },
+    appIcon(name, { dark = false, pixels = 180 } = {}) {
+      const { rendition: r, why } = car.appIcon(name, { idiom: 'phone', appearance: dark ? 'dark' : 'light', pixels });
+      if (!r) return { why };
+      const from = `${r.renditionName ?? name} (${r.width}x${r.height}, ${r.idiom}, ${r.appearance})`;
+      if (car.heifSource(r)) return { why: `its icon rendition ${from} is HEIF (HEVC-coded): not decoded for the home screen (${renditionDetails(car, r)})` };
+      try { const d = car.decodeImage(r); return { width: d.width, height: d.height, rgba: d.straightRGBA(), from }; }
+      catch (e) { return { why: `its icon rendition ${from} could not be decoded (${e.message}; ${renditionDetails(car, r)})` }; }
     },
     // the encoded file of a JPEG rendition (the lab's ImageIO decodes it on the app's side): { bytes, type } | null
     encoded(id) {

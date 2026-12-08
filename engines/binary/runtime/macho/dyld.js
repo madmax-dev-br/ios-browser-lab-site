@@ -2,11 +2,11 @@
 // @rpath, @executable_path and @loader_path resolved inside the app bundle and the system image), applies chained fixups or the legacy rebase/bind opcodes, binds
 // two-level (flat fallback recorded), runs initializers and terminators, sets up thread-local variables, and answers the dyld API (macho/dyld-api.js).
 // Libraries the lab implements itself (libSystem) are "HLE images": their exports are lab functions and data objects.
-import { APKError } from '../engine/apk-error.js?b=aca2b71776ddc782d3c09f70725d985d9f0dc24f';
-import { parseMachO, LazyExports, symtabExports, cstr, decodeName, describeSlices, MH, S, EXPORT, VM_PROT } from './macho.js?b=aca2b71776ddc782d3c09f70725d985d9f0dc24f';
-import { chainedImports, walkChains, walkRebaseOpcodes, walkBindOpcodes, ORDINAL } from './fixups.js?b=aca2b71776ddc782d3c09f70725d985d9f0dc24f';
-import { PAGE, UNRESOLVED_BASE } from './process.js?b=aca2b71776ddc782d3c09f70725d985d9f0dc24f';
-import { tolerate } from '../libsystem/tolerant.js?b=aca2b71776ddc782d3c09f70725d985d9f0dc24f';
+import { APKError } from '../engine/apk-error.js?b=a38e82a3537d4148536a97cac507b1aab185e7de';
+import { parseMachO, LazyExports, symtabExports, cstr, decodeName, describeSlices, MH, S, EXPORT, VM_PROT } from './macho.js?b=a38e82a3537d4148536a97cac507b1aab185e7de';
+import { chainedImports, walkChains, walkRebaseOpcodes, walkBindOpcodes, ORDINAL } from './fixups.js?b=a38e82a3537d4148536a97cac507b1aab185e7de';
+import { PAGE, UNRESOLVED_BASE } from './process.js?b=a38e82a3537d4148536a97cac507b1aab185e7de';
+import { tolerate } from '../libsystem/tolerant.js?b=a38e82a3537d4148536a97cac507b1aab185e7de';
 const COMPLEX_NAMES = new Set(['cabs', 'cacos', 'cacosh', 'carg', 'casin', 'casinh', 'catan', 'catanh', 'ccos', 'ccosh', 'cexp', 'cimag', 'clog', 'conj', 'cpow', 'cproj', 'creal', 'csin', 'csinh', 'csqrt', 'ctan', 'ctanh'].flatMap(n => [`_${n}`, `_${n}f`, `_${n}l`]));
 const UNRESOLVED_HI = Math.floor(UNRESOLVED_BASE / 4294967296);
 
@@ -572,7 +572,8 @@ export class Dyld {
       // what runs now, for a fault report (process.explainAddress): objc's +load methods of the image, then each of its initializers
       const outer = this.running;
       this.running = `objc's +load methods of ${image.shortName}`; this.objcInit(image); this.at('initializers', image);
-      for (const fn of this.initializerAddresses(image)) { if (this.verbose) this.log(`dyld: ${image.shortName}: initializer ${this.process.describe(fn)}`); this.running = { toString: () => `the initializer ${this.process.describe(fn)} of ${image.shortName}` }; this.process.call(fn, args); }   // named only when a report reads it: naming builds the image's symbol table (73 ms for the 81 images of a large app)
+      const fns = this.initializerAddresses(image), named = this.verbose ? this.symbolsAtScan(image, fns) : null;   // the traced names: one pass over the image's symbols for all its initializers (each describe built the image's sorted table: ~50 ms before main on a SwiftUI app)
+      for (const [k, fn] of fns.entries()) { if (this.verbose) this.log(`dyld: ${image.shortName}: initializer ${this.process.describe(fn, named[k])}`); this.running = { toString: () => `the initializer ${this.process.describe(fn)} of ${image.shortName}` }; this.process.call(fn, args); }   // named only when a report reads it: naming builds the image's symbol table (73 ms for the 81 images of a large app)
       this.running = outer;
       image.initialized = true; image.initializing = false;
     };
@@ -651,6 +652,16 @@ export class Dyld {
       const sym = { name: this.symbolName(image, bestR), address: bestA }; image.scanned.set(bestR, sym); return sym;
     }
     return this.symbolAtSorted(image, address);
+  }
+  // The symbols at or before several addresses of one image, in one pass over its symbols, without the sorted table and without changing what later
+  // symbolAt calls do (the same answer as symbolAt for each: the highest address at or below, the later one in table-then-sidecar order on equal addresses).
+  // An address outside the image answers undefined (describe then looks it up itself).
+  symbolsAtScan(image, addresses) {
+    const n = addresses.length, bestA = new Float64Array(n).fill(-1), bestR = new Int32Array(n), inside = addresses.map(a => a >= image.start && a < image.end);
+    if (!inside.some(Boolean)) return addresses.map(() => undefined);
+    if (image.sorted) return addresses.map((a, k) => inside[k] ? this.symbolAtSorted(image, a) : undefined);
+    this.eachSymbol(image, (a, r) => { for (let k = 0; k < n; k++) if (a <= addresses[k] && a >= bestA[k]) { bestA[k] = a; bestR[k] = r; } });
+    return addresses.map((a, k) => !inside[k] ? undefined : bestA[k] < 0 ? null : (image.scanned?.get(bestR[k]) ?? { name: this.symbolName(image, bestR[k]), address: bestA[k] }));
   }
   symbolAtSorted(image, address) { const s = this.symbols(image), a = s.addresses; let lo = 0, hi = a.length - 1, best = -1; while (lo <= hi) { const mid = (lo + hi) >> 1; if (a[mid] <= address) { best = mid; lo = mid + 1; } else hi = mid - 1; } return best < 0 ? null : s.at(best); }
   section(image, segname, sectname) { const s = image.m.sections.find(x => x.segname === segname && x.name === sectname); return s ? { address: s.addr + image.slide, size: s.size } : null; }

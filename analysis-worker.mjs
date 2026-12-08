@@ -3,10 +3,10 @@
 // archive's bytes (handed to the engine Worker by transfer, no copy) when it needs them.
 //   page -> helper  { id, op: 'open', input } | { id, op: 'read', path } | { id, op: 'head', path, n } | { id, op: 'handOver' }
 //   helper -> page  { id, ok, value } | { event: 'progress', ... }
-import { openInput, BundleError, setRangeThreshold, readBundleURLSchemes } from './ios/bundle.mjs?b=aca2b71776ddc782d3c09f70725d985d9f0dc24f';
-import { analyzeBundle } from './ios/analyze.mjs?b=aca2b71776ddc782d3c09f70725d985d9f0dc24f';
-import { readAppIcon } from './ios/app-icon.mjs?b=aca2b71776ddc782d3c09f70725d985d9f0dc24f';
-import { launchStyles } from './ios/launch-style.mjs?b=aca2b71776ddc782d3c09f70725d985d9f0dc24f';
+import { openInput, BundleError, setRangeThreshold, readBundleURLSchemes } from './ios/bundle.mjs?b=a38e82a3537d4148536a97cac507b1aab185e7de';
+import { analyzeBundle } from './ios/analyze.mjs?b=a38e82a3537d4148536a97cac507b1aab185e7de';
+import { readAppIcon } from './ios/app-icon.mjs?b=a38e82a3537d4148536a97cac507b1aab185e7de';
+import { launchStyles } from './ios/launch-style.mjs?b=a38e82a3537d4148536a97cac507b1aab185e7de';
 
 let bundle = null; const staged = []; { const t = new URLSearchParams(self.location.search).get('rt'); if (t !== null) setRangeThreshold(Number(t)); }
 const progress = (p) => postMessage({ event: 'progress', ...p });
@@ -22,8 +22,8 @@ const ops = {
     // the analysis, the launch colours and the icon each read Info.plist and Assets.car: within this open each is read (and expanded) once, the readers only look at the bytes
     const memo = new Map(), view = Object.create(b); view.read = (path) => { if (path !== 'Assets.car' && path !== 'Info.plist') return b.read(path); if (!memo.has(path)) memo.set(path, b.read(path)); return memo.get(path); };
     const info = await analyzeBundle(view);
-    const styles = await launchStyles(view).catch(() => null), icon = await readAppIcon(view).catch(() => null); memo.clear();
-    return { info, styles, iconBlob: icon?.blob ?? null, iconFrom: icon?.from ?? null, name: b.name, kind: b.kind, source: b.source, warnings: b.warnings, prefix: b.archive?.prefix ?? null, entries: [...b.entries].map(([path, e]) => [path, e.size]) };
+    const styles = await launchStyles(view).catch(() => null), icon = await readAppIcon(view).catch((e) => ({ blob: null, why: [`the icon cannot be read (${e.message})`] })); memo.clear();
+    return { info, styles, iconBlob: icon?.blob ?? null, iconFrom: icon?.from ?? null, iconDark: icon?.dark ?? null, iconWhy: icon?.why ?? [], name: b.name, kind: b.kind, source: b.source, warnings: b.warnings, prefix: b.archive?.prefix ?? null, entries: [...b.entries].map(([path, e]) => [path, e.size]) };
   },
   async read({ path }) { const bytes = await bundle.read(path); return { bytes, transfer: [bytes.buffer] }; },
   async head({ path, n }) { const bytes = await bundle.readHead(path, n); return { bytes, transfer: [bytes.buffer] }; },

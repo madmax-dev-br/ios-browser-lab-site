@@ -9,7 +9,10 @@ export function createHomeScreen({ $, onLaunch, onRemove, onForceStop = () => {}
   const board = $('ios-springboard'), list = $('installed-list'), home = $('ios-home');
   let apps = [], urls = [], menuFor = null;
   const iconNode = (app, cls) => {
-    if (app.icon) { const img = el('img'); const url = URL.createObjectURL(app.icon); urls.push(url); img.src = url; img.alt = ''; img.className = cls === 'list' ? '' : ''; return img; }
+    const img = (blob, className) => { const n = el('img', className); const url = URL.createObjectURL(blob); urls.push(url); n.src = url; n.alt = ''; return n; };
+    // on the board, an icon with its own dark variant carries both: the screen's appearance (data-appearance, device-view.mjs) shows one (ios-lab.css)
+    if (app.icon && app.iconDark && cls !== 'list') { const f = document.createDocumentFragment(); f.append(img(app.icon, 'icon-light'), img(app.iconDark, 'icon-dark')); return f; }
+    if (app.icon) return img(app.icon);
     return cls === 'list' ? el('span', 'il-ph') : el('span', 'sb-placeholder', (app.name ?? '?').trim().charAt(0).toUpperCase() || '?');
   };
   const closeMenu = () => { board.querySelector('.sb-menu')?.remove(); menuFor = null; };

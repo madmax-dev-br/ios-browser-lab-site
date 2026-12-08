@@ -42,6 +42,10 @@ export function selectRendition(car, name, traits = {}) {
   // runtime rasterisation at a size the catalog did not pre-render)
   const nonVector = cands.filter((r) => r.type !== 'vector' && r.type !== 'vector-glyph');
   if (nonVector.length) cands = nonVector;
+  // an app icon set's "MultiSized Image" (layout 1010) only lists the sizes of its member images: those images are
+  // the answer (a single-size 1024 icon has both at scale 1, where the list would otherwise tie with the image)
+  const notList = cands.filter((r) => r.type !== 'multisize');
+  if (notList.length) cands = notList;
   // idiom: exact device idiom, else universal; others never
   const devIdiom = IDIOM_IDS[t.idiom] ?? 1;
   const idiomOk = cands.filter((r) => (r.key.idiom ?? 0) === devIdiom);
@@ -82,4 +86,30 @@ export function selectRendition(car, name, traits = {}) {
     if (!best || s.some((v, i) => v !== bs[i]) && (() => { for (let i = 0; i < s.length; i++) if (s[i] !== bs[i]) return s[i] < bs[i]; return false; })()) { best = r; bs = s; }
   }
   return best;
+}
+
+// The app's own icon in its catalog (Info.plist's CFBundleIconName), as the home screen shows it: the icon images
+// (assetutil "Icon Image": layout 12 bitmaps of the set, keyed by their index in dimension2) of the device idiom, else
+// universal, else the App Store ("marketing") 1024 one; the appearance as selectRendition orders it (dark: Dark, then Any;
+// light: Light, then Any; never the tintable one, ISAppearanceTintable); among those, the smallest whose pixel width
+// reaches `pixels`, else the largest. Holds for the three forms Xcode 27.2's actool writes (FORMAT.md section 11): a
+// classic set of every size, a single 1024 image (with its dark and tinted variants), and an Icon Composer .icon (whose
+// flattened 1024 images sit next to its layer stacks, which are not composited here).
+// Returns { rendition, why } with rendition null and why naming the reason when there is none.
+export function selectAppIcon(car, name, { idiom = 'phone', appearance = 'light', pixels = 180 } = {}) {
+  const facet = car.facets.get(name);
+  if (!facet) return { rendition: null, why: `no asset named "${name}" in the catalog` };
+  const ident = facet.attributes.identifier;
+  const all = car.renditions.filter((r) => r.key.identifier === ident);
+  let cands = all.filter((r) => r.type === 'image');
+  if (!cands.length) return { rendition: null, why: `the asset "${name}" has no bitmap rendition (it has ${[...new Set(all.map((r) => `${r.layout} (${r.type})`))].join(', ') || 'none'})` };
+  const want = IDIOM_IDS[idiom] ?? 1;
+  for (const id of [want, 0, IDIOM_IDS.marketing]) { const c = cands.filter((r) => (r.key.idiom ?? 0) === id); if (c.length) { cands = c; break; } }
+  const order = appearanceOrder(car, { appearance });
+  const ranked = cands.map((r) => [order.indexOf(r.key.appearance ?? 0), r]).filter(([i]) => i >= 0);
+  if (!ranked.length) return { rendition: null, why: `the icon "${name}" has bitmaps only for other appearances (${[...new Set(cands.map((r) => r.appearance))].join(', ')})` };
+  const best = Math.min(...ranked.map(([i]) => i));
+  cands = ranked.filter(([i]) => i === best).map(([, r]) => r);
+  const big = cands.filter((r) => (r.width || 0) >= pixels).sort((a, b) => a.width - b.width);
+  return { rendition: big[0] ?? cands.sort((a, b) => (b.width || 0) - (a.width || 0))[0], why: null };
 }

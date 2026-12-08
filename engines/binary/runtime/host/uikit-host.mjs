@@ -12,17 +12,18 @@
 //   openURL      (url) => boolean: the embedder opens (or refuses) a URL the app asked UIApplication to open; default: refused
 //   onBinaryFrame (bytes: Uint8Array, timeMs, process) => stop: given, uikit_host_frame_formats answers 1 and frames come as the
 //                binary draw list through uikit_host_present_binary (else text through onFrame)
+//   onScreen     ({ width, height, scale, safe }) => void: a 'screen' event (the screen resized while the app runs) was handed to UIKit
 //   onEvent      (kind, detail) => void: every reported event (pasteboard writes, haptics, symbol placeholders, unsupported
 //                APIs, layout reports); they are also kept in ctx.uikitEvents
-import { fakeTextMetrics } from '../../../source-dev/host/text-metrics.mjs?b=aca2b71776ddc782d3c09f70725d985d9f0dc24f';
-import { BLOCKED } from '../engine/cpu.js?b=aca2b71776ddc782d3c09f70725d985d9f0dc24f';
+import { fakeTextMetrics } from '../../../source-dev/host/text-metrics.mjs?b=a38e82a3537d4148536a97cac507b1aab185e7de';
+import { BLOCKED } from '../engine/cpu.js?b=a38e82a3537d4148536a97cac507b1aab185e7de';
 
 const dec = new TextDecoder();
 // The compiled asset catalog reader for the catalogs of bundles other than the main one (an embedded framework's
 // Assets.car, read by UIKit from the app's files and handed over once): options.createCarAssets, else the abi front's
 // assets-car.mjs, found next to this file (the page's runtime/host copy) or in the repository's layout.
 let createCarAssetsShared = null;
-for (const rel of ['./assets-car.mjs?b=aca2b71776ddc782d3c09f70725d985d9f0dc24f']) {
+for (const rel of ['./assets-car.mjs?b=a38e82a3537d4148536a97cac507b1aab185e7de']) {
   try { ({ createCarAssets: createCarAssetsShared } = await import(new URL(rel, import.meta.url).href)); break; } catch {}
 }
 
@@ -62,7 +63,7 @@ export function uikitHost(process, ctx, options = {}) {
     if (!r) return 0; out8(c.x[3], r); return 1;
   };
   // A pure-UIKit app's main loop (UIApplication.m pump): the same event buffer and kinds as swiftui-host.mjs's
-  // swiftui_host_next_event (frame 0, pointer 1, wheel 2, environment 3, safe area 4, text input 5, wait 6, quit -1).
+  // swiftui_host_next_event (frame 0, pointer 1, wheel 2, environment 3, safe area 4, text input 5, wait 6, screen resized 13, quit -1).
   // options.events (pull) / options.bindPost (push) / options.onFrame(json, timeMs, process) -> stop, as there.
   const buffer = options.eventBuffer ?? [];   // eventBuffer: one array shared with the SwiftUI host, so either main loop takes the same events
   const pull = typeof options.events === 'function' ? options.events : null;
@@ -91,6 +92,13 @@ export function uikitHost(process, ctx, options = {}) {
     case 'memoryWarning': return 11;
     case 'openURL': pendingText = new TextEncoder().encode(e.url); out8(c.x[0], [pendingText.length]); return 12;
     case 'safeArea': out8(c.x[0], e.safe); return 4;
+    case 'screen': {   // the screen resized while the app runs: { width, height, scale, safe: [top, leading, bottom, trailing] } (UIApplication.m UILabScreenResized)
+      const s = surface(), next = { width: e.width ?? s.width, height: e.height ?? s.height, scale: e.scale ?? s.scale, safe: e.safe ?? s.safe };
+      if (options.surface && typeof options.surface === 'object') options.surface = { ...options.surface, ...next };
+      Object.assign(p.swiftuiHostCtx?.swiftuiSurface ?? {}, next);   // SwiftUI views the app hosts read the screen through the SwiftUI host (swiftui_host_surface)
+      options.onScreen?.(next);
+      out8(c.x[0], [next.width, next.height, next.scale, ...next.safe]); return 13;
+    }
     case 'wait': out8(c.x[0], [e.ms ?? 16]); return 6;
     case 'textInput': {   // as swiftui-host.mjs: { id, input: 'text'|'submit'|'blur' (or 0/1/2), text, selectionStart, selectionEnd }
       const bytes = new TextEncoder().encode(e.text ?? ''); pendingText = bytes;

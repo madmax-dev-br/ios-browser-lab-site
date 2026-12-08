@@ -5,7 +5,7 @@
 // Every other entry is marked `measured: false`: the size and scale are Apple's published logical resolutions, the insets and corner radius are estimates
 // until they are measured the same way. The page shows that mark next to the name.
 
-import { sanitizeHostMap, redirectsTextToHostMap } from './net-rules.mjs?b=aca2b71776ddc782d3c09f70725d985d9f0dc24f';
+import { sanitizeHostMap, redirectsTextToHostMap } from './net-rules.mjs?b=a38e82a3537d4148536a97cac507b1aab185e7de';
 /** The enabled Redirect hosts rules as "from = to" lines (the engine's trace names them). */
 export const hostMapText = (rules) => (rules ?? []).filter((r) => r.enabled !== false && r.from && r.to).map((r) => `${r.from} = ${r.to}`).join('\n');
 
@@ -57,7 +57,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   arm64Translate: true, translateOnWorkers: false, cgRasterWasm: false, parallelThreads: true, engine: 'binary', memoryMiB: 0, tolerate: 'off', fatalTrapMode: 'stop', faultReport: false, thrownErrors: true, eventSeconds: 25,
   // translateOnWorkers: hot regions emitted and compiled on compiler Workers (?engine-query=tcompile=worker); cgRasterWasm: CoreGraphics' fills as native WebAssembly
   // (?engine-query=cgwasm=1). Both off by default (new modes); the key replaces compilerWorkers, whose stored true (the old default) is dropped by sanitizeSettings
-  keepContainer: true, frameGraph: false, safeArea: false, camera: 'pattern',
+  keepContainer: true, frameGraph: false, safeArea: false, layoutBounds: false, camera: 'pattern',
   location: { enabled: false, latitude: '', longitude: '', accuracy: '' },
   devModule: '', devSample: 0,
   swiftuiConfig: 'release', launchArgs: '', translationCache: true, systemTranslationCache: true, systemImageWarm: true, clock: 'hybrid', renderer: 'cpu',   // systemImageWarm: the page fetches the libraries every app maps while it is idle (engines/binary/sysimage-warm.mjs; off via Controls or ?engine-query=syswarm=0)

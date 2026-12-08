@@ -1,11 +1,11 @@
 // The device view: the iPhone frame on the preview stage, its system bars, the canvas the engine's frames are painted on, and input.
 // It is the iOS counterpart of the Android page's src/device-view.js: the whole device is scaled to the stage with a CSS transform (fitDevice), the screen is in points,
 // pointer and wheel events are converted to points and given to the engine, and the page (not the app) draws the status bar and the home indicator.
-import { paint } from './engines/source-dev/host/canvas-painter.mjs?b=aca2b71776ddc782d3c09f70725d985d9f0dc24f';
-import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=aca2b71776ddc782d3c09f70725d985d9f0dc24f';
-import { geometryFor } from './devices.mjs?b=aca2b71776ddc782d3c09f70725d985d9f0dc24f';
-import { layoutStatusBar, drawStatusBar, clockText } from './ios/status-bar.mjs?b=aca2b71776ddc782d3c09f70725d985d9f0dc24f';
-import { createGpuRenderer } from './gpu-renderer.mjs?b=aca2b71776ddc782d3c09f70725d985d9f0dc24f';
+import { paint } from './engines/source-dev/host/canvas-painter.mjs?b=a38e82a3537d4148536a97cac507b1aab185e7de';
+import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=a38e82a3537d4148536a97cac507b1aab185e7de';
+import { geometryFor } from './devices.mjs?b=a38e82a3537d4148536a97cac507b1aab185e7de';
+import { layoutStatusBar, drawStatusBar, clockText } from './ios/status-bar.mjs?b=a38e82a3537d4148536a97cac507b1aab185e7de';
+import { createGpuRenderer } from './gpu-renderer.mjs?b=a38e82a3537d4148536a97cac507b1aab185e7de';
 
 export function createDeviceView({ $, deviceState, input, onRenderer = () => {} }) {
   const device = $('ios-device'), screen = $('ios-screen'), canvas = $('ios-canvas'), home = $('ios-home'), stage = $('preview-stage');
@@ -60,7 +60,16 @@ export function createDeviceView({ $, deviceState, input, onRenderer = () => {} 
     $('ios-fps').hidden = !settings.frameGraph;
     const px = g.scale;
     const w = Math.round(g.width * px), h = Math.round(g.height * px);
-    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; view.hasFrame = false; }   // resizing a canvas clears it: the engine repaints on setDevice
+    if (canvas.width !== w || canvas.height !== h) {
+      // resizing a canvas clears it. With an app on screen the device keeps showing what it showed, at the same point positions, until the running app (resized, not launched again)
+      // presents its first frame at the new size; no frame yet: the canvas starts empty
+      let shown = null; const oldScale = view.shownScale ?? px;
+      if (view.hasFrame && canvas.width && canvas.height) { shown = document.createElement('canvas'); shown.width = canvas.width; shown.height = canvas.height; shown.getContext('2d').drawImage(canvas, 0, 0); }
+      canvas.width = w; canvas.height = h;
+      if (shown) { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(shown, 0, 0, shown.width * px / oldScale, shown.height * px / oldScale); ctx.restore(); view.resizedAt = performance.now(); }
+      else view.hasFrame = false;
+    }
+    view.shownScale = px;
     canvas.style.width = `${g.width}px`; canvas.style.height = `${g.height}px`;
     $('screen-size').textContent = `${g.width} × ${g.height} pt · @${g.scale}x`;
     $('device-summary').textContent = `${g.width} × ${g.height} · ${settings.orientation}`;

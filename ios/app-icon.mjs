@@ -1,9 +1,9 @@
 // The app's own icon, read from its bundle for the lab's home screen: the asset Info.plist names (CFBundleIcons › CFBundlePrimaryIcon › CFBundleIconName) in
 // Assets.car, through the lab's asset catalog reader; else the loose icon files it names (CFBundleIconFiles, CFBundleIcons's CFBundleIconFiles, or AppIcon*.png at
-// the top of the bundle), a plain PNG or Xcode's iPhone-optimized PNG (the CgBI form: BGRA, premultiplied, raw DEFLATE), decoded here. Returns a PNG Blob or null
-// (the home screen then draws the lab's placeholder). Never an Apple icon or artwork: only what the app ships.
-import { parsePlist } from './plist.mjs?b=aca2b71776ddc782d3c09f70725d985d9f0dc24f';
-import { inflateRaw } from '../lib/inflate.js?b=aca2b71776ddc782d3c09f70725d985d9f0dc24f';
+// the top of the bundle), a plain PNG or Xcode's iPhone-optimized PNG (the CgBI form: BGRA, premultiplied, raw DEFLATE), decoded here. Returns PNG Blobs (light, and dark
+// when the catalog has its own dark variant), or the reasons there is none (the home screen then draws the lab's placeholder and the trace names them). Never an Apple icon or artwork: only what the app ships.
+import { parsePlist } from './plist.mjs?b=a38e82a3537d4148536a97cac507b1aab185e7de';
+import { inflateRaw } from '../lib/inflate.js?b=a38e82a3537d4148536a97cac507b1aab185e7de';
 
 const SIZE = 180;   // the bitmap kept: 60 pt at 3x
 
@@ -57,25 +57,46 @@ export function iconNames(plist) {
   return { assetName: typeof primary?.CFBundleIconName === 'string' ? primary.CFBundleIconName : null, files };
 }
 
-/** `bundle` (ios/bundle.mjs). Returns { blob, from } or null. */
+/** The app icon's pixels from the bundle's Assets.car: { light: { blob, from } | null, dark: { blob, from } | null, why: [reasons] }. The light one is
+ *  the default; the dark one only when the catalog has a dark variant of its own (else null: the light one is shown in dark mode too, as on iOS). */
+export async function readCatalogIcon(carBytes, assetName) {
+  const { createCarAssets } = await import('../engines/binary/runtime/host/assets-car.mjs?b=a38e82a3537d4148536a97cac507b1aab185e7de');
+  const why = [], assets = createCarAssets(carBytes, { heif: false });
+  const one = async (dark) => {
+    const hit = assets.appIcon(assetName, { dark, pixels: SIZE });
+    if (!hit.rgba) { why.push(`Assets.car "${assetName}"${dark ? ' (dark)' : ''}: ${hit.why}`); return null; }
+    const c = new OffscreenCanvas(hit.width, hit.height); c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(hit.rgba.buffer, hit.rgba.byteOffset, hit.rgba.byteLength), hit.width, hit.height), 0, 0);
+    return { blob: await toPng(c, hit.width, hit.height), from: `Assets.car ${assetName} ${hit.from}` };
+  };
+  const light = await one(false);
+  const darkHit = assets.car.appIcon(assetName, { idiom: 'phone', appearance: 'dark', pixels: SIZE }).rendition;
+  const dark = darkHit && darkHit.appearance !== 'UIAppearanceAny' ? await one(true) : null;
+  return { light, dark, why };
+}
+
+/** `bundle` (ios/bundle.mjs). Returns { blob, from, dark: { blob, from } | null, why: [reasons a source was passed over] } when the bundle has an icon the
+ *  lab reads, else { blob: null, why: [reasons] } (the home screen then draws the lab's placeholder and the trace names why); null without OffscreenCanvas. */
 export async function readAppIcon(bundle) {
   if (typeof OffscreenCanvas !== 'function') return null;
-  let plist = null; try { plist = parsePlist(await bundle.read('Info.plist')); } catch { return null; }
+  const why = [];
+  let plist = null; try { plist = parsePlist(await bundle.read('Info.plist')); } catch (e) { return { blob: null, why: [`Info.plist cannot be read (${e.message})`] }; }
   const { assetName, files } = iconNames(plist);
   if (assetName && bundle.has('Assets.car')) {
     try {
-      const { createCarAssets } = await import('../engines/binary/runtime/host/assets-car.mjs?b=aca2b71776ddc782d3c09f70725d985d9f0dc24f');
-      const car = createCarAssets(await bundle.read('Assets.car')), hit = car.image(assetName, 3, false), bm = hit && car.bitmap(hit[0]);
-      if (bm) { const c = new OffscreenCanvas(bm.width, bm.height); c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(bm.rgba.buffer, bm.rgba.byteOffset, bm.rgba.byteLength), bm.width, bm.height), 0, 0); return { blob: await toPng(c, bm.width, bm.height), from: `Assets.car ${assetName}` }; }
-    } catch { /* the catalog has no readable bitmap for it: the loose files are tried */ }
-  }
+      const r = await readCatalogIcon(await bundle.read('Assets.car'), assetName);
+      why.push(...r.why);
+      if (r.light) return { blob: r.light.blob, from: r.light.from, dark: r.dark, why };
+    } catch (e) { why.push(`Assets.car cannot be read for the icon "${assetName}" (${e.message})`); }
+  } else if (assetName) why.push(`Info.plist names the icon "${assetName}" but the bundle has no Assets.car`);
   const top = bundle.list ? bundle.list('').filter((e) => !e.dir).map((e) => e.name) : [];
   const candidates = [];
   for (const base of files) { const stem = base.replace(/\.png$/i, ''); for (const suffix of ['@3x.png', '@2x.png', '.png', '@3x~iphone.png', '@2x~iphone.png']) candidates.push(stem + suffix); }
   for (const name of top) if (/^AppIcon.*\.png$/i.test(name)) candidates.push(name);
   for (const path of candidates) {
     if (!bundle.has(path)) continue;
-    try { const d = await decodePng(await bundle.read(path)); return { blob: await toPng(d.source, d.width, d.height), from: path }; } catch { /* not decodable: the next one */ }
+    try { const d = await decodePng(await bundle.read(path)); return { blob: await toPng(d.source, d.width, d.height), from: path, dark: null, why }; } catch (e) { why.push(`${path} cannot be decoded (${e.message})`); }
   }
-  return null;
+  if (!assetName && !files.length && !candidates.length) why.push('Info.plist names no icon (CFBundleIcons, CFBundleIconFiles) and the bundle has no AppIcon*.png');
+  else if (!candidates.some((p) => bundle.has(p)) && files.length) why.push(`none of the icon files Info.plist names (${files.join(', ')}) is in the bundle`);
+  return { blob: null, why };
 }

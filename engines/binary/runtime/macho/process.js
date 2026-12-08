@@ -3,12 +3,12 @@
 // Layout: the window starts 1 MiB below 0x100000000 (so everything below 4 GiB, __PAGEZERO, faults as on a device), images and regions are placed upward from
 // 0x100000000 (the main executable lands at its preferred address), the per-thread TSD block (what TPIDRRO_EL0 points at) sits above each thread's stack.
 // No process.* (Node) here: the module runs in a browser Worker too.
-import { missingLibSystemSymbol } from '../libsystem/unavailable.js?b=aca2b71776ddc782d3c09f70725d985d9f0dc24f';
-import { APKError } from '../engine/apk-error.js?b=aca2b71776ddc782d3c09f70725d985d9f0dc24f';
-import { Arm64Cpu, HOST_BASE, BLOCKED } from '../engine/cpu.js?b=aca2b71776ddc782d3c09f70725d985d9f0dc24f';
-import { Arm64Memory } from '../engine/memory.js?b=aca2b71776ddc782d3c09f70725d985d9f0dc24f';
-import { NativeThreads } from '../engine/threads.js?b=aca2b71776ddc782d3c09f70725d985d9f0dc24f';
-import { WASM_HOST_KIND, WASM_HEAP_MAX, HS, FREE_TAG_SHIFT, FREE_ADDR_MASK, wasmHostOn } from '../engine/wasm-host.js?b=aca2b71776ddc782d3c09f70725d985d9f0dc24f';
+import { missingLibSystemSymbol } from '../libsystem/unavailable.js?b=a38e82a3537d4148536a97cac507b1aab185e7de';
+import { APKError } from '../engine/apk-error.js?b=a38e82a3537d4148536a97cac507b1aab185e7de';
+import { Arm64Cpu, HOST_BASE, BLOCKED } from '../engine/cpu.js?b=a38e82a3537d4148536a97cac507b1aab185e7de';
+import { Arm64Memory } from '../engine/memory.js?b=a38e82a3537d4148536a97cac507b1aab185e7de';
+import { NativeThreads } from '../engine/threads.js?b=a38e82a3537d4148536a97cac507b1aab185e7de';
+import { WASM_HOST_KIND, WASM_HEAP_MAX, HS, FREE_TAG_SHIFT, FREE_ADDR_MASK, wasmHostOn } from '../engine/wasm-host.js?b=a38e82a3537d4148536a97cac507b1aab185e7de';
 
 export const WINDOW_BASE = 0x100000000 - 0x100000;
 export const IMAGE_BASE = 0x100000000;
@@ -476,13 +476,14 @@ export class MachProcess {
   }
   futex(cpu, address, op, value, timeoutPtr = 0) { return this.threads.futex(cpu, address, op, value, timeoutPtr); }
   // ---- naming addresses (fault reports)
-  describe(address) {
+  // `found`: the symbol at or before the address when the caller already looked it up (dyld.symbolsAtScan: one pass for many addresses of an image), else undefined
+  describe(address, found = undefined) {
     if (address >= UNRESOLVED_BASE) { const u = this.unresolved[(address - UNRESOLVED_BASE) / 16 | 0]; return u ? `unresolved ${u.name} (${u.library})` : `0x${address.toString(16)}`; }
     if (address >= HOST_BASE) { const name = this.hostNames[Math.floor((address - HOST_BASE) / 16)]; return name ? `libSystem (lab) ${name}` : `0x${address.toString(16)}`; }
     const stub = this.stubIndex(address); if (stub >= 0) return `libSystem (lab) ${this.hostNames[stub]}`;
     const image = this.dyld?.imageAt(address);
     if (image) { const sect = image.m.sections.find(x => address >= x.addr + image.slide && address < x.addr + image.slide + x.size); if (sect && /stubs$/.test(sect.name)) return `${image.shortName}+0x${(address - image.base).toString(16)} (a stub in ${sect.segname},${sect.name})`;
-      const sym = this.dyld.symbolAt(image, address); return `${image.shortName}+0x${(address - image.base).toString(16)}${sym ? ` (${sym.name}+0x${(address - sym.address).toString(16)})` : ''}`; }
+      const sym = found !== undefined ? found : this.dyld.symbolAt(image, address); return `${image.shortName}+0x${(address - image.base).toString(16)}${sym ? ` (${sym.name}+0x${(address - sym.address).toString(16)})` : ''}`; }
     return `0x${address.toString(16)}`;
   }
   /**

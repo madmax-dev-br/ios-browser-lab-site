@@ -1,10 +1,10 @@
 // The text of Controls › Execution › Diagnostics summary: what the last run did and where it stopped, in one text the visitor copies and sends.
 // It names nothing of the visitor's machine beyond the browser's name and version, and any host path that reaches it is cut (scrubPaths).
 
-import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=aca2b71776ddc782d3c09f70725d985d9f0dc24f';
-import { stallSentence, stallLines, stallThreadLines } from './engine-api.mjs?b=aca2b71776ddc782d3c09f70725d985d9f0dc24f';
-import { shortSymbol, shortSwiftNamesIn } from './swift-names.mjs?b=aca2b71776ddc782d3c09f70725d985d9f0dc24f';
-import { thrownPriorityLine, thrownSectionLines } from './thrown-errors.mjs?b=aca2b71776ddc782d3c09f70725d985d9f0dc24f';
+import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=a38e82a3537d4148536a97cac507b1aab185e7de';
+import { stallSentence, stallLines, stallThreadLines } from './engine-api.mjs?b=a38e82a3537d4148536a97cac507b1aab185e7de';
+import { shortSymbol, shortSwiftNamesIn } from './swift-names.mjs?b=a38e82a3537d4148536a97cac507b1aab185e7de';
+import { thrownPriorityLine, thrownSectionLines } from './thrown-errors.mjs?b=a38e82a3537d4148536a97cac507b1aab185e7de';
 
 /** What an end message adds to the stop it repeats (the last line the app wrote to stderr before abort(), as the Worker appends it):
  *  printed after 'as in "stopped at" above', so the reason of an uncaught exception is never hidden. */
@@ -482,7 +482,7 @@ export function diagnosticsSummary({ rules = null, installed = null, info, repor
       const f = report.appFiles; if (f && (f.releasedBytes || f.expanded || f.preloaded)) L.push(`app files: ${mib(f.releasedBytes)} released after mapping (${f.releasedImages} images); read again afterwards: ${f.rereads} (${mib(f.bytesReread)}); expanded on demand: ${f.expanded} (${mib(f.bytesExpanded)})${f.preloaded ? `; ${f.preloaded} (${mib(f.bytesPreloaded)}) taken from the copies the page kept from an earlier Run of this app (no inflate)` : ''}`);
       if (report.tcache?.rejected) L.push(`translation cache: REJECTED (${report.tcache.rejected}); the run translated without it`);
       if (report.systcache?.enabled && report.systcache.text) L.push(`${report.systcache.text}; ${report.systcache.used} used, ${report.systcache.refused} refused by the instruction check`);
-      const ev = report.pageEvents; if (ev && (ev.background || ev.foreground || ev.memoryWarning || ev.contentSizeCategory || ev.openURL || ev.notDelivered?.length)) L.push(`device events sent to the app: background ${ev.background}, foreground ${ev.foreground}${ev.scenePhase ? ` (${ev.scenePhase} as SwiftUI scenePhase)` : ''}, memory warnings ${ev.memoryWarning}, Dynamic Type changes ${ev.contentSizeCategory}${ev.openURL ? `, links opened ${ev.openURL}` : ''}${ev.notDelivered?.length ? `; NOT delivered (the app's main loop takes no such event): ${ev.notDelivered.join(', ')}` : ''}`);
+      const ev = report.pageEvents; if (ev && (ev.background || ev.foreground || ev.memoryWarning || ev.contentSizeCategory || ev.openURL || ev.screen || ev.notDelivered?.length)) L.push(`device events sent to the app: background ${ev.background}, foreground ${ev.foreground}${ev.scenePhase ? ` (${ev.scenePhase} as SwiftUI scenePhase)` : ''}, memory warnings ${ev.memoryWarning}, Dynamic Type changes ${ev.contentSizeCategory}${ev.screen ? `, screen resizes ${ev.screen} (another model or orientation, applied to the running app)` : ''}${ev.openURL ? `, links opened ${ev.openURL}` : ''}${ev.notDelivered?.length ? `; NOT delivered (the app's main loop takes no such event): ${ev.notDelivered.join(', ')}` : ''}`);
     }
     if (dataNotes.length) L.push(`stored data: ${dataNotes.slice(0, 8).map((l) => l.replace(/^stored data:\s*/, '')).join(' | ')}`);
     L.push(...webViews);

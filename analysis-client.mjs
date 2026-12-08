@@ -1,13 +1,13 @@
 // The page's side of the helper Worker (analysis-worker.mjs): opens an app there and returns its analysis, icon, launch colours and a Bundle whose files are read from the helper on demand. If the helper cannot be
 // started (no module Workers, a blocked script) the same work runs on the main thread, as it did before, and says so.
-import { Bundle, BundleError, openInput, readBundleURLSchemes } from './ios/bundle.mjs?b=aca2b71776ddc782d3c09f70725d985d9f0dc24f';
+import { Bundle, BundleError, openInput, readBundleURLSchemes } from './ios/bundle.mjs?b=a38e82a3537d4148536a97cac507b1aab185e7de';
 
 export function createAnalysisClient({ onProgress = () => {}, note = () => {} } = {}) {
   let worker = null, failed = false, nextId = 1; const pending = new Map();
   const spawn = () => {
     if (worker || failed) return worker;
     try {
-      const rt = new URLSearchParams(location.search).get('range-threshold'), url = new URL('./analysis-worker.mjs?b=aca2b71776ddc782d3c09f70725d985d9f0dc24f', import.meta.url); if (rt !== null) url.searchParams.set('rt', rt); const b = document.querySelector('meta[name="lab-build"]')?.content; if (b) url.searchParams.set('b', b);   // dev switch: ?range-threshold=0 reads every archive by range
+      const rt = new URLSearchParams(location.search).get('range-threshold'), url = new URL('./analysis-worker.mjs?b=a38e82a3537d4148536a97cac507b1aab185e7de', import.meta.url); if (rt !== null) url.searchParams.set('rt', rt); const b = document.querySelector('meta[name="lab-build"]')?.content; if (b) url.searchParams.set('b', b);   // dev switch: ?range-threshold=0 reads every archive by range
       worker = new Worker(url, { type: 'module', name: 'analysis' });
       worker.onmessage = ({ data }) => {
         if (data?.event === 'progress') { onProgress(data); return; }
@@ -27,7 +27,7 @@ export function createAnalysisClient({ onProgress = () => {}, note = () => {} } 
       }
       return readBundleURLSchemes(input);
     },
-    /** Opens `input` (a File, or [{ path, file }] for a folder): { bundle, info, styles, icon: { blob, from } | null }. */
+    /** Opens `input` (a File, or [{ path, file }] for a folder): { bundle, info, styles, icon: { blob, from, dark: { blob, from } | null } | null, iconWhy: [reasons an icon source was passed over] }. */
     async open(input) {
       if (spawn()) {
         try {
@@ -39,12 +39,13 @@ export function createAnalysisClient({ onProgress = () => {}, note = () => {} } 
           bundle.handOver = r.prefix ? async () => { const h = await call('handOver'); return { bytes: h.bytes ?? null, file: h.file ?? null, prefix: h.prefix, transfer: h.bytes ? [h.bytes.buffer] : [] }; } : null;
           if (!bundle.handOver) delete bundle.handOver;
           bundle.archive = r.prefix ? { prefix: r.prefix } : undefined;
-          return { bundle, info: r.info, styles: r.styles, icon: r.iconBlob ? { blob: r.iconBlob, from: r.iconFrom } : null, where: 'helper Worker' };
+          return { bundle, info: r.info, styles: r.styles, icon: r.iconBlob ? { blob: r.iconBlob, from: r.iconFrom, dark: r.iconDark ?? null } : null, iconWhy: r.iconWhy ?? [], where: 'helper Worker' };
         } catch (error) { if (error?.message !== 'no helper' && !/analysis helper failed/.test(error?.message ?? '')) throw error; }
       }
-      const { analyzeBundle } = await import('./ios/analyze.mjs?b=aca2b71776ddc782d3c09f70725d985d9f0dc24f'), { readAppIcon } = await import('./ios/app-icon.mjs?b=aca2b71776ddc782d3c09f70725d985d9f0dc24f'), { launchStyles } = await import('./ios/launch-style.mjs?b=aca2b71776ddc782d3c09f70725d985d9f0dc24f');
+      const { analyzeBundle } = await import('./ios/analyze.mjs?b=a38e82a3537d4148536a97cac507b1aab185e7de'), { readAppIcon } = await import('./ios/app-icon.mjs?b=a38e82a3537d4148536a97cac507b1aab185e7de'), { launchStyles } = await import('./ios/launch-style.mjs?b=a38e82a3537d4148536a97cac507b1aab185e7de');
       const bundle = await openInput(input, { onProgress }), info = await analyzeBundle(bundle);
-      return { bundle, info, styles: await launchStyles(bundle).catch(() => null), icon: await readAppIcon(bundle).catch(() => null), where: 'main thread' };
+      const icon = await readAppIcon(bundle).catch((e) => ({ blob: null, why: [`the icon cannot be read (${e.message})`] }));
+      return { bundle, info, styles: await launchStyles(bundle).catch(() => null), icon: icon?.blob ? { blob: icon.blob, from: icon.from, dark: icon.dark ?? null } : null, iconWhy: icon?.why ?? [], where: 'main thread' };
     },
   };
 }

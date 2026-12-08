@@ -4,9 +4,9 @@
 // lifecycle of OpenUserlandAppHost.swift: surface, next_event, present.
 // Interface of a lab function: (process, cpu) => result, integer arguments in cpu.x[i], double arguments in
 // cpu.getD(i) (separately numbered), { double } for a double result.
-import { APKError } from '../engine/apk-error.js?b=aca2b71776ddc782d3c09f70725d985d9f0dc24f';
-import { BLOCKED } from '../engine/cpu.js?b=aca2b71776ddc782d3c09f70725d985d9f0dc24f';
-import { createHostServices, hostServiceImports } from './host-services.mjs?b=aca2b71776ddc782d3c09f70725d985d9f0dc24f';
+import { APKError } from '../engine/apk-error.js?b=a38e82a3537d4148536a97cac507b1aab185e7de';
+import { BLOCKED } from '../engine/cpu.js?b=a38e82a3537d4148536a97cac507b1aab185e7de';
+import { createHostServices, hostServiceImports } from './host-services.mjs?b=a38e82a3537d4148536a97cac507b1aab185e7de';
 
 const dec = new TextDecoder();
 export const FRAMES_KEPT = 16;   // presented frames kept on the process (ctx.swiftuiFrames): the last ones
@@ -26,6 +26,7 @@ export const DYNAMIC_TYPE_SIZES = ['xSmall', 'small', 'medium', 'large', 'xLarge
  *   onBinaryFrame (bytes: Uint8Array, timeMs, process) => boolean: given, the host says it reads the binary draw list
  *                 (swiftui_host_frame_formats answers 1; ../../../ios-swiftui/web/frame-codec.mjs) and the guest presents its
  *                 frames through swiftui_host_present_binary: the bytes are a copy the embedder owns (transferable)
+ *   onScreen      ({ width, height, scale, safe }) => void: a 'screen' event (the screen resized while the app runs) was handed to the guest
  *   trace         (name, detail) => void
  */
 export function swiftuiHost(process, ctx, libSystem, options = {}) {
@@ -91,6 +92,11 @@ export function swiftuiHost(process, ctx, libSystem, options = {}) {
       if (e.scheme) surface.scheme = e.scheme; if (e.scale) surface.scale = e.scale;
       out8(c.x[0], [e.scheme === 'dark' ? 1 : 0, e.scale ?? surface.scale, e.dynamicTypeSize === undefined ? -1 : DYNAMIC_TYPE_SIZES.indexOf(e.dynamicTypeSize)]); return 3;
     case 'safeArea': out8(c.x[0], e.safe); return 4;
+    case 'screen': {   // the screen resized while the app runs: { width, height, scale, safe: [top, leading, bottom, trailing] } (OpenUserlandAppHost.swift, event 13)
+      Object.assign(surface, { width: e.width ?? surface.width, height: e.height ?? surface.height, scale: e.scale ?? surface.scale, safe: e.safe ?? surface.safe });
+      options.onScreen?.({ width: surface.width, height: surface.height, scale: surface.scale, safe: surface.safe });
+      out8(c.x[0], [surface.width, surface.height, surface.scale, ...surface.safe]); return 13;
+    }
     case 'wait': out8(c.x[0], [e.ms ?? 16]); return 6;   // idle the main thread for e.ms milliseconds (timers, Task.sleep, other queues run)
     case 'textInput': {   // { id, input: 'text'|'submit'|'blur' (or 0/1/2), text, selectionStart, selectionEnd } (UTF-16 offsets, as the DOM)
       const bytes = new TextEncoder().encode(e.text ?? ''); pendingText = bytes;

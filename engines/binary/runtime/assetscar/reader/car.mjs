@@ -7,13 +7,14 @@
 //   car.images()                 -> [{name, scale, idiom, appearance, width, height, ...}]
 //   car.decodeImage(rendition)   -> {width, height, rgba (premultiplied RGBA8), straightRGBA()}
 //   car.select(name, traits)     -> the rendition iOS would pick (see select.mjs)
+//   car.appIcon(name, traits)    -> { rendition, why }: the app icon's bitmap for the home screen (select.mjs)
 //   car.undecodable()            -> what cannot be decoded, by name
 //   car.heifFile(rendition)      -> the HEIF file of a HEVC-coded rendition (heif.mjs reads it, heif-decode.mjs decodes it
 //                                   asynchronously with the browser's HEVC decoder; decodeImage refuses it by name)
-import { BomStore } from './bom.mjs?b=aca2b71776ddc782d3c09f70725d985d9f0dc24f';
-import { lzfseDecode, lzvnDecode } from './lzfse.mjs?b=aca2b71776ddc782d3c09f70725d985d9f0dc24f';
-import { decodeDmp2 } from './deepmap.mjs?b=aca2b71776ddc782d3c09f70725d985d9f0dc24f';
-import { selectRendition } from './select.mjs?b=aca2b71776ddc782d3c09f70725d985d9f0dc24f';
+import { BomStore } from './bom.mjs?b=a38e82a3537d4148536a97cac507b1aab185e7de';
+import { lzfseDecode, lzvnDecode } from './lzfse.mjs?b=a38e82a3537d4148536a97cac507b1aab185e7de';
+import { decodeDmp2 } from './deepmap.mjs?b=a38e82a3537d4148536a97cac507b1aab185e7de';
+import { selectRendition, selectAppIcon } from './select.mjs?b=a38e82a3537d4148536a97cac507b1aab185e7de';
 
 export class CarError extends Error {}
 /** thrown for a rendition whose payload kind the reader does not decode; .kind names it */
@@ -50,6 +51,8 @@ export const LAYOUTS = {
   1000: 'data', 1001: 'external-link', 1002: 'layer-stack', 1003: 'internal-link', 1004: 'packed-image',
   1005: 'name-list', 1007: 'texture', 1008: 'texture-image', 1009: 'color', 1010: 'multisize-image',
   1011: 'layer-reference', 1012: 'content-rendition', 1013: 'recognition-object', 1017: 'vector-glyph',
+  // an Icon Composer icon (Xcode 27.2): named after assetutil's AssetType of the same renditions; their contents are not read
+  1019: 'icon-image-stack', 1020: 'icon-group', 1021: 'named-gradient',
 };
 // colour space ids used by colour renditions (RLOC) and by bitmap renditions (low nibble)
 export const COLOR_SPACES = { 0: 'generic', 1: 'srgb', 2: 'gray gamma 22', 3: 'p3', 4: 'extended srgb', 5: 'extended linear srgb', 6: 'extended gray' };
@@ -352,6 +355,9 @@ export class CarFile {
     else if (csi.layout === 1000) { r.type = 'data'; r.uti = csi.uti; }
     else if (csi.layout === 1010) { r.type = 'multisize'; r.sizes = parseMultisize(p); }
     else if (csi.layout === 1017) { r.type = 'vector-glyph'; r.vectorFormat = csi.pixelFormat; }
+    // an Icon Composer icon's layer stack per appearance, its groups and its gradients: the parts the system composites; the
+    // flattened icon images actool writes next to them are what the lab reads (select.mjs selectAppIcon)
+    else if (csi.layout === 1019 || csi.layout === 1020 || csi.layout === 1021) { r.type = LAYOUTS[csi.layout]; }
     // layout 9 holds the vector source (a PDF or SVG file in 'RAWD'). The flag "vector-based" (bit 2) is also set on the
     // bitmaps actool rasterises from a vector source when they are stored on their own (layout 12, not packed into an
     // atlas: large images, appearance or idiom variants): those are images (assetutil: AssetType Image, Encoding ARGB,
@@ -476,6 +482,8 @@ export class CarFile {
 
   /** the rendition iOS would pick; traits {scale, idiom, appearance, gamut, sizeClassHorizontal, sizeClassVertical, deploymentTarget} */
   select(name, traits = {}) { return selectRendition(this, name, traits); }
+  /** the app icon's bitmap rendition for the home screen: { rendition, why } (see select.mjs selectAppIcon) */
+  appIcon(name, traits = {}) { return selectAppIcon(this, name, traits); }
 
   /** true when decodeImage(r) succeeds (cached) */
   canDecode(r) { try { this.decodeImage(r); return true; } catch { return false; } }
