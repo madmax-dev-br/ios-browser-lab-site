@@ -2,11 +2,11 @@
 // @rpath, @executable_path and @loader_path resolved inside the app bundle and the system image), applies chained fixups or the legacy rebase/bind opcodes, binds
 // two-level (flat fallback recorded), runs initializers and terminators, sets up thread-local variables, and answers the dyld API (macho/dyld-api.js).
 // Libraries the lab implements itself (libSystem) are "HLE images": their exports are lab functions and data objects.
-import { APKError } from '../engine/apk-error.js?b=5e5f6b6e0584aeecae885753845cfd8b3c234804';
-import { parseMachO, LazyExports, symtabExports, cstr, decodeName, describeSlices, MH, S, EXPORT, VM_PROT } from './macho.js?b=5e5f6b6e0584aeecae885753845cfd8b3c234804';
-import { chainedImports, walkChains, walkRebaseOpcodes, walkBindOpcodes, ORDINAL } from './fixups.js?b=5e5f6b6e0584aeecae885753845cfd8b3c234804';
-import { PAGE, UNRESOLVED_BASE } from './process.js?b=5e5f6b6e0584aeecae885753845cfd8b3c234804';
-import { tolerate } from '../libsystem/tolerant.js?b=5e5f6b6e0584aeecae885753845cfd8b3c234804';
+import { APKError } from '../engine/apk-error.js?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
+import { parseMachO, LazyExports, symtabExports, cstr, decodeName, describeSlices, MH, S, EXPORT, VM_PROT } from './macho.js?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
+import { chainedImports, walkChains, walkRebaseOpcodes, walkBindOpcodes, ORDINAL } from './fixups.js?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
+import { PAGE, UNRESOLVED_BASE } from './process.js?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
+import { tolerate } from '../libsystem/tolerant.js?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
 const COMPLEX_NAMES = new Set(['cabs', 'cacos', 'cacosh', 'carg', 'casin', 'casinh', 'catan', 'catanh', 'ccos', 'ccosh', 'cexp', 'cimag', 'clog', 'conj', 'cpow', 'cproj', 'creal', 'csin', 'csinh', 'csqrt', 'ctan', 'ctanh'].flatMap(n => [`_${n}`, `_${n}f`, `_${n}l`]));
 const UNRESOLVED_HI = Math.floor(UNRESOLVED_BASE / 4294967296);
 
@@ -14,6 +14,27 @@ const dirname = p => p.slice(0, p.lastIndexOf('/')) || '/';
 const basename = p => p.slice(p.lastIndexOf('/') + 1);
 function normalize(path) { const out = []; for (const part of path.split('/')) { if (part === '' || part === '.') continue; if (part === '..') out.pop(); else out.push(part); } return '/' + out.join('/'); }
 const prot = p => `${p & VM_PROT.READ ? 'r' : '-'}${p & VM_PROT.WRITE ? 'w' : '-'}${p & VM_PROT.EXECUTE ? 'x' : '-'}`;
+/**
+ * An image's symbols in address order, equal addresses in their table order (the order eachSymbol visited them): { addresses: Float64Array, refs: Int32Array }.
+ * Each symbol is one number, (address - base) * 2^21 + its index, sorted as a typed array (a native numeric sort: about a third of the time of a comparator
+ * sort over the indices, ~25 ms instead of ~75 ms for a SwiftUI image, which the heartbeat and dladdr build while the app starts). The key is exact while
+ * every address lies in [base, base + 2^32) and there are fewer than 2^21 symbols; otherwise the comparator sort, which orders the same way.
+ */
+export function sortedSymbols(addr, ref, base) {
+  const n = addr.length, SPAN = 4294967296, IDX = 2097152;
+  let fits = n < IDX && Number.isFinite(base);
+  if (fits) for (let i = 0; i < n; i++) { const o = addr[i] - base; if (!(o >= 0 && o < SPAN)) { fits = false; break; } }
+  const addresses = new Float64Array(n), refs = new Int32Array(n);
+  if (fits) {
+    const key = new Float64Array(n); for (let i = 0; i < n; i++) key[i] = (addr[i] - base) * IDX + i;
+    key.sort();
+    for (let k = 0; k < n; k++) { const i = key[k] % IDX; addresses[k] = addr[i]; refs[k] = ref[i]; }
+  } else {
+    const order = Array.from(addr.keys()).sort((a, b) => addr[a] - addr[b] || a - b);   // stable: equal addresses keep the table's order, the sidecar's after
+    for (let k = 0; k < n; k++) { addresses[k] = addr[order[k]]; refs[k] = ref[order[k]]; }
+  }
+  return { addresses, refs };
+}
 
 /**
  * Install names the image answers with other images (an install-name table, ../frameworks-plan/OVERLAYS.md and ../foundation/FOR-ENGINE-OVERLAYS.md): an app
@@ -631,8 +652,7 @@ export class Dyld {
     if (!image.sorted) {
       const addr = [], ref = [];
       this.eachSymbol(image, (a, r) => { addr.push(a); ref.push(r); });
-      const order = Array.from(addr.keys()).sort((a, b) => addr[a] - addr[b] || a - b);   // stable: equal addresses keep the table's order, the sidecar's after
-      const s = image.sorted = { addresses: Float64Array.from(order, i => addr[i]), refs: Int32Array.from(order, i => ref[i]), cache: new Map() };
+      const s = image.sorted = { ...sortedSymbols(addr, ref, image.start), cache: new Map() };
       s.at = k => {   // the k-th symbol as { name, address } (one object per symbol asked for, so dladdr's namePtr stays cached on it)
         let sym = s.cache.get(k);
         if (!sym) { sym = image.scanned?.get(s.refs[k]) ?? { name: this.symbolName(image, s.refs[k]), address: s.addresses[k] }; s.cache.set(k, sym); }   // the object a first scan gave keeps its namePtr

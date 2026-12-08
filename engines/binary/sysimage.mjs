@@ -18,8 +18,8 @@
 // prefetched waits for that download instead of starting a second one, and one still queued is fetched at once. The same check of size and sha256 runs
 // whichever path brought the bytes; stats.fetched says which (`prefetched`). The page warms the Cache API the same way while the visitor chooses an app
 // (sysimage-warm.mjs, Controls › Execution › Advanced): a download it still has in flight is waited for here (BroadcastChannel), never fetched twice.
-import { selectArm64 } from './runtime/macho/macho.js?b=5e5f6b6e0584aeecae885753845cfd8b3c234804';
-import { gunzip, sha256Hex } from './sync-codec.mjs?b=5e5f6b6e0584aeecae885753845cfd8b3c234804';
+import { selectArm64 } from './runtime/macho/macho.js?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
+import { gunzip, sha256Hex } from './sync-codec.mjs?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
 
 export const CACHE_NAME = 'ios-lab-system-image-v1', WARM_CHANNEL = 'ios-lab-system-image-warm';
 const LC_LOAD_DYLIB = 0xc, LC_ID_DYLIB = 0xd, LC_RPATH = 0x8000001c, DEP_KINDS = { 0xc: 'load', 0x80000018: 'weak', 0x8000001f: 'reexport', 0x80000023: 'upward', 0x20: 'lazy' };
@@ -189,6 +189,7 @@ export class SystemImage {
   async #prefetchOne(path, entry) {
     const started = performance.now();
     (this.requested ??= new Set()).add(path); if (this.prefetchTcache) this.ensureTcache(path);   // its shipped translation cache (small) beside it, as ensure() would start it
+    if (this.prefetchSymbols) this.ensureSymbols(path);   // and its symbol sidecar (ensureSymbols)
     if (this.cache) {
       if (await this.#waitForPage(entry.sha256)) this.prefetchStats.waitedForPage++;
       try { const hit = await this.cache.match(this.#key(entry.sha256)); if (hit) { this.prefetchStats.cache++; return null; } } catch { /* the network is used */ }
@@ -250,6 +251,7 @@ export class SystemImage {
     const entry = this.files[path]; if (!entry) return null;
     if (entry.notPublished) throw new Error(`${path} is not served by this site: ${entry.notPublished}`);
     (this.requested ??= new Set()).add(path); if (this.prefetchTcache) this.ensureTcache(path);   // the system translation cache: fetched beside the image (startTcaches: the ones asked for before it was on)
+    if (this.prefetchSymbols) this.ensureSymbols(path);   // the symbol sidecar beside it (ensureSymbols)
     const job = this.#ensure(path, entry); (this.pendingEnsure ??= new Map()).set(path, job);
     try { return await job; } finally { this.pendingEnsure.delete(path); }
   }
@@ -312,6 +314,23 @@ export class SystemImage {
     for (const p of this.requested ?? []) if (!this.tcacheJobs?.has(`${this.canon(p)}${this.tcacheSuffix}`) && this.sidecars.has(`${this.canon(p)}${this.tcacheSuffix}`)) { this.ensureTcache(p); n++; }
     return n;
   }
+  /**
+   * The symbol sidecar of the image `path` (`<path>.symbols`, a served image's local symbols: macho/tools/build-served-image.mjs; manifest `symbols`), fetched
+   * like the image itself (Cache API by hash, the compressed form decoded by DecompressionStream where the browser has it, size and sha256 checked) and held
+   * until the loader reads it (bytes(): the same bytes, recorded as read on demand, so warmOnDemand brings it from the Cache API next time). With
+   * `prefetchSymbols` set (worker.mjs), ensure() and the prefetch start it beside the image: dyld reads the sidecar of every image while the app starts (dladdr
+   * of each image's header, the traced names of its initializers), and without this each one was a synchronous request, one after another, decoded by the
+   * page's own inflate and hash on the Worker's thread (about 0.7 s on a local server and 2 s or more on a real network for a SwiftUI app). Null when the image
+   * has no sidecar or it cannot be read (the loader then reads it synchronously as before, said in the trace).
+   */
+  ensureSymbols(path) {
+    const p = `${this.canon(path)}.symbols`, entry = this.sidecars.get(p); if (!entry || this.loaded.has(p)) return Promise.resolve(null);
+    this.symbolJobs ??= new Map(); if (this.symbolJobs.has(p)) return this.symbolJobs.get(p);
+    const job = this.#ensure(p, entry).catch((error) => { this.onEvent(`system image: ${p} could not be read ahead (${error.message}); the loader reads it when it names an address`); return null; });
+    this.symbolJobs.set(p, job); return job;
+  }
+  /** Waits for every symbol sidecar started so far (ensureSymbols): the loader then finds them all in memory. Returns how many were read. */
+  async symbolsReady() { let n = 0; for (const job of [...(this.symbolJobs?.values() ?? [])]) if (await job) n++; return n; }
   /** Every shipped translation cache started so far: Map canonical image path -> bytes (the ones that could not be read are left out). */
   async tcacheReady() {
     const out = new Map(); for (const [p, job] of this.tcacheJobs ?? []) { const b = await job; this.loaded.delete(p); if (b) out.set(p.slice(0, -(p.endsWith('.shared.tcache') ? '.shared.tcache' : '.tcache').length), b); }   // handed over, not kept here (the run copies the regions it imports)

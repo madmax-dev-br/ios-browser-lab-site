@@ -1,6 +1,6 @@
 // Mach-O reader (arm64): fat/thin headers and the load commands the loader uses (<mach-o/loader.h>, <mach-o/fat.h>, <mach-o/fixup-chains.h>).
 // Pure data: no memory, no process. Everything not understood is recorded, never skipped silently.
-import { APKError } from '../engine/apk-error.js?b=5e5f6b6e0584aeecae885753845cfd8b3c234804';
+import { APKError } from '../engine/apk-error.js?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
 
 export const MH_MAGIC_64 = 0xfeedfacf, FAT_MAGIC = 0xcafebabe, FAT_MAGIC_64 = 0xcafebabf;
 export const CPU_TYPE_ARM64 = 0x0100000c, CPU_SUBTYPE_ARM64E = 2;
@@ -22,7 +22,7 @@ export const PLATFORM = { 1: 'macOS', 2: 'iOS', 3: 'tvOS', 4: 'watchOS', 5: 'bri
 export const S = { ZEROFILL: 0x1, MOD_INIT_FUNC_POINTERS: 0x9, MOD_TERM_FUNC_POINTERS: 0xa, GB_ZEROFILL: 0xc, THREAD_LOCAL_REGULAR: 0x11, THREAD_LOCAL_ZEROFILL: 0x12, THREAD_LOCAL_VARIABLES: 0x13, THREAD_LOCAL_VARIABLE_POINTERS: 0x14, THREAD_LOCAL_INIT_FUNCTION_POINTERS: 0x15, INIT_FUNC_OFFSETS: 0x16 };
 export const VM_PROT = { READ: 1, WRITE: 2, EXECUTE: 4 };
 
-import { utf8 as utf8text } from '../engine/text.js?b=5e5f6b6e0584aeecae885753845cfd8b3c234804';
+import { utf8 as utf8text } from '../engine/text.js?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
 const utf8 = new TextEncoder();
 // Names are decoded without handing a view to TextDecoder: after fixups __LINKEDIT is read in place from the guest memory, a resizable buffer, and browsers'
 // TextDecoder rejects views of one (engine/text.js). ASCII (every symbol name in practice) is decoded by hand, which measured slightly faster than copying

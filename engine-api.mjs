@@ -35,7 +35,7 @@
 //   worker -> page   { event, data }    the events above; the worker also answers { id } requests
 //   A Worker engine is a module Worker (type: 'module'); it may import anything under its own directory. It receives files as ArrayBuffers (transferred).
 
-import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=5e5f6b6e0584aeecae885753845cfd8b3c234804';
+import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
 
 export const PROTOCOL = 4;   // the page <-> Worker messages; the Worker answers `hello` with its own (worker.mjs PROTOCOL): a difference is a tab with an older copy of one of them
 export class EngineUnavailable extends Error {
@@ -89,8 +89,9 @@ export class WorkerEngine extends Emitter {
       if (entry?.worker) {
         this.url = new URL(entry.worker, response.url).href;
         // `requires`: files (under engines/) the engine cannot run without, e.g. the synced runtime; each one the server says is absent is named, nothing else is requested
-        const absent = [];
-        for (const need of entry.requires ?? []) { const r = await ask(new URL(need, response.url), { method: 'HEAD', cache: 'no-cache' }); if (!r.ok) absent.push(need); }
+        // asked all at once (one round trip, not one per file), read in the manifest's order: the first that could not be reached is the one named, as before
+        const absent = [], asked = await Promise.allSettled((entry.requires ?? []).map((need) => ask(new URL(need, response.url), { method: 'HEAD', cache: 'no-cache' })));
+        for (const [i, r] of asked.entries()) { if (r.status === 'rejected') throw r.reason; if (!r.value.ok) absent.push(entry.requires[i]); }
         if (absent.length) return { ok: false, missing: absent.map((p) => `${p} (run lab-ui/tools/sync-binary-engine.sh)`) };
         return { ok: true, missing: [] };
       }
@@ -203,7 +204,7 @@ export class WorkerEngine extends Emitter {
       }
     } finally {
       this.lastStop = how; this.stopFlag = null;
-      if (!kept) { worker.terminate(); if (this.worker === worker) this.worker = null; this.freshWhy = keep ? (this.unfit ?? (this.keepRun ? 'the previous Worker was not kept' : null)) : null; this.kept = null; this.keepRun = false; }
+      if (!kept) { worker.terminate(); if (this.worker === worker) this.worker = null; this.prewarmed = null; this.freshWhy = keep ? (this.unfit ?? (this.keepRun ? 'the previous Worker was not kept' : null)) : null; this.kept = null; this.keepRun = false; }
       for (const { reject } of this.pending.values()) reject(new Error('stopped')); this.pending.clear();
     }
     if (how === 'terminate') {   // the Worker could send no report: the exit carries the last heartbeat snapshot, and says since when the Worker did not answer
@@ -222,8 +223,32 @@ export class WorkerEngine extends Emitter {
    */
   /** A Worker kept by stop({ keep }) when the flag has since been switched off: terminated, so the Run starts fresh as without the flag. */
   dropKept() { if (this.worker && this.kept) { this.worker.terminate(); this.worker = null; this.kept = null; } }
+  /**
+   * Starts the Worker ahead of the first Run while the page is idle (app.mjs, ?engine-query=prewarm=0 to keep it off): its modules are fetched, compiled and
+   * evaluated now (op `preload`: the engine's runtime modules too), not after the visitor picks an app; nothing of a run starts. The Run that comes next takes it
+   * as the fresh Worker it would have spawned (beginRun, call) when its URL is the same; any other is terminated there. Returns whether one was started.
+   */
+  prewarm() {
+    if (this.worker || !this.url) return false;
+    this.#spawn(); this.prewarmed = this.spawnedUrl; this.worker.postMessage({ op: 'preload', args: {} }); return true;
+  }
+  /** A Worker started by prewarm() that no Run has taken yet, for the URL a Run would spawn now; otherwise it is terminated (nothing of it is reused). */
+  #takePrewarmed(url) {
+    if (!this.worker || !this.prewarmed) return false;
+    const fit = this.prewarmed === url && !this.unfit && !this.kept; this.prewarmed = null;
+    if (fit) { this.lastMessageAt = performance.now(); return true; }
+    this.worker.terminate(); this.worker = null; this.unfit = null; for (const { reject } of this.pending.values()) reject(new Error('stopped')); this.pending.clear();
+    return false;
+  }
+  /** Before a Run that does not keep its Worker (keepworker off): a prewarmed Worker of another URL is not used. */
+  takePrewarmed() { return this.#takePrewarmed(`${this.url}${this.urlSearch ?? ''}`); }
   beginRun({ appKey }) {
     const url = `${this.url}${this.urlSearch ?? ''}`; let why = null;
+    if (this.prewarmed && this.#takePrewarmed(url)) {   // the prewarmed Worker, never run: this Run's fresh Worker, said as for one spawned now
+      why = this.freshWhy ?? 'the first Run with keepworker on';
+      this.freshWhy = null; this.kept = null; this.appKey = appKey ?? null; this.keepRun = true; this.workerRuns = 1;
+      return { reused: false, run: 1, why, text: `fresh (${why})` };
+    }
     if (this.worker) {
       const k = this.kept;
       why = !k ? 'the previous Run was not released through Stop' : this.unfit ? this.unfit : k.url !== url ? 'the lab build or the engine query changed' : !appKey || k.appKey !== appKey ? 'a different app' : null;

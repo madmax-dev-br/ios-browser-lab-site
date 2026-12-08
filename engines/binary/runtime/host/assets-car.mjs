@@ -25,9 +25,9 @@
 // Group ids are assigned in the order of first request per (appearance, scale, name), as image-assets.mjs does per (appearance, name).
 // A colour stored in another colour space than sRGB, or a rendition the reader cannot decode, is reported through
 // `report` (never converted silently).
-import { openCar } from '../assetscar/reader/car.mjs?b=5e5f6b6e0584aeecae885753845cfd8b3c234804';
-import { parseHeif, describeHeif } from '../assetscar/reader/heif.mjs?b=5e5f6b6e0584aeecae885753845cfd8b3c234804';
-import { decodeHeifImage } from '../assetscar/reader/heif-decode.mjs?b=5e5f6b6e0584aeecae885753845cfd8b3c234804';
+import { openCar } from '../assetscar/reader/car.mjs?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
+import { parseHeif, describeHeif } from '../assetscar/reader/heif.mjs?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
+import { decodeHeifImage } from '../assetscar/reader/heif-decode.mjs?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
 
 // A HEIF image with alpha whose alpha plane the browser's HEVC decoder handed back in limited range: the lab expands it, but on macOS
 // VideoToolbox larger alpha planes come back offset by 16 and clipped instead of scaled, which cannot be told apart from the frame, so the
