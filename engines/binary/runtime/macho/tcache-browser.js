@@ -7,6 +7,7 @@ export async function openBrowserTranslationCache(executable, { name = 'lab-tran
   let blob = null, cache = null;
   try { cache = await caches.open(name); const hit = await cache.match(url); if (hit) blob = new Uint8Array(await hit.arrayBuffer()); } catch { cache = null; }
   return {
+    bytes: blob?.length ?? 0,   // the size of the stored blob when it was read (0: none): the embedder can tell a warm start from a cold one before the launch
     // the blob is handed over once and forgotten here: launch() copies the regions it uses out of it (importCache), so keeping it would hold its size
     // (14 MiB for a large app, measured in Chrome with tools/chrome-memory.mjs) for the whole run
     load: exe => { if (exe !== executable) return null; const b = blob; blob = null; return b; },

@@ -18,8 +18,8 @@
 // prefetched waits for that download instead of starting a second one, and one still queued is fetched at once. The same check of size and sha256 runs
 // whichever path brought the bytes; stats.fetched says which (`prefetched`). The page warms the Cache API the same way while the visitor chooses an app
 // (sysimage-warm.mjs, Controls › Execution › Advanced): a download it still has in flight is waited for here (BroadcastChannel), never fetched twice.
-import { selectArm64 } from './runtime/macho/macho.js?b=ebdf67c8d688cc8b47ffeb4617448b47619af89f';
-import { gunzip, sha256Hex } from './sync-codec.mjs?b=ebdf67c8d688cc8b47ffeb4617448b47619af89f';
+import { selectArm64 } from './runtime/macho/macho.js?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
+import { gunzip, sha256Hex } from './sync-codec.mjs?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
 
 export const CACHE_NAME = 'ios-lab-system-image-v1', WARM_CHANNEL = 'ios-lab-system-image-warm';
 const LC_LOAD_DYLIB = 0xc, LC_ID_DYLIB = 0xd, LC_RPATH = 0x8000001c, DEP_KINDS = { 0xc: 'load', 0x80000018: 'weak', 0x8000001f: 'reexport', 0x80000023: 'upward', 0x20: 'lazy' };
@@ -188,7 +188,7 @@ export class SystemImage {
    */
   async #prefetchOne(path, entry) {
     const started = performance.now();
-    if (this.prefetchTcache) this.ensureTcache(path);   // its shipped translation cache (small) beside it, as ensure() would start it
+    (this.requested ??= new Set()).add(path); if (this.prefetchTcache) this.ensureTcache(path);   // its shipped translation cache (small) beside it, as ensure() would start it
     if (this.cache) {
       if (await this.#waitForPage(entry.sha256)) this.prefetchStats.waitedForPage++;
       try { const hit = await this.cache.match(this.#key(entry.sha256)); if (hit) { this.prefetchStats.cache++; return null; } } catch { /* the network is used */ }
@@ -249,7 +249,7 @@ export class SystemImage {
     this.prefetchQueued.delete(path);   // queued but not started: fetched now, ahead of the queue
     const entry = this.files[path]; if (!entry) return null;
     if (entry.notPublished) throw new Error(`${path} is not served by this site: ${entry.notPublished}`);
-    if (this.prefetchTcache) this.ensureTcache(path);   // the system translation cache (off by default): fetched beside the image
+    (this.requested ??= new Set()).add(path); if (this.prefetchTcache) this.ensureTcache(path);   // the system translation cache: fetched beside the image (startTcaches: the ones asked for before it was on)
     const job = this.#ensure(path, entry); (this.pendingEnsure ??= new Map()).set(path, job);
     try { return await job; } finally { this.pendingEnsure.delete(path); }
   }
@@ -304,6 +304,13 @@ export class SystemImage {
     this.tcacheJobs ??= new Map(); if (this.tcacheJobs.has(p)) return this.tcacheJobs.get(p);
     const job = this.#ensure(p, entry).catch((error) => { this.onEvent(`system image: ${p} could not be read (${error.message}); this image translates without its shipped cache`); return null; });
     this.tcacheJobs.set(p, job); return job;
+  }
+  /** Turns `prefetchTcache` on now and starts the shipped translation cache of every image asked for before (worker.mjs: once it knows the app's own cache will
+   *  not stand in for it). Returns how many were started. */
+  startTcaches() {
+    this.prefetchTcache = true; let n = 0;
+    for (const p of this.requested ?? []) if (!this.tcacheJobs?.has(`${this.canon(p)}${this.tcacheSuffix}`) && this.sidecars.has(`${this.canon(p)}${this.tcacheSuffix}`)) { this.ensureTcache(p); n++; }
+    return n;
   }
   /** Every shipped translation cache started so far: Map canonical image path -> bytes (the ones that could not be read are left out). */
   async tcacheReady() {

@@ -5,7 +5,7 @@
 // Every other entry is marked `measured: false`: the size and scale are Apple's published logical resolutions, the insets and corner radius are estimates
 // until they are measured the same way. The page shows that mark next to the name.
 
-import { sanitizeHostMap, redirectsTextToHostMap } from './net-rules.mjs?b=ebdf67c8d688cc8b47ffeb4617448b47619af89f';
+import { sanitizeHostMap, redirectsTextToHostMap } from './net-rules.mjs?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
 /** The enabled Redirect hosts rules as "from = to" lines (the engine's trace names them). */
 export const hostMapText = (rules) => (rules ?? []).filter((r) => r.enabled !== false && r.from && r.to).map((r) => `${r.from} = ${r.to}`).join('\n');
 
@@ -66,14 +66,16 @@ export const DEFAULT_SETTINGS = Object.freeze({
 
 export const deviceById = (id) => DEVICES.find((d) => d.id === id) ?? DEVICES[0];
 
-/** The geometry of the device in the orientation chosen: size in points, scale, safe area insets rotated with the device (landscape insets are not measured). */
+/** The geometry of the device in the orientation chosen: size in points, scale, safe area insets rotated with the device (landscape insets measured for the iPhone 17). */
 export function geometryFor(settings) {
   const base = settings.device === 'custom' ? { id: 'custom', name: 'Custom', width: settings.custom.width, height: settings.custom.height, scale: settings.custom.scale, safeArea: { top: 0, leading: 0, bottom: 0, trailing: 0 }, cornerRadius: 0, island: false, measured: false } : deviceById(settings.device);
   const landscape = settings.orientation === 'landscape';
   const s = base.safeArea;
-  // In landscape the home indicator keeps its bottom inset (21), the island side takes the leading inset and the top is free. Not measured: derived by rotation, marked on the page.
-  const safeArea = landscape ? { top: 0, leading: s.top ? s.top : 0, bottom: s.bottom ? 21 : 0, trailing: s.top ? s.top : 0 } : { ...s };
-  return { id: base.id, name: base.name, width: landscape ? base.height : base.width, height: landscape ? base.width : base.height, scale: base.scale, safeArea, cornerRadius: base.cornerRadius, island: base.island, home: base.home !== false && base.safeArea.bottom > 0, measured: base.measured, landscape, landscapeMeasured: false };
+  // In landscape (landscapeRight, the side a rotation goes to) the top is free, the island side's inset is on both sides and the home indicator keeps a
+  // bottom inset of 20: measured on the iOS reference for the iPhone 17 (uikit/tests/expected/apps/uikit-rotate-rotate.log: safe area 0,62,20,62); the
+  // other screens follow it as estimates.
+  const safeArea = landscape ? { top: 0, leading: s.top ? s.top : 0, bottom: s.bottom ? 20 : 0, trailing: s.top ? s.top : 0 } : { ...s };
+  return { id: base.id, name: base.name, width: landscape ? base.height : base.width, height: landscape ? base.width : base.height, scale: base.scale, safeArea, cornerRadius: base.cornerRadius, island: base.island, home: base.home !== false && base.safeArea.bottom > 0, measured: base.measured, landscape, landscapeMeasured: base.measured === true };
 }
 
 /** Launch arguments as typed: whitespace separated, "double quotes" and (parentheses) keep spaces together (-AppleLanguages "(pt-BR)"). */

@@ -1,4 +1,4 @@
-/* Modified by the iOS Browser Lab project. Changes: patches/0002-lab-selector-table.patch. Last change: 2026-11-28. The original file is part of objc4-951.7 (https://github.com/apple-oss-distributions/objc4, commit ebfe77e64331034c867285a95d3ac205203291d5), covered by the Apple Public Source License 2.0 (third-party/apsl/APPLE_LICENSE). */
+/* Modified by the iOS Browser Lab project. Changes: patches/0003-lab-system-method-lists.patch. Last change: 2026-12-08. The original file is part of objc4-951.7 (https://github.com/apple-oss-distributions/objc4, commit ebfe77e64331034c867285a95d3ac205203291d5), covered by the Apple Public Source License 2.0 (third-party/apsl/APPLE_LICENSE). */
 /*
  * Copyright (c) 1999-2007 Apple Inc.  All Rights Reserved.
  * 
@@ -546,6 +546,9 @@ _getObjcImageInfo(const headerType *mhdr, _dyld_section_location_info_t info, si
 // the lab loader's selector table (objc-sel.mm): it uniqued this image's selector references when it mapped it
 extern "C" bool _dyld_lab_selrefs_uniqued(const struct mach_header *mh);
 extern "C" const char *_dyld_lab_register_selector(const char *name, bool copy);
+// the lab's system images, whose small method lists are sorted when prepared (objc-runtime-new.mm)
+extern void _objc_lab_register_image(const headerType *mhdr, const char *path);
+extern bool _objc_lab_inSystemImage(const void *p);
 #endif
 
 struct mapped_image_info {

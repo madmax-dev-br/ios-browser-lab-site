@@ -5,21 +5,25 @@
 // as `imagebitmap` events before the frame that names them.
 // Waiting for input needs no SharedArrayBuffer: with an empty queue `events` answers `{ kind: 'wait', ms }`, the guest's main thread idles on a timer (a resumable work item), the sliced launcher
 // returns to the Worker's message loop, and the page's messages fill the queue meanwhile. The frame timer the graph asks for (`nextUpdate` seconds) is a `frame` event once it is due.
-import { swiftuiHost } from './runtime/host/swiftui-host.mjs?b=ebdf67c8d688cc8b47ffeb4617448b47619af89f';
-import { createHostServices } from './runtime/host/host-services.mjs?b=ebdf67c8d688cc8b47ffeb4617448b47619af89f';
-import { createCarAssets } from './runtime/host/assets-car.mjs?b=ebdf67c8d688cc8b47ffeb4617448b47619af89f';
-import { installLibSystemAdditions } from './runtime/host/libsystem-additions.mjs?b=ebdf67c8d688cc8b47ffeb4617448b47619af89f';
-import { installFoundationHost } from './runtime/host/foundation-host.mjs?b=ebdf67c8d688cc8b47ffeb4617448b47619af89f';
-import { installNetworkHost } from './runtime/host/network-host.mjs?b=ebdf67c8d688cc8b47ffeb4617448b47619af89f';
-import { installWebSocketHost } from './runtime/libsystem/websocket.js?b=ebdf67c8d688cc8b47ffeb4617448b47619af89f';
-import { resolveDocument, toPath } from './web-files.mjs?b=ebdf67c8d688cc8b47ffeb4617448b47619af89f';
-import { takeCoalesced } from './input-coalesce.mjs?b=ebdf67c8d688cc8b47ffeb4617448b47619af89f';
+import { swiftuiHost } from './runtime/host/swiftui-host.mjs?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
+import { createHostServices } from './runtime/host/host-services.mjs?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
+import { createCarAssets } from './runtime/host/assets-car.mjs?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
+import { installLibSystemAdditions } from './runtime/host/libsystem-additions.mjs?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
+import { installFoundationHost } from './runtime/host/foundation-host.mjs?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
+import { installNetworkHost } from './runtime/host/network-host.mjs?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
+import { installWebSocketHost } from './runtime/libsystem/websocket.js?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
+import { resolveDocument, toPath } from './web-files.mjs?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
+import { takeCoalesced } from './input-coalesce.mjs?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
 // the UIKit host (../uikit/host-additions/uikit-host.mjs, copied by tools/sync-binary-engine.sh when that front has it): a UIKit-lifecycle app's main loop
 // (UIApplicationMain) asks it for events and presents through it; a SwiftUI-lifecycle app asks swiftui-host. Both read the one queue below.
-let uikitHle = null; try { ({ uikitHle } = await import('./runtime/host/uikit-host.mjs?b=ebdf67c8d688cc8b47ffeb4617448b47619af89f')); } catch { /* not in this runtime: a UIKit-lifecycle app stops at its first uikit_host_* call, by name */ }
+let uikitHle = null; try { ({ uikitHle } = await import('./runtime/host/uikit-host.mjs?b=310d2640171eb0d2c1549a27fcecb2c82245cda5')); } catch { /* not in this runtime: a UIKit-lifecycle app stops at its first uikit_host_* call, by name */ }
 export const UIKIT_HOST_AVAILABLE = () => !!uikitHle;
 
 const IDLE_WAIT_MS = 16;
+// While input is arriving (a touch is down, or input came in the last INPUT_HOLD_MS) the guest's waits are this short (also before a frame that is due later): the guest's wait is a timer on its main
+// queue (OpenUserlandAppHost's dispatch_after) that an event arriving meanwhile does not cut short, so with the 16 ms wait an input that came just after a
+// frame was handled only when the wait ended (measured: a wheel event each display refresh drew a frame every ~23 ms, 6 ms of work and 16 of waiting).
+const INPUT_WAIT_MS = 2;
 const FRAME_INTERVAL_MS = 16;
 
 /**
@@ -127,7 +131,8 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
       if (now >= deadline) { deadline = undefined; lastFrameAt = now; frameStartAt = now; stats.events.frame++; return { kind: 'frame', timeMs: now - t0 }; }
     }
     stats.events.wait++;
-    return { kind: 'wait', ms: Math.max(1, Math.min(IDLE_WAIT_MS, nextUpdate >= 0 && deadline !== undefined ? deadline - now : IDLE_WAIT_MS)) };
+    const idle = down.size > 0 || now - lastInputAt < INPUT_HOLD_MS ? INPUT_WAIT_MS : IDLE_WAIT_MS;
+    return { kind: 'wait', ms: Math.max(1, Math.min(idle, nextUpdate >= 0 && deadline !== undefined ? deadline - now : idle)) };
   };
   const form = frameFormat(frames), formSaid = new Set();
   const sayForm = (f, what) => { if (formSaid.has(f)) return; formSaid.add(f); if (f === 'binary' || form === 'binary' || frames) trace(`frames: ${f === 'binary' ? 'the binary draw list (written by the guest into a buffer, transferred to the page as bytes, decoded there; no JSON)' : 'JSON text'} from ${what}${f !== form ? ` (this page asked for ${form === 'binary' ? 'the binary draw list: the app\'s UI libraries do not offer it' : 'text'})` : ''}`); };
@@ -247,7 +252,7 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
     share: (id, request) => { trace(`share request #${id}: shown to the user on the page`); send('share', { id, ...request }); return true; },
     // UIApplication openURL: and SFSafariViewController: shown to the user as a request on the page, never opened silently; the app is told it was not opened
     openURL: (url) => { trace(`the app asked to open ${url}: shown to the user on the page as a request, not opened`); send('openurl', { url }); return false; },
-    onEvent: (kind, detail) => { uikitEvents.push({ kind, detail }); trace(`uikit ${kind}: ${typeof detail === 'string' ? detail : JSON.stringify(detail).slice(0, 300)}`); },
+    onEvent: (kind, detail) => { uikitEvents.push({ kind, detail }); trace(`uikit ${kind}: ${typeof detail === 'string' ? detail : JSON.stringify(detail).slice(0, 300)}`); if (kind === 'orientationRequest') send('orientation-request', detail); },   // the app asked to rotate (requestGeometryUpdate): the page rotates its device
   }) : [])];
   Object.defineProperty(stats, 'heif', { enumerable: true, get: heifStats });   // the main catalog's HEIF images: decoded, failed, by which decoder (the run's report)
   return { hle, hles, uikitEvents, push, get networkLog() { return networkCtx?.labNetworkLog ?? []; }, close() { closed = true; wake?.(); onWake(); }, stats, timeMs: () => (process ? process.now() : performance.now()) - t0, setWake(fn) { wake = fn; }, setAppFiles(f) { appFiles = f; } };

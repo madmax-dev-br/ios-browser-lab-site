@@ -5,24 +5,24 @@
 //   launchSliced(options)    async: main runs in slices of instructions with the embedder's turn between them (a browser Worker handles messages there); the
 //                            main thread is suspendable, so its waits (dispatch_main, a mutex, a join) return to the embedder, which runs the other threads
 //                            and sleeps (a timer, not a spin) until the wait can end. Same start-up code, same result record.
-import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=ebdf67c8d688cc8b47ffeb4617448b47619af89f';
+import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
 export { formatInstructionScan };
-import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=ebdf67c8d688cc8b47ffeb4617448b47619af89f';
-import { APKError } from '../engine/apk-error.js?b=ebdf67c8d688cc8b47ffeb4617448b47619af89f';
-import { RETURN_SENTINEL } from '../engine/cpu.js?b=ebdf67c8d688cc8b47ffeb4617448b47619af89f';
-import { schedRuns, schedWoken } from '../engine/threads.js?b=ebdf67c8d688cc8b47ffeb4617448b47619af89f';
-import { MachProcess } from './process.js?b=ebdf67c8d688cc8b47ffeb4617448b47619af89f';
-import { VirtualClock } from '../engine/clock.js?b=ebdf67c8d688cc8b47ffeb4617448b47619af89f';
-import { Dyld, asBytes } from './dyld.js?b=ebdf67c8d688cc8b47ffeb4617448b47619af89f';
-import { parseMachO } from './macho.js?b=ebdf67c8d688cc8b47ffeb4617448b47619af89f';
-import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=ebdf67c8d688cc8b47ffeb4617448b47619af89f';
-import { ProcessExit } from '../libsystem/libc.js?b=ebdf67c8d688cc8b47ffeb4617448b47619af89f';
-import { provenance, decode, threadsReport, threadsLines, weakSymbolicReference } from './provenance.js?b=ebdf67c8d688cc8b47ffeb4617448b47619af89f';
-import { sampleProgress, recentRate, stallReport } from './stall.js?b=ebdf67c8d688cc8b47ffeb4617448b47619af89f';
-import { Profiler, profileReport, profileLines } from './profile.js?b=ebdf67c8d688cc8b47ffeb4617448b47619af89f';
-import { ApiAccounts, apiAccountsReport, apiAccountsLines } from './api-accounts.js?b=ebdf67c8d688cc8b47ffeb4617448b47619af89f';
-import { cgRasterOption, cgRasterReport, cgRasterLines } from '../libsystem/cg-raster.js?b=ebdf67c8d688cc8b47ffeb4617448b47619af89f';
-import { ThrownErrors } from './thrown-errors.js?b=ebdf67c8d688cc8b47ffeb4617448b47619af89f';
+import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
+import { APKError } from '../engine/apk-error.js?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
+import { RETURN_SENTINEL } from '../engine/cpu.js?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
+import { schedRuns, schedWoken } from '../engine/threads.js?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
+import { MachProcess } from './process.js?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
+import { VirtualClock } from '../engine/clock.js?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
+import { Dyld, asBytes } from './dyld.js?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
+import { parseMachO } from './macho.js?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
+import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
+import { ProcessExit } from '../libsystem/libc.js?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
+import { provenance, decode, threadsReport, threadsLines, weakSymbolicReference } from './provenance.js?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
+import { sampleProgress, recentRate, stallReport } from './stall.js?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
+import { Profiler, profileReport, profileLines } from './profile.js?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
+import { ApiAccounts, apiAccountsReport, apiAccountsLines } from './api-accounts.js?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
+import { cgRasterOption, cgRasterReport, cgRasterLines } from '../libsystem/cg-raster.js?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
+import { ThrownErrors } from './thrown-errors.js?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
 export { threadsLines, profileLines };
 
 /** The persistent translation cache provider for runs that do not pass one: { load(executable) -> Uint8Array | null, save(executable, Uint8Array) }. */
@@ -117,16 +117,27 @@ function prepare({ executable, args = [], env = {}, vfs, exists = null, release 
   return { process, dyld, ctx, libSystem, mem, argv, argvArr, envp, apple, executable, translationCache, systemTranslationCache, onLoaded, log, t0 };
 }
 /** The second half of start(): with the main image and its dependencies loaded (dyld.loadMain, or loadMainStreaming under launchSliced), the rest up to main. */
-function finishStart({ process, dyld, ctx, libSystem, mem, argv, argvArr, envp, apple, executable, translationCache, systemTranslationCache, onLoaded, log, t0 }, main, result) {
+/** The app's own persistent translation cache (engine/translate.js importCache), offered once the images and the lab-function stubs are in place; once per launch. */
+function importAppCache(s, result) {
+  if (s.appCacheDone) return; s.appCacheDone = true;
+  const { process, translationCache, executable, log } = s, tier = process.memory.tier;
+  if (tier && translationCache) { tier.keepBytes = true; const t1 = performance.now(); let blob = null; try { blob = translationCache.load(executable); } catch (error) { tier.cacheRejected = `the embedder's cache could not be read (${error.message})`; } if (blob) result.translationCacheRegions = tier.importCache(blob); if (tier.cacheRejected) { result.translationCacheRejected = tier.cacheRejected; log(`translation cache rejected: ${tier.cacheRejected}; this run translates without it`); } result.translationCacheLoadMs = performance.now() - t1; result.saveTranslationCache = () => translationCache.save(executable, tier.exportCache()); }
+}
+function finishStart(s, main, result) {
+  const { process, dyld, ctx, libSystem, mem, argv, argvArr, envp, apple, executable, systemTranslationCache, onLoaded, log, t0 } = s;
   dyld.at('start', main);   // after the loader: the translation cache, onLoaded, then the initializers
   result.loadMs = performance.now() - t0;
   const envPtr = Number(process.call(libSystem.lookup('__NSGetEnviron'), [])), programVars = process.malloc(40);
   mem.writePtr(programVars, main.base); mem.writePtr(programVars + 8, ctx.argcPtr); mem.writePtr(programVars + 16, ctx.argvPtr); mem.writePtr(programVars + 24, envPtr); mem.writePtr(programVars + 32, ctx.prognamePtr);
   dyld.initArgs = [argv.length, argvArr, envp, apple, programVars];
   if (main.m.entryoff === undefined) throw new APKError(`${executable} has no LC_MAIN (LC_UNIXTHREAD executables are not supported)`, { kind: 'macho-format' });
-  const tier = process.memory.tier;   // the persistent translation cache (engine/translate.js): offered once the images and the lab-function stubs are in place
-  if (tier && translationCache) { tier.keepBytes = true; const t1 = performance.now(); let blob = null; try { blob = translationCache.load(executable); } catch (error) { tier.cacheRejected = `the embedder's cache could not be read (${error.message})`; } if (blob) result.translationCacheRegions = tier.importCache(blob); if (tier.cacheRejected) { result.translationCacheRejected = tier.cacheRejected; log(`translation cache rejected: ${tier.cacheRejected}; this run translates without it`); } result.translationCacheLoadMs = performance.now() - t1; result.saveTranslationCache = () => translationCache.save(executable, tier.exportCache()); }
-  if (systemTranslationCache?.load) {   // the shipped translation cache of the system libraries (off by default; engine/translate.js importSystemCache)
+  const tier = process.memory.tier;
+  importAppCache(s, result);   // the app's own persistent cache, unless launchSlicedInner imported it already (before it asked the system cache to be ready)
+  if (systemTranslationCache?.load && s.systemSkipped) {   // the embedder left the shipped cache out (its ready() answered { skipped }): said by name, nothing imported
+    const mapped = systemImagesOf(dyld).length;
+    result.systemTranslationCache = { mapped, offered: 0, images: 0, regions: 0, rejected: [], skipped: s.systemSkipped, loadMs: 0, text: `system translation cache: not imported (${s.systemSkipped}); ${mapped} mapped system images` };
+    log(result.systemTranslationCache.text);
+  } else if (systemTranslationCache?.load) {   // the shipped translation cache of the system libraries (engine/translate.js importSystemCache)
     const t1 = performance.now(), images = systemImagesOf(dyld).map(i => { let blob = null; try { blob = systemTranslationCache.load(i) ?? null; } catch { blob = null; } return { ...i, blob }; });
     const offered = images.filter(i => i.blob).length;
     const rep = tier ? tier.importSystemCache(images) : { images: 0, regions: 0, rejected: offered ? [{ path: 'all', reason: 'translation is off' }] : [] };
@@ -474,7 +485,13 @@ async function launchSlicedInner(options) {
     // next), so it need not hold every library before the launch; the loader maps each one and releases its bytes (NOTES-FOR-LAB-UI.md)
     const s = prepare(options, result); result.phase = null;
     const main = options.fetchImage ? await s.dyld.loadMainStreaming(options.executable, options.fetchImage) : s.dyld.loadMain(options.executable);
-    if (typeof options.systemTranslationCache?.ready === 'function') await options.systemTranslationCache.ready();
+    // the system translation cache's ready() hears how many regions the app's own cache brought (imported here first): a warm app cache already holds the regions
+    // its last run used, the shipped ones among them, so the embedder may leave the shipped cache out ({ skipped: reason }) instead of fetching and importing it
+    if (typeof options.systemTranslationCache?.ready === 'function') {
+      importAppCache(s, result);
+      const answer = await options.systemTranslationCache.ready({ appCacheRegions: result.translationCacheRegions ?? 0 });
+      if (typeof answer?.skipped === 'string') s.systemSkipped = answer.skipped;
+    }
     const { entry, mainArgs } = finishStart(s, main, result);
     const process = result.process, dyld = result.dyld, cpu = process.cpu, threads = process.threads, mainRecord = threads.current;
     const tier = process.memory.tier;

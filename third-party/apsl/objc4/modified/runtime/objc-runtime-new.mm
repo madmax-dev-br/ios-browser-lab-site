@@ -1,4 +1,4 @@
-/* Modified by the iOS Browser Lab project. Changes: patches/0002-lab-selector-table.patch. Last change: 2026-11-28. The original file is part of objc4-951.7 (https://github.com/apple-oss-distributions/objc4, commit ebfe77e64331034c867285a95d3ac205203291d5), covered by the Apple Public Source License 2.0 (third-party/apsl/APPLE_LICENSE). */
+/* Modified by the iOS Browser Lab project. Changes: patches/0003-lab-system-method-lists.patch. Last change: 2026-12-08. The original file is part of objc4-951.7 (https://github.com/apple-oss-distributions/objc4, commit ebfe77e64331034c867285a95d3ac205203291d5), covered by the Apple Public Source License 2.0 (third-party/apsl/APPLE_LICENSE). */
 /*
  * Copyright (c) 2005-2009 Apple Inc.  All Rights Reserved.
  *
@@ -1470,6 +1470,87 @@ static bool isBundleClass(Class cls)
 // Really an array of selectors, but can't use [] due to malloc
 typedef SEL* UniquedSelectors;
 
+#if OBJC_LAB
+/***********************************************************************
+* The lab's system images (OBJC_LAB): the images a device keeps in the dyld shared cache, whose relative ("small") method lists the
+* shared cache builder sorts by selector address and marks fixed up, so lookups in them are binary searches. The lab has no shared cache:
+* the first time such a list is prepared (class realization, category attachment, under runtimeLock) it is sorted the same way here, in
+* place, and marked fixed up. Lists of every other image (the app, its embedded frameworks, bundles) stay as compiled and are searched
+* linearly, as on a device. Registered by addHeader (objc-os.mm) from the image's path.
+**********************************************************************/
+#ifndef LAB_SORT_MIN
+#define LAB_SORT_MIN 32
+#endif
+namespace {
+struct lab_image_range { uintptr_t start, end; };
+lab_image_range lab_system_ranges[512];
+unsigned lab_system_range_count;
+}
+
+void _objc_lab_register_image(const headerType *mhdr, const char *path)
+{
+    if (!path || (strncmp(path, "/usr/lib/", 9) != 0 && strncmp(path, "/System/Library/", 16) != 0)) return;
+    if (lab_system_range_count >= sizeof(lab_system_ranges) / sizeof(lab_system_ranges[0])) return;
+    // the image's extent: its segments (the header is mapped at the lowest one, __PAGEZERO is absent from dylibs)
+    uintptr_t lo = UINTPTR_MAX, hi = 0, slide = 0; bool haveSlide = false;
+    const struct load_command *lc = (const struct load_command *)(mhdr + 1);
+    for (uint32_t i = 0; i < mhdr->ncmds; i++, lc = (const struct load_command *)((const char *)lc + lc->cmdsize)) {
+        if (lc->cmd != LC_SEGMENT_64) continue;
+        const segment_command_64 *seg = (const segment_command_64 *)lc;
+        if (seg->vmsize == 0 || seg->initprot == 0) continue;
+        if (!haveSlide && seg->fileoff == 0) { slide = (uintptr_t)mhdr - (uintptr_t)seg->vmaddr; haveSlide = true; }
+        if (seg->vmaddr < lo) lo = seg->vmaddr;
+        if (seg->vmaddr + seg->vmsize > hi) hi = seg->vmaddr + seg->vmsize;
+    }
+    if (!haveSlide || lo >= hi) return;
+    lab_system_ranges[lab_system_range_count++] = { lo + slide, hi + slide };
+}
+
+bool _objc_lab_inSystemImage(const void *p)
+{
+    uintptr_t a = (uintptr_t)p;
+    for (unsigned i = 0; i < lab_system_range_count; i++)
+        if (a >= lab_system_ranges[i].start && a < lab_system_ranges[i].end) return true;
+    return false;
+}
+
+// Sorts a small method list in place by selector address (stable: a selector listed twice keeps its first entry first, as the binary search
+// expects), rewriting each entry's three relative offsets for its new position. The list is not yet searched by anyone (runtimeLock held,
+// class not yet realized or category not yet attached).
+static bool lab_sortSmallMethodList(method_list_t *mlist)
+{
+    struct ent { int32_t name, types, imp; };
+    uint32_t n = mlist->count;
+    if (n < 2) return true;
+    if (n > 0xffff) return false;   // (a list of 64K methods or more stays as compiled, searched linearly)
+    ent *e = (ent *)((char *)mlist + 2 * sizeof(uint32_t));   // the entries follow entsizeAndFlags and count (begin() tags small method pointers)
+    // key = selector << 16 | index: distinct keys, so a plain sort is stable (guest addresses are far below 2^48)
+    uint64_t keyBuf[128]; ent entBuf[128];
+    uint64_t *keys = n <= 128 ? keyBuf : (uint64_t *)malloc(sizeof(uint64_t) * n);
+    bool sorted = true;
+    for (uint32_t i = 0; i < n; i++) {
+        uintptr_t sel = *(uintptr_t *)((uintptr_t)&e[i].name + (intptr_t)e[i].name);
+        keys[i] = ((uint64_t)sel << 16) | i;
+        if (i && keys[i] < keys[i - 1]) sorted = false;
+    }
+    if (!sorted) {
+        std::sort(keys, keys + n, [](uint64_t x, uint64_t y) { return x < y; });   // (a lambda: instantiated here, libobjc links no libc++)
+        ent *old = n <= 128 ? entBuf : (ent *)malloc(sizeof(ent) * n);
+        memcpy(old, e, sizeof(ent) * n);
+        for (uint32_t j = 0; j < n; j++) {
+            uint32_t i = (uint32_t)(keys[j] & 0xffff);
+            int32_t delta = (int32_t)((i - j) * sizeof(ent));   // an offset is relative to its own field: moving from entry i to entry j shifts it by this
+            e[j].name = old[i].name + delta;
+            e[j].types = old[i].types == 0 ? 0 : old[i].types + delta;   // 0 is a null types pointer
+            e[j].imp = old[i].imp + delta;
+        }
+        if (old != entBuf) free(old);
+    }
+    if (keys != keyBuf) free(keys);
+    return true;
+}
+#endif
+
 static void
 fixupMethodList(method_list_t *mlist, bool bundleCopy, bool sort, bool justUniqueSelectors,
                 UniquedSelectors* uniquedSelectors)
@@ -1526,6 +1607,13 @@ fixupMethodList(method_list_t *mlist, bool bundleCopy, bool sort, bool justUniqu
     if (mlist->listKind() != method_t::Kind::small) {
         mlist->setFixedUp();
     }
+#if OBJC_LAB
+    // the lab's system images: sorted and marked as the shared cache builder does (above)
+    // (a short list stays as compiled: a linear search of it costs what the binary search's own linear tail does)
+    else if (sort && !justUniqueSelectors && mlist->count > LAB_SORT_MIN && mlist->entsize() == method_t::smallSize && _objc_lab_inSystemImage(mlist)) {
+        if (lab_sortSmallMethodList(mlist)) mlist->setFixedUp();
+    }
+#endif
 }
 
 

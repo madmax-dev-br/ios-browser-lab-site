@@ -1,0 +1,168 @@
+Lab: Apple's shared-cache path for the lab's system images (OBJC_LAB). On a device the frameworks and /usr/lib live in the dyld shared
+cache, whose builder sorts their relative ("small") method lists by selector address, marks them fixed up, and gives their classes
+preoptimized caches. The lab has no shared cache: a small method list of a system image (path /usr/lib/... or /System/Library/...,
+registered by addHeader) with more than LAB_SORT_MIN (32) methods is sorted in place and marked fixed up the first time it is prepared
+(class realization, category attachment), so lookups in it are binary searches; and such a class keeps its cache entries when its cache
+grows. The app's own images are untouched (searched linearly, refilled at growth, as on a device).
+
+--- a/runtime/objc-private.h
++++ b/runtime/objc-private.h
+@@ -545,6 +545,9 @@
+ // the lab loader's selector table (objc-sel.mm): it uniqued this image's selector references when it mapped it
+ extern "C" bool _dyld_lab_selrefs_uniqued(const struct mach_header *mh);
+ extern "C" const char *_dyld_lab_register_selector(const char *name, bool copy);
++// the lab's system images, whose small method lists are sorted when prepared (objc-runtime-new.mm)
++extern void _objc_lab_register_image(const headerType *mhdr, const char *path);
++extern bool _objc_lab_inSystemImage(const void *p);
+ #endif
+ 
+ struct mapped_image_info {
+--- a/runtime/objc-os.mm
++++ b/runtime/objc-os.mm
+@@ -125,6 +125,9 @@
+     }
+ 
+     appendHeader(hi);
++#if OBJC_LAB
++    if (!inSharedCache) _objc_lab_register_image(mhdr, path);   // objc-runtime-new.mm: the lab's system images
++#endif
+ 
+     return hi;
+ }
+--- a/runtime/objc-runtime-new.mm
++++ b/runtime/objc-runtime-new.mm
+@@ -1468,6 +1468,87 @@
+ 
+ // Really an array of selectors, but can't use [] due to malloc
+ typedef SEL* UniquedSelectors;
++
++#if OBJC_LAB
++/***********************************************************************
++* The lab's system images (OBJC_LAB): the images a device keeps in the dyld shared cache, whose relative ("small") method lists the
++* shared cache builder sorts by selector address and marks fixed up, so lookups in them are binary searches. The lab has no shared cache:
++* the first time such a list is prepared (class realization, category attachment, under runtimeLock) it is sorted the same way here, in
++* place, and marked fixed up. Lists of every other image (the app, its embedded frameworks, bundles) stay as compiled and are searched
++* linearly, as on a device. Registered by addHeader (objc-os.mm) from the image's path.
++**********************************************************************/
++#ifndef LAB_SORT_MIN
++#define LAB_SORT_MIN 32
++#endif
++namespace {
++struct lab_image_range { uintptr_t start, end; };
++lab_image_range lab_system_ranges[512];
++unsigned lab_system_range_count;
++}
++
++void _objc_lab_register_image(const headerType *mhdr, const char *path)
++{
++    if (!path || (strncmp(path, "/usr/lib/", 9) != 0 && strncmp(path, "/System/Library/", 16) != 0)) return;
++    if (lab_system_range_count >= sizeof(lab_system_ranges) / sizeof(lab_system_ranges[0])) return;
++    // the image's extent: its segments (the header is mapped at the lowest one, __PAGEZERO is absent from dylibs)
++    uintptr_t lo = UINTPTR_MAX, hi = 0, slide = 0; bool haveSlide = false;
++    const struct load_command *lc = (const struct load_command *)(mhdr + 1);
++    for (uint32_t i = 0; i < mhdr->ncmds; i++, lc = (const struct load_command *)((const char *)lc + lc->cmdsize)) {
++        if (lc->cmd != LC_SEGMENT_64) continue;
++        const segment_command_64 *seg = (const segment_command_64 *)lc;
++        if (seg->vmsize == 0 || seg->initprot == 0) continue;
++        if (!haveSlide && seg->fileoff == 0) { slide = (uintptr_t)mhdr - (uintptr_t)seg->vmaddr; haveSlide = true; }
++        if (seg->vmaddr < lo) lo = seg->vmaddr;
++        if (seg->vmaddr + seg->vmsize > hi) hi = seg->vmaddr + seg->vmsize;
++    }
++    if (!haveSlide || lo >= hi) return;
++    lab_system_ranges[lab_system_range_count++] = { lo + slide, hi + slide };
++}
++
++bool _objc_lab_inSystemImage(const void *p)
++{
++    uintptr_t a = (uintptr_t)p;
++    for (unsigned i = 0; i < lab_system_range_count; i++)
++        if (a >= lab_system_ranges[i].start && a < lab_system_ranges[i].end) return true;
++    return false;
++}
++
++// Sorts a small method list in place by selector address (stable: a selector listed twice keeps its first entry first, as the binary search
++// expects), rewriting each entry's three relative offsets for its new position. The list is not yet searched by anyone (runtimeLock held,
++// class not yet realized or category not yet attached).
++static bool lab_sortSmallMethodList(method_list_t *mlist)
++{
++    struct ent { int32_t name, types, imp; };
++    uint32_t n = mlist->count;
++    if (n < 2) return true;
++    if (n > 0xffff) return false;   // (a list of 64K methods or more stays as compiled, searched linearly)
++    ent *e = (ent *)((char *)mlist + 2 * sizeof(uint32_t));   // the entries follow entsizeAndFlags and count (begin() tags small method pointers)
++    // key = selector << 16 | index: distinct keys, so a plain sort is stable (guest addresses are far below 2^48)
++    uint64_t keyBuf[128]; ent entBuf[128];
++    uint64_t *keys = n <= 128 ? keyBuf : (uint64_t *)malloc(sizeof(uint64_t) * n);
++    bool sorted = true;
++    for (uint32_t i = 0; i < n; i++) {
++        uintptr_t sel = *(uintptr_t *)((uintptr_t)&e[i].name + (intptr_t)e[i].name);
++        keys[i] = ((uint64_t)sel << 16) | i;
++        if (i && keys[i] < keys[i - 1]) sorted = false;
++    }
++    if (!sorted) {
++        std::sort(keys, keys + n, [](uint64_t x, uint64_t y) { return x < y; });   // (a lambda: instantiated here, libobjc links no libc++)
++        ent *old = n <= 128 ? entBuf : (ent *)malloc(sizeof(ent) * n);
++        memcpy(old, e, sizeof(ent) * n);
++        for (uint32_t j = 0; j < n; j++) {
++            uint32_t i = (uint32_t)(keys[j] & 0xffff);
++            int32_t delta = (int32_t)((i - j) * sizeof(ent));   // an offset is relative to its own field: moving from entry i to entry j shifts it by this
++            e[j].name = old[i].name + delta;
++            e[j].types = old[i].types == 0 ? 0 : old[i].types + delta;   // 0 is a null types pointer
++            e[j].imp = old[i].imp + delta;
++        }
++        if (old != entBuf) free(old);
++    }
++    if (keys != keyBuf) free(keys);
++    return true;
++}
++#endif
+ 
+ static void
+ fixupMethodList(method_list_t *mlist, bool bundleCopy, bool sort, bool justUniqueSelectors,
+@@ -1524,7 +1605,14 @@
+     // Can't mark small lists, since they're immutable.
+     if (mlist->listKind() != method_t::Kind::small) {
+         mlist->setFixedUp();
++    }
++#if OBJC_LAB
++    // the lab's system images: sorted and marked as the shared cache builder does (above)
++    // (a short list stays as compiled: a linear search of it costs what the binary search's own linear tail does)
++    else if (sort && !justUniqueSelectors && mlist->count > LAB_SORT_MIN && mlist->entsize() == method_t::smallSize && _objc_lab_inSystemImage(mlist)) {
++        if (lab_sortSmallMethodList(mlist)) mlist->setFixedUp();
+     }
++#endif
+ }
+ 
+ 
+--- a/runtime/objc-cache.mm
++++ b/runtime/objc-cache.mm
+@@ -914,6 +914,29 @@
+         if (capacity > MAX_CACHE_SIZE) {
+             capacity = MAX_CACHE_SIZE;
+         }
++#if OBJC_LAB
++        // The lab (OBJC_LAB): a class of the lab's system images keeps its entries when its cache grows. On a device such a class
++        // lives in the dyld shared cache, whose builder gives it a preoptimized cache that answers its methods from the first
++        // message on; the lab has none (CONFIG_USE_PREOPT_CACHES 0), and dropping the entries at every doubling (2, 4, 8, 16, ...)
++        // made each of them miss again. The old entries are stored into the new buckets as an insert stores one (a reader on another
++        // thread sees an entry whole or not at all, and a miss takes the slow path as usual); the old buckets are freed as before.
++        if (oldCapacity && capacity > oldCapacity && _objc_lab_inSystemImage(cls())) {
++            bucket_t *oldBuckets = buckets();
++            reallocate(oldCapacity, capacity, /* freeOld */false);
++            bucket_t *nb = buckets();
++            mask_t nm = capacity - 1;
++            for (unsigned j = 0; j < oldCapacity; j++) {
++                SEL s = oldBuckets[j].sel();
++                if (!s || s == sel) continue;
++                IMP oimp = oldBuckets[j].imp(oldBuckets, cls());
++                mask_t k = cache_hash(s, nm);
++                while (nb[k].sel() != 0) k = cache_next(k, nm);
++                incrementOccupied();
++                nb[k].set<Atomic, Encoded>(nb, s, oimp, cls());
++            }
++            collect_free(oldBuckets, oldCapacity);
++        } else
++#endif
+         reallocate(oldCapacity, capacity, true);
+     }
+ 

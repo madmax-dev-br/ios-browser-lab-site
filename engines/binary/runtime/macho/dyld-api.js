@@ -1,10 +1,10 @@
 // The dyld API libobjc, the Swift runtime and apps call (libdyld, re-exported by libSystem), answered from the loader's real image list (macho/dyld.js).
 // There is no shared cache: every image is mapped from its own file. What is not answered here fails by name.
-import { APKError } from '../engine/apk-error.js?b=ebdf67c8d688cc8b47ffeb4617448b47619af89f';
-import { n, s32, u32 } from '../libsystem/libc.js?b=ebdf67c8d688cc8b47ffeb4617448b47619af89f';
+import { APKError } from '../engine/apk-error.js?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
+import { n, s32, u32 } from '../libsystem/libc.js?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
 
 const RTLD_NEXT = -1n, RTLD_DEFAULT = -2n, RTLD_SELF = -3n, RTLD_MAIN_ONLY = -5n;
-import { VERSION_SETS } from '../libsystem/version-sets.js?b=ebdf67c8d688cc8b47ffeb4617448b47619af89f';   // dyld's version sets -> iOS versions (AvailabilityVersions DSL, generated)
+import { VERSION_SETS } from '../libsystem/version-sets.js?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';   // dyld's version sets -> iOS versions (AvailabilityVersions DSL, generated)
 const parseVersion = s => { const [a = 0, b = 0, c = 0] = String(s).split('.').map(Number); return (a << 16) | (b << 8) | c; };
 
 /** The loader's selector table (../objc/README.md): `uniqueSelrefs` false leaves every image's selector references to libobjc's own pass in _read_images
@@ -241,8 +241,14 @@ export function addDyldApi(lib, data, ctx) {
 export const swiftConformanceTuning = { enabled: true };
 const FOUND = 0, NOT_FOUND = 2, DEFINITIVE = 3;   // _dyld_protocol_conformance_result_kind
 const CTX_UNIQUE = 0x40, CTX_KIND = 0x1f, KIND_CLASS = 16, FOREIGN_INIT = 2;   // ContextDescriptorFlags; TypeContextDescriptorFlags::MetadataInitialization (bits 16-17)
-const swiftState = ctx => ctx.swiftConformances ??= { pending: [], seen: new Set(), protocols: new Map(), images: 0, records: 0, checked: 0, off: false, stats: { queries: 0, found: 0, definitive: 0, notFound: 0, unanswered: 0, foreign: 0 }, noted: false };
+// Every answer but not_found is exact only if the tables hold every record the runtime's scan can visit. The runtime registers the sections of the images
+// libobjc's load-image functions get, so whatever reports libobjc's mapped images (this file's _dyld_objc_register_callbacks, or an embedder's own, which
+// must call swiftConformanceImagesVisible) makes them visible here; a loaded image with conformance records and ObjC image info the tables have not read
+// is one the runtime may scan: while there is one, every lookup answers not_found (the scan decides), and the trace names it once.
+const swiftState = ctx => ctx.swiftConformances ??= { pending: [], seen: new Set(), unread: [], protocols: new Map(), images: 0, records: 0, checked: 0, off: false, stats: { queries: 0, found: 0, definitive: 0, notFound: 0, unanswered: 0, foreign: 0, unreadImages: 0 }, noted: false, unreadNoted: false };
 function swiftSectionsVisible(ctx, img) { const st = swiftState(ctx); if (!st.seen.has(img)) { st.seen.add(img); st.pending.push(img); } }
+/** For an embedder that reports libobjc's mapped images itself (its own _dyld_objc_register_callbacks): the tables read these images' records too. */
+export function swiftConformanceImagesVisible(ctx, images) { for (const img of images) swiftSectionsVisible(ctx, img); }
 /** Reads the conformance records of the images that became visible since the last lookup into the per-protocol tables. */
 function swiftIndex(p, st) {
   if (!st.pending.length) return;
@@ -277,8 +283,17 @@ function addSwiftConformanceTables(lib, ctx, d) {
     if (!swiftConformanceTuning.enabled || st.off) return null;
     const imgs = d(p).images;
     if (imgs.length !== st.checked) {   // an image with Swift conformances that libobjc does not map: whether the runtime scans it is not known here
-      for (let i = st.checked; i < imgs.length; i++) { const m = imgs[i].m; if (m?.sections?.some(x => x.name === '__swift5_proto') && !m.sections.some(x => x.name === '__objc_imageinfo')) { st.off = true; d(p).events.push(`Swift protocol conformance lookups: ${imgs[i].shortName} has conformance records but no ObjC image info, so the loader's tables answer nothing and the runtime scans`); return null; } }
+      for (let i = st.checked; i < imgs.length; i++) {
+        const m = imgs[i].m; if (!m?.sections?.some(x => x.name === '__swift5_proto')) continue;
+        if (!m.sections.some(x => x.name === '__objc_imageinfo')) { st.off = true; d(p).events.push(`Swift protocol conformance lookups: ${imgs[i].shortName} has conformance records but no ObjC image info, so the loader's tables answer nothing and the runtime scans`); return null; }
+        st.unread.push(imgs[i]);
+      }
       st.checked = imgs.length;
+    }
+    if (st.unread.length && (st.unread = st.unread.filter(img => !st.seen.has(img))).length) {   // loaded, with records the runtime may scan, not read by the tables
+      st.stats.unreadImages++;
+      if (!st.unreadNoted) { st.unreadNoted = true; d(p).events.push(`Swift protocol conformance lookups: ${st.unread[0].shortName}${st.unread.length > 1 ? ` and ${st.unread.length - 1} more` : ''} ha${st.unread.length > 1 ? 've' : 's'} conformance records the loader's tables have not read (libobjc's mapped images were not reported to them), so while that lasts the tables answer nothing and the runtime scans`); }
+      return null;
     }
     swiftIndex(p, st);
     if (!st.noted) { st.noted = true; d(p).events.push(`Swift protocol conformance lookups: the runtime asks dyld (_dyld_find_protocol_conformance_on_disk) first; the loader's tables hold ${st.records} records of ${st.images} images (more are read as images load), and the runtime's scan answers what they do not`); }

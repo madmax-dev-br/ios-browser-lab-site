@@ -1,4 +1,4 @@
-/* Modified by the iOS Browser Lab project. Changes: patches/0001-lab.patch. Last change: 2026-11-28. The original file is part of objc4-951.7 (https://github.com/apple-oss-distributions/objc4, commit ebfe77e64331034c867285a95d3ac205203291d5), covered by the Apple Public Source License 2.0 (third-party/apsl/APPLE_LICENSE). */
+/* Modified by the iOS Browser Lab project. Changes: patches/0001-lab.patch. Last change: 2026-12-08. The original file is part of objc4-951.7 (https://github.com/apple-oss-distributions/objc4, commit ebfe77e64331034c867285a95d3ac205203291d5), covered by the Apple Public Source License 2.0 (third-party/apsl/APPLE_LICENSE). */
 /*
  * Copyright (c) 1999-2002, 2005-2008 Apple Inc.  All Rights Reserved.
  * 

@@ -19,7 +19,8 @@ R="$SRC/objc4/runtime"
 # out with DTRACE_PROBES_DISABLED=1 (no DTrace in the lab), the header is still needed.
 mkdir -p "$WORK/gen"; dtrace -h -s "$R/objc-probes.d" -o "$WORK/gen/objc-probes.h"
 
-COMMON=(-target "$TARGET" -isysroot "$SDK" -arch arm64 -Os -g
+# +lse: the LSE atomics (CAS, LDADD, SWP, ...) as Apple's arm64e system libraries have them; the engine runs them exactly (../macho/tests/lse.test.mjs)
+COMMON=(-target "$TARGET" -isysroot "$SDK" -arch arm64 -Os -g -Xclang -target-feature -Xclang +lse
   -fvisibility=hidden -fno-common -fstrict-aliasing
   -DNDEBUG=1 -DOS_OBJECT_USE_OBJC=0 -DOBJC_LAB=1 -DDTRACE_PROBES_DISABLED=1
   -isystem "$WORK/include" -include "$WORK/include/lab-prefix.h" -Wno-availability)

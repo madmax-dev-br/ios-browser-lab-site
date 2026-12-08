@@ -1,4 +1,4 @@
-// Modified by the iOS Browser Lab project. Change: the line `import MachO_Private.dyld` replaced by `import LabDyldShim` (objc-front-build/build-swift-objectivec.sh; the module is objc-front-build/include/LabDyldShim). Last change: 2026-11-28. The original file is part of objc4-951.7 (https://github.com/apple-oss-distributions/objc4, commit ebfe77e64331034c867285a95d3ac205203291d5), covered by the Apple Public Source License 2.0 (third-party/apsl/APPLE_LICENSE).
+// Modified by the iOS Browser Lab project. Change: the line `import MachO_Private.dyld` replaced by `import LabDyldShim` (objc-front-build/build-swift-objectivec.sh; the module is objc-front-build/include/LabDyldShim). Last change: 2026-12-08. The original file is part of objc4-951.7 (https://github.com/apple-oss-distributions/objc4, commit ebfe77e64331034c867285a95d3ac205203291d5), covered by the Apple Public Source License 2.0 (third-party/apsl/APPLE_LICENSE).
 //
 //  ObjectiveC.swift
 //  ObjectiveC
