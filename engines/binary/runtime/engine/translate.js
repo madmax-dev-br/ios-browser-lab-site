@@ -20,12 +20,12 @@
 //  - Invalidation: a page's translations and decoded instructions go when the page is written by the interpreter or a lab function (src/arm64/decode-cache.js), when it is
 //    mprotect'ed or unmapped, and translated stores to such a page leave the translated code before storing, so the interpreter's write drops them first. Code written or
 //    unpacked at run time is decoded again before it runs.
-import { decodeBitMasks } from './cpu.js?b=9ac6f4f0ec44b908c4a58984b29a6b455b8af13f';
-import { DecodeCache } from './decode-cache.js?b=9ac6f4f0ec44b908c4a58984b29a6b455b8af13f';
-import { ATOMIC, Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF, VX, uleb } from './wasm-emit.js?b=9ac6f4f0ec44b908c4a58984b29a6b455b8af13f';
-import { buildWasmHost, WASM_HEAP_BYTES, HS, WASM_COUNT_AT, WASM_COUNTED_KINDS } from './wasm-host.js?b=9ac6f4f0ec44b908c4a58984b29a6b455b8af13f';
-import { fma as fmaJs, fmaf as fmafJs } from './fma.js?b=9ac6f4f0ec44b908c4a58984b29a6b455b8af13f';
-import { APKError } from './apk-error.js?b=9ac6f4f0ec44b908c4a58984b29a6b455b8af13f';
+import { decodeBitMasks } from './cpu.js?b=b4f0503def4be1d1d2bd6414591d8f66a8e44cef';
+import { DecodeCache } from './decode-cache.js?b=b4f0503def4be1d1d2bd6414591d8f66a8e44cef';
+import { ATOMIC, Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF, VX, uleb } from './wasm-emit.js?b=b4f0503def4be1d1d2bd6414591d8f66a8e44cef';
+import { buildWasmHost, WASM_HEAP_BYTES, HS, WASM_COUNT_AT, WASM_COUNTED_KINDS } from './wasm-host.js?b=b4f0503def4be1d1d2bd6414591d8f66a8e44cef';
+import { fma as fmaJs, fmaf as fmafJs } from './fma.js?b=b4f0503def4be1d1d2bd6414591d8f66a8e44cef';
+import { APKError } from './apk-error.js?b=b4f0503def4be1d1d2bd6414591d8f66a8e44cef';
 
 const PAGE = 4096, SLOT = 1024, MAX_SLOTS = 4096, HEAT_ENTRIES = 1 << 20;
 // The pair locks (macho adaptation, parallel guest threads): with a memory shared with parallel guest Workers, every 16-byte pair atomic (LDXP / STXP / CASP of
