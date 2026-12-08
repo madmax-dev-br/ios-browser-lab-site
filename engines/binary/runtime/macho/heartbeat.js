@@ -5,8 +5,8 @@
 // or sleeps in host time). The embedder throttles; nothing here runs guest code, writes guest memory or changes what the guest sees.
 // Naming: an address in an image whose symbol table the run already read is named "symbol (image)"; the symbols of at most one more image are read per snapshot
 // (the first read of an image scans its table and may read its symbol sidecar, as the CPU profile does at the report), the rest are "image+0xoffset".
-import { HOST_BASE } from '../engine/cpu.js?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
-import { functionOf } from './profile.js?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
+import { HOST_BASE } from '../engine/cpu.js?b=5fe1355b87404c431997adb17a036d121db66b3c';
+import { functionOf } from './profile.js?b=5fe1355b87404c431997adb17a036d121db66b3c';
 
 const MAX_THREADS = 12, TOP = 5;
 /** A namer with a cache per process (names never change for a mapped address) and a budget of new images per snapshot. */
@@ -17,7 +17,8 @@ export function heartbeatNamer(process) {
     let n = cache.get(address); if (n !== undefined) return n;
     const dyld = process.dyld; let image = null; try { image = address < HOST_BASE ? dyld?.imageAt(address) ?? null : null; } catch { image = null; }
     if (image && !image.sorted) {   // this image's table is not read yet: one per snapshot, the others by offset (not cached: named once their table is read)
-      if (budget <= 0) return `${image.shortName}+0x${(address - image.base).toString(16)}`;
+      // nor while its symbol sidecar is still on its way (dyld.namingReady): a snapshot never waits for a synchronous fetch of it
+      if (budget <= 0 || dyld.namingReady?.(image) === false) return `${image.shortName}+0x${(address - image.base).toString(16)}`;
       budget--;
     }
     let t; try { t = process.describe(address); } catch { t = `0x${address.toString(16)}`; }

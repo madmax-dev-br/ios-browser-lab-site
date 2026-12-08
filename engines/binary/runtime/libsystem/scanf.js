@@ -5,8 +5,8 @@
 // provided: they stop the run by name. As in FreeBSD, a number that ends in a part that cannot complete it ("0x", "1e+", a lone sign) is taken up to the
 // last point where it was a number, and the rest is left in the input.
 // Arguments: Apple arm64 passes every variadic argument in its own 8-byte stack slot; a va_list points to the next slot (format.js slots).
-import { APKError } from '../engine/apk-error.js?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
-import { parseCFloat, roundBinary, BINARY32, BINARY64 } from '../engine/strtod.js?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
+import { APKError } from '../engine/apk-error.js?b=5fe1355b87404c431997adb17a036d121db66b3c';
+import { parseCFloat, roundBinary, BINARY32, BINARY64 } from '../engine/strtod.js?b=5fe1355b87404c431997adb17a036d121db66b3c';
 
 const isSpace = ch => ch === 32 || (ch >= 9 && ch <= 13);
 const digitValue = ch => ch >= 48 && ch <= 57 ? ch - 48 : (ch | 32) >= 97 && (ch | 32) <= 122 ? (ch | 32) - 87 : 99;

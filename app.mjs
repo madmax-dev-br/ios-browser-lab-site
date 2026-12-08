@@ -1,40 +1,40 @@
 // The iOS Browser Lab page: wires the controls, the device view, the dock panels, input of an .ipa / .app / folder, and the engines (engine-api.mjs).
 // Structure and behaviour follow the Android lab's src/app.js; everything runs in this browser and the page makes no request beyond its own origin.
-import { initCollapsibleSections } from './lib/panel-sections.js?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
-import { initHelpTips } from './lib/help-tips.js?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
-import { initControlPanelUI } from './lib/control-panel-ui.js?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
-import { DEFAULT_RELAY_ORIGIN, loopbackOrigin, probeLocalRelay } from './local-relay.mjs?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
-import { createToolDock } from './lib/tool-dock.js?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
-import { createDeviceZoom } from './lib/device-zoom.js?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
-import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
-import { createModalHost } from './lib/lab-modal.js?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
-import { DEVICES, deviceById, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
-import { createDeviceView } from './device-view.mjs?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
-import { createEngines, EngineUnavailable, PROTOCOL, stallSentence, stallLines } from './engine-api.mjs?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
-import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
-import { runSimctl } from './simctl.mjs?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
-import { createTerminal } from './terminal.mjs?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
-import { createAnalysisClient } from './analysis-client.mjs?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
-import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
-import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
-import { registerFontAlias, unregisterFontAlias, clearFontAliases, perEmMetrics } from './engines/source-dev/host/text-metrics.mjs?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
-import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
-import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
-import { createLayoutPanel } from './layout-panel.mjs?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
-import { diagnosticsSummary, diagnosticsSections, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
-import * as installedApps from './installed-apps.mjs?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
-import { createHomeScreen } from './home-screen.mjs?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
-import { createNetRulesPanel } from './net-rules-panel.mjs?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
-import { createWebViews } from './web-views.mjs?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
-import { createShareRequests } from './share-requests.mjs?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
-import { createServicesUI } from './services-ui.mjs?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
-import { createWebAuthSheet } from './web-auth-sheet.mjs?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
-import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
-import { createLayoutBoundsOverlay } from './layout-bounds.mjs?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
-import { createPluginHost, layoutBoundsFromFrame, matchFrameTargets } from './plugins/plugin-host.mjs?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
-import { createPluginsPanel } from './plugins/plugins-panel.mjs?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
-import { createExtensionStore } from './plugins/extension-store.mjs?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
-import { SETTINGS_KEYS, KEPT, RESET_NOTE_KEY, resetStoredSettings, resetTraceLine } from './lab-settings-reset.mjs?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
+import { initCollapsibleSections } from './lib/panel-sections.js?b=5fe1355b87404c431997adb17a036d121db66b3c';
+import { initHelpTips } from './lib/help-tips.js?b=5fe1355b87404c431997adb17a036d121db66b3c';
+import { initControlPanelUI } from './lib/control-panel-ui.js?b=5fe1355b87404c431997adb17a036d121db66b3c';
+import { DEFAULT_RELAY_ORIGIN, loopbackOrigin, probeLocalRelay } from './local-relay.mjs?b=5fe1355b87404c431997adb17a036d121db66b3c';
+import { createToolDock } from './lib/tool-dock.js?b=5fe1355b87404c431997adb17a036d121db66b3c';
+import { createDeviceZoom } from './lib/device-zoom.js?b=5fe1355b87404c431997adb17a036d121db66b3c';
+import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=5fe1355b87404c431997adb17a036d121db66b3c';
+import { createModalHost } from './lib/lab-modal.js?b=5fe1355b87404c431997adb17a036d121db66b3c';
+import { DEVICES, deviceById, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=5fe1355b87404c431997adb17a036d121db66b3c';
+import { createDeviceView } from './device-view.mjs?b=5fe1355b87404c431997adb17a036d121db66b3c';
+import { createEngines, EngineUnavailable, PROTOCOL, stallSentence, stallLines } from './engine-api.mjs?b=5fe1355b87404c431997adb17a036d121db66b3c';
+import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=5fe1355b87404c431997adb17a036d121db66b3c';
+import { runSimctl } from './simctl.mjs?b=5fe1355b87404c431997adb17a036d121db66b3c';
+import { createTerminal } from './terminal.mjs?b=5fe1355b87404c431997adb17a036d121db66b3c';
+import { createAnalysisClient } from './analysis-client.mjs?b=5fe1355b87404c431997adb17a036d121db66b3c';
+import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=5fe1355b87404c431997adb17a036d121db66b3c';
+import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=5fe1355b87404c431997adb17a036d121db66b3c';
+import { registerFontAlias, unregisterFontAlias, clearFontAliases, perEmMetrics } from './engines/source-dev/host/text-metrics.mjs?b=5fe1355b87404c431997adb17a036d121db66b3c';
+import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=5fe1355b87404c431997adb17a036d121db66b3c';
+import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=5fe1355b87404c431997adb17a036d121db66b3c';
+import { createLayoutPanel } from './layout-panel.mjs?b=5fe1355b87404c431997adb17a036d121db66b3c';
+import { diagnosticsSummary, diagnosticsSections, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=5fe1355b87404c431997adb17a036d121db66b3c';
+import * as installedApps from './installed-apps.mjs?b=5fe1355b87404c431997adb17a036d121db66b3c';
+import { createHomeScreen } from './home-screen.mjs?b=5fe1355b87404c431997adb17a036d121db66b3c';
+import { createNetRulesPanel } from './net-rules-panel.mjs?b=5fe1355b87404c431997adb17a036d121db66b3c';
+import { createWebViews } from './web-views.mjs?b=5fe1355b87404c431997adb17a036d121db66b3c';
+import { createShareRequests } from './share-requests.mjs?b=5fe1355b87404c431997adb17a036d121db66b3c';
+import { createServicesUI } from './services-ui.mjs?b=5fe1355b87404c431997adb17a036d121db66b3c';
+import { createWebAuthSheet } from './web-auth-sheet.mjs?b=5fe1355b87404c431997adb17a036d121db66b3c';
+import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=5fe1355b87404c431997adb17a036d121db66b3c';
+import { createLayoutBoundsOverlay } from './layout-bounds.mjs?b=5fe1355b87404c431997adb17a036d121db66b3c';
+import { createPluginHost, layoutBoundsFromFrame, matchFrameTargets } from './plugins/plugin-host.mjs?b=5fe1355b87404c431997adb17a036d121db66b3c';
+import { createPluginsPanel } from './plugins/plugins-panel.mjs?b=5fe1355b87404c431997adb17a036d121db66b3c';
+import { createExtensionStore } from './plugins/extension-store.mjs?b=5fe1355b87404c431997adb17a036d121db66b3c';
+import { SETTINGS_KEYS, KEPT, RESET_NOTE_KEY, resetStoredSettings, resetTraceLine } from './lab-settings-reset.mjs?b=5fe1355b87404c431997adb17a036d121db66b3c';
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = 'iosweb-lab', PERMS_KEY = 'iosweb-permissions';
@@ -999,7 +999,7 @@ function fail({ message, phase: rawPhase, kind, where, stack, image, sentence, s
 }
 /** The files of the system image (its manifest, the lab's own, same origin): to say which system libraries the app links the lab has or lacks. */
 async function loadImageFiles() {
-  if (state.imageFiles) return; try { const m = await (await fetch(new URL('./engines/binary/runtime/system-image/manifest.json', import.meta.url))).json(); state.imageFiles = new Set(Object.keys(m.files ?? {})); } catch { /* the summary then says "system" without has / lacks */ }
+  if (state.imageFiles) return; try { const m = await (await fetch(new URL(`./engines/binary/runtime/system-image/${systemImageManifestName()}`, import.meta.url))).json(); state.imageFiles = new Set(Object.keys(m.files ?? {})); } catch { /* the summary then says "system" without has / lacks */ }
 }
 $('stop-copy').addEventListener('click', async (event) => {
   const button = event.currentTarget; renderDiagSummary(); const text = state.diagText ?? '';
@@ -1074,7 +1074,12 @@ async function run(launchURL) {
   if (choice !== 'source-dev') beginOpening('open'); else setStatus(`Starting the ${engine.label}…`);
   try {
     if (choice === 'binary' && (state.pageBuild ?? state.build?.revision)) state.buildInfoAsked = askBuildInfo();   // verifyBuild's read of the served build, asked now so its round trip overlaps the availability check
-    const avail = await engine.available();
+    // a versioned page (a published build) whose load-time check found the engine whole takes that answer: the Run's build check (verifyBuild, build-info.json
+    // asked fresh) stops by name if the site now serves another build, and the same build serves the same files; this saves the two round trips of asking again
+    // (engines/manifest.json, then its HEAD requests). An unversioned (local) page asks again, as does ?engine-query=availcache=0.
+    const atLoad = choice === 'binary' && state.pageBuild && state.availableAtLoad?.ok && engine.manifestEntry?.worker && runQuery().get('availcache') !== '0' ? state.availableAtLoad : null;
+    const avail = atLoad ?? await engine.available();
+    if (atLoad) trace.append(`Run: the engine's availability as checked at page load (build ${state.pageBuild}, checked again by build id)`);
     if (!avail.ok) throw new EngineUnavailable(engine.label, avail.missing, avail.unreachable);
     const keep = choice === 'binary' && keepWorkerOn(); state.engineWorker = null; if (!keep) engine.dropKept?.();
     if (choice === 'binary' && (!engine.worker || keep || engine.prewarmed)) { await state.tabs; const q = new URLSearchParams(new URLSearchParams(location.search).get('engine-query') ?? ''); if (state.pageBuild ?? state.build?.revision) q.set('b', state.pageBuild ?? state.build.revision); engine.urlSearch = q.toString() ? `?${q}` : ''; if (!keep && engine.prewarmed) engine.takePrewarmed(); }   // the Worker's URL carries the build it belongs to (a Worker started ahead of the Run for another URL is not used)
@@ -1094,6 +1099,11 @@ async function run(launchURL) {
     fail({ kind: error?.kind, step: error?.step, message: unavailable ? `${message}${error.missing?.length ? `\nMissing:\n- ${error.missing.join('\n- ')}` : ''}` : (error?.message ?? String(error)), stack: error?.workerStack ?? error?.stack, phase: state.watchdogFired ? 'engine' : error?.phase, sentence: unavailable ? 'The binary engine is not available in this build of the page, so no app can run.' : state.watchdogFired ? 'The engine stopped answering, so the app could not run.' : undefined });
   } finally { clearTimeout(state.watchdog); state.busy = false; updateRunButton(); }
 }
+/** The core part of the system image's manifest the site serves (engines/manifest.json binary.systemImageManifest, tools/split-sysimage-manifest.mjs: the
+ *  on-demand entries apart), or 'manifest.json' (the whole one); ?engine-query=manifestsplit=0 reads the whole one. */
+function systemImageManifestName() { const n = engines.binary.manifestEntry?.systemImageManifest; return typeof n === 'string' && /^[\w.-]+\.json$/.test(n) && runQuery().get('manifestsplit') !== '0' ? n : 'manifest.json'; }
+/** The page's ?engine-query= switches (also handed to the engine Worker). */
+function runQuery() { return new URLSearchParams(new URLSearchParams(location.search).get('engine-query') ?? ''); }
 /** The site's build-info.json as served now (null when absent or unreadable): asked by run() as the Run starts, beside the engine's availability check, and read by verifyBuild. */
 const askBuildInfo = () => fetch(new URL('./build-info.json', location.href), { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
 /** Version skew: a tab that holds an older copy of the lab than the site now serves, or a Worker or stored format from another build, stops by name ("reload") instead of running a mix. */
@@ -1136,7 +1146,7 @@ async function runBinary(engine, launchURL) {
     const rel0 = state.bundle.paths()[0], first = state.openInput.find((f) => f.path === rel0 || f.path.endsWith(`/${rel0}`)), prefix = first ? first.path.slice(0, first.path.length - rel0.length) : '', byPath = new Map(state.openInput.map((f) => [f.path, f.file]));
     await engine.loadApp({ info: state.info, blobs: state.bundle.paths().map((path) => ({ path, blob: byPath.get(`${prefix}${path}`) })).filter((b) => b.blob) });
   } else { const files = []; for (const path of state.bundle.paths()) files.push({ path, bytes: await state.bundle.read(path) }); await engine.loadApp({ info: state.info, files }, files.map((f) => f.bytes.buffer)); }   // a bare program: one small file   // read() hands a fresh copy: transferred
-  showLaunchScreen(); state.lastDeviceSent = JSON.stringify(deviceConfigFor(state.settings)); await engine.start({ ...deviceConfigFor(state.settings), breakpoints: codePanel.getBreakpoints(), launchURL, network: environment().network, systemImageWarm, ...(state.engineWorker ? { engineWorker: state.engineWorker } : {}) }); engine.setEnvironment(environment());
+  showLaunchScreen(); state.lastDeviceSent = JSON.stringify(deviceConfigFor(state.settings)); await engine.start({ ...deviceConfigFor(state.settings), breakpoints: codePanel.getBreakpoints(), launchURL, network: environment().network, systemImageWarm, systemImageManifest: systemImageManifestName(), ...(state.engineWorker ? { engineWorker: state.engineWorker } : {}) }); engine.setEnvironment(environment());
   engine.setPluginPower?.(pluginsPanel?.power ?? 'normal');
   pluginHost?.vmChanged?.();
 }
@@ -1196,10 +1206,10 @@ state.tabs = fetch(new URL('./build-info.json', location.href), { cache: 'no-sto
 state.pageBuild = document.querySelector('meta[name="lab-build"]')?.content ?? null;
 function checkPageBuild() { if (state.pageBuild && state.build?.revision && state.pageBuild !== state.build.revision) fail({ kind: 'skew', phase: 'start', message: `this page is build ${state.pageBuild} and the site now serves build ${state.build.revision}` }); }
 // the start-up check of the engine; opening an app waits for it, so the two never compete (a large bundle read while the manifest request is in flight)
-state.availability = engines.binary.available().then((a) => { trace.append(a.ok ? 'Binary engine module found.' : a.unreachable ? `Could not reach ${a.unreachable.url}: ${a.unreachable.reason} (Run asks again)` : `Binary engine not available yet: ${a.missing.length} pieces missing (see Run).`); return a; }).finally(() => { state.availability = null; });
+state.availability = engines.binary.available().then((a) => { state.availableAtLoad = a; trace.append(a.ok ? 'Binary engine module found.' : a.unreachable ? `Could not reach ${a.unreachable.url}: ${a.unreachable.reason} (Run asks again)` : `Binary engine not available yet: ${a.missing.length} pieces missing (see Run).`); return a; }).finally(() => { state.availability = null; });
 // what this site serves: a system image of the release configuration only (the public site) leaves the Debug SwiftUI option out (a debug run would fetch files that are
 // not there); a development engine that is not part of the site leaves its "Run source-built sample" control out
-state.availability?.then?.((a) => (a.ok ? fetch(new URL('./engines/binary/runtime/system-image/manifest.json', location.href), { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null)) : null)).then((m) => {
+state.availability?.then?.((a) => (a.ok ? fetch(new URL(`./engines/binary/runtime/system-image/${systemImageManifestName()}`, location.href), { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null)) : null)).then((m) => {
   if (!m) return;
   const only = /release only/i.test(m.served?.configuration ?? '') ? m.served.configuration : Object.entries(m.files ?? {}).find(([, e]) => e?.notPublished) ? 'the debug variants are not published' : null;
   if (only) { state.releaseOnly = only; syncControls(); trace.append(`SwiftUI image: this site serves the release build only (${only})`); }
@@ -1593,7 +1603,7 @@ for (const id of ['ext-store-open', 'pl-store']) $(id)?.addEventListener('click'
       if (coiEl.checked) {
         store.set(COI_KEY, true);
         if (coiStatus) coiStatus.textContent = 'Enabling Cross-origin isolation (registering coi-sw.js)…';
-        const swUrl = new URL('./coi-sw.js?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb', import.meta.url);
+        const swUrl = new URL('./coi-sw.js?b=5fe1355b87404c431997adb17a036d121db66b3c', import.meta.url);
         const reg = await navigator.serviceWorker.register(swUrl.href, { scope: './' });
         const worker = reg.installing || reg.waiting || reg.active;
         if (worker && worker.state !== 'activated') {
@@ -1627,9 +1637,9 @@ const sysWarmQuery = new URLSearchParams(new URLSearchParams(location.search).ge
 const sysWarmOn = () => sysWarmQuery !== '0' && state.settings.systemImageWarm !== false && state.settings.engine === 'binary' && navigator.connection?.saveData !== true;
 function startSysWarm() {
   if (sysWarm || !sysWarmOn() || state.running || state.busy) return;
-  import('./engines/binary/sysimage-warm.mjs?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb').then(({ createSystemImageWarm }) => {
+  import('./engines/binary/sysimage-warm.mjs?b=5fe1355b87404c431997adb17a036d121db66b3c').then(({ createSystemImageWarm }) => {
     if (sysWarm || !sysWarmOn() || state.running || state.busy) return;
-    sysWarm = createSystemImageWarm({ base: new URL('./engines/binary/runtime/system-image/', import.meta.url).href, onEvent: (line) => trace.append(line), paused: () => !!state.opening || state.busy });
+    sysWarm = createSystemImageWarm({ base: new URL('./engines/binary/runtime/system-image/', import.meta.url).href, manifestName: systemImageManifestName(), onEvent: (line) => trace.append(line), paused: () => !!state.opening || state.busy });
     sysWarm.start({ config: state.settings.swiftuiConfig === 'debug' ? 'debug' : 'release', tcache: state.settings.systemTranslationCache !== false });
   }).catch((error) => trace.append(`system image warm-up not started: ${error?.message ?? error}`));
 }
@@ -1647,7 +1657,7 @@ async function prewarmEngine() {
     await state.tabs; if (state.running || state.busy || engine.worker) return;
     const q = new URLSearchParams(engineQuery); if (state.pageBuild ?? state.build?.revision) q.set('b', state.pageBuild ?? state.build.revision);
     engine.urlSearch = q.toString() ? `?${q}` : '';   // the URL a Run gives it (run(): the same query and build)
-    engine.prewarm(); analysis.warm();   // and the analysis helper the open of an app starts with (analysis-client.mjs)
+    engine.prewarm({ systemImageManifest: systemImageManifestName() }); analysis.warm();   // and the analysis helper the open of an app starts with (analysis-client.mjs)
   } catch { /* the Run spawns it as before */ }
 }
 { const schedule = () => (typeof requestIdleCallback === 'function' ? requestIdleCallback(() => { prewarmEngine().finally(startSysWarm); }, { timeout: 4000 }) : setTimeout(() => { prewarmEngine().finally(startSysWarm); }, 1000)); if (document.readyState === 'complete') schedule(); else addEventListener('load', schedule, { once: true }); }

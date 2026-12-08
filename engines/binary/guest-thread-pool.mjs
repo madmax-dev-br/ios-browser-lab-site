@@ -3,8 +3,8 @@
 // Background threads (pthread_create / libdispatch) run their hot Wasm regions + pure-Wasm libSystem calls
 // truly in parallel on separate CPU cores while the main thread runs on the engine Worker.
 
-import { APKError } from './runtime/engine/apk-error.js?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
-import { schedRuns } from './runtime/engine/threads.js?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
+import { APKError } from './runtime/engine/apk-error.js?b=5fe1355b87404c431997adb17a036d121db66b3c';
+import { schedRuns } from './runtime/engine/threads.js?b=5fe1355b87404c431997adb17a036d121db66b3c';
 
 // The mailbox of a Worker (guest-thread-worker.mjs, which lists the layout): the completion words, the run the engine hands over (CMD and its arguments, no
 // message: a Worker between slices waits on EVT with Atomics.wait), the count of messages sent (installs, drops, clears: a Worker takes them before a run),
@@ -22,7 +22,7 @@ export function createGuestThreadPool(process, { count, query = '', onWake = nul
   const hw = typeof navigator === 'object' && Number.isFinite(navigator.hardwareConcurrency) ? navigator.hardwareConcurrency : 4;
   const asked = Number(new URLSearchParams(query).get('guestworkers'));   // ?engine-query=guestworkers=N: an investigation's pool size (1..16)
   const n = Number.isInteger(asked) && asked > 0 ? Math.min(16, asked) : Math.max(1, Math.min(4, count ?? Math.max(1, hw - 1)));
-  const url = new URL('./guest-thread-worker.mjs?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb', import.meta.url);
+  const url = new URL('./guest-thread-worker.mjs?b=5fe1355b87404c431997adb17a036d121db66b3c', import.meta.url);
   if (query) { for (const [k, v] of new URLSearchParams(query)) if (!url.searchParams.has(k)) url.searchParams.set(k, v); }
   const workers = [];
   const knownKeys = new Set();   // PC keys installed on the pool's Workers

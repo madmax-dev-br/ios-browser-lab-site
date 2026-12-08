@@ -5,14 +5,14 @@
 // started per idle period), stopped at once when a Run starts or the visitor turns it off (Controls › Execution › Advanced). A Run started meanwhile is told
 // which downloads are still in flight (stop()), and the Worker waits for those instead of fetching them a second time; each one that ends is announced on a
 // BroadcastChannel. Only the page's own static files are fetched; nothing else leaves the page.
-import { CACHE_NAME, WARM_CHANNEL, cacheKeyOf, closureOf, configFiles } from './sysimage.mjs?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
+import { CACHE_NAME, WARM_CHANNEL, cacheKeyOf, closureOf, configFiles } from './sysimage.mjs?b=5fe1355b87404c431997adb17a036d121db66b3c';
 
 const hex = (buffer) => [...new Uint8Array(buffer)].map((b) => b.toString(16).padStart(2, '0')).join('');
 const canDecompress = (format) => { try { new DecompressionStream(format); return true; } catch { return false; } };
 const idle = () => new Promise((resolve) => (typeof requestIdleCallback === 'function' ? requestIdleCallback(() => resolve(), { timeout: 2000 }) : setTimeout(resolve, 50)));
 
 /** `base`: URL of the system-image directory (ending in /), the same the Worker uses. */
-export function createSystemImageWarm({ base, onEvent = () => {}, concurrency = 2, paused = () => false }) {   // paused(): the page is busy (opening an app): nothing new starts until it is not
+export function createSystemImageWarm({ base, manifestName = 'manifest.json', onEvent = () => {}, concurrency = 2, paused = () => false }) {   // manifestName: the manifest's core part when the site serves one (everything the warm-up reads is in it)   // paused(): the page is busy (opening an app): nothing new starts until it is not
   const stats = { state: 'idle', files: 0, cached: 0, fetched: 0, failed: 0, transferBytes: 0, bytes: 0, ms: 0 };
   let queue = [], inFlight = new Map(), stopped = false, channel = null, cache = null, started = null, t0 = 0;
   const post = (msg) => { try { channel?.postMessage(msg); } catch { /* closed */ } };
@@ -61,7 +61,7 @@ export function createSystemImageWarm({ base, onEvent = () => {}, concurrency = 
         t0 = performance.now(); stats.state = 'running';
         try { channel = new BroadcastChannel(WARM_CHANNEL); } catch { channel = null; }
         cache = await caches.open(CACHE_NAME);
-        const response = await fetch(new URL('manifest.json', base), { cache: 'no-cache', priority: 'low' });
+        const response = await fetch(new URL(manifestName, base), { cache: 'no-cache', priority: 'low' });
         if (!response.ok) { stats.state = `no manifest (${response.status})`; return stats; }
         const manifest = await response.json(), files = configFiles(manifest, manifest.served?.configuration?.startsWith('release only') ? 'release' : config);
         if (!Array.isArray(manifest.common) || !Object.values(manifest.files).some((e) => e?.deps)) { stats.state = 'not offered by this system image (no dependency records)'; return stats; }

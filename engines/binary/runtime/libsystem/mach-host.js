@@ -4,10 +4,10 @@
 // codes and counts as macOS answers them (tests/src/task-threads.c against macOS). Values about the machine come from the device identity (device.js);
 // CPU times follow the rule of task_info (the monotonic clock, recorded as 'cpu clock': the lab does not measure CPU time per thread). Other flavors stop
 // the run by name.
-import { APKError } from '../engine/apk-error.js?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
-import { BLOCKED } from '../engine/cpu.js?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
-import { n, s32, u32, setErrno } from './libc.js?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
-import { tolerate } from './tolerant.js?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
+import { APKError } from '../engine/apk-error.js?b=5fe1355b87404c431997adb17a036d121db66b3c';
+import { BLOCKED } from '../engine/cpu.js?b=5fe1355b87404c431997adb17a036d121db66b3c';
+import { n, s32, u32, setErrno } from './libc.js?b=5fe1355b87404c431997adb17a036d121db66b3c';
+import { tolerate } from './tolerant.js?b=5fe1355b87404c431997adb17a036d121db66b3c';
 
 const KERN_SUCCESS = 0, KERN_INVALID_ARGUMENT = 4, KERN_FAILURE = 5, MACH_SEND_INVALID_DEST = 0x10000003;
 const TASK_SELF = 0x103, HOST_SELF = 0x107, PSET_DEFAULT = 0x10b;   // names below the ones mach-ports.js hands out (from 0x203)

@@ -2,11 +2,11 @@
 // @rpath, @executable_path and @loader_path resolved inside the app bundle and the system image), applies chained fixups or the legacy rebase/bind opcodes, binds
 // two-level (flat fallback recorded), runs initializers and terminators, sets up thread-local variables, and answers the dyld API (macho/dyld-api.js).
 // Libraries the lab implements itself (libSystem) are "HLE images": their exports are lab functions and data objects.
-import { APKError } from '../engine/apk-error.js?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
-import { parseMachO, LazyExports, symtabExports, cstr, decodeName, describeSlices, MH, S, EXPORT, VM_PROT } from './macho.js?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
-import { chainedImports, walkChains, walkRebaseOpcodes, walkBindOpcodes, ORDINAL } from './fixups.js?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
-import { PAGE, UNRESOLVED_BASE } from './process.js?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
-import { tolerate } from '../libsystem/tolerant.js?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
+import { APKError } from '../engine/apk-error.js?b=5fe1355b87404c431997adb17a036d121db66b3c';
+import { parseMachO, LazyExports, symtabExports, cstr, decodeName, describeSlices, MH, S, EXPORT, VM_PROT } from './macho.js?b=5fe1355b87404c431997adb17a036d121db66b3c';
+import { chainedImports, walkChains, walkRebaseOpcodes, walkBindOpcodes, ORDINAL } from './fixups.js?b=5fe1355b87404c431997adb17a036d121db66b3c';
+import { PAGE, UNRESOLVED_BASE } from './process.js?b=5fe1355b87404c431997adb17a036d121db66b3c';
+import { tolerate } from '../libsystem/tolerant.js?b=5fe1355b87404c431997adb17a036d121db66b3c';
 const COMPLEX_NAMES = new Set(['cabs', 'cacos', 'cacosh', 'carg', 'casin', 'casinh', 'catan', 'catanh', 'ccos', 'ccosh', 'cexp', 'cimag', 'clog', 'conj', 'cpow', 'cproj', 'creal', 'csin', 'csinh', 'csqrt', 'ctan', 'ctanh'].flatMap(n => [`_${n}`, `_${n}f`, `_${n}l`]));
 const UNRESOLVED_HI = Math.floor(UNRESOLVED_BASE / 4294967296);
 
@@ -616,7 +616,8 @@ export class Dyld {
   imageAt(address) { return this.images.find(i => address >= i.start && address < i.end) ?? null; }
   // Every named section symbol of an image in table order, then the sidecar's: visit(address, ref) (ref >= 0: an offset into the string table; below 0: -(offset
   // into the sidecar's bytes) - 1). The sidecar's bytes are read once and kept on the image (symbolSide) for every later naming.
-  eachSymbol(image, visit) {
+  eachSymbol(image, visit) { this.eachTableSymbol(image, visit); this.eachSidecarSymbol(image, visit); }
+  eachTableSymbol(image, visit) {
     const m = image.m, st = m.symtab;
     if (st) {
       const b = m.bytes, dv = new DataView(b.buffer, b.byteOffset, b.byteLength), slide = image.slide;
@@ -626,13 +627,18 @@ export class Dyld {
         visit(hi * 4294967296 + dv.getUint32(o + 8, true) + slide, st.stroff + strx);
       }
     }
-    // a served image strips local symbols (strip -x) into a sidecar next to the file (tools/build-served-image.mjs): "<vmaddr hex> <name>" per line, read
-    // only here, when an address is named, never to run. Its bytes are kept (names are decoded from them on demand); a ref below 0 points into them.
+  }
+  // a served image strips local symbols (strip -x) into a sidecar next to the file (tools/build-served-image.mjs): "<vmaddr hex> <name>" per line, read
+  // only here, when an address is named, never to run. Its bytes are kept (names are decoded from them on demand); a ref below 0 points into them.
+  readSidecar(image) {
     if (image.symbolSide === undefined) {
       const sidecar = image.path + '.symbols'; image.symbolSide = null;
       if (this.exists(sidecar)) { const bytes = this.vfs(sidecar); if (bytes) { image.symbolSide = bytes.slice(); this.release(sidecar); } }   // our own copy: the vfs may drop or reuse its buffer once released
     }
-    const side = image.symbolSide;
+    return image.symbolSide;
+  }
+  eachSidecarSymbol(image, visit) {
+    const side = this.readSidecar(image);
     if (side) for (let at = 0; at < side.length;) {
       let end = side.indexOf(10, at); if (end < 0) end = side.length;
       const sp = side.indexOf(32, at);
@@ -640,8 +646,35 @@ export class Dyld {
       at = end + 1;
     }
   }
+  // What the sidecar contributes to naming `address` WITHOUT reading it, from the hints its manifest entry carries (tools/symbol-hints.mjs, through the
+  // embedder's vfs.symbolHints): null when no line of it is at or below the address (below its lowest address), { address, ref, name } for an address the
+  // hints answer (the image's initializers), undefined when the sidecar must be read (no hints, read already, or another address). The answer is the one
+  // eachSidecarSymbol's scan keeps: the highest address at or below, the later line on equal addresses, with the same ref (the name's offset in the file).
+  sidecarHint(image, address) {
+    if (image.symbolSide !== undefined) return undefined;
+    let h = image.symbolHints;
+    if (h === undefined) {
+      h = image.symbolHints = null; const raw = this.vfs.symbolHints?.(image.path + '.symbols');
+      if (raw && typeof raw.low === 'string') { h = image.symbolHints = { low: parseInt(raw.low, 16), at: new Map() }; for (const [q, [a, nameAt, name]] of Object.entries(raw.at ?? {})) h.at.set(parseInt(q, 16), { address: parseInt(a, 16), ref: -nameAt - 1, name }); }
+    }
+    if (!h) return undefined;
+    const q = address - image.slide; if (q < h.low) return null;
+    const e = h.at.get(q); if (!e) return undefined;
+    return { address: e.address + image.slide, ref: e.ref, name: e.name };
+  }
+  // Every symbol of the image's table, then the sidecar's answer for each of `addresses` (sidecarHint), into bestA/bestR as the scan of both would leave them;
+  // false (nothing done) when a hint is missing for one of them. Marks the image: its sidecar was left unread (sidecarDeferred).
+  scanWithHints(image, addresses, bestA, bestR) {
+    const hints = addresses.map(a => a >= image.start && a < image.end ? this.sidecarHint(image, a) : null);
+    if (hints.some(h => h === undefined)) return false;
+    const n = addresses.length;
+    this.eachTableSymbol(image, (a, r) => { for (let k = 0; k < n; k++) if (a <= addresses[k] && a >= bestA[k]) { bestA[k] = a; bestR[k] = r; } });
+    for (let k = 0; k < n; k++) { const h = hints[k]; if (h && h.address <= addresses[k] && h.address >= bestA[k]) { bestA[k] = h.address; bestR[k] = h.ref; (image.hintNames ??= new Map()).set(h.ref, h.name); } }
+    image.sidecarDeferred = true; return true;
+  }
   symbolName(image, r) {
     if (r >= 0) { const st = image.m.symtab; return cstr(image.m.bytes, r, st.stroff + st.strsize); }
+    if (image.symbolSide === undefined && image.hintNames?.has(r)) return image.hintNames.get(r);   // answered by a hint: the sidecar is not read for it
     const side = image.symbolSide, from = -r - 1; let end = side.indexOf(10, from); if (end < 0) end = side.length; return decodeName(side, from, end);
   }
   // The defined section symbols of an image, sorted by address, for naming an address (dladdr, fault reports, backtraces). Kept compact: an address and
@@ -664,7 +697,18 @@ export class Dyld {
   // The symbol at or before an address: the first query of an image scans its symbols once without building the table (one dladdr per image, as
   // NSBundle bundleForClass: does, cost about 60 ms of tables at a large app's start-up in Chrome); the second builds the table. Both answer the same symbol:
   // the highest address at or below, the later one in table-then-sidecar order on equal addresses.
+  // An address the sidecar's hints answer (sidecarHint: an image's own header, its initializers) is named by a scan of the table alone, also after the first
+  // query, as long as the sidecar is unread: the table is then built only when another address is named. Every answer is kept in `scanned` (one object per
+  // symbol: the table hands out the same one later, so dladdr's namePtr stays cached on it).
   symbolAt(image, address) {
+    if (!image.sorted && image.symbolSide === undefined) {
+      const bA = new Float64Array([-1]), bR = new Int32Array(1);
+      if (this.scanWithHints(image, [address], bA, bR)) {
+        image.scanned ??= new Map(); if (bA[0] < 0) return null;
+        let sym = image.scanned.get(bR[0]); if (!sym) { sym = { name: this.symbolName(image, bR[0]), address: bA[0] }; image.scanned.set(bR[0], sym); }
+        return sym;
+      }
+    }
     if (!image.sorted && !image.scanned) {
       let bestA = -1, bestR = 0;
       this.eachSymbol(image, (a, r) => { if (a <= address && a >= bestA) { bestA = a; bestR = r; } });
@@ -680,10 +724,16 @@ export class Dyld {
     const n = addresses.length, bestA = new Float64Array(n).fill(-1), bestR = new Int32Array(n), inside = addresses.map(a => a >= image.start && a < image.end);
     if (!inside.some(Boolean)) return addresses.map(() => undefined);
     if (image.sorted) return addresses.map((a, k) => inside[k] ? this.symbolAtSorted(image, a) : undefined);
-    this.eachSymbol(image, (a, r) => { for (let k = 0; k < n; k++) if (a <= addresses[k] && a >= bestA[k]) { bestA[k] = a; bestR[k] = r; } });
+    if (!this.scanWithHints(image, addresses, bestA, bestR)) this.eachSymbol(image, (a, r) => { for (let k = 0; k < n; k++) if (a <= addresses[k] && a >= bestA[k]) { bestA[k] = a; bestR[k] = r; } });   // the hints answer an image's initializers without its sidecar
     return addresses.map((a, k) => !inside[k] ? undefined : bestA[k] < 0 ? null : (image.scanned?.get(bestR[k]) ?? { name: this.symbolName(image, bestR[k]), address: bestA[k] }));
   }
   symbolAtSorted(image, address) { const s = this.symbols(image), a = s.addresses; let lo = 0, hi = a.length - 1, best = -1; while (lo <= hi) { const mid = (lo + hi) >> 1; if (a[mid] <= address) { best = mid; lo = mid + 1; } else hi = mid - 1; } return best < 0 ? null : s.at(best); }
+  // Can the image's addresses be named now without a synchronous read of its sidecar (the embedder's vfs.ready: its bytes are in memory)? The heartbeat names
+  // an image that cannot by offset until they are (macho/heartbeat.js).
+  namingReady(image) {
+    if (image.sorted || image.symbolSide !== undefined || typeof this.vfs.ready !== 'function') return true;
+    const sidecar = image.path + '.symbols'; return !this.exists(sidecar) || this.vfs.ready(sidecar) === true;
+  }
   section(image, segname, sectname) { const s = image.m.sections.find(x => x.segname === segname && x.name === sectname); return s ? { address: s.addr + image.slide, size: s.size } : null; }
   imageByHeader(mh) { return this.images.find(i => i.base === mh) ?? null; }
   /** The per-library summary of imports nobody provides: [{ library, count, symbols, requesters }]. */

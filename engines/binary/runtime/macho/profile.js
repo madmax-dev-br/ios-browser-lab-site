@@ -3,7 +3,7 @@
 // runs past the instruction where the heartbeat falls (engine/translate.js enter), so the heartbeat lands in the interpreter with the exact pc and the registers
 // written back, whichever tier ran the code before it. A sample is that pc, x30 and up to three return addresses of the frame chain (x29): integers in two Maps,
 // nothing symbolized while the app runs. Names (image+symbol, process.describe) are made once, at the report. No guest code runs and nothing the guest sees changes.
-import { WASM_HOST_KIND, WASM_COUNTED_KINDS } from '../engine/wasm-host.js?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
+import { WASM_HOST_KIND, WASM_COUNTED_KINDS } from '../engine/wasm-host.js?b=5fe1355b87404c431997adb17a036d121db66b3c';
 export const PROFILE_INTERVAL = 0x100000;   // 2^20: the heartbeat's interval (engine/cpu.js)
 const CALLERS = 3;
 // The time profile (macho adaptation, on by default; launch option timeProfile: false turns it off): the wall time (performance.now) of the run is cut at a few
@@ -158,6 +158,9 @@ const hasLocalSymbols = image => {
 function symbolQuality(process, image, retry, cache) {
   let q = cache.get(image); if (q) return q;
   const dyld = process.dyld; let listed = false; try { listed = !!dyld.exists(`${image.path}.symbols`); } catch { listed = false; }
+  // a sidecar the loader left unread because the hints answered what it named while the app started (dyld.sidecarHint): read now, at the report, as it was
+  // read at the start before (the naming is the same either way)
+  if (image.sidecarDeferred && image.symbolSide === undefined && listed) { try { dyld.readSidecar(image); } catch { image.symbolSide = null; } }
   if (image.symbolSide?.length || hasLocalSymbols(image)) q = { quality: 'full' };
   else if (listed && retry) {
     image.symbolSide = undefined; image.sorted = undefined; image.scanned = undefined;   // read it again (dyld.eachSymbol): the first answer was null

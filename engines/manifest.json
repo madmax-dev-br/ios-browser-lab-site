@@ -7,7 +7,8 @@
     ],
     "missing": [],
     "stops": {},
-    "measuredBy": "lab-ui/tools/measure-binary.mjs --write-manifest"
+    "measuredBy": "lab-ui/tools/measure-binary.mjs --write-manifest",
+    "systemImageManifest": "manifest-core.json"
   },
   "source-dev": {
     "worker": null,

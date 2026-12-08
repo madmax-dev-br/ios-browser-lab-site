@@ -22,7 +22,7 @@ export const UNAVAILABLE = [
 export function unavailableFamily(symbol) { for (const f of UNAVAILABLE) if (f.match.test(symbol)) return f; return null; }
 // every other SDK libSystem symbol the lab does not bind (libsystem/missing-index.js, generated): named as what it is, so that no call into libSystem
 // ends as a bare unresolved symbol
-import { MISSING } from './missing-index.js?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
+import { MISSING } from './missing-index.js?b=5fe1355b87404c431997adb17a036d121db66b3c';
 let byName = null;
 const index = () => {
   if (byName) return byName; byName = new Map();

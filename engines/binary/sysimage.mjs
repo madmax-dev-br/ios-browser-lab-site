@@ -18,8 +18,8 @@
 // prefetched waits for that download instead of starting a second one, and one still queued is fetched at once. The same check of size and sha256 runs
 // whichever path brought the bytes; stats.fetched says which (`prefetched`). The page warms the Cache API the same way while the visitor chooses an app
 // (sysimage-warm.mjs, Controls › Execution › Advanced): a download it still has in flight is waited for here (BroadcastChannel), never fetched twice.
-import { selectArm64 } from './runtime/macho/macho.js?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
-import { gunzip, sha256Hex } from './sync-codec.mjs?b=74ae82b6694aef9dd6ed099b5ee80346bc7e44cb';
+import { selectArm64 } from './runtime/macho/macho.js?b=5fe1355b87404c431997adb17a036d121db66b3c';
+import { gunzip, sha256Hex } from './sync-codec.mjs?b=5fe1355b87404c431997adb17a036d121db66b3c';
 
 export const CACHE_NAME = 'ios-lab-system-image-v1', WARM_CHANNEL = 'ios-lab-system-image-warm';
 const LC_LOAD_DYLIB = 0xc, LC_ID_DYLIB = 0xd, LC_RPATH = 0x8000001c, DEP_KINDS = { 0xc: 'load', 0x80000018: 'weak', 0x8000001f: 'reexport', 0x80000023: 'upward', 0x20: 'lazy' };
@@ -68,6 +68,29 @@ export function configFiles(manifest, config) {
   return files;
 }
 
+/**
+ * The system image's manifest at `base`: its core part and its on-demand part (fetched at once; the second merged by SystemImage.init) when `core` names one
+ * (tools/split-sysimage-manifest.mjs, named by engines/manifest.json binary.systemImageManifest), else manifest.json; each revalidated (no-cache).
+ * Resolves to { manifest, onDemand: Promise | null, how }; a core part that cannot be read falls back to manifest.json.
+ */
+export async function fetchManifest(base, core = null) {
+  if (core && core !== 'manifest.json') {
+    try {
+      const response = await fetch(new URL(core, base), { cache: 'no-cache' });
+      if (response.ok) {
+        const manifest = await response.json(), partPath = manifest.onDemandPart?.path ?? null;
+        if (typeof manifest.of === 'string' && manifest.files) {
+          const onDemand = partPath ? fetch(new URL(partPath, base), { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null)) : null; onDemand?.catch(() => {});
+          return { manifest, onDemand: onDemand ?? Promise.resolve({ of: manifest.of, files: {} }), how: `${core}${partPath ? ` and ${partPath}` : ''}` };
+        }
+      }
+    } catch { /* manifest.json below */ }
+  }
+  const response = await fetch(new URL('manifest.json', base), { cache: 'no-cache' });
+  if (!response.ok) throw new Error(`the system image manifest ${new URL('manifest.json', base).pathname} answered ${response.status}: run tools/sync-binary-engine.sh`);
+  return { manifest: await response.json(), onDemand: null, how: 'manifest.json' };
+}
+
 /** Reads a stream into exactly `size` bytes (null: whatever length), counting each chunk with `count`. */
 async function collect(stream, size, what) {
   const reader = stream.getReader(), chunks = []; let out = size === null ? null : new Uint8Array(size), received = 0;
@@ -88,7 +111,7 @@ export class SystemImage {
    */
   constructor(base, { onProgress = () => {}, onEvent = () => {}, encodings = { br: true, gz: true }, nativeDecompression = true } = {}) {
     this.base = base; this.onProgress = onProgress; this.onEvent = onEvent;
-    this.files = {}; this.dirs = new Set(); this.loaded = new Map(); this.sidecars = new Map(); this.onDemandRead = new Set(); this.warmed = new Set();   // path -> Uint8Array; sidecar path -> entry
+    this.files = {}; this.dirs = new Set(); this.loaded = new Map(); this.sidecars = new Map(); this.onDemandRead = new Set(); this.warmed = new Set(); this.handed = new Set();   // path -> Uint8Array; sidecar path -> entry; handed: the paths bytes() gave the loader
     this.native = { br: nativeDecompression && canDecompress('brotli'), gz: nativeDecompression && canDecompress('gzip') };
     this.allowed = encodings;
     this.progress = { received: 0, total: 0, files: 0, done: 0 };
@@ -97,10 +120,13 @@ export class SystemImage {
     this.stats = { prefetch: this.prefetchStats, fetched: [], networkBytes: 0, transferBytes: 0, cacheBytes: 0, networkFiles: 0, cacheFiles: 0, syncFetches: [], cacheAvailable: true, verified: typeof crypto?.subtle?.digest === 'function', decompression: { brotli: this.native.br ? 'DecompressionStream' : 'not offered by this browser', gzip: this.native.gz ? 'DecompressionStream' : 'the page\'s own inflate (lib/inflate.js)' }, fallbacks: [] };
   }
   /** `config`: 'release' lays the manifest's release variants (the optimized SwiftUI, Combine, CoreGraphics, QuartzCore) over the shared files, 'debug' keeps the shared ones. */
-  async init(config = 'debug') {
-    const response = await fetch(new URL('manifest.json', this.base), { cache: 'no-cache' });   // revalidated (a 304 on a warm run)
-    if (!response.ok) throw new Error(`the system image manifest ${new URL('manifest.json', this.base).pathname} answered ${response.status}: run tools/sync-binary-engine.sh`);
-    const manifest = await response.json(); this.files = manifest.files; this.commonRoots = Array.isArray(manifest.common) ? manifest.common : []; this.hasGraph = Object.values(manifest.files).some((e) => Array.isArray(e?.deps)); this.releaseBase = new URL('../system-image-release/', this.base).href; this.served = manifest.served ?? null;
+  // `manifest`: the manifest already read ({ manifest, onDemand } of fetchManifest: the Worker's prewarm, worker.mjs manifestAhead); else it is fetched now
+  // (`core`: the name of its core part, engines/manifest.json binary.systemImageManifest), revalidated (a 304 on a warm run). A manifest in two parts
+  // (tools/split-sysimage-manifest.mjs) has its on-demand entries merged when that part arrives: onDemandReady, awaited before guest code runs (worker.mjs settled).
+  async init(config = 'debug', { manifest: given = null, core = null } = {}) {
+    const got = given ?? await fetchManifest(this.base, core), manifest = got.manifest; this.manifestHow = got.how;
+    // this.files is a copy: the release overlay below never changes the object a later run reads again
+    this.files = { ...manifest.files }; this.commonRoots = Array.isArray(manifest.common) ? manifest.common : []; this.hasGraph = Object.values(manifest.files).some((e) => Array.isArray(e?.deps)); this.releaseBase = new URL('../system-image-release/', this.base).href; this.served = manifest.served ?? null;
     // a site that serves only the release image (its debug variants are `notPublished`): a debug run is a release run, said by name, never a fetch of an absent file
     const only = releaseOnly(manifest);
     if (config !== 'release' && only) { this.configForced = `the ${config} SwiftUI image is not served here (${only}): running the release image`; this.onEvent(`system image: ${this.configForced}`); config = 'release'; }
@@ -112,7 +138,23 @@ export class SystemImage {
       if (e.tcache && !e.notPublished && !e.link) this.sidecars.set(`${path}.tcache`, { ...e.tcache, variant: e.variant, onDemand: true, sidecar: true });   // the shipped translation cache of the image (ensureTcache)
       if (e.tcacheShared && !e.notPublished && !e.link) this.sidecars.set(`${path}.shared.tcache`, { ...e.tcacheShared, variant: e.variant, onDemand: true, sidecar: true });   // its variant for a memory shared with parallel guest Workers
     }
+    this.onDemandReady = got.onDemand ? this.#mergeOnDemand(manifest, got.onDemand) : Promise.resolve(0);
     try { this.cache = await caches.open(CACHE_NAME); } catch { this.cache = null; this.stats.cacheAvailable = false; }
+  }
+  /** The on-demand part of a manifest in two parts, merged into the files: it must be cut from the same manifest as the core (`of`); otherwise manifest.json
+   *  itself is read and used only if it IS that manifest (its sha256), else the run stops by name (the site changed while the page read it). Resolves to the count. */
+  async #mergeOnDemand(core, part) {
+    let files = null;
+    try { const p = await part; if (p?.of === core.of && p.files) files = p.files; } catch { /* manifest.json below */ }
+    if (!files) {
+      const response = await fetch(new URL('manifest.json', this.base), { cache: 'no-cache' }), raw = response.ok ? new Uint8Array(await response.arrayBuffer()) : null;
+      if (!raw || hex(await crypto.subtle.digest('SHA-256', raw)) !== core.of) throw new Error(`the system image manifest changed while the page read it (its on-demand part is not of the same manifest${raw ? '' : `, and manifest.json answered ${response.status}`}): reload the page`);
+      files = Object.fromEntries(Object.entries(JSON.parse(text.decode(raw)).files).filter(([, e]) => e?.onDemand));
+      this.onEvent('system image: the on-demand part of the manifest was not the core\'s; manifest.json (the same manifest) gave its entries');
+    }
+    let n = 0;
+    for (const [path, e] of Object.entries(files)) { if (Object.hasOwn(this.files, path)) continue; this.files[path] = e; n++; let d = path; while ((d = d.slice(0, d.lastIndexOf('/')))) this.dirs.add(d); }
+    return n;
   }
   #entry(path) { return this.files[path] ?? this.sidecars.get(path); }
   urlOf(path) { return new URL(path.slice(1), this.#entry(path)?.variant === 'release' ? this.releaseBase : this.base).href; }
@@ -189,7 +231,7 @@ export class SystemImage {
   async #prefetchOne(path, entry) {
     const started = performance.now();
     (this.requested ??= new Set()).add(path); if (this.prefetchTcache) this.ensureTcache(path);   // its shipped translation cache (small) beside it, as ensure() would start it
-    if (this.prefetchSymbols) this.ensureSymbols(path);   // and its symbol sidecar (ensureSymbols)
+    if (this.prefetchSymbols === true || this.prefetchSymbols === 'beside') this.ensureSymbols(path);   // and its symbol sidecar (ensureSymbols)
     if (this.cache) {
       if (await this.#waitForPage(entry.sha256)) this.prefetchStats.waitedForPage++;
       try { const hit = await this.cache.match(this.#key(entry.sha256)); if (hit) { this.prefetchStats.cache++; return null; } } catch { /* the network is used */ }
@@ -251,7 +293,7 @@ export class SystemImage {
     const entry = this.files[path]; if (!entry) return null;
     if (entry.notPublished) throw new Error(`${path} is not served by this site: ${entry.notPublished}`);
     (this.requested ??= new Set()).add(path); if (this.prefetchTcache) this.ensureTcache(path);   // the system translation cache: fetched beside the image (startTcaches: the ones asked for before it was on)
-    if (this.prefetchSymbols) this.ensureSymbols(path);   // the symbol sidecar beside it (ensureSymbols)
+    if (this.prefetchSymbols === true || this.prefetchSymbols === 'beside') this.ensureSymbols(path);   // the symbol sidecar beside it (ensureSymbols)
     const job = this.#ensure(path, entry); (this.pendingEnsure ??= new Map()).set(path, job);
     try { return await job; } finally { this.pendingEnsure.delete(path); }
   }
@@ -329,6 +371,17 @@ export class SystemImage {
     const job = this.#ensure(p, entry).catch((error) => { this.onEvent(`system image: ${p} could not be read ahead (${error.message}); the loader reads it when it names an address`); return null; });
     this.symbolJobs.set(p, job); return job;
   }
+  /** The hints of the symbol sidecar `path` (manifest `symbols.low` and `symbols.at`, macho/tools/symbol-hints.mjs): what it answers for the addresses the loader
+   *  names while an app starts, so macho/dyld.js need not read it for them (vfs.symbolHints); null when the manifest has none. */
+  symbolHints(path) { const e = this.sidecars.get(path); return e?.sidecar && typeof e.low === 'string' ? { low: e.low, at: e.at ?? {} } : null; }
+  /** Are the bytes of `path` in memory (bytes() answers without a request)? */
+  isLoaded(path) { return this.loaded.has(this.canon(path)); }
+  /** Starts the symbol sidecar of every image asked for so far that has none started (prefetchSymbols 'late': after the images, so they do not share the network with them). */
+  startSymbols() {
+    let n = 0;
+    for (const p of this.requested ?? []) { const side = `${this.canon(p)}.symbols`; if (this.sidecars.has(side) && !this.symbolJobs?.has(side) && !this.handed.has(side)) { this.ensureSymbols(p); n++; } }   // not one the loader read already
+    return n;
+  }
   /** Waits for every symbol sidecar started so far (ensureSymbols): the loader then finds them all in memory. Returns how many were read. */
   async symbolsReady() { let n = 0; for (const job of [...(this.symbolJobs?.values() ?? [])]) if (await job) n++; return n; }
   /** Every shipped translation cache started so far: Map canonical image path -> bytes (the ones that could not be read are left out). */
@@ -340,8 +393,12 @@ export class SystemImage {
   async warmOnDemand() {
     if (!this.cache) return 0; let n = 0;
     try {
+      await this.onDemandReady;   // the on-demand entries of a manifest in two parts
       const list = await (await this.cache.match(this.#listKey()))?.json() ?? [];
-      await Promise.all(list.map(async (path) => { const e = this.#entry(path); if (!e || this.loaded.has(path)) return; const hit = await this.cache.match(this.#key(e.sha256)); if (!hit) return; const b = new Uint8Array(await hit.arrayBuffer()); if (b.length === e.size) { this.warmed.add(path); this.loaded.set(path, b); this.stats.cacheBytes += b.length; this.stats.cacheFiles++; n++; } }));
+      await Promise.all(list.map(async (path) => {
+        const e = this.#entry(path); if (!e || this.loaded.has(path) || this.requested?.has(path)) return;   // one the loader asked for meanwhile: not held again
+        const hit = await this.cache.match(this.#key(e.sha256)); if (!hit) return; const b = new Uint8Array(await hit.arrayBuffer()); if (b.length === e.size) { this.warmed.add(path); this.loaded.set(path, b); this.stats.cacheBytes += b.length; this.stats.cacheFiles++; n++; }
+      }));
     } catch { /* no list yet */ }
     return n;
   }
@@ -353,7 +410,7 @@ export class SystemImage {
   /** Synchronous lookup for dyld's and ICU's vfs: what was fetched; else, for a file in the manifest, a synchronous XMLHttpRequest decoded and checked in-line (recorded); else null. */
   bytes(path) {
     path = this.canon(path);
-    const have = this.loaded.get(path); if (have) { if (this.#entry(path)?.onDemand || this.warmed.has(path)) this.onDemandRead.add(path); return have; }
+    const have = this.loaded.get(path); if (have) { if (this.#entry(path)?.onDemand || this.warmed.has(path)) this.onDemandRead.add(path); this.handed.add(path); return have; }
     const entry = this.#entry(path); if (!entry || entry.notPublished) return null;
     const started = performance.now(); let bytes = null, transfer = 0, how = null;
     try { this.onSyncFetch?.(path, entry.size); } catch { /* the embedder's note only */ }   // the Worker posts a heartbeat naming it: a request that never answers leaves the Worker silent here
@@ -371,7 +428,7 @@ export class SystemImage {
     }
     try { this.onSyncFetch?.(path, entry.size, performance.now() - started); } catch { /* the embedder's note only */ }
     if (!bytes) { this.onEvent(`system image: ${path} could not be fetched synchronously`); return null; }   // the vfs then stops the run by name (libsystem-vfs-missing): never ENOENT for a listed file
-    this.loaded.set(path, bytes); this.onDemandRead.add(path);   // every file read after start-up is remembered (not only ICU items): a library the app dlopens late (CoreLocation, ...) is then in the Cache API for the next run
+    this.loaded.set(path, bytes); this.onDemandRead.add(path); this.handed.add(path);   // every file read after start-up is remembered (not only ICU items): a library the app dlopens late (CoreLocation, ...) is then in the Cache API for the next run
     const ms = performance.now() - started;
     this.stats.syncFetches.push({ path, size: bytes.length, transfer, ms, how }); this.stats.networkBytes += bytes.length; this.stats.transferBytes += transfer; this.stats.networkFiles++;
     this.cache?.put(this.#key(entry.sha256), new Response(bytes, { headers: { 'content-type': 'application/octet-stream' } })).catch(() => {});
