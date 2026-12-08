@@ -17,3 +17,13 @@ export function takeCoalesced(queue, frameTime) {
   queue.splice(0, last + 1); if (frames && queue[0]?.kind !== 'frame') queue.unshift({ kind: 'frame', timeMs: frameTime() });
   return { event: out, dropped, frames };
 }
+
+// A touch's next phase waits for the frame its last one asked for (bridge.mjs pullEvent; ?engine-query=phaseframe=0: off): true when the guest asks for a frame now
+// (`nextUpdate` under a millisecond) after a pointer event was delivered and no frame since (`touchSinceFrame`), and the head of the queue is a pointer down, up or
+// cancel. Then that frame is begun before the phase is delivered, so a press is drawn before its release is handled, as on a device that handles each touch within
+// its frame. Without it the order depended on the Worker's message loop: a down and an up the page sent in one task were both queued before the guest's next poll
+// about half the time, the up was handled before the down's frame, and the first visible change was the frame after the up's action (a navigation push or pop's
+// first frame, 130-250 ms of guest work later) instead of the pressed state. Moves and other events are delivered as before (moves are coalesced).
+export function frameBeforePhase(head, nextUpdate, touchSinceFrame) {
+  return !!touchSinceFrame && nextUpdate >= 0 && nextUpdate * 1000 < 1 && head?.kind === 'pointer' && head.phase !== 'move';
+}
