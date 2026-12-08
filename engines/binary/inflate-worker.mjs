@@ -3,7 +3,7 @@
 // back by transfer. The same check as archive-files.mjs ensure() makes on the engine thread, so the bytes are the same.
 //   engine -> inflate  { id, source: Blob | Uint8Array, start, length, size, crc, name }
 //   inflate -> engine  { id, ok: true, bytes } | { id, ok: false, error }
-import { crc32 } from '../../lib/zip-entry.js?b=642b2ac6c6088d5feae2d19acce639b97d8607bd';
+import { crc32 } from '../../lib/zip-entry.js?b=de015230f5e2f491ddfe9a640e52ebed310081ba';
 
 self.onmessage = async ({ data }) => {
   const { id, source, start, length, size, crc, name } = data ?? {};

@@ -2,11 +2,11 @@
 // @rpath, @executable_path and @loader_path resolved inside the app bundle and the system image), applies chained fixups or the legacy rebase/bind opcodes, binds
 // two-level (flat fallback recorded), runs initializers and terminators, sets up thread-local variables, and answers the dyld API (macho/dyld-api.js).
 // Libraries the lab implements itself (libSystem) are "HLE images": their exports are lab functions and data objects.
-import { APKError } from '../engine/apk-error.js?b=642b2ac6c6088d5feae2d19acce639b97d8607bd';
-import { parseMachO, LazyExports, symtabExports, cstr, decodeName, describeSlices, MH, S, EXPORT, VM_PROT } from './macho.js?b=642b2ac6c6088d5feae2d19acce639b97d8607bd';
-import { chainedImports, walkChains, walkRebaseOpcodes, walkBindOpcodes, ORDINAL } from './fixups.js?b=642b2ac6c6088d5feae2d19acce639b97d8607bd';
-import { PAGE, UNRESOLVED_BASE } from './process.js?b=642b2ac6c6088d5feae2d19acce639b97d8607bd';
-import { tolerate } from '../libsystem/tolerant.js?b=642b2ac6c6088d5feae2d19acce639b97d8607bd';
+import { APKError } from '../engine/apk-error.js?b=de015230f5e2f491ddfe9a640e52ebed310081ba';
+import { parseMachO, LazyExports, symtabExports, cstr, decodeName, describeSlices, MH, S, EXPORT, VM_PROT } from './macho.js?b=de015230f5e2f491ddfe9a640e52ebed310081ba';
+import { chainedImports, walkChains, walkRebaseOpcodes, walkBindOpcodes, ORDINAL } from './fixups.js?b=de015230f5e2f491ddfe9a640e52ebed310081ba';
+import { PAGE, UNRESOLVED_BASE } from './process.js?b=de015230f5e2f491ddfe9a640e52ebed310081ba';
+import { tolerate } from '../libsystem/tolerant.js?b=de015230f5e2f491ddfe9a640e52ebed310081ba';
 const COMPLEX_NAMES = new Set(['cabs', 'cacos', 'cacosh', 'carg', 'casin', 'casinh', 'catan', 'catanh', 'ccos', 'ccosh', 'cexp', 'cimag', 'clog', 'conj', 'cpow', 'cproj', 'creal', 'csin', 'csinh', 'csqrt', 'ctan', 'ctanh'].flatMap(n => [`_${n}`, `_${n}f`, `_${n}l`]));
 const UNRESOLVED_HI = Math.floor(UNRESOLVED_BASE / 4294967296);
 
@@ -121,6 +121,7 @@ export class Dyld {
     this.libSystemFiles = libSystemFiles;
     this.process = process; process.dyld = this; this.vfs = vfs; this.hle = hle; this.verbose = typeof log === 'function' && log.length > 0; this.log = this.verbose ? log : () => {};
     this.images = [];   // Mach-O images in load order (the main executable first)
+    this.imageIndex = null; this.lastImageAt = null;   // imageAt's index: the images sorted by start address (rebuilt when one is added), and the last image it answered
     this.byPath = new Map(); this.addImageCallbacks = []; this.removeImageCallbacks = []; this.objcCallbacks = null;
     this.events = [];   // what the loader did that a report lists (flat fallbacks, weak imports left NULL, missing weak libraries)
     this.tlvKeys = new Map();
@@ -613,7 +614,16 @@ export class Dyld {
   objcMapped(images) { const cb = this.objcCallbacks; if (!cb?.mapped || !images.length) return; this.at('objc setup', images.length === 1 ? images[0] : `${images.length} images`); cb.mapped(images); }
   objcInit(image) { const cb = this.objcCallbacks; if (cb?.init) { this.at('objc setup', image); cb.init(image); } }
   // ---- queries
-  imageAt(address) { return this.images.find(i => address >= i.start && address < i.end) ?? null; }
+  // The image whose mapped range holds an address, or null. Asked for every frame an unwinder steps through (_dyld_find_unwind_sections), every frame a
+  // backtrace names, every dladdr: the last image answered first, then a binary search of the images by start address (images never overlap and are
+  // only added, never moved), instead of a walk of every image.
+  imageAt(address) {
+    const last = this.lastImageAt; if (last !== null && address >= last.start && address < last.end) return last;
+    let idx = this.imageIndex; if (idx === null || idx.length !== this.images.length) idx = this.imageIndex = this.images.slice().sort((x, y) => x.start - y.start);
+    let lo = 0, hi = idx.length - 1;
+    while (lo <= hi) { const mid = (lo + hi) >> 1, i = idx[mid]; if (address < i.start) hi = mid - 1; else if (address >= i.end) lo = mid + 1; else { this.lastImageAt = i; return i; } }
+    return null;
+  }
   // Every named section symbol of an image in table order, then the sidecar's: visit(address, ref) (ref >= 0: an offset into the string table; below 0: -(offset
   // into the sidecar's bytes) - 1). The sidecar's bytes are read once and kept on the image (symbolSide) for every later naming.
   eachSymbol(image, visit) { this.eachTableSymbol(image, visit); this.eachSidecarSymbol(image, visit); }

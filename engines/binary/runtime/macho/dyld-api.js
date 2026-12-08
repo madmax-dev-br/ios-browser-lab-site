@@ -1,10 +1,10 @@
 // The dyld API libobjc, the Swift runtime and apps call (libdyld, re-exported by libSystem), answered from the loader's real image list (macho/dyld.js).
 // There is no shared cache: every image is mapped from its own file. What is not answered here fails by name.
-import { APKError } from '../engine/apk-error.js?b=642b2ac6c6088d5feae2d19acce639b97d8607bd';
-import { n, s32, u32 } from '../libsystem/libc.js?b=642b2ac6c6088d5feae2d19acce639b97d8607bd';
+import { APKError } from '../engine/apk-error.js?b=de015230f5e2f491ddfe9a640e52ebed310081ba';
+import { n, s32, u32 } from '../libsystem/libc.js?b=de015230f5e2f491ddfe9a640e52ebed310081ba';
 
 const RTLD_NEXT = -1n, RTLD_DEFAULT = -2n, RTLD_SELF = -3n, RTLD_MAIN_ONLY = -5n;
-import { VERSION_SETS } from '../libsystem/version-sets.js?b=642b2ac6c6088d5feae2d19acce639b97d8607bd';   // dyld's version sets -> iOS versions (AvailabilityVersions DSL, generated)
+import { VERSION_SETS } from '../libsystem/version-sets.js?b=de015230f5e2f491ddfe9a640e52ebed310081ba';   // dyld's version sets -> iOS versions (AvailabilityVersions DSL, generated)
 const parseVersion = s => { const [a = 0, b = 0, c = 0] = String(s).split('.').map(Number); return (a << 16) | (b << 8) | c; };
 
 /** The loader's selector table (../objc/README.md): `uniqueSelrefs` false leaves every image's selector references to libobjc's own pass in _read_images
@@ -30,10 +30,10 @@ export function addDyldApi(lib, data, ctx) {
   lib._dyld_get_shared_cache_uuid = () => 0;
   lib._dyld_shared_cache_contains_path = () => 0;
   lib.dyld_shared_cache_some_image_overridden = () => 0;
-  lib._dyld_find_unwind_sections = (p, c) => {
+  lib._dyld_find_unwind_sections = (p, c) => {   // called by libunwind for every frame it steps through (twice per frame when an exception unwinds): the image's answer is kept on it
     const img = d(p).imageAt(n(c, 0)), out = n(c, 1); if (!img) return 0;
-    const eh = d(p).section(img, '__TEXT', '__eh_frame'), cu = d(p).section(img, '__TEXT', '__unwind_info'), mem = p.memory;
-    mem.writePtr(out, img.base); mem.writePtr(out + 8, eh?.address ?? 0); mem.writePtr(out + 16, eh?.size ?? 0); mem.writePtr(out + 24, cu?.address ?? 0); mem.writePtr(out + 32, cu?.size ?? 0);
+    const u = img.unwindSections ??= (() => { const eh = d(p).section(img, '__TEXT', '__eh_frame'), cu = d(p).section(img, '__TEXT', '__unwind_info'); return [img.base, eh?.address ?? 0, eh?.size ?? 0, cu?.address ?? 0, cu?.size ?? 0]; })(), mem = p.memory;
+    mem.writePtr(out, u[0]); mem.writePtr(out + 8, u[1]); mem.writePtr(out + 16, u[2]); mem.writePtr(out + 24, u[3]); mem.writePtr(out + 32, u[4]);
     return 1;
   };
   // ---- sections (getsect.h): the section_64 records are in the mapped header (the load commands are part of __TEXT). getsectiondata and getsegmentdata

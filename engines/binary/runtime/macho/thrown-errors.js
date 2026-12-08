@@ -17,9 +17,9 @@
 // and debug description; an NSException's class, name and reason. Plus the thread, the time since launch and the frame-pointer chain, named as the
 // crash reports name frames, with the app's frames marked. What it cannot read is said ("case not read: ..."), never guessed.
 // Limits: the last THROWN_KEEP records in full, a count per (type, case, throw site) for every throw; after THROWN_DETAIL_PER_GROUP detailed records of
-// one group a throw costs a map lookup and a counter. Nothing runs while nothing throws.
+// one group a throw costs a map lookup and a counter (its frame chain is not walked). Nothing runs while nothing throws.
 
-import { demangleClassName } from './plugin-queries.js?b=642b2ac6c6088d5feae2d19acce639b97d8607bd';
+import { demangleClassName } from './plugin-queries.js?b=de015230f5e2f491ddfe9a640e52ebed310081ba';
 
 export const THROWN_KEEP = 500, THROWN_DETAIL_PER_GROUP = 20, THROWN_GROUPS = 2000, THROWN_FRAMES = 12, THROWN_APP_FRAMES = 4, THROWN_WALK = 48;
 const ISA_MASK = 0x0000000ffffffff8n, ISA_MASK_WIDE = 0x00007ffffffffff8n, FAST_DATA_MASK = 0x00007ffffffffff8n, RW_REALIZED = 0x80000000;
@@ -74,30 +74,32 @@ export class ThrownErrors {
       else { objc = true; type = cls; }   // a pure NSError (or another Objective-C object) thrown as an Error: the box is the object
     }
     // the throw site: untyped, x30 is inside swift_willThrow and its frame record holds the thrower's return address; typed, the hook was tail-called (x30 is the thrower's)
-    const pcs = this.chain(cpu, typed ? Number(cpu.x[30]) : 0);
+    const first = typed ? Number(cpu.x[30]) : 0;
     const tag = objc ? -1 : this.caseTag(type, value);
-    this.add(typed ? 'swift-typed' : 'swift', type, tag, pcs, () => objc ? this.objcErrorDetail(ptr, type) : this.swiftDetail(type, value, tag), typed ? 0 : ptr);   // a box thrown again is the same error
+    this.add(typed ? 'swift-typed' : 'swift', type, tag, this.site(cpu, first), () => this.chain(cpu, first), () => objc ? this.objcErrorDetail(ptr, type) : this.swiftDetail(type, value, tag), typed ? 0 : ptr);   // a box thrown again is the same error
   }
   objc(cpu) {
-    const obj = Number(cpu.x[0]), cls = this.isaClass(obj), pcs = this.chain(cpu, Number(cpu.x[30]));
-    this.add('objc', cls, -1, pcs, () => {
+    const obj = Number(cpu.x[0]), cls = this.isaClass(obj), first = Number(cpu.x[30]);
+    this.add('objc', cls, -1, this.site(cpu, first), () => this.chain(cpu, first), () => {
       const name = this.objcClassName(cls), ivars = this.ivarsOf(cls), str = (re) => { for (const iv of ivars) if (re.test(iv.name)) { const v = this.nsString(this.ptr(obj + iv.offset)); if (v !== null) return v; } return null; };   // the first such ivar that holds a string (a class may declare unused ones)
       return { type: name, name: str(/(^|_)name$/i), reason: str(/(^|_)reason$/i) };
     }, obj);
   }
-  add(kind, type, tag, pcs, detail, identity = 0) {
+  /** One throw: site is its first frame (chain()[0], or 0); pcsOf() walks the whole frame chain, only for a throw whose record is kept (a group's first
+   *  THROWN_DETAIL_PER_GROUP), so a throw past that costs a map lookup and a counter, whatever the stack's depth. */
+  add(kind, type, tag, site, pcsOf, detail, identity = 0) {
     this.total++;
-    const site = pcs[0] ?? 0, key = `${kind}:${type}:${tag}:${site}`, at = Math.max(0, Math.round(this.process.now() - this.t0));
+    const key = `${kind}:${type}:${tag}:${site}`, at = Math.max(0, Math.round(this.process.now() - this.t0));
     // the same error object thrown again (a catch that rethrows it, a library that rethrows what it caught): counted with its first throw, the site named
     const again = identity ? this.recent.get(identity) : undefined;
     if (again && again.type === type && again.tag === tag && again.group.key !== key) {
       const g0 = again.group; g0.rethrows = (g0.rethrows ?? 0) + 1; g0.lastMs = at;
-      if ((g0.rethrowSites ??= []).length < 4) { const text = pcs[0] ? this.process.describe(pcs[0]) : '?'; if (!g0.rethrowSites.includes(text)) g0.rethrowSites.push(text); }
+      if ((g0.rethrowSites ??= []).length < 4) { const text = site ? this.process.describe(site) : '?'; if (!g0.rethrowSites.includes(text)) g0.rethrowSites.push(text); }
       this.onThrow?.(null, g0, this); return;
     }
     let g = this.groups.get(key);
     if (g) { g.count++; g.lastMs = at; if (g.count > THROWN_DETAIL_PER_GROUP) { this.onThrow?.(null, g, this); return; } }
-    const d = detail() ?? {}, t = this.process.threads?.current, queue = this.process.ctx?.currentQueueLabel?.(this.process) ?? null;
+    const pcs = pcsOf(), d = detail() ?? {}, t = this.process.threads?.current, queue = this.process.ctx?.currentQueueLabel?.(this.process) ?? null;
     const frames = pcs.slice(0, THROWN_FRAMES).map(pc => ({ text: this.process.describe(pc), app: this.isApp(pc) }));
     if (!frames.some(f => f.app)) for (let i = THROWN_FRAMES, n = 0; i < pcs.length && n < THROWN_APP_FRAMES; i++) if (this.isApp(pcs[i])) { frames.push({ text: this.process.describe(pcs[i]), app: true, depth: i }); n++; }   // the app's frames below a deep library stack
     const record = { n: ++this.seq, kind, ms: at, thread: t ? (t.main ? 'main thread' : `thread ${t.tid}${t.name ? ` "${t.name}"` : ''}`) : 'main thread', queue, ...d, frames, group: key };
@@ -119,6 +121,12 @@ export class ThrownErrors {
   }
 
   // ---- frames: the return addresses of the frame-pointer chain (a Swift async frame's saved fp has bit 60 set: masked)
+  /** The chain's first address alone (chain(cpu, first)[0] ?? 0): the throw site, which names the throw's group. */
+  site(cpu, first) {
+    if (first) return first - 4;
+    const fp = Number(cpu.x[29]); if (!(fp > 0x1000)) return 0;
+    const lr = this.ptrRaw(fp + 8); return lr && (this.dyld?.imageAt(lr - 4) || this.process.isLabFunction(lr - 4)) ? lr - 4 : 0;
+  }
   chain(cpu, first) {
     const out = []; if (first) out.push(first - 4);
     let fp = Number(cpu.x[29]);
