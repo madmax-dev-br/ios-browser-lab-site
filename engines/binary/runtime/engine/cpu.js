@@ -6,16 +6,16 @@
 // entry (a libc or JNI function the lab provides, src/arm64/libc.js, src/arm64/jni.js; code reaches it through the 16-byte stub src/arm64/process.js gives each one): branching there calls the JavaScript body with the AAPCS64 argument
 // registers and returns to X30. An encoding this interpreter does not implement stops the run with an Arm64Unsupported error naming the encoding: nothing is
 // emulated by approximation.
-import { APKError } from './apk-error.js?b=55a3ab2c078d482343025d033c36abae73583c6b';
-import { executeNeon } from './neon.js?b=55a3ab2c078d482343025d033c36abae73583c6b';
-import { fma, fmaf } from './fma.js?b=55a3ab2c078d482343025d033c36abae73583c6b';
-import { halfToNumber, numberToHalf, convertNaN } from './half.js?b=55a3ab2c078d482343025d033c36abae73583c6b';
+import { APKError } from './apk-error.js?b=ebdf67c8d688cc8b47ffeb4617448b47619af89f';
+import { executeNeon } from './neon.js?b=ebdf67c8d688cc8b47ffeb4617448b47619af89f';
+import { fma, fmaf } from './fma.js?b=ebdf67c8d688cc8b47ffeb4617448b47619af89f';
+import { halfToNumber, numberToHalf, convertNaN } from './half.js?b=ebdf67c8d688cc8b47ffeb4617448b47619af89f';
 const nudgeView = new DataView(new ArrayBuffer(8));
 /** the double next to v towards the sign of `toward` (one ulp: it cannot cross a single-precision boundary, only break a tie the way the exact value would) */
 const nudge = (v, toward) => { nudgeView.setFloat64(0, v); const b = nudgeView.getBigUint64(0); nudgeView.setBigUint64(0, (toward > 0) === (v > 0) ? b + 1n : b - 1n); return nudgeView.getFloat64(0); };
-import { executePrecise } from './fp-precise-exec.js?b=55a3ab2c078d482343025d033c36abae73583c6b';
-import { ALL_FLAGS, FMT, FpState, minmax, fma as fmaBits } from './fp-precise.js?b=55a3ab2c078d482343025d033c36abae73583c6b';
-import { DecodeCache, decodeTuning } from './decode-cache.js?b=55a3ab2c078d482343025d033c36abae73583c6b';
+import { executePrecise } from './fp-precise-exec.js?b=ebdf67c8d688cc8b47ffeb4617448b47619af89f';
+import { ALL_FLAGS, FMT, FpState, minmax, fma as fmaBits } from './fp-precise.js?b=ebdf67c8d688cc8b47ffeb4617448b47619af89f';
+import { DecodeCache, decodeTuning } from './decode-cache.js?b=ebdf67c8d688cc8b47ffeb4617448b47619af89f';
 
 export const M64 = (1n << 64n) - 1n, M32 = 0xffffffffn;
 // Top Byte Ignore (macho adaptation): Darwin arm64 user space runs with TCR_EL1.TBI0 set and, on the PAC hardware every iOS 17/18 device has, TBID0 (TBI for data
@@ -59,6 +59,7 @@ export class Arm64Cpu {
   constructor(memory, { host = () => { throw new Error('no host'); }, maxSteps = 2e9, translate = true } = {}) {
     this.mem = memory; this.host = host; this.maxSteps = maxSteps;
     this.x = new BigUint64Array(32);   // x[31] is SP; becomes a direct view of the tier's state slot when attached
+    this.xw = new Int32Array(this.x.buffer, this.x.byteOffset, 64);   // the same registers as 32-bit halves (engine/decode-num.js): xw[2n] bits 0-31 of Xn, xw[2n + 1] bits 32-63
     this.vbuf = new Uint8Array(32 * 16); this.vview = new DataView(this.vbuf.buffer);
     this.n = false; this.z = false; this.c = false; this.v = false;
     this.pc = 0; this.tpidr = 0n; this.fpcr = 0n; this.fpsr = 0n; this.fpUnknown = memory?.fpPrecise === true ? 0 : ALL_FLAGS; this.steps = 0; this.exclusive = null; this.tierResume = -1; this.tierHold = 0;
@@ -72,7 +73,10 @@ export class Arm64Cpu {
     if (tier) { this.tierWanted = true; this.attachTier(tier); }
   }
   /** A register-file slot of the tier for this CPU; when every slot is taken the CPU runs interpreted and asks again at its next run (a slot frees when a thread ends). */
-  attachTier(tier) { const slot = tier.attach(this); if (slot >= 0) { this.tier = tier; this.tierSlot = slot; this.tierWanted = false; } }
+  attachTier(tier) { const slot = tier.attach(this); if (slot >= 0) { this.tier = tier; this.tierSlot = slot; this.tierWanted = false; this.syncRegisterView(); } }
+  /** cpu.xw follows cpu.x: the tier replaces cpu.x when it attaches or detaches the CPU (engine/translate.js attach / detach), and the halves view must be
+   *  over the same bytes. Checked when a run starts (no closure runs outside run), so a slot change made between runs is always seen. */
+  syncRegisterView() { const x = this.x, xw = this.xw; if (xw.buffer !== x.buffer || xw.byteOffset !== x.byteOffset) this.xw = new Int32Array(x.buffer, x.byteOffset, 64); }
   // ---- registers
   r(n) { return n === 31 ? 0n : this.x[n]; }                  // Xn / XZR
   rsp(n) { return this.x[n]; }                                  // Xn / SP
@@ -167,6 +171,7 @@ export class Arm64Cpu {
   addSteps(n) { this.steps += n; this.mem.stepsSettled = (this.mem.stepsSettled ?? 0) + n; }
   runInner(stopAt, budget = Infinity) {
     if (this.tierWanted === true && this.tier === undefined && this.exited !== true) { const t = this.mem.translationTier?.(); if (t && t.free.length) this.attachTier(t); }
+    this.syncRegisterView();
     const mem = this.mem, cache = mem.decodeCache ??= new DecodeCache(mem), tier = this.tier, blocks = decodeTuning.blocks, dbg = mem.debugger ?? null; let left = budget;
     // a hop (engine/threads.js slice): the scheduler gives this thread to a parallel guest Worker as soon as its pc is code the Workers run (hopAt(pc), lab-ui
     // guest-thread-pool.mjs takes): the run yields there, before translated code would run it on the engine. Only the outermost run of this CPU: a guest call
@@ -181,20 +186,21 @@ export class Arm64Cpu {
         continue;
       }
       if (!dbgActive && blocks) {   // macho adaptation: one lookup per straight-line block (decode-cache.js block), each instruction with the same budget, heartbeat and pc as below
-        const steps = cache.block(this, this.pc), epoch = cache.epoch;
-        for (let i = 0, at = this.pc; i < steps.length; i++, at += 4) {
-          if (--left < 0) return 'yield';
+        const steps = cache.block(this, this.pc), epoch = cache.epoch, len = steps.length, n = left < len ? left : len, from = left;   // the budget checked once per block
+        if (n <= 0) return 'yield';
+        let i = 0, early = false;   // the budget left is computed only when the block is left (early, or at its end)
+        for (let at = this.pc; i < n; i++, at += 4) {
           if ((++this.steps & 0xfffff) === 0) {
             if (this.progress !== undefined) this.progress(this);
             if (this.steps - this.budgetFrom > this.maxSteps && (this.nested ?? 0) > 0 && this.watched?.() !== true) this.runaway();
           }
           this.pc = at + 4;
           steps[i](this);
-          if (this.svcBlocked) { this.svcBlocked = false; return 'blocked'; }
-          if (this.pc !== at + 4) { if (tier !== undefined && this.pc < HOST_BASE && this.pc !== stopAt) { if (hopAt !== undefined && hopAt(this.pc)) return 'yield'; left -= tier.enter(this, stopAt, left); } break; }
-          if (at === this.tierResume) { this.tierResume = -1; if (tier !== undefined && this.pc !== stopAt) { const k = tier.enter(this, stopAt, left); if (k > 0) { left -= k; break; } } }   // after an instruction the tier refused (translate.js resume)
-          if (cache.epoch !== epoch || this.pc === stopAt) break;   // the block's page was written (its code may have changed), or the caller's stop address
+          if (this.pc !== at + 4) { left = from - i - 1; early = true; if (this.svcBlocked) { this.svcBlocked = false; return 'blocked'; } if (tier !== undefined && this.pc < HOST_BASE && this.pc !== stopAt) { if (hopAt !== undefined && hopAt(this.pc)) return 'yield'; left -= tier.enter(this, stopAt, left); } break; }
+          if (at === this.tierResume) { this.tierResume = -1; if (tier !== undefined && this.pc !== stopAt) { const k = tier.enter(this, stopAt, from - i - 1); if (k > 0) { left = from - i - 1 - k; early = true; break; } } }   // after an instruction the tier refused (translate.js resume)
+          if (cache.epoch !== epoch || this.pc === stopAt) { left = from - i - 1; early = true; break; }   // the block's page was written (its code may have changed), or the caller's stop address
         }
+        if (!early) { left = from - n; if (n < len) return 'yield'; }   // the budget ran out inside the block: the same instruction yields as with a check per instruction
         continue;
       }
       if (dbgActive) {

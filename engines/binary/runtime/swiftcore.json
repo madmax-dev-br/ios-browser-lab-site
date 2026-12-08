@@ -1,12 +1,12 @@
 {
  "choice": "image",
- "uuid": "13488ab4bb57339ca0030c1829ab1a6b",
+ "uuid": "144bfbd13aaf32e7afc7a89d6776f357",
  "name": "lab libswiftCore (index)",
  "variant": "index",
  "source": "swiftlang/swift swift-6.4.3-RELEASE 51bb1b87378c36f0b1dc9cfbb5491d6bb4af3ac2",
- "patches": "2a2d3be13bd56fbb",
- "bytes": 8961968,
- "sha256": "7f6a91f81379a448ac9cd37055bb8c6376fbf0c94191818291f38243c2e6beff",
+ "patches": "b6a0d316b43e9952",
+ "bytes": 8962344,
+ "sha256": "21440e568e21eced101b9ee0212cfac5a46e62f10f301f29a313a824daa02f22",
  "span": {
   "sameBytes": false,
   "reexports": [
@@ -18,16 +18,16 @@
   {
    "name": "lab libswiftCore (index)",
    "variant": "index",
-   "uuid": "13488ab4bb57339ca0030c1829ab1a6b",
+   "uuid": "144bfbd13aaf32e7afc7a89d6776f357",
    "source": "swiftlang/swift swift-6.4.3-RELEASE 51bb1b87378c36f0b1dc9cfbb5491d6bb4af3ac2",
-   "patches": "2a2d3be13bd56fbb"
+   "patches": "b6a0d316b43e9952"
   },
   {
    "name": "lab libswiftCore (ref)",
    "variant": "ref",
    "uuid": "36b444801514316d859b0d8a854b8762",
    "source": "swiftlang/swift swift-6.4.3-RELEASE 51bb1b87378c36f0b1dc9cfbb5491d6bb4af3ac2",
-   "patches": "2a2d3be13bd56fbb"
+   "patches": "b6a0d316b43e9952"
   },
   {
    "name": "swift.org libswiftCore 6.4.3",
@@ -39,9 +39,9 @@
   {
    "name": "lab libswiftCore (verify)",
    "variant": "verify",
-   "uuid": "45859bc36c42347196c8e286c103660b",
+   "uuid": "ef619eea86ef318fb0d1b9cb38f229a6",
    "source": "swiftlang/swift swift-6.4.3-RELEASE 51bb1b87378c36f0b1dc9cfbb5491d6bb4af3ac2",
-   "patches": "2a2d3be13bd56fbb"
+   "patches": "b6a0d316b43e9952"
   }
  ]
 }

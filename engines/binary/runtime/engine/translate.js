@@ -20,12 +20,12 @@
 //  - Invalidation: a page's translations and decoded instructions go when the page is written by the interpreter or a lab function (src/arm64/decode-cache.js), when it is
 //    mprotect'ed or unmapped, and translated stores to such a page leave the translated code before storing, so the interpreter's write drops them first. Code written or
 //    unpacked at run time is decoded again before it runs.
-import { decodeBitMasks } from './cpu.js?b=55a3ab2c078d482343025d033c36abae73583c6b';
-import { DecodeCache } from './decode-cache.js?b=55a3ab2c078d482343025d033c36abae73583c6b';
-import { ATOMIC, Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF, VX } from './wasm-emit.js?b=55a3ab2c078d482343025d033c36abae73583c6b';
-import { buildWasmHost, WASM_HEAP_BYTES, HS, WASM_COUNT_AT, WASM_COUNTED_KINDS } from './wasm-host.js?b=55a3ab2c078d482343025d033c36abae73583c6b';
-import { fma as fmaJs, fmaf as fmafJs } from './fma.js?b=55a3ab2c078d482343025d033c36abae73583c6b';
-import { APKError } from './apk-error.js?b=55a3ab2c078d482343025d033c36abae73583c6b';
+import { decodeBitMasks } from './cpu.js?b=ebdf67c8d688cc8b47ffeb4617448b47619af89f';
+import { DecodeCache } from './decode-cache.js?b=ebdf67c8d688cc8b47ffeb4617448b47619af89f';
+import { ATOMIC, Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF, VX, uleb } from './wasm-emit.js?b=ebdf67c8d688cc8b47ffeb4617448b47619af89f';
+import { buildWasmHost, WASM_HEAP_BYTES, HS, WASM_COUNT_AT, WASM_COUNTED_KINDS } from './wasm-host.js?b=ebdf67c8d688cc8b47ffeb4617448b47619af89f';
+import { fma as fmaJs, fmaf as fmafJs } from './fma.js?b=ebdf67c8d688cc8b47ffeb4617448b47619af89f';
+import { APKError } from './apk-error.js?b=ebdf67c8d688cc8b47ffeb4617448b47619af89f';
 
 const PAGE = 4096, SLOT = 1024, MAX_SLOTS = 4096, HEAT_ENTRIES = 1 << 20;
 // The pair locks (macho adaptation, parallel guest threads): with a memory shared with parallel guest Workers, every 16-byte pair atomic (LDXP / STXP / CASP of
@@ -91,11 +91,12 @@ export function writeTierBlob(head, bodies) {
 // slot layout (bytes from the slot's start)
 const SX = 0, SV = 256, SN = 768, SZ = 772, SC = 776, SVF = 780, SCNT = 784, SREASON = 788, STPIDR = 792, SEXCL = 800, SEXCLV = 808, SLAST = 816, STPIDRRO = 832, SDIRTY = 840, SINFL = 848;
 const SFPCRX = 856, SFPFLAGS = 860, SEXCLVAL = 864;   // SEXCLVAL: value loaded by LDXR for lock-free atomic STXR cmpxchg in shared-memory mode
-const SEXCLVAL2 = 960;   // the second value an LDXP loaded (shared-memory mode: STXP stores only when the memory still holds both); after SCOUNT's counters
+const SEXCLVAL2 = 960, SNEXT = 1008;   // SNEXT (budgetEdges, the f64 after engine/wasm-host.js WASM_COUNT_AT's counters): the pc a region function is entered at (JavaScript and the exit helper write it before a call), which a region that refuses its entry returns   // the second value an LDXP loaded (shared-memory mode: STXP stores only when the memory still holds both); after SCOUNT's counters
+if (SNEXT < WASM_COUNT_AT + 4 * WASM_COUNTED_KINDS.length || SNEXT + 8 > SLOT) throw new Error('translate.js slot layout: SNEXT overlaps the Wasm host counters or leaves the slot');
 // function locals: params S (slot), entry (block index), allowed (instructions); X0..X30 and SP; i64 temps; flags; count; reason; i32 temps; next pc
 const P_S = 0, P_ENTRY = 1, P_ALLOWED = 2, X = n => 3 + n, T0 = 35, T1 = 36, T2 = 37, T3 = 38, T4 = 39, T5 = 40, T6 = 41, TO = 42;
 const LN = 43, LZ = 44, LC = 45, LV = 46, CNT = 47, REASON = 48, U0 = 49, U1 = 50, U2 = 51, NPC = 53;
-const LOCALS = [[40, T.i64], [10, T.i32], [3, T.f64], [2, T.f32], [14, T.f64], [1, T.v128], [2, T.i64], [1, T.i32]];   // f64 NPC, F0, F1; f32 G0, G1 (the scalar FP forms: macho adaptation); f64 FA..FZ (the fused multiply-adds and the precise mode's checks)
+const LOCALS = [[40, T.i64], [10, T.i32], [3, T.f64], [2, T.f32], [14, T.f64], [1, T.v128], [2, T.i64], [1, T.i32], [4, T.i64], [2, T.i64]];   // ... the last four: the access groups' (memGroups, GL)   // f64 NPC, F0, F1; f32 G0, G1 (the scalar FP forms: macho adaptation); f64 FA..FZ (the fused multiply-adds and the precise mode's checks)
 const F0 = 54, F1 = 55, G0 = 56, G1 = 57;
 const FA = 58, FB = 59, FC = 60, FPR = 61, FAH = 62, FAL = 63, FBH = 64, FBL = 65, FUL = 66, FTH = 67, FTL = 68, FS = 69, FE = 70, FZ = 71, VT0 = 72;
 const EXIT = 0, TOP = 1;   // label positions
@@ -144,7 +145,7 @@ const M32 = 0xffffffffn, M64 = (1n << 64n) - 1n, MIN64 = -(1n << 63n);
 const CHAIN_KEY_BITS = 35, CHAIN_KEY_MASK = (1n << 35n) - 1n, CHAIN_MUL_TABLE = 0x9e3779b1 | 0, CHAIN_MUL_BLOCK = 0x85ebca77 | 0;
 const chainCheck = (table, block) => ((Math.imul(table, CHAIN_MUL_TABLE) + Math.imul(block, CHAIN_MUL_BLOCK)) >>> 0) >>> 3;
 const chainTag = (key, table, block) => BigInt(key + 1) | (BigInt(chainCheck(table, block)) << 35n);
-export const TIER_VERSION = 'macho-tier-8';   // bump when the emitted code changes: a persistent cache from another version is never used (importCache names it)
+export const TIER_VERSION = 'macho-tier-10';   // bump when the emitted code changes: a persistent cache from another version is never used (importCache names it)
 export const tierTuning = { chain: true, host: true, resume: true, threshold: 64, window: 32 * 1024, maxInsns: 1500, maxBlocks: 40, executedOnly: true, batch: 64,
   // macho-tier-7 (PERFORMANCE-STUDY.md rows 1, 5, 9; each measured, and each checked by the differential tests before its default went on; false / the old value gives the earlier tier):
   hashEntries: 1 << 18, hashWays: 2,   // the chain cache: entries (a power of two) and ways (1 direct-mapped, 2 two-way set-associative); was 65536 x 1. Measured (Node, showcase / 10-realistic): JS-to-wasm calls per entry 10.2 / 6.1 at 64K x 1, 5.1 / 2.5 at 256K x 1, 2.6 / 2.0 at 1M x 1, 1.9 / 1.2 at 256K x 2 (4 MiB)
@@ -179,6 +180,30 @@ export const tierTuning = { chain: true, host: true, resume: true, threshold: 64
   keepAcrossReset: false,   // a reset of the code cache keeps the translated bodies it drops (within maxKeptBytes, counted over the whole run): each is offered again when its
                             // entry is next reached (no warm-up in the interpreter, no translating again), and the app's translation cache saved at the end holds the
                             // run's FIRST regions (the launch path) instead of only those made after the last reset; the emitted code is the same (not in cacheKey)
+  // macho-tier-9 (code size: a region's machine code is compiled lazily on its first call, at about 60 MB/s of WebAssembly in Chrome's baseline compiler, so its
+  // bytes are start-up time; tests/tier9.test.mjs checks each against the interpreter, on and off):
+  outlineExit: true,     // one exit helper per module (exitHelper): the instruction count, the reason, the chain cache's lookup and tail call, and the lab functions'
+                         // fast path, once per module instead of in every region; a region's indirect branch no longer carries the lab function path (a BR / BLR / RET
+                         // to a lab function leaves the region, and the helper calls it and goes on at X30 through the chain cache)
+  directBranch: true,    // a branch to a later block of the region is a WebAssembly br to it (not through the loop's br_table), a conditional branch counts its
+                         // block once (not on each way), and a check that leaves passes its exit code under its condition (br_if): fewer bytes and dispatches
+  memGroups: true,       // a block's loads and stores through one base register (Xn|SP, its writebacks followed) are checked once, at the first of them, for all
+                         // of them (the memory's bounds and, for the stores, the code-page bitmap), each access with its immediate in the access's own offset; and X29
+                         // joins SP and ADRP's registers as a base that cannot carry a TBI tag in practice (memCheck). A check that fails leaves at the first access
+                         // of the group (the interpreter runs from there), so nothing the guest sees changes (Emitter.memGroups)
+  // macho-tier-10 (tests/tier10.test.mjs checks each against the interpreter, on and off):
+  budgetEdges: true,     // the budget is checked where a region is entered (the whole allowance must cover its longest run of instructions without a backward branch, else
+                         // the function returns at once, reason 2) and at each backward branch (what is left must cover the target block's longest such run), instead of
+                         // before every block: translated code still never runs past the allowance (exact preemption), and a refused entry hands what is left of it to
+                         // the interpreter (Arm64Tier.enter). Needs directBranch, outlineExit and sharedBails (else the check per block)
+  pcConstI64: true,      // a guest pc wanted as an f64 (an exit's next pc, the last indirect branch) is an i64.const and a conversion: 7 bytes instead of 9
+  storePageWord: true,   // a store's code-page check reads the bitmap bytes of the page of its first byte and the next page in one 16-bit load (a span is at most
+                         // 4096 bytes): a store just below a code page leaves for the interpreter, which stores it, as a store into one does
+  baseLocal: true,       // the guest window's base (+4096) in a local, loaded once per region, for the checks of accesses whose offsets are all >= 0 (their group's
+                         // span then starts at the base register: an address in the window's first page leaves for the interpreter, as one below it does)
+  limitLocal: true,      // the window's size - 4096 - 64 in a local, loaded once per region, as the limit of every check of a span of at most 64 bytes (an access
+                         // in the window's last 64 bytes leaves for the interpreter; the size only grows, so the limit loaded at entry stays a safe one)
+  tbiBail: false,        // no TBI mask on any base register: a tagged address is outside the window, so it leaves for the interpreter, which masks it
   cacheStubShare: true,  // a cached region (app or shipped system cache) is not refused because a linker-stub block of it (stubInline) is already another region's entry (Arm64Tier.overlapsLive); the emitted code is the same, so it is not in cacheKey / systemKey
 };   // batch (macho adaptation): regions per wasm module (1: one module each)   // measured (tools/perf.mjs): the Android defaults were threshold 32, maxBlocks 160, executedOnly false   // executedOnly: a region takes only the blocks the interpreter already ran (their start is in the decode cache)
 
@@ -215,10 +240,10 @@ export function tierSupported() {
 
 // ---- the emitter of one region
 class Emitter extends Code {
-  constructor(base, precise = false, fmaIndex = 0, shared = false) { super(); this.base = base; this.reads = new Uint8Array(32); this.writes = new Uint8Array(32); this.flagsUsed = false; this.flagsWritten = false; this.k = 0; this.pc = 0; this.precise = precise; this.fmaIndex = fmaIndex; this.shared = shared; }
+  constructor(base, precise = false, fmaIndex = 0, shared = false) { super(); this.at = TO; this.groups = null; this.base = base; this.reads = new Uint8Array(32); this.writes = new Uint8Array(32); this.flagsUsed = false; this.flagsWritten = false; this.k = 0; this.pc = 0; this.precise = precise; this.fmaIndex = fmaIndex; this.shared = shared; }
   x(n) { if (n === 31) return this.i64(0); this.reads[n] = 1; return this.get(X(n)); }          // Xn / XZR
   /** Is Xn|SP (base register n of an address) one that cannot carry a TBI tag in practice: SP, or a register ADRP set earlier in this block (tierTuning.memCheck)? */
-  untaggedBase(n) { return this.memCheck === true && (n === 31 || (this.adrpRegs & (1 << n)) !== 0); }
+  untaggedBase(n) { return this.tbiBail === true || this.memCheck === true && (n === 31 || (this.adrpRegs & (1 << n)) !== 0 || (n === 29 && this.groups !== null)); }
   xsp(n) { this.reads[n] = 1; return this.get(X(n)); }                                           // Xn / SP
   setx(n) { if (n === 31) return this.op(OP.drop); this.writes[n] = 1; this.adrpRegs &= ~(1 << n); return this.set(X(n)); }
   setxsp(n) { this.writes[n] = 1; this.adrpRegs &= ~(1 << n); return this.set(X(n)); }
@@ -261,17 +286,41 @@ class Emitter extends Code {
     this.fk = 0;
   }
   /** Leaves through the exit: the state before the current instruction, which the interpreter then executes (reason 1). */
-  bail() {
-    if (this.shared0 !== undefined && this.k < 2048 && this.pc - this.shared0 >= 0 && this.pc - this.shared0 < 4 * (1 << 20)) return this.i32((this.pc - this.shared0) / 4 * 2048 + this.k).br(EXIT);   // tierTuning.sharedBails (compileRegion)
-    return this.get(CNT).i32(this.k).op(OP.i32_add).set(CNT).pcF64(this.pc).set(NPC).i32(1).set(REASON).exit();
+  bail(reason = 1) {
+    const code = this.bailCode(reason); if (code !== null) return this.i32(code).br(EXIT);   // tierTuning.sharedBails (compileRegion)
+    return this.get(CNT).i32(this.k).op(OP.i32_add).set(CNT).pcF64(this.pc).set(NPC).i32(reason).set(REASON).exit();
   }
   /** Leaves through EXIT (with -1, not a bail, when EXIT carries one: tierTuning.sharedBails). */
   exit() { if (this.shared0 !== undefined) this.i32(-1); return this.br(EXIT); }
   // guest addresses as constants (macho adaptation, the system translation cache): the same bytes as i64 / f64, and when `relocs` is set (a run that builds
   // the shipped cache) their places are recorded, so that relocateBody can move the region to another load address of its image (RELOC below)
   pcI64(value) { if (this.relocs) this.relocs.push([this.b.length, RELOC.I64, Number(BigInt.asUintN(64, BigInt(value)))]); return this.i64(value); }
-  pcF64(value) { if (this.relocs) this.relocs.push([this.b.length, RELOC.F64, value]); return this.f64(value); }
+  pcF64(value) { if (this.pcI64Const === true) return this.pcI64(value).op(OP.f64_convert_i64_u); if (this.relocs) this.relocs.push([this.b.length, RELOC.F64, value]); return this.f64(value); }   // pcConstI64: exact below 2^53
+  /** The address operand minus the window's base + 4096 - `lo`: the base local (baseLocal) when `lo` is 0. */
+  baseMinus(lo) { if (this.baseLocal === true && lo === 0) { this.usesBase = true; return this.get(BASEL).op(OP.i64_sub); } return this.i64c(lo === 0 ? (this.base4096 ??= this.base + 4096n) : this.base + 4096n - BigInt(lo)).op(OP.i64_sub); }
+  /** Is the checked offset on the stack past what an access spanning `span` bytes may start at (i32 1: leave)? The limit local (limitLocal) for a span of at most LIMIT_SPAN. */
+  limit(span) { if (this.limitLocal === true && span <= LIMIT_SPAN) { this.usesLimit = true; return this.get(LIMIT).op(OP.i64_gt_u); } return this.global(0).i64(4096 + span).op(OP.i64_sub, OP.i64_gt_u); }
+  /** The code-page check of a store's bytes [first, last] from local `local` + `from` (both pages in one 16-bit load under storePageWord), as an i32: non-zero when one holds code. */
+  pageCheck(local, from, last) {
+    this.get(local); if (from) this.i64(from).op(OP.i64_add); this.i64(12).op(OP.i64_shr_u, OP.i32_wrap_i64);
+    if (this.pageWord === true && last - from < 4096) return this.mem(OP.i32_load16_u, 1, 1);
+    this.mem(OP.i32_load8_u, 1, 1);
+    if (last > from) this.get(local).i64(last).op(OP.i64_add).i64(12).op(OP.i64_shr_u, OP.i32_wrap_i64).mem(OP.i32_load8_u, 1, 1).op(OP.i32_or);
+    return this;
+  }
   bailIf() { this.open(OP.if); this.bail(); return this.end(); }   // on an i32 condition
+  /** A bail when the i32 condition `cond` emits holds: with sharedBails and directBranch, its exit code first and a br_if that carries it (else bailIf). */
+  bailWhen(cond, reason = 1) {
+    const code = this.bailCode(reason);
+    if (code === null || this.direct !== true) { cond(); this.open(OP.if); this.bail(reason); return this.end(); }
+    this.i32(code); cond(); this.b.push(OP.br_if); uleb(this.b, this.level - 1 - EXIT); return this.op(OP.drop);
+  }
+  /** The exit code of a bail at the current instruction (sharedBails), or null when it has none. */
+  bailCode(reason = 1) {
+    if (this.shared0 === undefined || this.pc - this.shared0 < 0 || this.pc - this.shared0 >= 4 * (1 << 20)) return null;
+    if (this.edges === true) return this.k < 1024 ? (this.pc - this.shared0) / 4 * 2048 + this.k * 2 + (reason === 2 ? 1 : 0) : null;   // budgetEdges: bit 0 the reason (1 + bit), bits 1-10 the index
+    return this.k < 2048 && reason === 1 ? (this.pc - this.shared0) / 4 * 2048 + this.k : null;
+  }
   /** The condition `code` (Arm ARM ConditionHolds) as an i32 0/1. */
   cond(code) {
     const base = code >> 1, invert = (code & 1) && code !== 15;
@@ -349,17 +398,15 @@ class Emitter extends Code {
     // TBI: data addresses ignore bits 56-63 (engine/cpu.js TBI; macho adaptation). Not masked (tierTuning.memCheck) when the base cannot carry a tag in
     // practice: SP, a register set by ADRP earlier in the block, a literal's address. A tagged one there is outside the memory unmasked, so the check below
     // leaves for the interpreter, which masks it: the same result, slower.
-    if (this.noTag) this.noTag = false; else this.i64c(0x00ffffffffffffffn).op(OP.i64_and);
-    this.i64c(this.base4096 ??= this.base + 4096n).op(OP.i64_sub).tee(TO).global(0).i64(4096 + n).op(OP.i64_sub, OP.i64_gt_u).bailIf();
-    if (store) {
-      this.get(TO).i64(12).op(OP.i64_shr_u, OP.i32_wrap_i64).mem(OP.i32_load8_u, 1, 1);
-      if (n > 1) this.get(TO).i64(n - 1).op(OP.i64_add).i64(12).op(OP.i64_shr_u, OP.i32_wrap_i64).mem(OP.i32_load8_u, 1, 1).op(OP.i32_or);
-      this.bailIf();
-    }
+    if (this.noTag) this.noTag = false; else this.tbi();
+    this.baseMinus(0).tee(TO).limit(n).bailIf();
+    if (store) this.pageCheck(TO, 0, n - 1).bailIf();
     return this;
   }
+  /** The address on the stack without its top byte (TBI): two shifts under memGroups (6 bytes of WebAssembly, an AND with a 56-bit mask before). */
+  tbi() { return this.groups !== null ? this.i64(8).op(OP.i64_shl).i64(8).op(OP.i64_shr_u) : this.i64c(0x00ffffffffffffffn).op(OP.i64_and); }
   load(bytes, signed, offset = 0) {   // from the checked address, as i64 (zero- or sign-extended to 64 bits)
-    this.get(TO);
+    this.get(this.at);
     const code = bytes === 8 ? OP.i64_load : bytes === 4 ? (signed ? OP.i64_load32_s : OP.i64_load32_u) : bytes === 2 ? (signed ? OP.i64_load16_s : OP.i64_load16_u) : (signed ? OP.i64_load8_s : OP.i64_load8_u);
     return this.mem(code, 0, 4096 + offset);
   }
@@ -367,14 +414,14 @@ class Emitter extends Code {
   /** Vt <- `bytes` bytes at the checked address (+offset), the rest of the register zeroed (as the interpreter's vWriteBig). */
   loadVector(t, bytes, offset = 0) {
     const at = SV + 16 * t;
-    if (bytes === 16) return this.get(P_S).get(TO).simd(SIMD.v128_load, 0, 4096 + offset).simd(SIMD.v128_store, 1, at);
+    if (bytes === 16) return this.get(P_S).get(this.at).simd(SIMD.v128_load, 0, 4096 + offset).simd(SIMD.v128_store, 1, at);
     this.get(P_S).load(bytes, false, offset).mem(OP.i64_store, 1, at);
     return this.get(P_S).i64(0).mem(OP.i64_store, 1, at + 8);
   }
   storeVector(t, bytes, offset = 0) {
     const at = SV + 16 * t;
-    if (bytes === 16) return this.get(TO).get(P_S).simd(SIMD.v128_load, 1, at).simd(SIMD.v128_store, 0, 4096 + offset);
-    this.get(TO).get(P_S).mem(bytes === 8 ? OP.i64_load : bytes === 4 ? OP.i64_load32_u : bytes === 2 ? OP.i64_load16_u : OP.i64_load8_u, 1, at);
+    if (bytes === 16) return this.get(this.at).get(P_S).simd(SIMD.v128_load, 1, at).simd(SIMD.v128_store, 0, 4096 + offset);
+    this.get(this.at).get(P_S).mem(bytes === 8 ? OP.i64_load : bytes === 4 ? OP.i64_load32_u : bytes === 2 ? OP.i64_load16_u : OP.i64_load8_u, 1, at);
     return this.storeOp(bytes, offset);
   }
   /** T0 = Xn|SP, T1 = T0 + imm (the effective address); an address that wraps around 2^64 leaves through the exit (the interpreter adds without wrapping and faults). */
@@ -389,6 +436,88 @@ class Emitter extends Code {
     }
     return this;
   }
+  /** memGroups: the check of the access group starting at the current instruction (group g of memGroupsOf): its local gets Xn|SP (without its top byte unless
+   *  the base cannot carry one) + lo - base - 4096, and the whole span [lo, hi) of its accesses must lie in the memory, and the span of its stores must not
+   *  touch a page holding code; otherwise the run leaves here, before the first access of the group, and the interpreter runs it. */
+  groupCheck(g) {
+    this.bailWhen(() => { this.xsp(g.rn); if (!this.untaggedBase(g.rn)) this.tbi(); this.baseMinus(g.lo).tee(g.lidx).limit(g.hi - g.lo); });
+    if (g.slo !== null) this.bailWhen(() => this.pageCheck(g.lidx, g.slo - g.lo, g.shi - 1 - g.lo));
+    return this;
+  }
+}
+
+/** The plain loads and stores whose address is Xn|SP plus a constant (single registers and pairs: unsigned offset, unscaled, pre- and post-index): { rn,
+ *  imm (the address's offset from Xn|SP), wb (the writeback's addend, or null), n (bytes), store, dst (the general registers it loads, a mask) }, or null.
+ *  The forms single() and pair() translate, and nothing else (memGroups). */
+function plainAccess(word) {
+  if ((field(word, 25, 4) & 0b0101) !== 0b0100) return null;   // not a load or store (emitInsn)
+  const cls = field(word, 27, 3), v = bit(word, 26), rn = field(word, 5, 5), rt = word & 31;
+  if (cls === 0b101) {   // pair()
+    const opc = field(word, 30, 2), mode = field(word, 23, 2), l = bit(word, 22), rt2 = field(word, 10, 5);
+    if (opc === 3 || (!v && opc === 1 && !l)) return null;
+    const bytes = v ? 4 << opc : opc === 2 ? 8 : 4, offset = signExtend(field(word, 15, 7), 7) * bytes;
+    return { rn, imm: mode === 1 ? 0 : offset, wb: mode === 1 || mode === 3 ? offset : null, n: 2 * bytes, store: !l, dst: l && !v ? (rt < 31 ? 1 << rt : 0) | (rt2 < 31 ? 1 << rt2 : 0) : 0 };
+  }
+  if (cls !== 0b111) return null;
+  const size = field(word, 30, 2), opc = field(word, 22, 2);
+  if (!bit(word, 24) && bit(word, 21) && field(word, 10, 2) === 0b00 && !v) return null;   // atomics
+  if (v && (opc & 2) && size !== 0) return null;
+  let store;
+  if (v) store = !(opc & 1); else if (opc === 0) store = true; else if (opc === 1) store = false; else if (opc === 2) { if (size === 3) return null; store = false; } else if (size < 2) store = false; else return null;
+  const bytes = v ? (opc & 2 ? 16 : 1 << size) : 1 << size, dst = !store && !v && rt < 31 ? 1 << rt : 0;
+  if (bit(word, 24)) return { rn, imm: field(word, 10, 12) * (v ? (opc & 2 ? 16 : 1 << size) : 1 << size), wb: null, n: bytes, store, dst };
+  if (bit(word, 21)) return null;   // register offset
+  const imm9 = signExtend(field(word, 12, 9), 9), mode = field(word, 10, 2);
+  return { rn, imm: mode === 1 ? 0 : imm9, wb: mode === 1 || mode === 3 ? imm9 : null, n: bytes, store, dst };
+}
+const GROUP_LOCALS = 4, GL = 76, BASEL = 80, LIMIT = 81, LIMIT_SPAN = 64;   // LIMIT (limitLocal): the window's size - 4096 - LIMIT_SPAN   // BASEL (baseLocal): the window's base + 4096   // the locals of the access groups of more than one access (LOCALS' last i64s)
+/** memGroups: the access groups of a block, by the index of their accesses (an array, null where an instruction is not in one): consecutive plain accesses
+ *  through one base register that nothing else writes in between (their own writebacks are followed: each access's offset is from the base's value at the
+ *  group's first), spanning at most 4096 bytes, each offset within 64 KiB (so an address that wraps around 2^64 fails the check as the access would: the
+ *  window's base is at least 1 MiB). A group of one uses TO; larger ones one of GROUP_LOCALS locals, while they last (none free: their accesses go alone). */
+function memGroupsOf(e, block) {
+  const n = block.insns.length, at = new Array(n).fill(null); if (e.base < 0x100000n) return at;
+  const open = new Map(), all = [];
+  const close = rn => { const g = open.get(rn); if (g) { open.delete(rn); g.last = g.members[g.members.length - 1]; } };
+  for (let i = 0; i < n; i++) {
+    const { word, pc } = block.insns[i], a = plainAccess(word);
+    if (a && !(a.wb !== null && (a.dst & (1 << a.rn)) !== 0)) {   // (a load with writeback into its own base goes alone, as before)
+      let g = open.get(a.rn);
+      const off = (g ? g.delta : 0) + a.imm;
+      if (g && (Math.abs(off) >= 0x10000 || Math.max(g.hi, off + a.n) - Math.min(g.lo, off) > 4096)) { close(a.rn); g = undefined; }
+      if (!g && Math.abs(a.imm) < 0x10000) { g = { rn: a.rn, delta: 0, lo: a.imm, hi: a.imm + a.n, slo: null, shi: null, members: [], first: i, lidx: TO }; open.set(a.rn, g); all.push(g); }
+      if (g) {
+        const o = g.delta + a.imm; g.lo = Math.min(g.lo, o); g.hi = Math.max(g.hi, o + a.n);
+        if (a.store) { g.slo = g.slo === null ? o : Math.min(g.slo, o); g.shi = g.shi === null ? o + a.n : Math.max(g.shi, o + a.n); }
+        g.members.push(i); at[i] = { g, off: o, wb: a.wb };
+        if (a.wb !== null) g.delta += a.wb;
+      }
+    }
+    // every register this instruction writes (as the emitter marks them) ends the groups through it, but a group's own writeback
+    if (!open.size) continue;
+    const w = a ? a.dst | (a.wb !== null ? 1 << a.rn : 0) : writesOf(word, pc, e); for (const rn of [...open.keys()]) if (w & (1 << rn) && !(at[i]?.g?.rn === rn && at[i].wb !== null && !(a.dst & (1 << rn)))) close(rn);
+  }
+  for (const rn of [...open.keys()]) close(rn);
+  if (e.baseLocal === true) for (const g of all) if (g.lo > 0) g.lo = 0;   // baseLocal: checked from the base register itself (one constant for every such group)
+  // locals: a group of one uses TO; larger ones a free group local for [first, last]
+  const busy = new Array(GROUP_LOCALS).fill(-1);
+  for (const g of all) {
+    if (g.members.length < 2) continue;
+    const k = busy.findIndex(end => end < g.first);
+    if (k < 0) {   // no local free: each access alone, at its offset from the base as it is at that access
+      for (const i of g.members) { const a = plainAccess(block.insns[i].word), one = { rn: g.rn, delta: 0, lo: a.imm, hi: a.imm + a.n, slo: a.store ? a.imm : null, shi: a.store ? a.imm + a.n : null, members: [i], first: i, last: i, lidx: TO }; at[i] = { g: one, off: a.imm, wb: a.wb }; }
+      continue;
+    }
+    busy[k] = g.last; g.lidx = GL + k;
+  }
+  return at;
+}
+/** The general registers (a mask, SP as bit 31) instruction `word` writes, as the emitter marks them (setx / setxsp). */
+function writesOf(word, pc, e) {
+  const s = scratchEmitter; s.writes.fill(0); s.b.length = 0; s.level = 0; s.base = e.base; s.precise = e.precise; s.relocs = undefined; s.groups = null; s.memg = null; s.at = TO;
+  emitInsn(s, word, pc);
+  let m = 0; for (let r = 0; r < 32; r++) if (s.writes[r]) m |= 1 << r;
+  return m;
 }
 
 // ---- instructions. Each returns null (not translated: nothing emitted) or { kind } with kind 'op' (straight-line), 'jump' / 'call' (target), 'cond' (target; the
@@ -682,6 +811,18 @@ function pair(e, word) {
   const opc = field(word, 30, 2), v = bit(word, 26), mode = field(word, 23, 2), l = bit(word, 22), rt2 = field(word, 10, 5), rn = field(word, 5, 5), rt = word & 31;
   if (opc === 3 || (!v && opc === 1 && !l)) return null;
   const bytes = v ? 4 << opc : opc === 2 ? 8 : 4, signed = !v && opc === 1, offset = signExtend(field(word, 15, 7), 7) * bytes;
+  const m = e.memg?.[e.k];
+  if (m) {   // memGroups: checked with its group (groupCheck), at its offset from the group's local
+    const d = m.off - m.g.lo; e.at = m.g.lidx;
+    if (l) {
+      if (v) e.loadVector(rt, bytes, d).loadVector(rt2, bytes, d + bytes);
+      else e.load(bytes, signed, d).set(T2).load(bytes, signed, d + bytes).set(T3).get(T2).setx(rt).get(T3).setx(rt2);
+    } else if (v) e.storeVector(rt, bytes, d).storeVector(rt2, bytes, d + bytes);
+    else e.get(e.at).x(rt).storeOp(bytes, d).get(e.at).x(rt2).storeOp(bytes, d + bytes);
+    e.at = TO;
+    if (m.wb !== null) { e.xsp(rn); if (m.wb) e.i64(m.wb).op(OP.i64_add); e.setxsp(rn); }
+    return OK;
+  }
   e.baseImm(rn, mode === 1 ? 0 : offset).get(T1).access(2 * bytes, !l);
   if (l) {
     if (v) e.loadVector(rt, bytes).loadVector(rt2, bytes, bytes);
@@ -703,6 +844,21 @@ function single(e, word) {
   else if (opc === 2) kind = size === 3 ? 'prfm' : 'load64s';
   else if (size < 2) kind = 'load32s'; else return null;
   let writeback = null;   // the value to write back to Xn|SP (an emitter of i64), after the access
+  const m = kind !== 'prfm' ? e.memg?.[e.k] : undefined;
+  if (m) {   // memGroups: checked with its group (groupCheck), at its offset from the group's local
+    const bytes = v ? (opc & 2 ? 16 : 1 << size) : 1 << size, d = m.off - m.g.lo; e.at = m.g.lidx;
+    switch (kind) {
+      case 'vload': e.loadVector(rt, bytes, d); break;
+      case 'vstore': e.storeVector(rt, bytes, d); break;
+      case 'store': e.get(e.at).x(rt).storeOp(bytes, d); break;
+      case 'load': e.load(bytes, false, d).setx(rt); break;
+      case 'load64s': e.load(bytes, true, d).setx(rt); break;
+      default: e.load(bytes, true, d).i64(M32).op(OP.i64_and).setx(rt);
+    }
+    e.at = TO;
+    if (m.wb !== null) { e.xsp(rn); if (m.wb) e.i64(m.wb).op(OP.i64_add); e.setxsp(rn); }
+    return OK;
+  }
   if (bit(word, 24)) {   // unsigned immediate
     if (kind === 'prfm') return OK;
     e.baseImm(rn, field(word, 10, 12) * scale);
@@ -1817,11 +1973,93 @@ function returnPoints(tier, blocks, index) {
   return blocks.map((_, k) => { const out = own[k] !== null ? [own[k]] : []; for (const [t, pc] of calls) if (reach.get(t)[k] && !out.includes(pc)) out.push(pc); return out.slice(0, 24); });
 }
 
+// The exit helper (tierTuning.outlineExit; macho-tier-9): every region of a module leaves through it, with its registers and flags already stored to the slot by
+// its own epilogue: (S, npc, reason, allowed, count) -> npc. It adds the count to the slot's, and for a branch out of the region (reason 0): a lab function at npc
+// (its HOST_BASE entry, or its code stub, whose 4 instructions count as the interpreter would execute them) is called through the fast path as the region's own
+// path did (the slot holds X0-X7, X30 and SP, and every other register), and the run goes on at X30; then a target that is a block of a live region is
+// tail-called with what is left of the allowance (the chain cache, as the region's epilogue did). Otherwise the reason is stored for JavaScript and npc returned.
+// Built from the tier's layout once per module (moduleOptions): nothing in it is a region's, so a cached region's body does not carry it.
+const XH = { S: 0, NPC: 1, REASON: 2, ALLOWED: 3, CNT: 4, A: 5, D: 6, K: 7, IDX: 8, ST: 9, STUB: 10, SET: 11, U: 12 };
+export function exitHelper(cfg) {
+  const c = new Code(), { S, NPC, REASON, ALLOWED, CNT, A, D, K, IDX, ST, STUB, SET, U } = XH, count = tierTuning.countTransitions === true;
+  const bump = (k, v = 1) => { if (count) c.get(S).get(S).mem(OP.i32_load, 1, SCOUNT + 4 * k).i32(v).op(OP.i32_add).mem(OP.i32_store, 1, SCOUNT + 4 * k); };
+  const leave = () => c.get(S).i32(0).mem(OP.i32_store, 1, SREASON).get(NPC).op(OP.return);
+  c.get(S).get(S).mem(OP.i32_load, 1, SCNT).get(CNT).op(OP.i32_add).mem(OP.i32_store, 1, SCNT);   // the count accumulates (a chain of calls adds up)
+  c.get(REASON).open(OP.if); c.get(S).get(REASON).mem(OP.i32_store, 1, SREASON).get(NPC).op(OP.return); c.end();   // a bail: the interpreter's
+  if (cfg.host) {
+    const { hostBase, stubsBase } = cfg.host;
+    c.i32(-1).set(IDX).i32(0).set(STUB);
+    c.get(NPC).op(OP.i64_trunc_f64_u).tee(A).i64(hostBase).op(OP.i64_sub).tee(D).i64(16 * 65536).op(OP.i64_lt_u).open(OP.if);
+    c.get(D).i64(4).op(OP.i64_shr_u, OP.i32_wrap_i64).set(IDX);
+    if (stubsBase) {
+      c.else();
+      c.get(A).i64(stubsBase).op(OP.i64_sub).tee(D).i64(32 * 65536).op(OP.i64_lt_u).get(ALLOWED).get(CNT).op(OP.i32_sub).i32(4).op(OP.i32_ge_u).op(OP.i32_and).open(OP.if);
+      c.get(D).i64(5).op(OP.i64_shr_u, OP.i32_wrap_i64).set(IDX).i32(1).set(STUB);
+      c.get(S).get(S).mem(OP.i32_load, 1, SCNT).i32(4).op(OP.i32_add).mem(OP.i32_store, 1, SCNT);   // the stub's MOVZ, MOVK, MOVK, BR
+      c.end();
+    }
+    c.end();
+    c.get(IDX).i32(-1).op(OP.i32_ne).open(OP.if);
+    bump(11);
+    c.get(S).i32(0).mem(OP.i32_store, 1, SINFL);   // the instructions run are all in the slot's count already (the lab function sees the exact count: engine/clock.js)
+    c.get(S).get(IDX).op(OP.call, 0).tee(ST).i32(1).op(OP.i32_ne).open(OP.if);   // done: X0 / X1 are in the slot; on at X30
+    c.get(S).mem(OP.i64_load, 1, SX + 8 * 30).op(OP.f64_convert_i64_u).set(NPC);
+    c.get(ST).i32(2).op(OP.i32_eq).open(OP.if); leave(); c.end();   // code pages changed: leave at X30
+    c.get(CNT).get(STUB).i32(2).op(OP.i32_shl, OP.i32_add).set(CNT);   // what is left of the allowance, without the stub's
+    c.else();   // not done: the interpreter runs the lab function (or its stub) at npc
+    c.get(STUB).open(OP.if); c.get(S).get(S).mem(OP.i32_load, 1, SCNT).i32(4).op(OP.i32_sub).mem(OP.i32_store, 1, SCNT); c.end();
+    leave();
+    c.end();
+    c.end();
+  }
+  if (cfg.chain) {   // a target that is a block of a live region: tail-call it with what is left of the allowance (see compileRegion's epilogue without the helper)
+    const ways = cfg.hashWays;
+    if (budgetEdgesOn()) c.get(S).get(NPC).mem(OP.f64_store, 1, SNEXT);   // budgetEdges: the pc a refused entry returns
+    c.get(NPC).op(OP.i64_trunc_f64_u).i64(cfg.baseN).op(OP.i64_sub).set(K);
+    c.get(K).i64(2).op(OP.i64_shr_u, OP.i32_wrap_i64).i32(cfg.hashSets - 1).op(OP.i32_and).i32(16 * ways).op(OP.i32_mul).i32(cfg.hashAt).op(OP.i32_add).set(SET);
+    const chained = () => { if (count) c.get(S).mem(OP.i32_load, 1, SKIND).i32(4).op(OP.i32_mul).get(S).op(OP.i32_add).tee(U).get(U).mem(OP.i32_load, 1, SCOUNT + 24).i32(1).op(OP.i32_add).mem(OP.i32_store, 1, SCOUNT + 24); };
+    for (let w = 0; w < ways; w++) {
+      if (cfg.shared === true) {
+        c.get(SET).atomic(ATOMIC.i64_load, 1, 16 * w + 8, 3).set(D);
+        c.get(SET).atomic(ATOMIC.i64_load, 1, 16 * w, 3);
+        c.get(K).i64(1).op(OP.i64_add);
+        c.get(D).op(OP.i32_wrap_i64).i32(CHAIN_MUL_TABLE).op(OP.i32_mul).get(D).i64(32).op(OP.i64_shr_u, OP.i32_wrap_i64).i32(CHAIN_MUL_BLOCK).op(OP.i32_mul).op(OP.i32_add);
+        c.i32(3).op(OP.i32_shr_u, OP.i64_extend_i32_u).i64(CHAIN_KEY_BITS).op(OP.i64_shl, OP.i64_or, OP.i64_eq).get(ALLOWED).get(CNT).op(OP.i32_gt_u).op(OP.i32_and);
+        c.get(D).op(OP.i32_wrap_i64).op(0xfc, 16, 0).op(OP.i32_lt_u, OP.i32_and);   // table.size 0: an entry past this instance's table is not chained
+        c.open(OP.if); chained();
+        c.get(S).get(D).i64(32).op(OP.i64_shr_u, OP.i32_wrap_i64).get(ALLOWED).get(CNT).op(OP.i32_sub).get(D).op(OP.i32_wrap_i64).op(OP.return_call_indirect, 0, 0);
+        c.end();
+        continue;
+      }
+      c.get(SET).mem(OP.i64_load, 1, 16 * w).get(K).i64(1).op(OP.i64_add).op(OP.i64_eq).get(ALLOWED).get(CNT).op(OP.i32_gt_u).op(OP.i32_and);
+      c.open(OP.if); chained();
+      c.get(S).get(SET).mem(OP.i32_load, 1, 16 * w + 12).get(ALLOWED).get(CNT).op(OP.i32_sub).get(SET).mem(OP.i32_load, 1, 16 * w + 8).op(OP.return_call_indirect, 0, 0);
+      c.end();
+    }
+  }
+  c.get(S).i32(0).mem(OP.i32_store, 1, SREASON).get(NPC);   // not chained: the reason JavaScript reads
+  return { params: [T.i32, T.f64, T.i32, T.i32, T.i32], results: [T.f64], locals: [[3, T.i64], [5, T.i32]], body: Uint8Array.from(c.b) };
+}
+/** The helpers of a module for the tier (or a compiler Worker's config) `cfg` (wasm-emit.js modulesOf `helpers`): the exit helper when tierTuning.outlineExit. */
+export function helpersOf(cfg) { return tierTuning.outlineExit === true ? (budgetEdgesOn() ? [exitHelper(cfg), refusalHelper()] : [exitHelper(cfg)]) : []; }
+/** tierTuning.budgetEdges, with the forms it needs (directBranch, outlineExit, sharedBails). */
+function budgetEdgesOn() { return tierTuning.budgetEdges === true && tierTuning.directBranch === true && tierTuning.outlineExit === true && tierTuning.sharedBails === true; }
+/** budgetEdges: the refusal helper, (S) -> pc: a region entered with an allowance below its bound returns the pc it was entered at (SNEXT) with reason 2, having
+ *  run nothing (its count is 0; the registers are the slot's). */
+function refusalHelper() {
+  const c = new Code(); c.get(0).i32(2).mem(OP.i32_store, 1, SREASON).get(0).mem(OP.f64_load, 1, SNEXT);
+  return { params: [T.i32], results: [T.f64], locals: [], body: Uint8Array.from(c.b) };
+}
+
 function compileRegion(tier, blocks) {
   const e = new Emitter(tier.base, tier.fpPrecise === true, tier.host ? 1 : 0, tier.shared === true), index = new Map(blocks.map((b, i) => [b.start, i])), n = blocks.length;
   if (tier.recordRelocs === true) e.relocs = [];
   if (tier.shared === true && tier.pairLocksAt !== undefined) e.pairLocks = { hashAt: tier.hashAt, delta: tier.pairLocksAt - tier.hashAt };   // the pair locks (pairLocked)
   e.lazy = tierTuning.lazyFlags === true; e.lazyW = e.eagerW = e.matR = false; e.memCheck = tierTuning.memCheck === true;
+  if (tierTuning.memGroups === true) e.groups = true;
+  e.direct = tierTuning.directBranch === true;
+  e.pcI64Const = tierTuning.pcConstI64 === true; e.pageWord = tierTuning.storePageWord === true; e.baseLocal = tierTuning.baseLocal === true; e.limitLocal = tierTuning.limitLocal === true; e.tbiBail = tierTuning.tbiBail === true;
+  const outline = tierTuning.outlineExit === true, exitIndex = (tier.host ? 1 : 0) + 2;   // the exit helper: the module's first function after m.h, m.fm and m.ff (helpersOf)
   // return points: the instruction after a call inside the region, where a RET (any indirect branch) lands without leaving the function (at most 24, the nearest first)
   const returns = blocks.filter(b => b.end.kind === 'term' && b.insns.length && bit(b.insns[b.insns.length - 1].word, 31) && (b.insns[b.insns.length - 1].word & 0x7c000000) === 0x14000000)
     .map(b => b.insns[b.insns.length - 1].pc + 4).filter(pc => index.has(pc)).slice(0, 24);
@@ -1831,16 +2069,28 @@ function compileRegion(tier, blocks) {
   // once, after EXIT (was: the whole exit at every bail, about a fifth of a region's bytes).
   const shared = tierTuning.sharedBails === true;
   if (shared) e.shared0 = Math.min(...blocks.map(b => b.start));
+  // tierTuning.budgetEdges: the forward branches each block's code takes (recorded as they are emitted, so the bounds count every one), and the backward
+  // branches' checks, whose bound (the target's L) is written once every block is emitted (a 3-byte constant)
+  const edges = budgetEdgesOn(), fwd = edges ? blocks.map(() => []) : null, patches = edges ? [] : null;
+  e.edges = edges;
   e.open(OP.block, shared ? T.i32 : T.void);
   e.open(OP.loop);
   for (let i = 0; i < n; i++) e.open(OP.block);
   e.get(P_ENTRY).brTable(blocks.map((_, i) => i), 0);
-  const goto = (target, len, k, inIf) => {
-    e.get(CNT).i32(len).op(OP.i32_add).set(CNT);
+  const direct = tierTuning.directBranch === true;
+  /** To block j from block k's code: a br to block j's code when it comes later (directBranch), else through the loop's br_table. */
+  const jump = (j, k) => {
+    if (edges) { if (j > k) fwd[k].push(j); else budgetBack(j); }
+    if (direct && j > k) e.br(n + 1 - j); else e.i32(j).set(P_ENTRY).br(TOP);
+  };
+  /** budgetEdges: before a backward branch to block j (CNT counts the block that branches), what is left must cover block j's bound, else the run leaves at j (reason 2). */
+  const budgetBack = j => { const pc = e.pc, k0 = e.k; e.pc = blocks[j].start; e.k = 0; e.bailWhen(() => { e.get(CNT); patches.push([e.b.length + 1, j]); e.b.push(OP.i32_const, 0x80, 0x80, 0); e.op(OP.i32_add).get(P_ALLOWED).op(OP.i32_gt_u); }, 2); e.pc = pc; e.k = k0; };
+  const goto = (target, len, k, inIf, count = true) => {
+    if (count) e.get(CNT).i32(len).op(OP.i32_add).set(CNT);
     const j = index.get(target);
     if (j === undefined) { if (tierTuning.countTransitions) counted(e, 0).get(P_S).i32(0).mem(OP.i32_store, 1, SKIND); e.pcF64(target).set(NPC).i32(0).set(REASON).exit(); return; }
-    if (!inIf && j === k + 1) return;   // the next block follows
-    e.i32(j).set(P_ENTRY).br(TOP);
+    if (!inIf && j === k + 1) { if (edges) fwd[k].push(j); return; }   // the next block follows
+    jump(j, k);
   };
   blocks.forEach((block, k) => {
     e.end();   // block k's label: its code follows
@@ -1848,25 +2098,32 @@ function compileRegion(tier, blocks) {
   });
   function emitBlock(block, k) {
     const len = block.insns.length;
-    e.get(CNT).i32(len).op(OP.i32_add).get(P_ALLOWED).op(OP.i32_gt_u).open(OP.if); e.k = 0; e.pc = block.start; e.bail(); e.end();   // the budget: as a bail before the block's first instruction
+    e.k = 0; e.pc = block.start; if (!edges) e.bailWhen(() => e.get(CNT).i32(len).op(OP.i32_add).get(P_ALLOWED).op(OP.i32_gt_u));   // the budget: as a bail before the block's first instruction (budgetEdges: at entries and backward branches)
     let info = null; e.fk = null; e.pendingEager = false; e.adrpRegs = 0; e.noTag = false;   // lazy flags: their kind is not known at a block's start (any block is an entry)
-    block.insns.forEach(({ pc, word }, i) => { e.k = i; e.pc = pc; info = emitInsn(e, word, pc); if (e.lazy && e.pendingEager) { e.i32(0).set(LFK); e.fk = 0; e.pendingEager = false; } if (!info) throw new Error(`ARM64 tier: 0x${word.toString(16)} at 0x${pc.toString(16)} classified but not emitted`); });
+    e.memg = e.groups !== null ? memGroupsOf(e, block) : null;
+    block.insns.forEach(({ pc, word }, i) => { e.k = i; e.pc = pc; const m = e.memg?.[i]; if (m && m.g.first === i) e.groupCheck(m.g); info = emitInsn(e, word, pc); if (e.lazy && e.pendingEager) { e.i32(0).set(LFK); e.fk = 0; e.pendingEager = false; } if (!info) throw new Error(`ARM64 tier: 0x${word.toString(16)} at 0x${pc.toString(16)} classified but not emitted`); });
     const last = block.insns[len - 1];
     if (block.end.kind === 'bail') { e.k = len; e.pc = block.end.pc; e.bail(); return; }
     if (block.end.kind === 'fall') { goto(block.end.target, len, k, false); return; }
     switch (info.kind) {
       case 'jump': goto(info.target, len, k, false); break;
       case 'call': goto(info.target, len, k, false); break;   // X30 is set: a callee in the region is entered directly
-      case 'cond': e.open(OP.if); goto(info.target, len, k, true); e.end(); goto(last.pc + 4, len, k, false); break;
+      case 'cond':
+        if (direct) { e.get(CNT).i32(len).op(OP.i32_add).set(CNT); e.open(OP.if); goto(info.target, len, k, true, false); e.end(); goto(last.pc + 4, len, k, false, false); break; }   // the block counted once, under the condition
+        e.open(OP.if); goto(info.target, len, k, true); e.end(); goto(last.pc + 4, len, k, false); break;
       case 'indirect':
         e.get(CNT).i32(len).op(OP.i32_add).set(CNT);
-        if (landing) {   // tierTuning.returnPrune: only the return points a branch from this block can land on, compared as i64 (returnPoints)
-          const w = last.word >>> 0, isRet = (w & 0xfffffc1f) >>> 0 === 0xd65f0000, rps = landing[k], cmp = r => { for (const pc of rps) { e.x(r).pcI64(pc).op(OP.i64_eq).open(OP.if); counted(e, 5); e.i32(index.get(pc)).set(P_ENTRY).br(TOP); e.end(); } };
+        if (outline) {   // tierTuning.outlineExit: a lab function is the exit helper's; a RET may still land on a return point here (returnPrune: those it can reach)
+          const w = last.word >>> 0, isRet = (w & 0xfffffc1f) >>> 0 === 0xd65f0000;
+          if (landing) { if (isRet) for (const pc of landing[k]) { e.x(field(w, 5, 5)).pcI64(pc).op(OP.i64_eq).open(OP.if); counted(e, 5); jump(index.get(pc), k); e.end(); } }
+          else for (const pc of returns) { e.get(NPC).pcF64(pc).op(OP.f64_eq).open(OP.if); counted(e, 5); jump(index.get(pc), k); e.end(); }
+        } else if (landing) {   // tierTuning.returnPrune: only the return points a branch from this block can land on, compared as i64 (returnPoints)
+          const w = last.word >>> 0, isRet = (w & 0xfffffc1f) >>> 0 === 0xd65f0000, rps = landing[k], cmp = r => { for (const pc of rps) { e.x(r).pcI64(pc).op(OP.i64_eq).open(OP.if); counted(e, 5); jump(index.get(pc), k); e.end(); } };
           if (tier.host) emitHostCall(e, tier, isRet || !rps.length ? null : () => cmp(30));   // a lab function returns to X30: from a BR or BLR, compared after it is done
           if (isRet) cmp(field(w, 5, 5));
         } else {
           if (tier.host) emitHostCall(e, tier);
-          for (const pc of returns) { e.get(NPC).pcF64(pc).op(OP.f64_eq).open(OP.if); counted(e, 5); e.i32(index.get(pc)).set(P_ENTRY).br(TOP); e.end(); }
+          for (const pc of returns) { e.get(NPC).pcF64(pc).op(OP.f64_eq).open(OP.if); counted(e, 5); jump(index.get(pc), k); e.end(); }
         }
         if (tierTuning.countTransitions) { const w = last.word >>> 0, rn = field(w, 5, 5), kind = (w & 0xfffffc1f) >>> 0 === 0xd65f0000 ? 1 : (w & 0xfffffc1f) >>> 0 === 0xd63f0000 ? 3 : rn === 16 || rn === 17 ? 2 : 4; counted(e, kind).get(P_S).i32(kind).mem(OP.i32_store, 1, SKIND); }
         e.i32(0).set(REASON).exit(); break;
@@ -1876,11 +2133,22 @@ function compileRegion(tier, blocks) {
   e.end();   // loop
   if (shared) {   // the bail's count and address (the loop never falls through: the -1 only types the block)
     e.i32(-1).end().tee(U0).i32(0).op(OP.i32_ge_s).open(OP.if);
-    e.get(CNT).get(U0).i32(2047).op(OP.i32_and, OP.i32_add).set(CNT).get(U0).i32(11).op(OP.i32_shr_u).i32(2).op(OP.i32_shl, OP.f64_convert_i32_u).pcF64(e.shared0).op(OP.f64_add).set(NPC).i32(1).set(REASON);
+    if (edges) e.get(CNT).get(U0).i32(1).op(OP.i32_shr_u).i32(1023).op(OP.i32_and, OP.i32_add).set(CNT);
+    else e.get(CNT).get(U0).i32(2047).op(OP.i32_and, OP.i32_add).set(CNT);
+    e.get(U0).i32(11).op(OP.i32_shr_u).i32(2).op(OP.i32_shl, OP.f64_convert_i32_u).pcF64(e.shared0).op(OP.f64_add).set(NPC);
+    if (edges) e.get(U0).i32(1).op(OP.i32_and).i32(1).op(OP.i32_add).set(REASON); else e.i32(1).set(REASON);
     e.end(); e.shared0 = undefined;
   } else e.end();   // exit block
   // prologue (loads) and epilogue (stores) around the body
   const pro = new Code(), epi = new Code(), epiRelocs = e.relocs ? [] : null;
+  if (edges) {   // budgetEdges: an entry the allowance does not cover returns at once (the refusal helper: reason 2, the entered pc)
+    const L = new Array(n).fill(0); let most = 0;   // L[k]: the most instructions a run from block k's start executes before it leaves or branches backward (a longest path: forward branches only)
+    for (let k = n - 1; k >= 0; k--) { let m = 0; for (const j of fwd[k]) if (L[j] > m) m = L[j]; L[k] = blocks[k].insns.length + m; if (L[k] > most) most = L[k]; }
+    for (const [at, j] of patches) { const v = L[j]; if (v >= 1 << 20) throw new Error('ARM64 tier: a budget bound past 2^20'); e.b[at] = (v & 127) | 128; e.b[at + 1] = ((v >> 7) & 127) | 128; e.b[at + 2] = v >> 14; }
+    if (most > 1) { pro.get(P_ALLOWED).i32(most).op(OP.i32_lt_u).open(OP.if); pro.get(P_S).op(tier.chain ? OP.return_call : OP.call, exitIndex + 1); if (!tier.chain) pro.op(OP.return); pro.end(); }
+  }
+  if (e.usesBase) pro.i64c(tier.base + 4096n).set(BASEL);   // baseLocal
+  if (e.usesLimit) pro.global(0).i64(4096 + LIMIT_SPAN).op(OP.i64_sub).set(LIMIT);   // limitLocal (the window only grows: Arm64Memory.resize)
   let writeMask = 0;
   for (let r = 0; r < 32; r++) {
     if (e.reads[r] || e.writes[r]) pro.get(P_S).mem(OP.i64_load, 1, SX + 8 * r).set(X(r));
@@ -1900,11 +2168,15 @@ function compileRegion(tier, blocks) {
   if (tierTuning.countTransitions) { counted(pro, 13, popcount(writeMask | e.reads.reduce((m, v, r) => v ? m | 1 << r : m, 0)) + (e.flagsUsed ? 4 : 0)); counted(pro, 14); counted(epi, 12, popcount(writeMask) + (e.flagsWritten ? 4 : 0)); }
   if (e.flagsWritten) for (const [local, at] of [[LN, SN], [LZ, SZ], [LC, SC], [LV, SVF]]) epi.get(P_S).get(local).mem(OP.i32_store, 1, at);
   // the count accumulates (a chain of calls adds up), the written registers are or'ed into SDIRTY, the reason is the last call's
-  epi.get(P_S).get(P_S).mem(OP.i32_load, 1, SCNT).get(CNT).op(OP.i32_add).mem(OP.i32_store, 1, SCNT);
-  const lean = tierTuning.leanExit === true;   // the dirty mask is not kept (syncOut copies every register when they are not the slot's own), and the reason is stored only when the call returns
-  if (!lean) epi.get(P_S).get(P_S).mem(OP.i32_load, 1, SDIRTY).i32(writeMask).op(OP.i32_or).mem(OP.i32_store, 1, SDIRTY);
-  if (!lean || !tier.chain) epi.get(P_S).get(REASON).mem(OP.i32_store, 1, SREASON);
-  if (tier.chain) {   // a branch out of the region (reason 0) to a block of a live region: tail-call it with what is left of the allowance
+  const lean = tierTuning.leanExit === true;
+  if (outline) {   // the exit helper does the rest (exitHelper): a tail call when the engine has them, else a call whose answer is the region's
+    if (!lean) { epi.get(P_S).get(P_S).mem(OP.i32_load, 1, SDIRTY).i32(writeMask).op(OP.i32_or).mem(OP.i32_store, 1, SDIRTY); epi.get(P_S).get(REASON).mem(OP.i32_store, 1, SREASON); }
+    epi.get(P_S).get(NPC).get(REASON).get(P_ALLOWED).get(CNT).op(tier.chain ? OP.return_call : OP.call, exitIndex);
+  }
+  if (!outline) epi.get(P_S).get(P_S).mem(OP.i32_load, 1, SCNT).get(CNT).op(OP.i32_add).mem(OP.i32_store, 1, SCNT);   // the dirty mask is not kept (syncOut copies every register when they are not the slot's own), and the reason is stored only when the call returns
+  if (!outline && !lean) epi.get(P_S).get(P_S).mem(OP.i32_load, 1, SDIRTY).i32(writeMask).op(OP.i32_or).mem(OP.i32_store, 1, SDIRTY);
+  if (!outline && (!lean || !tier.chain)) epi.get(P_S).get(REASON).mem(OP.i32_store, 1, SREASON);
+  if (!outline && tier.chain) {   // a branch out of the region (reason 0) to a block of a live region: tail-call it with what is left of the allowance
     epi.get(REASON).op(OP.i32_eqz).open(OP.if);
     epi.get(NPC).op(OP.i64_trunc_f64_u).i64(tier.baseN).op(OP.i64_sub).set(T0);
     const ways = tier.hashWays;
@@ -1937,7 +2209,7 @@ function compileRegion(tier, blocks) {
     epi.end();
     if (lean) epi.get(P_S).get(REASON).mem(OP.i32_store, 1, SREASON);   // not chained: the reason JavaScript reads
   }
-  epi.get(NPC);
+  if (!outline) epi.get(NPC);
   const body = new Uint8Array(pro.b.length + e.b.length + epi.b.length); body.set(pro.b, 0); body.set(e.b, pro.b.length); body.set(epi.b, pro.b.length + e.b.length);   // the bytes, once (was a JS array copied twice)
   if (!e.relocs) return { body, writeMask };
   const relocs = [...e.relocs.map(([at, kind, v]) => [at + pro.length, kind, v]), ...epiRelocs.map(([at, kind, v]) => [at + pro.length + e.b.length, kind, v])];
@@ -1958,7 +2230,9 @@ export function compileBlocksBatch(list, config) {
       host: config.host ?? null, shared: config.shared === true, pairLocksAt: config.pairLocksAt };
     const bodies = [], writeMasks = [];
     for (const blocks of list) { const { body, writeMask } = compileRegion(tier, blocks); bodies.push(body); writeMasks.push(writeMask); }
-    return { bodies, writeMasks, wasmBytes: moduleBytesMany(LOCALS, bodies, config.module) };
+    // the module's helpers made here from the same layout and tuning as the bodies (helpersOf), whatever config.module carries
+    const helperCfg = { chain: tier.chain, shared: tier.shared, hashAt: tier.hashAt, hashSets: tier.hashSets, hashWays: tier.hashWays, baseN: tier.baseN, host: tier.host };
+    return { bodies, writeMasks, wasmBytes: moduleBytesMany(LOCALS, bodies, { ...config.module, helpers: helpersOf(helperCfg) }) };
   } finally {
     for (const [k, v] of Object.entries(saved)) tierTuning[k] = v;
   }
@@ -2251,8 +2525,10 @@ export class Arm64Tier {
     this.compilerPool = pool ?? null;
   }
   moduleOptions() {
-    return { table: this.chain, host: !!this.host, fma: true, shared: this.shared, maxGuestPages: this.maxGuestPages, maxStatePages: this.maxStatePages };
+    return { table: this.chain, host: !!this.host, fma: true, shared: this.shared, maxGuestPages: this.maxGuestPages, maxStatePages: this.maxStatePages, helpers: helpersOf(this.helperConfig()) };
   }
+  /** The layout the exit helper reads (exitHelper). */
+  helperConfig() { return { chain: this.chain, shared: this.shared, hashAt: this.hashAt, hashSets: this.hashSets, hashWays: this.hashWays, baseN: this.baseN, host: this.host ? { hostBase: this.host.hostBase, stubsBase: this.host.stubsBase ?? 0 } : null }; }
   /** Enables background multi-threaded WebAssembly.compile() prefetch for async sliced runs (launchSliced); ignored when recording relocations. */
   enableAsyncCompile() {
     if (this.recordRelocs || tierTuning.asyncCompile === false) return;
@@ -2285,6 +2561,7 @@ export class Arm64Tier {
       // those regions pending for good, in flight to a batch that would never come: the interpreter ran them for the rest of the run.
       if (epoch !== this.invalidationEpoch) { this.counters.workerStale = (this.counters.workerStale ?? 0) + 1; this.readyModules.push({ group, failed: true, stale: true }); return; }
       if (!res || res.error || !Array.isArray(res.bodies) || res.bodies.length !== units.length) { this.counters.workerErrors = (this.counters.workerErrors ?? 0) + 1; this.readyModules.push({ group, failed: true }); return; }
+      if (res.prewarmed) { const c = this.counters; c.workerPrewarmed = (c.workerPrewarmed ?? 0) + res.prewarmed; c.workerPrewarmMs = (c.workerPrewarmMs ?? 0) + (res.prewarmMs ?? 0); }   // compiler-worker.mjs tprewarm=1
       this.readyModules.push({ group, mod: res.mod ?? null, wasmBytes: res.wasmBytes ?? null, bodies: res.bodies, writeMasks: res.writeMasks });
     });
     if (!accepted) return false;
@@ -2789,20 +3066,26 @@ export class Arm64Tier {
    * Runs translated code from cpu.pc while it can: returns the number of instructions executed (0 when there is no translation there yet). cpu.pc, the registers,
    * flags, TPIDR_EL0, the exclusive monitor and cpu.steps are the interpreter's again when it returns. `left`: the instructions the caller's budget still allows.
    */
-  enter(cpu, stopAt, left) {
-    let e = this.entryAt(cpu, cpu.pc);
+  enter(cpu, stopAt, left) {   // small, so that the interpreter's loop (cpu.js run) gets it inlined: about half of the calls return 0 here (code not translated, not hot yet)
+    const e = this.entryAt(cpu, cpu.pc);
     if (e === undefined || e.fn === null || cpu.pc === stopAt || left <= 0 || (cpu.steps & 0xfffff) === 0xfffff) return 0;
     if (cpu.steps < cpu.tierHold) return 0;   // a budget stop (below): what is left of the allowance is less than the block there, so translated code would stop again at once
-    const S = cpu.tierSlot, i32 = this.i32, cntAt = (S + SCNT) >> 2, reasonAt = (S + SREASON) >> 2, dirtyAt = (S + SDIRTY) >> 2;
+    return this.run(cpu, e, stopAt, left);
+  }
+  /** enter's run of translated code from entry `e` at cpu.pc. */
+  run(cpu, e, stopAt, left) {
+    const S = cpu.tierSlot, i32 = this.i32, cntAt = (S + SCNT) >> 2, reasonAt = (S + SREASON) >> 2, dirtyAt = (S + SDIRTY) >> 2, nextAt = (S + SNEXT) >> 3;
     let total = 0, mask = 0;
     this.syncIn(cpu, S); this.counters.entries++; this.activeCalls = (this.activeCalls ?? 0) + 1;
     try {
       for (;;) {
         const allowed = Math.min(left - total, 0xfffff - (cpu.steps & 0xfffff), 0x3fffffff);   // never past the instruction where the heartbeat falls
         if (allowed <= 0) break;
-        i32[cntAt] = 0; const npc = e.fn(S, e.index, allowed), n = i32[cntAt];
+        i32[cntAt] = 0; this.f64[nextAt] = cpu.pc; const npc = e.fn(S, e.index, allowed), n = i32[cntAt];   // nextAt: the pc a refused entry returns (budgetEdges)
         total += n; cpu.steps += n; mask |= e.region.writeMask; cpu.pc = npc;
-        if (i32[reasonAt] !== 0) {
+        const reason = i32[reasonAt];
+        if (reason === 2 && tierTuning.budgetHold) { cpu.tierHold = cpu.steps + allowed - n; this.counters.budgetStops = (this.counters.budgetStops ?? 0) + 1; break; }   // budgetEdges: what is left of the allowance is less than the code there can run without a check: the interpreter runs it
+        if (reason !== 0) {
           // a budget stop (macho adaptation, tierTuning.budgetHold): translated code checks the allowance once per block and leaves at the start of a block longer
           // than what is left (a long straight-line block, e.g. an unrolled hash compression of a thousand instructions, near the end of a slice or the next
           // heartbeat). Entering again after each interpreted instruction stopped again at once, every time (one entry and one exit per instruction up to the
@@ -2827,7 +3110,7 @@ export class Arm64Tier {
     const big = this.big, i32 = this.i32, b = S >> 3, w = S >> 2, x = cpu.x;
     if (x.buffer !== this.state.buffer || x.byteOffset !== S + SX) for (let i = 0; i < 32; i++) big[b + i] = x[i];
     i32[w + (SN >> 2)] = cpu.n ? 1 : 0; i32[w + (SZ >> 2)] = cpu.z ? 1 : 0; i32[w + (SC >> 2)] = cpu.c ? 1 : 0; i32[w + (SVF >> 2)] = cpu.v ? 1 : 0; i32[w + (SFK >> 2)] = 0;
-    big[b + (STPIDR >> 3)] = cpu.tpidr; big[b + (STPIDRRO >> 3)] = cpu.tpidrro ?? cpu.tpidr;
+    big[b + (STPIDR >> 3)] = cpu.tpidr; big[b + (STPIDRRO >> 3)] = cpu.tpidrro ?? cpu.tpidr; cpu.tierTpLo = i32[w + (STPIDR >> 2)]; cpu.tierTpHi = i32[w + (STPIDR >> 2) + 1];   // its halves (per CPU): syncOut reads the BigInt back only when translated code changed it
     if (this.shared || cpu.exclusive === null || cpu.exclusive === undefined) i32[w + (SEXCLV >> 2)] = 0; else { i32[w + (SEXCLV >> 2)] = 1; big[b + (SEXCL >> 3)] = BigInt(cpu.exclusive); }
     this.f64[b + (SLAST >> 3)] = -1; i32[w + (SDIRTY >> 2)] = 0;
     if (this.fpPrecise === true) { i32[w + (SFPCRX >> 2)] = (cpu.fpcr & 0x3c00000n) !== 0n ? 1 : 0; i32[w + (SFPFLAGS >> 2)] = 0; }
@@ -2838,7 +3121,7 @@ export class Arm64Tier {
     const kind = i32[w + (SFK >> 2)];
     if (kind !== 0) { const a = w + (SFA >> 2), q = w + (SFB >> 2), f = lazyNzcvWords(kind, i32[a] >>> 0, i32[a + 1] >>> 0, i32[q] >>> 0, i32[q + 1] >>> 0); cpu.n = (f & 8) !== 0; cpu.z = (f & 4) !== 0; cpu.c = (f & 2) !== 0; cpu.v = (f & 1) !== 0; }   // lazy flags (tierTuning.lazyFlags)
     else { cpu.n = i32[w + (SN >> 2)] !== 0; cpu.z = i32[w + (SZ >> 2)] !== 0; cpu.c = i32[w + (SC >> 2)] !== 0; cpu.v = i32[w + (SVF >> 2)] !== 0; }
-    const tpidr = big[b + (STPIDR >> 3)]; if (tpidr !== cpu.tpidr) cpu.tpidr = tpidr;
+    if (i32[w + (STPIDR >> 2)] !== cpu.tierTpLo || i32[w + (STPIDR >> 2) + 1] !== cpu.tierTpHi) cpu.tpidr = big[b + (STPIDR >> 3)];   // (MSR TPIDR_EL0 in translated code; no BigInt made otherwise)
     cpu.exclusive = i32[w + (SEXCLV >> 2)] ? Number(big[b + (SEXCL >> 3)]) : null;
     // a load-exclusive translated code made: with a shared memory it kept the value(s) it read (every width, and both halves of a pair), which the interpreter's
     // store-exclusive after it compares and exchanges against; unshared, the interpreter's store-exclusive stores as before

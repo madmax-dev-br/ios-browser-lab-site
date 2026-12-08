@@ -3,10 +3,10 @@
 // for background guest threads (pthread_create / libdispatch) truly in parallel on separate CPU cores over
 // the process's shared WebAssembly.Memory (guestMemory + stateMemory).
 // Any non-Wasm JS host call, cold untranslated address, or bail exits cleanly back to the owning engine Worker.
-import { buildWasmHost } from './runtime/engine/wasm-host.js?b=55a3ab2c078d482343025d033c36abae73583c6b';
-import { fma as fmaJs, fmaf as fmafJs } from './runtime/engine/fma.js?b=55a3ab2c078d482343025d033c36abae73583c6b';
+import { buildWasmHost } from './runtime/engine/wasm-host.js?b=ebdf67c8d688cc8b47ffeb4617448b47619af89f';
+import { fma as fmaJs, fmaf as fmafJs } from './runtime/engine/fma.js?b=ebdf67c8d688cc8b47ffeb4617448b47619af89f';
 
-const SCNT = 784, SREASON = 788, SDIRTY = 840;
+const SCNT = 784, SREASON = 788, SDIRTY = 840, SNEXT = 1008;   // SNEXT: the pc a region is entered at (engine/translate.js budgetEdges: a refused entry returns it)
 // Mailbox layout (SharedArrayBuffer of MAILBOX_BYTES, guest-thread-pool.mjs):
 //   i32[0] = status (0 = idle, 1 = running, 2 = done)
 //   i32[1] = steps executed
@@ -22,7 +22,7 @@ const SCNT = 784, SREASON = 788, SDIRTY = 840;
 //   byte 80.. = the text of a trap
 // Between slices the Worker waits in park() and returns to its event loop only for a message: no message per run in either direction.
 const REASON_TRAP = -1, EPOCH = 6, TRAP_LEN = 7, CMD = 8, SENT = 9, EVT = 11, RUN_TID = 12, RUN_SLOT = 13, RUN_BUDGET = 14, RUN_PC_F64 = 8, RUN_MEMSIZE_F64 = 9, TRAP_TEXT_AT = 80;
-let guestMemory = null, stateMemory = null, stateI32 = null;
+let guestMemory = null, stateMemory = null, stateI32 = null, stateF64 = null;
 let sizeGlobal = null, table = null, imports = null, baseN = 0;
 let mailboxI32 = null, mailboxF64 = null, mailboxU8 = null, seenEpoch = 0, doorbell = null, seen = 0;
 const entries = new Map();   // (pc - baseN) -> { fn, index, writeMask }
@@ -47,7 +47,7 @@ function handle(op, data) {
   if (op === 'init') {
     guestMemory = data.guestMemory;
     stateMemory = data.stateMemory;
-    stateI32 = new Int32Array(stateMemory.buffer);
+    stateI32 = new Int32Array(stateMemory.buffer); stateF64 = new Float64Array(stateMemory.buffer);
     mailboxI32 = new Int32Array(data.mailbox);
     mailboxF64 = new Float64Array(data.mailbox);
     mailboxU8 = new Uint8Array(data.mailbox);
@@ -117,7 +117,7 @@ function run(slot, startPc, budget, memSize) {
     let e = entries.get(pc - baseN);
     while (e && total < budget && Atomics.load(mailboxI32, EPOCH) === seenEpoch) {
       const allowed = budget - total;
-      stateI32[cntAt] = 0;
+      stateI32[cntAt] = 0; stateF64[(slot + SNEXT) >> 3] = pc;
       const npc = e.fn(slot, e.index, allowed);
       const n = stateI32[cntAt];
       total += n;

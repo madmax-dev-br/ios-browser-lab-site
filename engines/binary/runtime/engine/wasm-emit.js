@@ -19,7 +19,7 @@ export const OP = {
   f32_demote_f64: 0xb6, f64_convert_i32_s: 0xb7, f64_convert_i32_u: 0xb8, f64_convert_i64_s: 0xb9, f64_promote_f32: 0xbb,
   i32_clz: 0x67, i32_add: 0x6a, i32_sub: 0x6b, i32_mul: 0x6c, i32_div_s: 0x6d, i32_div_u: 0x6e, i32_and: 0x71, i32_or: 0x72, i32_xor: 0x73, i32_shl: 0x74, i32_shr_s: 0x75, i32_shr_u: 0x76, i32_rotr: 0x78,
   i64_clz: 0x79, i64_add: 0x7c, i64_sub: 0x7d, i64_mul: 0x7e, i64_div_s: 0x7f, i64_div_u: 0x80, i64_and: 0x83, i64_or: 0x84, i64_xor: 0x85, i64_shl: 0x86, i64_shr_s: 0x87, i64_shr_u: 0x88, i64_rotr: 0x8a,
-  return_call_indirect: 0x13, i64_trunc_f64_u: 0xb1, i32_wrap_i64: 0xa7, i64_extend_i32_s: 0xac, i64_extend_i32_u: 0xad, f64_convert_i64_u: 0xba,
+  return_call: 0x12, return_call_indirect: 0x13, i64_trunc_f64_u: 0xb1, i32_wrap_i64: 0xa7, i64_extend_i32_s: 0xac, i64_extend_i32_u: 0xad, f64_convert_i64_u: 0xba,
   i32_extend8_s: 0xc0, i32_extend16_s: 0xc1, i64_extend8_s: 0xc2, i64_extend16_s: 0xc3, i64_extend32_s: 0xc4,
 };
 export const SAT = { i32_f32_s: 0, i32_f32_u: 1, i32_f64_s: 2, i32_f64_u: 3, i64_f32_s: 4, i64_f32_u: 5, i64_f64_s: 6, i64_f64_u: 7 };   // 0xfc prefix: trunc_sat
@@ -154,9 +154,14 @@ export function moduleBytesMany(locals, bodies, options = {}) { return modulesOf
 // fma (macho adaptation): also import m.fm and m.ff (f64 f64 f64) -> f64, functions (host ? 1 : 0) and +1: engine/fma.js's fma and fmaf, which the fused multiply-adds
 // call for the operands their inline path leaves (NaN, infinity, zero, the far ranges), so those answers are the interpreter's own.
 export const importedFunctions = ({ host = false, fma = false } = {}) => (host ? 1 : 0) + (fma ? 2 : 0);
-function modulesOf(locals, bodies, { table = false, host = false, fma = false, shared = false, maxGuestPages = 0, maxStatePages = 0 } = {}, many) {   // host: also import m.h (i32 i32) -> i32, function 0 (the fast host-call path; macho adaptation)   // table: also import m.t, the tier's function table (region chaining; macho adaptation)
+// helpers (macho adaptation, macho-tier-9): functions the regions of every module share, placed after the imported functions and before the regions (a region
+// calls helper h as function importedFunctions(options) + h): [{ params, results, locals, body }] (value types, [count, type] groups, the bytes without the final
+// end). Each has its own type, after the three fixed ones. The regions' exports keep their names (f0, f1, ...).
+function modulesOf(locals, bodies, { table = false, host = false, fma = false, shared = false, maxGuestPages = 0, maxStatePages = 0, helpers = [] } = {}, many) {   // host: also import m.h (i32 i32) -> i32, function 0 (the fast host-call path; macho adaptation)   // table: also import m.t, the tier's function table (region chaining; macho adaptation)
   const prefix = [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
-  section(prefix, 1, [3, 0x60, 3, T.i32, T.i32, T.i32, 1, T.f64, 0x60, 2, T.i32, T.i32, 1, T.i32, 0x60, 3, T.f64, T.f64, T.f64, 1, T.f64]);
+  const types = [3 + helpers.length, 0x60, 3, T.i32, T.i32, T.i32, 1, T.f64, 0x60, 2, T.i32, T.i32, 1, T.i32, 0x60, 3, T.f64, T.f64, T.f64, 1, T.f64];
+  for (const h of helpers) { types.push(0x60); uleb(types, h.params.length); types.push(...h.params); uleb(types, h.results.length); types.push(...h.results); }
+  section(prefix, 1, types);
   const imports = [(table ? 4 : 3) + (host ? 1 : 0) + (fma ? 2 : 0)];
   name(imports, 'm'); name(imports, 'g');
   if (shared) { imports.push(0x02, 0x07, 0x00); uleb(imports, maxGuestPages); } else imports.push(0x02, 0x04, 0x00);
@@ -167,14 +172,16 @@ function modulesOf(locals, bodies, { table = false, host = false, fma = false, s
   if (host) { name(imports, 'm'); name(imports, 'h'); imports.push(0x00, 0x01); }   // function of type 1
   if (fma) { name(imports, 'm'); name(imports, 'fm'); imports.push(0x00, 0x02); name(imports, 'm'); name(imports, 'ff'); imports.push(0x00, 0x02); }   // functions of type 2
   section(prefix, 2, imports);
-  const funcs = []; uleb(funcs, bodies.length); for (let i = 0; i < bodies.length; i++) funcs.push(0); section(prefix, 3, funcs);
-  const exports = []; uleb(exports, bodies.length); const baseIdx = importedFunctions({ host, fma });
+  const funcs = []; uleb(funcs, helpers.length + bodies.length); for (let i = 0; i < helpers.length; i++) funcs.push(3 + i); for (let i = 0; i < bodies.length; i++) funcs.push(0); section(prefix, 3, funcs);
+  const exports = []; uleb(exports, bodies.length); const baseIdx = importedFunctions({ host, fma }) + helpers.length;
   for (let i = 0; i < bodies.length; i++) { name(exports, many ? `f${i}` : 'f'); exports.push(0x00); uleb(exports, baseIdx + i); }
   section(prefix, 7, exports);
   const headArr = []; uleb(headArr, locals.length); for (const [count, type] of locals) { uleb(headArr, count); headArr.push(type); }
   const head = new Uint8Array(headArr);
   // Pre-compute code section size and write directly into one Uint8Array with .set() (avoids 2x byte-by-byte JS Array copies of every region body).
-  let codeLen = ulebLen(bodies.length);
+  const helperCode = [];
+  for (const h of helpers) { const hb = []; uleb(hb, h.locals.length); for (const [count, type] of h.locals) { uleb(hb, count); hb.push(type); } const b = h.body instanceof Code ? h.body.b : h.body; for (let i = 0; i < b.length; i++) hb.push(b[i]); hb.push(OP.end); uleb(helperCode, hb.length); for (let i = 0; i < hb.length; i++) helperCode.push(hb[i]); }
+  let codeLen = ulebLen(helpers.length + bodies.length) + helperCode.length;
   const rawBodies = new Array(bodies.length);
   for (let i = 0; i < bodies.length; i++) {
     const b = bodies[i] instanceof Code ? bodies[i].b : bodies[i];
@@ -187,7 +194,8 @@ function modulesOf(locals, bodies, { table = false, host = false, fma = false, s
   let at = prefix.length;
   out[at++] = 10;
   at = writeUleb(out, at, codeLen);
-  at = writeUleb(out, at, bodies.length);
+  at = writeUleb(out, at, helpers.length + bodies.length);
+  out.set(helperCode, at); at += helperCode.length;
   for (let i = 0; i < rawBodies.length; i++) {
     const b = rawBodies[i];
     at = writeUleb(out, at, head.length + b.length + 1);

@@ -8,51 +8,62 @@
 // code a library writes, decrypts or patches at run time is decoded again before it runs. The same pages carry the translation tier's regions (src/arm64/translate.js):
 // dropping a page drops its translations.
 
-import { decodeBitMasks, ror, ones, TBI, tbiAddr } from './cpu.js?b=55a3ab2c078d482343025d033c36abae73583c6b';
+import { decodeBitMasks, ror, ones, TBI, tbiAddr } from './cpu.js?b=ebdf67c8d688cc8b47ffeb4617448b47619af89f';
+import { compileNum, littleEndianHost } from './decode-num.js?b=ebdf67c8d688cc8b47ffeb4617448b47619af89f';
 
 const M64 = (1n << 64n) - 1n, M32 = 0xffffffffn;
 const bit = (word, n) => (word >>> n) & 1, field = (word, lo, width) => (word >>> lo) & ((1 << width) - 1);
 const signExtend = (value, bits) => (value << (32 - bits)) >> (32 - bits);
 const PAGE = 4096;
+const BLOCK_FRONT = 1 << 14;   // entries of the blocks' direct-mapped front (DecodeCache.block)
 
 // macho adaptation: the cache keeps two generations. Decoded steps go into the young map; when it holds `generation` instructions it becomes the old one and the
 // previous old one is dropped; a step found in the old map moves back to the young one. Code that runs keeps its steps, code that ran once (initializers, the
 // first frames' one-time paths) lets them go, so the cache's size follows the working set instead of everything ever executed. 0 keeps every step (one map).
-export const decodeTuning = { generation: 1 << 16, extended: true, blocks: true, blockMax: 32 };   // blocks: the run loop dispatches straight-line blocks of decoded steps (cpu.js run)   // extended: the closures added for the forms tools/interp-profile.mjs found (false: the earlier set, for A/B)   // measured (tools/memory-ab.mjs): 65536 halves the heap of a SwiftUI app run at the same speed
+export const decodeTuning = { generation: 1 << 16, extended: true, blocks: true, blockMax: 32, numRegs: littleEndianHost, blockFront: true };   // blockFront: the direct-mapped front of the blocks map (false: the map alone, for A/B)   // numRegs: the hot forms on the registers' 32-bit halves (engine/decode-num.js; false: the BigInt closures, for A/B: ?engine-query=regs=big)   // blocks: the run loop dispatches straight-line blocks of decoded steps (cpu.js run)   // extended: the closures added for the forms tools/interp-profile.mjs found (false: the earlier set, for A/B)   // measured (tools/memory-ab.mjs): 65536 halves the heap of a SwiftUI app run at the same speed
 
 export class DecodeCache {
   // Keys are offsets from the process's base (src/arm64/memory.js): small integers, which the maps hash and compare faster than the window's large addresses.
-  constructor(memory) { this.memory = memory; this.base = memory.base ?? 0; this.steps = new Map(); this.old = null; this.pages = new Set(); this.low = Infinity; this.high = -Infinity; this.dropped = 0; this.blocks = new Map(); this.oldBlocks = null; this.epoch = 0; }
+  constructor(memory) {
+    this.memory = memory; this.base = memory.base ?? 0; this.steps = new Map(); this.old = null; this.pages = new Set(); this.low = Infinity; this.high = -Infinity; this.dropped = 0; this.blocks = new Map(); this.oldBlocks = null; this.epoch = 0;
+    // a direct-mapped front of the young blocks map (decodeTuning.blockFront): a block found there is the one the map holds for that key in the current young
+    // generation (each entry records the generation it was put in; one from an older generation goes the map's way, which moves it back to the young map, as
+    // before), and a dropped page empties it. The map's get hashed a large offset (a heap number) on every block, the run loop's largest single cost.
+    this.codePages = new Uint8Array(0);   // pages as a bitmap: 1 for each page in this.pages (a store's quick test in writtenAt; the Set stays the record)
+    this.flips = 0; this.frontKeys = new Float64Array(BLOCK_FRONT).fill(-1); this.frontGens = new Int32Array(BLOCK_FRONT); this.frontBlocks = new Array(BLOCK_FRONT).fill(null);
+  }
   // macho adaptation: straight-line blocks for the run loop (cpu.js run): from `at`, the decoded steps up to and including the first instruction that can
   // branch (B, BL, B.cond, CBZ/CBNZ, TBZ/TBNZ, BR/BLR/RET, exception generation), at most blockMax, never past the 4 KiB page. Every step of a block runs when
   // the block runs (only a branch, a fault or a lab-function call leaves early, and those end blocks or the run), so the steps map still holds only
   // instructions that executed (the tier's executedOnly reads it). Blocks share the steps' generations and are dropped with their page.
   block(cpu, at) {
-    const key = at - this.base;
+    const key = at - this.base, h = (key >>> 2) & (BLOCK_FRONT - 1);
+    if (this.frontKeys[h] === key && this.frontGens[h] === this.flips && decodeTuning.blockFront) return this.frontBlocks[h];
     let b = this.blocks.get(key);
     if (b === undefined) {
       b = this.oldBlocks?.get(key);
       if (b === undefined) {
         b = [];
         for (let pc = at, limit = decodeTuning.blockMax; ; pc += 4) {
-          b.push(this.get(cpu, pc));
-          const w = this.memory.fetch32(pc);
+          const w = this.memory.fetch32(pc);   // read once: the step (when it is decoded now) and the block's end both use it
+          b.push(this.get(cpu, pc, w));
           if (endsBlock(w) || b.length >= limit || ((pc + 4 - this.base) & (PAGE - 1)) === 0 || !this.memory.contains(pc + 4, 4)) break;
         }
       }
       const limit = decodeTuning.generation >> 2;
-      if (limit > 0 && this.blocks.size >= limit) { this.oldBlocks = this.blocks; this.blocks = new Map(); }
+      if (limit > 0 && this.blocks.size >= limit) { this.oldBlocks = this.blocks; this.blocks = new Map(); this.flips++; }
       this.blocks.set(key, b);
     }
+    this.frontKeys[h] = key; this.frontGens[h] = this.flips; this.frontBlocks[h] = b;
     return b;
   }
   /** The step of the instruction at `at` (decoded now when it is not cached yet). */
-  get(cpu, at) {
+  get(cpu, at, word) {
     const key = at - this.base;
     let step = this.steps.get(key);
     if (step === undefined) {
       step = this.old?.get(key);
-      if (step === undefined) { const word = this.memory.fetch32(at); step = compile(word, at) ?? ((c) => c.execute(word, at)); this.track(key); }
+      if (step === undefined) { if (word === undefined) word = this.memory.fetch32(at); step = (decodeTuning.numRegs ? compileNum(word, at) : null) ?? compile(word, at) ?? ((c) => c.execute(word, at)); this.track(key); }
       const limit = decodeTuning.generation;
       if (limit > 0 && this.steps.size >= limit) { this.dropped += this.old?.size ?? 0; this.old = this.steps; this.steps = new Map(); }
       this.steps.set(key, step);
@@ -66,7 +77,11 @@ export class DecodeCache {
   /** The page of the instruction at offset `key` holds code (a write to it drops its decoded instructions, and the tier's translations of it). */
   track(key) {
     const page = Math.floor(key / PAGE);
-    if (!this.pages.has(page)) { this.pages.add(page); this.memory.tier?.mark(page); }   // the translation tier's code-page map (src/arm64/translate.js): translated stores there leave first
+    if (!this.pages.has(page)) {
+      this.pages.add(page); this.memory.tier?.mark(page);
+      if (page >= this.codePages.length) { const grown = new Uint8Array(Math.max(page + 1, 2 * this.codePages.length)); grown.set(this.codePages); this.codePages = grown; }
+      this.codePages[page] = 1;
+    }   // the translation tier's code-page map (src/arm64/translate.js): translated stores there leave first
     if (key < this.low) this.low = key; if (key + 4 > this.high) this.high = key + 4;
   }
   /** A write of `length` bytes at `address`: drops the cached instructions of the pages it touches. */
@@ -74,10 +89,11 @@ export class DecodeCache {
   /** The same for a write at offset `address` from the process's base (what src/arm64/memory.js has at hand). */
   writtenAt(address, length) {
     if (address >= this.high || address + length <= this.low) return;
+    if (length <= 16) { const cp = this.codePages, p0 = Math.floor(address / PAGE), p1 = Math.floor((address + Math.max(length, 1) - 1) / PAGE); if (cp[p0] !== 1 && cp[p1] !== 1) return; }   // a store into pages without code (the usual)
     for (let page = Math.floor(Math.max(address, this.low) / PAGE), last = Math.floor((Math.min(address + Math.max(length, 1), this.high) - 1) / PAGE); page <= last; page++) {   // only the pages that can hold code
       if (!this.pages.has(page)) continue;
       for (let at = page * PAGE, end = at + PAGE; at < end; at += 4) { this.steps.delete(at); this.old?.delete(at); this.blocks.delete(at); this.oldBlocks?.delete(at); }
-      this.pages.delete(page); this.epoch++; this.memory.tier?.dropPage(page);   // epoch: a block that is running stops after the write (cpu.js run)
+      this.pages.delete(page); this.codePages[page] = 0; this.epoch++; this.memory.tier?.dropPage(page); this.frontKeys.fill(-1);   // epoch: a block that is running stops after the write (cpu.js run)
     }
   }
 }
