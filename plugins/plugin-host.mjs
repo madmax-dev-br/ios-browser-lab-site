@@ -2,9 +2,10 @@
 // Manages one dedicated module Web Worker per enabled plugin, per-frame VM query cache, bounded output/console/error
 // models, layoutBounds & target matching from the drawn frame, plugin buttons, screenshots, highlights, and actions.
 
-import { pluginWorkerSource } from './plugin-runtime.mjs?b=a38e82a3537d4148536a97cac507b1aab185e7de';
-import { BUTTON_LIMITS, buttonId, buttonOut, sanitizeButtonConfig } from './plugin-buttons.mjs?b=a38e82a3537d4148536a97cac507b1aab185e7de';
-import { sanitizePower, powerParams, BATCH_QUERIES, BATCH_MAX } from './plugin-power.mjs?b=a38e82a3537d4148536a97cac507b1aab185e7de';
+import { frameElements } from '../layout-bounds.mjs?b=55a3ab2c078d482343025d033c36abae73583c6b';
+import { pluginWorkerSource } from './plugin-runtime.mjs?b=55a3ab2c078d482343025d033c36abae73583c6b';
+import { BUTTON_LIMITS, buttonId, buttonOut, sanitizeButtonConfig } from './plugin-buttons.mjs?b=55a3ab2c078d482343025d033c36abae73583c6b';
+import { sanitizePower, powerParams, BATCH_QUERIES, BATCH_MAX } from './plugin-power.mjs?b=55a3ab2c078d482343025d033c36abae73583c6b';
 
 export const EVENT_MS = 250;
 export const RENDER_MS = 100;
@@ -106,53 +107,32 @@ export function applyUiOps(model, ops) {
   return model;
 }
 
-/** Extracts visible component bounds from an iOS draw-list frame (`commands`) in the apk-browser-lab layoutBounds shape. */
+/** Extracts visible component bounds from an iOS draw-list frame in the apk-browser-lab layoutBounds shape. One implementation with Show layout bounds: frameElements (layout-bounds.mjs). */
 export function layoutBoundsFromFrame(frame) {
-  const cmds = frame?.commands;
-  if (!Array.isArray(cmds) || !cmds.length) return [];
-  const out = [];
-  for (let i = 0; i < cmds.length && out.length < 600; i++) {
-    const c = cmds[i];
-    if (!c || typeof c !== 'object') continue;
-    const kind = c.kind;
-    if (kind !== 'text' && kind !== 'rect' && kind !== 'rrect' && kind !== 'image' && kind !== 'bitmap') continue;
-    const [a = 1, b = 0, cc = 0, d = 1, tx = 0, ty = 0] = Array.isArray(c.transform) ? c.transform : [1, 0, 0, 1, 0, 0];
-    let x = Number(c.x ?? 0), y = Number(c.y ?? 0), w = Number(c.width ?? c.w ?? 0), h = Number(c.height ?? c.h ?? 0);
-    if (kind === 'text') {
-      const fs = Number(c.fontSize ?? c.size ?? 15);
-      if (!(w > 0)) w = Math.max(fs, String(c.text ?? '').length * fs * 0.56);
-      if (!(h > 0)) h = fs * 1.3;
-    }
-    if (!(w > 0) || !(h > 0)) continue;
-    const x1 = a * x + cc * y + tx;
-    const y1 = b * x + d * y + ty;
-    const x2 = a * (x + w) + cc * (y + h) + tx;
-    const y2 = b * (x + w) + d * (y + h) + ty;
-    const left = Math.min(x1, x2), top = Math.min(y1, y2), right = Math.max(x1, x2), bottom = Math.max(y1, y2);
-    const texts = kind === 'text' && c.text ? [String(c.text)] : [];
-    out.push({
-      key: `cmd:${i}`,
-      kind: kind === 'text' ? 'text' : kind === 'image' || kind === 'bitmap' ? 'image' : 'view',
-      name: kind === 'text' ? 'Text' : kind === 'image' || kind === 'bitmap' ? 'Image' : 'View',
+  return frameElements(frame).map((e, id) => {
+    const { left, top, right, bottom } = e.bounds, image = e.kind === 'image', text = e.kind === 'text';
+    return {
+      key: e.key,
+      kind: text ? 'text' : image ? 'image' : 'view',
+      name: text ? 'Text' : image ? 'Image' : e.kind === 'container' ? 'Container' : 'View',
       nameSource: 'frame',
-      id: i,
+      id,
       viewId: null,
       bounds: { left, top, right, bottom },
       size: { width: right - left, height: bottom - top },
-      texts,
+      texts: text && e.text ? [e.text] : [],
       editableText: null,
-      role: kind === 'text' ? 'text' : null,
-      testTag: c.testTag ?? c.accessibilityIdentifier ?? null,
-      contentDescriptions: c.accessibilityLabel ? [String(c.accessibilityLabel)] : [],
+      role: text ? 'text' : null,
+      testTag: e.testTag ?? null,
+      contentDescriptions: e.accessibilityLabel ? [e.accessibilityLabel] : [],
       actions: [],
       enabled: true,
       modifiers: [],
       measurePolicy: null,
-      type: kind,
-      hasImage: kind === 'image' || kind === 'bitmap',
-    });
-  }
-  return out;
+      type: e.command,
+      hasImage: image,
+    };
+  });
 }
 
 /** Matches a target string/object against layoutBounds elements (matching apk-browser-lab's lab.find / lab.highlight). */

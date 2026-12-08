@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en">
-<head><meta name="lab-build" content="a38e82a3537d4148536a97cac507b1aab185e7de">
+<head><meta name="lab-build" content="55a3ab2c078d482343025d033c36abae73583c6b">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="dark light">
@@ -94,7 +94,7 @@
                 <p id="dev-hosts-note" class="cp-note">With "Allow all hosts" on (default) any name can be reached, still subject to CORS on the server (or to a proxy of your own). Off, only the hosts in the list are reachable and, with no hosts in the list, every name fails as on a phone in airplane mode.</p>
               </section>
               <section class="cp-sub" id="cp-sub-proxy" aria-labelledby="cp-sub-proxy-title"><h4 class="cp-subtitle" id="cp-sub-proxy-title">Proxy and relay</h4>
-                <div class="cp-item cp-stack" data-keywords="relay cors http"><label for="dev-proxy">Local relay address</label><input id="dev-proxy" type="text" spellcheck="false" autocomplete="off" placeholder="http://127.0.0.1:8787" aria-describedby="dev-proxy-note"><button id="dev-proxy-toggle" type="button">Connect relay</button><p id="dev-proxy-note" class="cp-note" role="status">Optional. Routes HTTP/HTTPS requests through APK Lab Relay without CORS (auto-detected on 127.0.0.1:8787).</p></div>
+                <div class="cp-item cp-stack" data-keywords="relay cors http"><label for="dev-proxy">Local relay address</label><input id="dev-proxy" type="text" spellcheck="false" autocomplete="off" placeholder="http://127.0.0.1:8787" aria-describedby="dev-proxy-note"><button id="dev-proxy-toggle" type="button">Connect relay</button><p id="dev-proxy-note" class="cp-note" role="status">Optional. Routes HTTP/HTTPS requests through APK Lab Relay without CORS. Nothing is probed until you press Connect relay (default 127.0.0.1:8787).</p></div>
               </section>
               <section class="cp-sub" id="cp-sub-hostmap" aria-labelledby="cp-hostmap-title" data-keywords="redirect hosts etc hosts rewrite port localhost"><h4 class="cp-subtitle" id="cp-hostmap-title">Redirect hosts<span id="hm-summary" class="cp-badge">0 active</span></h4>
                 <p class="cp-note">Each rule sends the app's requests for one host to another destination, like an /etc/hosts entry that can also change the port and scheme. The app still sees the original URL; only the request the browser makes goes to the destination, and it does not need to be in “Allowed network hosts” (offline mode still applies). Source: <code>https://api.example.com</code>, <code>api.example.com</code>, <code>host:port</code> or <code>*.domain</code>. Destination: <code>host</code>, <code>host:port</code> or <code>http(s)://host:port</code>; without a scheme, <code>localhost</code> and <code>127.0.0.1</code> use http. A local server must answer CORS for the lab page. Applies to URLSession, the app's sockets and WebSockets and the web views; applies immediately, counts the responses of each rule and marks the requests in the Network panel.</p>
@@ -406,6 +406,6 @@
       </form>
     </div>
   </div>
-  <script type="module" src="./app.mjs?b=a38e82a3537d4148536a97cac507b1aab185e7de"></script>
+  <script type="module" src="./app.mjs?b=55a3ab2c078d482343025d033c36abae73583c6b"></script>
 </body>
 </html>

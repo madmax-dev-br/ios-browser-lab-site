@@ -5,25 +5,27 @@
 //
 // options:
 //   textMetrics  { measure(spec, text), metrics(spec) }   (default: the deterministic fake metrics of the wasm route's tests)
-//   surface      { width, height, scale, scheme }          (default 402 x 874 @3x light: the lab's device screen)
+//   surface      { width, height, scale, scheme, safe, orientation }   (default 402 x 874 @3x light, portrait: the lab's device screen;
+//                orientation a UIInterfaceOrientation name or raw value, absent: from the size)
 //   images       { image(name, scale, dark) -> [id, pw, ph, scale, template, ...] | null, color(name, dark) -> [r, g, b, a] | null,
 //                  pending(name, scale, dark) -> null | () => ready (a rendition decoded asynchronously: the lookup waits for the embedder) }
 //   wake         () => void: wakes a guest thread waiting for the embedder (a HEIF image of another bundle's catalog decoded)
 //   openURL      (url) => boolean: the embedder opens (or refuses) a URL the app asked UIApplication to open; default: refused
 //   onBinaryFrame (bytes: Uint8Array, timeMs, process) => stop: given, uikit_host_frame_formats answers 1 and frames come as the
 //                binary draw list through uikit_host_present_binary (else text through onFrame)
-//   onScreen     ({ width, height, scale, safe }) => void: a 'screen' event (the screen resized while the app runs) was handed to UIKit
+//   onScreen     ({ width, height, scale, safe, orientation }) => void: a 'screen' event (the screen resized while the app runs) was handed to UIKit
 //   onEvent      (kind, detail) => void: every reported event (pasteboard writes, haptics, symbol placeholders, unsupported
 //                APIs, layout reports); they are also kept in ctx.uikitEvents
-import { fakeTextMetrics } from '../../../source-dev/host/text-metrics.mjs?b=a38e82a3537d4148536a97cac507b1aab185e7de';
-import { BLOCKED } from '../engine/cpu.js?b=a38e82a3537d4148536a97cac507b1aab185e7de';
+import { fakeTextMetrics } from '../../../source-dev/host/text-metrics.mjs?b=55a3ab2c078d482343025d033c36abae73583c6b';
+import { BLOCKED } from '../engine/cpu.js?b=55a3ab2c078d482343025d033c36abae73583c6b';
+import { symbolGlyph } from './symbol-glyph.mjs?b=55a3ab2c078d482343025d033c36abae73583c6b';
 
 const dec = new TextDecoder();
 // The compiled asset catalog reader for the catalogs of bundles other than the main one (an embedded framework's
 // Assets.car, read by UIKit from the app's files and handed over once): options.createCarAssets, else the abi front's
 // assets-car.mjs, found next to this file (the page's runtime/host copy) or in the repository's layout.
 let createCarAssetsShared = null;
-for (const rel of ['./assets-car.mjs?b=a38e82a3537d4148536a97cac507b1aab185e7de']) {
+for (const rel of ['./assets-car.mjs?b=55a3ab2c078d482343025d033c36abae73583c6b']) {
   try { ({ createCarAssets: createCarAssetsShared } = await import(new URL(rel, import.meta.url).href)); break; } catch {}
 }
 
@@ -36,7 +38,11 @@ export function uikitHost(process, ctx, options = {}) {
   const events = (ctx.uikitEvents ??= []);
   const report = (kind, detail) => { events.push({ kind, detail }); options.onEvent?.(kind, detail); };
   const lib = Object.create(null);
-  lib._uikit_host_screen = (p, c) => { const s = surface(); out8(c.x[0], [s.width, s.height, s.scale, s.scheme === 'dark' ? 1 : 0, ...s.safe]); return 0; };
+  // the interface orientation (UIInterfaceOrientation raw value, or its name), 0 when the embedder gives none (UIKit takes
+  // portrait for a screen taller than wide, landscape right otherwise)
+  const ORIENT = { portrait: 1, portraitUpsideDown: 2, landscapeRight: 3, landscapeLeft: 4 };
+  const orientationOf = (o) => (typeof o === 'number' ? o : ORIENT[o] ?? 0);
+  lib._uikit_host_screen = (p, c) => { const s = surface(); out8(c.x[0], [s.width, s.height, s.scale, s.scheme === 'dark' ? 1 : 0, ...s.safe, orientationOf(s.orientation)]); return 0; };
   lib._uikit_host_measure_text = (p, c) => ({ double: metrics.measure(str(c.x[0], c.x[1]), str(c.x[2], c.x[3])) });
   lib._uikit_host_font_metrics = (p, c) => { const m = metrics.metrics(str(c.x[0], c.x[1])); out8(c.x[2], [m.ascent, m.descent, m.leading, m.capHeight]); return 0; };
   lib._uikit_host_event = (p, c) => {
@@ -92,12 +98,12 @@ export function uikitHost(process, ctx, options = {}) {
     case 'memoryWarning': return 11;
     case 'openURL': pendingText = new TextEncoder().encode(e.url); out8(c.x[0], [pendingText.length]); return 12;
     case 'safeArea': out8(c.x[0], e.safe); return 4;
-    case 'screen': {   // the screen resized while the app runs: { width, height, scale, safe: [top, leading, bottom, trailing] } (UIApplication.m UILabScreenResized)
-      const s = surface(), next = { width: e.width ?? s.width, height: e.height ?? s.height, scale: e.scale ?? s.scale, safe: e.safe ?? s.safe };
+    case 'screen': {   // the screen resized while the app runs: { width, height, scale, safe: [top, leading, bottom, trailing], orientation? } (UIApplication.m UILabScreenResized)
+      const s = surface(), next = { width: e.width ?? s.width, height: e.height ?? s.height, scale: e.scale ?? s.scale, safe: e.safe ?? s.safe, orientation: e.orientation ?? 0 };
       if (options.surface && typeof options.surface === 'object') options.surface = { ...options.surface, ...next };
       Object.assign(p.swiftuiHostCtx?.swiftuiSurface ?? {}, next);   // SwiftUI views the app hosts read the screen through the SwiftUI host (swiftui_host_surface)
       options.onScreen?.(next);
-      out8(c.x[0], [next.width, next.height, next.scale, ...next.safe]); return 13;
+      out8(c.x[0], [next.width, next.height, next.scale, ...next.safe, orientationOf(next.orientation)]); return 13;
     }
     case 'wait': out8(c.x[0], [e.ms ?? 16]); return 6;
     case 'textInput': {   // as swiftui-host.mjs: { id, input: 'text'|'submit'|'blur' (or 0/1/2), text, selectionStart, selectionEnd }
@@ -237,6 +243,27 @@ export function uikitHost(process, ctx, options = {}) {
     const r = car.assets.color(str(c.x[2], c.x[3]), Number(c.x[4]) !== 0, Number(c.x[6]) === 1 ? 'sRGB' : 'P3'); if (!r) return 0;
     out8(c.x[5], r); return 1;
   };
+  // A custom symbol of a catalog (an Xcode .symbolset): uikit_host_symbol_glyph(path, len, name, len, weight, size, out,
+  // cap) answers the number of values of its glyph (symbol-glyph.mjs: metrics, viewBox and outline) and writes up to cap
+  // of them as doubles at out; 0 when the catalog has no symbol of that name, -1 when it has one the lab cannot read
+  // (reported by name). A path of length 0 is the main bundle's catalog, another one opened with uikit_host_car_open.
+  const glyphs = new Map();
+  lib._uikit_host_symbol_glyph = (p, c) => {
+    const pathLen = Number(c.x[1]), name = str(c.x[2], c.x[3]), weight = Number(c.x[4]), size = Number(c.x[5]);
+    const carFile = pathLen === 0 ? options.images?.car : carOf(c)?.assets?.car;
+    if (!carFile) return 0;
+    let g = glyphs.get(carFile)?.get(`${name}/${weight}/${size}`);
+    if (g === undefined) {
+      try { g = symbolGlyph(carFile, name, { weight, size }); } catch (e) { g = { why: `the symbol "${name}" could not be read (${e.message})` }; }
+      if (!glyphs.has(carFile)) glyphs.set(carFile, new Map());
+      glyphs.get(carFile).set(`${name}/${weight}/${size}`, g);
+      if (g?.why) report('unsupported', { api: `custom symbol image: ${g.why}` });
+    }
+    if (!g) return 0;
+    if (g.why) return -1;
+    if (Number(c.x[6])) out8(c.x[6], Array.from(g.values.subarray(0, Math.min(g.values.length, Number(c.x[7])))));
+    return g.values.length;
+  };
   // why an image lookup answered nothing (UIKit reports every UIImage/UIColor lookup that returns nil, with this reason):
   // uikit_host_image_why(path, len, name, len, buf, cap, dark) with the scale in d0 writes the reason (UTF-8, cut to cap)
   // and answers its full byte length, 0 when there is none to give; a path of length 0 is the main bundle's catalog
@@ -322,4 +349,4 @@ export function uikitHle(options = {}) {
 export const UIKIT_HOST_FUNCTIONS = ['_uikit_host_screen', '_uikit_host_measure_text', '_uikit_host_font_metrics', '_uikit_host_event',
   '_uikit_host_open_url', '_uikit_host_image_info', '_uikit_host_color_info', '_uikit_host_next_event', '_uikit_host_present', '_uikit_host_launch_screen',
   '_uikit_host_text_input_focus', '_uikit_host_text_input_blur', '_uikit_host_text_input_copy', '_uikit_host_webview', '_uikit_host_share', '_uikit_host_bitmap', '_uikit_host_bitmap_release',
-  '_uikit_host_car_open', '_uikit_host_car_image', '_uikit_host_car_color', '_uikit_host_car_data', '_uikit_host_image_why', '_uikit_host_font', '_uikit_host_frame_formats', '_uikit_host_present_binary'];
+  '_uikit_host_car_open', '_uikit_host_car_image', '_uikit_host_car_color', '_uikit_host_car_data', '_uikit_host_symbol_glyph', '_uikit_host_image_why', '_uikit_host_font', '_uikit_host_frame_formats', '_uikit_host_present_binary'];

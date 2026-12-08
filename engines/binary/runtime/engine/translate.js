@@ -20,12 +20,12 @@
 //  - Invalidation: a page's translations and decoded instructions go when the page is written by the interpreter or a lab function (src/arm64/decode-cache.js), when it is
 //    mprotect'ed or unmapped, and translated stores to such a page leave the translated code before storing, so the interpreter's write drops them first. Code written or
 //    unpacked at run time is decoded again before it runs.
-import { decodeBitMasks } from './cpu.js?b=a38e82a3537d4148536a97cac507b1aab185e7de';
-import { DecodeCache } from './decode-cache.js?b=a38e82a3537d4148536a97cac507b1aab185e7de';
-import { ATOMIC, Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF, VX } from './wasm-emit.js?b=a38e82a3537d4148536a97cac507b1aab185e7de';
-import { buildWasmHost, WASM_HEAP_BYTES, HS, WASM_COUNT_AT, WASM_COUNTED_KINDS } from './wasm-host.js?b=a38e82a3537d4148536a97cac507b1aab185e7de';
-import { fma as fmaJs, fmaf as fmafJs } from './fma.js?b=a38e82a3537d4148536a97cac507b1aab185e7de';
-import { APKError } from './apk-error.js?b=a38e82a3537d4148536a97cac507b1aab185e7de';
+import { decodeBitMasks } from './cpu.js?b=55a3ab2c078d482343025d033c36abae73583c6b';
+import { DecodeCache } from './decode-cache.js?b=55a3ab2c078d482343025d033c36abae73583c6b';
+import { ATOMIC, Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF, VX } from './wasm-emit.js?b=55a3ab2c078d482343025d033c36abae73583c6b';
+import { buildWasmHost, WASM_HEAP_BYTES, HS, WASM_COUNT_AT, WASM_COUNTED_KINDS } from './wasm-host.js?b=55a3ab2c078d482343025d033c36abae73583c6b';
+import { fma as fmaJs, fmaf as fmafJs } from './fma.js?b=55a3ab2c078d482343025d033c36abae73583c6b';
+import { APKError } from './apk-error.js?b=55a3ab2c078d482343025d033c36abae73583c6b';
 
 const PAGE = 4096, SLOT = 1024, MAX_SLOTS = 4096, HEAT_ENTRIES = 1 << 20;
 // The pair locks (macho adaptation, parallel guest threads): with a memory shared with parallel guest Workers, every 16-byte pair atomic (LDXP / STXP / CASP of
@@ -113,6 +113,22 @@ export function lazyNzcv(kind, a, b) {
   else if (kind === K_ADD64 || kind === K_ADD32) { r = (a + b) & mask; c = r < a ? 1n : 0n; v = ((a ^ r) & (b ^ r)) >> top & 1n; }
   else { r = (a - b) & mask; c = a >= b ? 1n : 0n; v = ((a ^ b) & (a ^ r)) >> top & 1n; }
   return Number((r >> top & 1n) << 3n | (r === 0n ? 4n : 0n) | c << 1n | v);
+}
+/** The same from the operands' 32-bit halves (unsigned Numbers, as the slot's i32 view has them): no BigInt per exit (syncOut). tests/tier8.test.mjs checks
+ *  it against lazyNzcv. */
+export function lazyNzcvWords(kind, alo, ahi, blo, bhi) {
+  if (kind === K_ADD32 || kind === K_SUB32 || kind === K_LOGIC32) {
+    let r, c = 0, v = 0;
+    if (kind === K_LOGIC32) r = alo;
+    else if (kind === K_ADD32) { const s = alo + blo; r = s >>> 0; c = s > 0xffffffff ? 1 : 0; v = ((alo ^ r) & (blo ^ r)) >>> 31; }
+    else { r = (alo - blo) >>> 0; c = alo >= blo ? 1 : 0; v = ((alo ^ blo) & (alo ^ r)) >>> 31; }
+    return (r >>> 31) << 3 | (r === 0 ? 4 : 0) | c << 1 | v;
+  }
+  let rlo, rhi, c = 0, v = 0;
+  if (kind === K_LOGIC64) { rlo = alo; rhi = ahi; }
+  else if (kind === K_ADD64) { const lo = alo + blo, hi = ahi + bhi + (lo > 0xffffffff ? 1 : 0); rlo = lo >>> 0; rhi = hi >>> 0; c = hi > 0xffffffff ? 1 : 0; v = ((ahi ^ rhi) & (bhi ^ rhi)) >>> 31; }
+  else { const lo = alo - blo; rlo = lo >>> 0; rhi = (ahi - bhi - (lo < 0 ? 1 : 0)) >>> 0; c = ahi > bhi || (ahi === bhi && alo >= blo) ? 1 : 0; v = ((ahi ^ bhi) & (ahi ^ rhi)) >>> 31; }
+  return (rhi >>> 31) << 3 | (rlo === 0 && rhi === 0 ? 4 : 0) | c << 1 | v;
 }
 // instrumentation (tierTuning.countTransitions, off by default; tools/perf-study.mjs --transitions): per-slot i32 counters of how translated code leaves a block
 // for another region, and of the register traffic of region entries and exits. The kind of the last exit is kept at SKIND for the chained count.
@@ -333,8 +349,8 @@ class Emitter extends Code {
     // TBI: data addresses ignore bits 56-63 (engine/cpu.js TBI; macho adaptation). Not masked (tierTuning.memCheck) when the base cannot carry a tag in
     // practice: SP, a register set by ADRP earlier in the block, a literal's address. A tagged one there is outside the memory unmasked, so the check below
     // leaves for the interpreter, which masks it: the same result, slower.
-    if (this.noTag) this.noTag = false; else this.i64(0x00ffffffffffffffn).op(OP.i64_and);
-    this.i64(this.base + 4096n).op(OP.i64_sub).tee(TO).global(0).i64(4096 + n).op(OP.i64_sub, OP.i64_gt_u).bailIf();
+    if (this.noTag) this.noTag = false; else this.i64c(0x00ffffffffffffffn).op(OP.i64_and);
+    this.i64c(this.base4096 ??= this.base + 4096n).op(OP.i64_sub).tee(TO).global(0).i64(4096 + n).op(OP.i64_sub, OP.i64_gt_u).bailIf();
     if (store) {
       this.get(TO).i64(12).op(OP.i64_shr_u, OP.i32_wrap_i64).mem(OP.i32_load8_u, 1, 1);
       if (n > 1) this.get(TO).i64(n - 1).op(OP.i64_add).i64(12).op(OP.i64_shr_u, OP.i32_wrap_i64).mem(OP.i32_load8_u, 1, 1).op(OP.i32_or);
@@ -1796,8 +1812,9 @@ function returnPoints(tier, blocks, index) {
     if (info.kind === 'call' && rp !== undefined && index.has(info.target)) calls.push([index.get(info.target), last.pc + 4]);
     if (info.kind === 'indirect' && ((last.word & 0xfffffc1f) >>> 0) === 0xd63f0000 && rp !== undefined) own[k] = last.pc + 4;   // BLR
   });
-  const reach = blocks.map((_, k) => { const seen = new Uint8Array(n), work = [k]; seen[k] = 1; while (work.length) for (const j of succ[work.pop()]) if (!seen[j]) { seen[j] = 1; work.push(j); } return seen; });
-  return blocks.map((_, k) => { const out = own[k] !== null ? [own[k]] : []; for (const [t, pc] of calls) if (reach[t][k] && !out.includes(pc)) out.push(pc); return out.slice(0, 24); });
+  const reach = new Map();   // reach.get(t)[k]: block k is reachable from block t by the region's direct branches; needed only from the in-region callees t
+  for (const [t] of calls) if (!reach.has(t)) { const seen = new Uint8Array(n), work = [t]; seen[t] = 1; while (work.length) for (const j of succ[work.pop()]) if (!seen[j]) { seen[j] = 1; work.push(j); } reach.set(t, seen); }
+  return blocks.map((_, k) => { const out = own[k] !== null ? [own[k]] : []; for (const [t, pc] of calls) if (reach.get(t)[k] && !out.includes(pc)) out.push(pc); return out.slice(0, 24); });
 }
 
 function compileRegion(tier, blocks) {
@@ -1921,7 +1938,7 @@ function compileRegion(tier, blocks) {
     if (lean) epi.get(P_S).get(REASON).mem(OP.i32_store, 1, SREASON);   // not chained: the reason JavaScript reads
   }
   epi.get(NPC);
-  const body = [...pro.b]; for (let i = 0; i < e.b.length; i++) body.push(e.b[i]); for (const b of epi.b) body.push(b);
+  const body = new Uint8Array(pro.b.length + e.b.length + epi.b.length); body.set(pro.b, 0); body.set(e.b, pro.b.length); body.set(epi.b, pro.b.length + e.b.length);   // the bytes, once (was a JS array copied twice)
   if (!e.relocs) return { body, writeMask };
   const relocs = [...e.relocs.map(([at, kind, v]) => [at + pro.length, kind, v]), ...epiRelocs.map(([at, kind, v]) => [at + pro.length + e.b.length, kind, v])];
   return { body, writeMask, relocs };
@@ -1940,7 +1957,7 @@ export function compileBlocksBatch(list, config) {
     const tier = { base: BigInt(config.baseN), baseN: config.baseN, fpPrecise: config.fpPrecise === true, chain: !!config.chain, hashWays: config.hashWays, hashSets: config.hashSets, hashAt: config.hashAt,
       host: config.host ?? null, shared: config.shared === true, pairLocksAt: config.pairLocksAt };
     const bodies = [], writeMasks = [];
-    for (const blocks of list) { const { body, writeMask } = compileRegion(tier, blocks); bodies.push(Uint8Array.from(body)); writeMasks.push(writeMask); }
+    for (const blocks of list) { const { body, writeMask } = compileRegion(tier, blocks); bodies.push(body); writeMasks.push(writeMask); }
     return { bodies, writeMasks, wasmBytes: moduleBytesMany(LOCALS, bodies, config.module) };
   } finally {
     for (const [k, v] of Object.entries(saved)) tierTuning[k] = v;
@@ -1951,7 +1968,19 @@ export function compileBlocksBatch(list, config) {
 export class Arm64Tier {
   /** The tier of `memory` (src/arm64/memory.js), or null when the memory or the engine cannot run it. */
   static create(memory, options = {}) { if (!memory.wasmMemory || !tierSupported()) return null; return new Arm64Tier(memory, options); }
+  // A filter in front of entryAt's map lookups (macho adaptation): `known` marks, by the heat table's slot of a key, every key ever put in `entries` or in the
+  // indexes of the persistent, shipped system and kept caches (an alias only costs the lookups). The interpreter asks entryAt at every taken branch, and
+  // most of those addresses are in none of them (about 1.4 M of 2.2 M lookups to the first frame of a UI app): an unmarked key goes straight to its hotness.
+  // The indexes are marked when they are assigned (the setters below), the entries when they are registered; nothing is unmarked (a reset leaves marks).
+  get persisted() { return this._persisted; }
+  set persisted(index) { this._persisted = index; if (index) this.markKeys(index); }
+  get sysPersisted() { return this._sysPersisted; }
+  set sysPersisted(index) { this._sysPersisted = index; if (index) this.markKeys(index); }
+  get again() { return this._again; }
+  set again(index) { this._again = index; if (index) this.markKeys(index); }
+  markKeys(index) { const known = this.known; for (const key of index.keys()) known[(key >>> 2) & (HEAT_ENTRIES - 1)] = 1; }
   constructor(memory, { threshold = tierTuning.threshold } = {}) {
+    this.known = new Uint8Array(HEAT_ENTRIES);
     this.memory = memory; this.base = BigInt(memory.base); this.baseN = memory.base; this.threshold = threshold; this.explicitThreshold = threshold !== tierTuning.threshold;
     this.shared = memory.shared === true;
     this.maxGuestPages = Math.ceil(memory.maxBytes / 65536);
@@ -2240,7 +2269,7 @@ export class Arm64Tier {
   /** A queued region whose body a compiler Worker was to make, made on this thread instead (a sync flush, a loop that cannot wait, a Worker that failed). */
   materialize(u) {
     if (u.body !== null) return;
-    const { body, writeMask } = compileRegion(this, u.blocks); u.body = Uint8Array.from(body); u.region.writeMask = writeMask; u.blocks = null;
+    const { body, writeMask } = compileRegion(this, u.blocks); u.body = body; u.region.writeMask = writeMask; u.blocks = null;
     this.counters.bytes += u.body.length; this.counters.workerLocal = (this.counters.workerLocal ?? 0) + 1;
   }
   /** Sends a batch of queued regions (blocks found here) to a compiler Worker; false when the pool takes no job now. Their entries stay pending (the
@@ -2265,10 +2294,17 @@ export class Arm64Tier {
     return true;
   }
   /** The entry at `pc`: a translation (fn set), a failed one (fn null), or undefined while the address is not hot yet. */
-  entryAt(cpu, pc) {
+  entryAt(cpu, pc, weight = 1) {
     if (this.readyModules.length) this.drainReady();
     const effThreshold = this.explicitThreshold ? this.threshold : Math.min(this.threshold, tierTuning.warmThreshold ?? this.threshold);
-    const key = pc - this.baseN, e = this.entries.get(key);
+    const key = pc - this.baseN, slot = (key >>> 2) & (HEAT_ENTRIES - 1);
+    if (this.known[slot] !== 0) return this.entryKnown(cpu, pc, key, slot, effThreshold, weight);
+    if (!this.memory.contains(pc, 4)) return undefined;   // a lab function, the call sentinel, an unmapped address: the interpreter's
+    return this.warm(pc, key, slot, effThreshold, weight);
+  }
+  /** entryAt for a key the filter marks: the entry, or a cache's region, or its hotness. */
+  entryKnown(cpu, pc, key, slot, effThreshold, weight) {
+    const e = this.entries.get(key);
     if (e !== undefined) {
       if (e.pending === true) {
         if (e.region.inFlight) {
@@ -2293,9 +2329,13 @@ export class Arm64Tier {
     if (this.again !== undefined) { const hit = this.fromRetired(key); if (hit !== undefined) return hit; }   // a body a reset of the code cache dropped (keepAcrossReset)
     if (this.sysPersisted !== undefined) { const hit = this.fromSystemCache(key); if (hit !== undefined) return hit; }   // the shipped cache of the system libraries
     if (!this.memory.contains(pc, 4)) return undefined;   // a lab function, the call sentinel, an unmapped address: the interpreter's
+    return this.warm(pc, key, slot, effThreshold, weight);
+  }
+  /** One more arrival at `pc`, not translated yet: counted toward the threshold, translated when it reaches it. */
+  warm(pc, key, slot, effThreshold, weight) {
     const counts = this.heatCounts;
     if (counts !== null) {   // a fixed table of counters (macho adaptation, tierTuning.heatTable): no clearing, so a large app keeps its counts
-      const slot = (key >>> 2) & (HEAT_ENTRIES - 1), h = counts[slot] + 1;
+      const h = counts[slot] + weight;
       if (h < effThreshold) { counts[slot] = h; return undefined; }
       counts[slot] = 0;
       return this.translate(pc);
@@ -2319,7 +2359,7 @@ export class Arm64Tier {
       this.prepare(region, 0, blocks.map(b => [b.start, b.insns.length]));   // the write mask comes with the body
       (this.queue ??= []).push({ region, body: null, blocks });
     } else {
-      const { body, writeMask, relocs } = compileRegion(this, blocks), bytes = Uint8Array.from(body);
+      const { body: bytes, writeMask, relocs } = compileRegion(this, blocks);
       if (relocs) { region.relocs = relocs; region.blocks = blocks; region.precise = this.fpPrecise === true; }   // a run that builds the system translation cache (recordRelocs)
       this.prepare(region, writeMask, blocks.map(b => [b.start, b.insns.length]));
       c.bytes += bytes.length;
@@ -2741,7 +2781,7 @@ export class Arm64Tier {
   /** The region's entries (queued: fn null and `pending`, run by the interpreter until it is compiled; failed: fn null) and its pages. */
   register(region) {
     const pending = region.bytes === undefined && region.spans !== undefined && region.fn === null;
-    region.starts.forEach((pc, index) => this.entries.set(pc - this.baseN, pending ? { region, fn: null, index, pc, pending: true, hits: 0 } : { region, fn: region.fn, index, pc }));
+    region.starts.forEach((pc, index) => { const key = pc - this.baseN; this.known[(key >>> 2) & (HEAT_ENTRIES - 1)] = 1; this.entries.set(key, pending ? { region, fn: null, index, pc, pending: true, hits: 0 } : { region, fn: region.fn, index, pc }); });
     for (const page of region.pages) { let set = this.pages.get(page); if (!set) this.pages.set(page, set = new Set()); set.add(region); }
   }
 
@@ -2772,7 +2812,11 @@ export class Arm64Tier {
           this.noteBail(npc); if (tierTuning.resume) cpu.tierResume = npc; break;   // the interpreter runs that instruction, then enters again after it (cpu.js run)
         }
         if (npc === stopAt) break;
-        e = this.entryAt(cpu, npc);
+        // tierTuning.exitHeat (not a default key: unset is 1, and the caches' keys stay as they are): how much an arrival from translated code at code not
+        // translated yet counts toward the threshold. Each such exit costs a return to JavaScript and the interpreter's block, so a weight above 1 translates
+        // those targets sooner; measured (Node, 10-realistic, 4 runs side by side): 2 gave 28% fewer entries and 21% fewer interpreted instructions but 47%
+        // more regions, and the first frame came 5% later: translating is still dearer than what it saves at start-up.
+        e = this.entryAt(cpu, npc, tierTuning.exitHeat ?? 1);
         if (e === undefined || e.fn === null) break;
       }
     } finally { this.activeCalls--; this.syncOut(cpu, S, mask | i32[dirtyAt]); }
@@ -2792,7 +2836,7 @@ export class Arm64Tier {
     const big = this.big, i32 = this.i32, b = S >> 3, w = S >> 2, x = cpu.x;
     if (x.buffer !== this.state.buffer || x.byteOffset !== S + SX) { if (tierTuning.leanExit === true) for (let i = 0; i < 32; i++) x[i] = big[b + i]; else for (let m = mask | 0; m !== 0; ) { const lsb = m & -m, i = 31 - Math.clz32(lsb); x[i] = big[b + i]; m ^= lsb; } }   // the registers are not the slot's own (a detached copy): every one comes back (leanExit keeps no dirty mask)
     const kind = i32[w + (SFK >> 2)];
-    if (kind !== 0) { const f = lazyNzcv(kind, big[b + (SFA >> 3)], big[b + (SFB >> 3)]); cpu.n = (f & 8) !== 0; cpu.z = (f & 4) !== 0; cpu.c = (f & 2) !== 0; cpu.v = (f & 1) !== 0; }   // lazy flags (tierTuning.lazyFlags)
+    if (kind !== 0) { const a = w + (SFA >> 2), q = w + (SFB >> 2), f = lazyNzcvWords(kind, i32[a] >>> 0, i32[a + 1] >>> 0, i32[q] >>> 0, i32[q + 1] >>> 0); cpu.n = (f & 8) !== 0; cpu.z = (f & 4) !== 0; cpu.c = (f & 2) !== 0; cpu.v = (f & 1) !== 0; }   // lazy flags (tierTuning.lazyFlags)
     else { cpu.n = i32[w + (SN >> 2)] !== 0; cpu.z = i32[w + (SZ >> 2)] !== 0; cpu.c = i32[w + (SC >> 2)] !== 0; cpu.v = i32[w + (SVF >> 2)] !== 0; }
     const tpidr = big[b + (STPIDR >> 3)]; if (tpidr !== cpu.tpidr) cpu.tpidr = tpidr;
     cpu.exclusive = i32[w + (SEXCLV >> 2)] ? Number(big[b + (SEXCL >> 3)]) : null;

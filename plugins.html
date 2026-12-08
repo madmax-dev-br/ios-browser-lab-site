@@ -498,7 +498,7 @@ main{display:block;flex:none;min-height:0}
         <h3 id="api-components">Components, highlight &amp; capture</h3>
         <div class="api" id="api-layoutbounds">
           <h4 class="api-sig"><code>await lab.layoutBounds()</code></h4>
-          <p>Extracts visible text, image, and container components from the latest painted frame (zero work in the engine Worker).</p>
+          <p>Extracts visible text, image, shape and container components from the latest painted frame (zero work in the engine Worker), the same elements Show layout bounds outlines: text boxes run from the baseline (ascent and descent), shapes and paths use their own bounds, each command's transform is applied, and an element is cut to the clips in effect (a wholly clipped one is left out). A clip path is reported as a <code>'view'</code> named <code>Container</code>. <code>id</code> is the position in the list, and <code>type</code> is the draw command (<code>text</code>, <code>rect</code>, <code>roundedRect</code>, <code>ellipse</code>, <code>path</code>, <code>stroke</code>, <code>image</code>, <code>bitmap</code>, <code>clip</code>, <code>layer</code>).</p>
           <dl class="facts">
             <div><dt>Returns</dt><dd><code class="shape">[{ key, kind: 'text' | 'image' | 'view', name, id, bounds: { left, top, right, bottom }, size: { width, height }, texts, role, testTag, contentDescriptions, type, hasImage }]</code></dd></div>
           </dl>

@@ -67,18 +67,41 @@ export function uleb(out, value) {
   do { let byte = Number(v & 0x7fn); v >>= 7n; if (v !== 0n) byte |= 0x80; out.push(byte); } while (v !== 0n);
 }
 const INT32_MIN = -0x80000000, INT32_MAX = 0x7fffffff;
+// a safe integer beyond 32 bits, in Numbers: v - floor(v / 128) * 128 is the low 7 bits (two's complement) and floor(v / 128) the arithmetic shift, exactly
+// for every |v| < 2^53 (a division by a power of two and a floor are exact there): the same bytes as the BigInt loop, without a BigInt per step
+function slebSafe(out, value) {
+  let v = value;
+  for (;;) { const q = Math.floor(v / 128), byte = v - q * 128; v = q; const done = (v === 0 && !(byte & 0x40)) || (v === -1 && (byte & 0x40)); out.push(done ? byte : byte | 0x80); if (done) return; }
+}
+// the encodings of the 64-bit constants beyond 2^53 a region uses again and again (masks, M64 halves): made once with BigInts, then copied
+const wideSleb = new Map();
+function slebWide(out, value) {
+  let bytes = wideSleb.get(value);
+  if (bytes === undefined) {
+    bytes = []; let v = value;
+    for (;;) { const byte = Number(v & 0x7fn); v >>= 7n; const done = (v === 0n && !(byte & 0x40)) || (v === -1n && (byte & 0x40)); bytes.push(done ? byte : byte | 0x80); if (done) break; }
+    if (wideSleb.size < 4096) wideSleb.set(value, bytes);
+  }
+  for (let i = 0; i < bytes.length; i++) out.push(bytes[i]);
+}
 export function sleb(out, value) {
   if (typeof value === 'number') {
     if (value >= -64 && value <= 63) { out.push(value & 0x7f); return; }
     if (Number.isInteger(value) && value >= INT32_MIN && value <= INT32_MAX) {
       let v = value; for (;;) { const byte = v & 0x7f; v >>= 7; const done = (v === 0 && !(byte & 0x40)) || (v === -1 && (byte & 0x40)); out.push(done ? byte : byte | 0x80); if (done) return; }
     }
+    if (Number.isSafeInteger(value)) { slebSafe(out, value); return; }
   } else if (typeof value === 'bigint' && value >= -0x80000000n && value <= 0x7fffffffn) {
     let v = Number(value); for (;;) { const byte = v & 0x7f; v >>= 7; const done = (v === 0 && !(byte & 0x40)) || (v === -1 && (byte & 0x40)); out.push(done ? byte : byte | 0x80); if (done) return; }
+  } else if (typeof value === 'bigint') {
+    if (value >= -0x1fffffffffffffn && value <= 0x1fffffffffffffn) { slebSafe(out, Number(value)); return; }
+    slebWide(out, value); return;
   }
-  let v = BigInt(value);
-  for (;;) { const byte = Number(v & 0x7fn); v >>= 7n; const done = (v === 0n && !(byte & 0x40)) || (v === -1n && (byte & 0x40)); out.push(done ? byte : byte | 0x80); if (done) return; }
+  slebWide(out, BigInt(value));
 }
+// i64.const's immediate: the value as a signed 64-bit integer (BigInt.asIntN(64, ...)), its sleb; a safe integer Number is its own signed value
+const i64Const = new Map();
+const i64Of = value => typeof value === 'number' && Number.isSafeInteger(value) ? value : typeof value === 'bigint' && value >= -0x8000000000000000n && value <= 0x7fffffffffffffffn ? value : BigInt.asIntN(64, BigInt(value));
 const f64View = new DataView(new ArrayBuffer(8));
 const pushF64 = (out, value) => { f64View.setFloat64(0, value, true); for (let i = 0; i < 8; i++) out.push(f64View.getUint8(i)); };
 
@@ -87,11 +110,13 @@ export class Code {
   constructor() { this.b = []; this.level = 0; }
   op(...codes) { for (const c of codes) this.b.push(c); return this; }
   i32(value) { this.b.push(OP.i32_const); sleb(this.b, typeof value === 'number' && Number.isInteger(value) ? value | 0 : BigInt.asIntN(32, BigInt(value))); return this; }
-  i64(value) { this.b.push(OP.i64_const); sleb(this.b, typeof value === 'number' && Number.isInteger(value) && value >= INT32_MIN && value <= INT32_MAX ? value : BigInt.asIntN(64, BigInt(value))); return this; }
+  i64(value) { this.b.push(OP.i64_const); sleb(this.b, i64Of(value)); return this; }
   f64(value) { this.b.push(OP.f64_const); pushF64(this.b, value); return this; }
-  get(local) { this.b.push(OP.local_get); uleb(this.b, local); return this; }
-  set(local) { this.b.push(OP.local_set); uleb(this.b, local); return this; }
-  tee(local) { this.b.push(OP.local_tee); uleb(this.b, local); return this; }
+  get(local) { if (local < 0x80) this.b.push(OP.local_get, local); else { this.b.push(OP.local_get); uleb(this.b, local); } return this; }   // a local below 128 is its own uleb
+  set(local) { if (local < 0x80) this.b.push(OP.local_set, local); else { this.b.push(OP.local_set); uleb(this.b, local); } return this; }
+  tee(local) { if (local < 0x80) this.b.push(OP.local_tee, local); else { this.b.push(OP.local_tee); uleb(this.b, local); } return this; }
+  /** i64.const of a constant used again and again (the guest base of every memory access): its encoding made once, then copied. */
+  i64c(value) { let bytes = i64Const.get(value); if (bytes === undefined) { bytes = [OP.i64_const]; sleb(bytes, i64Of(value)); if (i64Const.size < 1024) i64Const.set(value, bytes); } for (let i = 0; i < bytes.length; i++) this.b.push(bytes[i]); return this; }
   global(index) { this.b.push(OP.global_get); uleb(this.b, index); return this; }
   /** A load or store with an explicit memory index (multi-memory memarg: bit 6 of the alignment field). */
   mem(code, memory, offset, align = 0) { this.b.push(code); if (memory === 0) uleb(this.b, align); else { uleb(this.b, align | 0x40); uleb(this.b, memory); } uleb(this.b, offset); return this; }
