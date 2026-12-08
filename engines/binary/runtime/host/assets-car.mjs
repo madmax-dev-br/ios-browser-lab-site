@@ -17,14 +17,17 @@
 //                                ../../assetscar/reader/heif-decode.mjs), started by the first pending() of it; the host
 //                                function that asked holds the calling guest thread until then (process.waitForEmbedder), and
 //                                onDecoded() is called when the decode settles (the embedder wakes the run). Where the browser
-//                                has no HEVC decoder the lookup answers nil and why() names that, never a placeholder.
+//                                has no HEVC decoder (or its decode fails) the lookup still answers the image's size and scale, as
+//                                iOS's lazily decoded image does, and its pixels fail by name: bitmap() answers null and reports
+//                                why (the painter lists the image as not drawn), never a placeholder; a HEIF file whose container
+//                                cannot be read answers nil, why() naming that.
 //   heifStats() -> { decoded, alphaApproximate, alphaApproximateNote, failed, ms, decoders: [...], last: [...] }   (for the run's report)
 // Group ids are assigned in the order of first request per (appearance, scale, name), as image-assets.mjs does per (appearance, name).
 // A colour stored in another colour space than sRGB, or a rendition the reader cannot decode, is reported through
 // `report` (never converted silently).
-import { openCar } from '../assetscar/reader/car.mjs?b=acf0330140604824b11c5ee47e0ccc05a7c6ffe2';
-import { parseHeif, describeHeif } from '../assetscar/reader/heif.mjs?b=acf0330140604824b11c5ee47e0ccc05a7c6ffe2';
-import { decodeHeifImage } from '../assetscar/reader/heif-decode.mjs?b=acf0330140604824b11c5ee47e0ccc05a7c6ffe2';
+import { openCar } from '../assetscar/reader/car.mjs?b=5e5f6b6e0584aeecae885753845cfd8b3c234804';
+import { parseHeif, describeHeif } from '../assetscar/reader/heif.mjs?b=5e5f6b6e0584aeecae885753845cfd8b3c234804';
+import { decodeHeifImage } from '../assetscar/reader/heif-decode.mjs?b=5e5f6b6e0584aeecae885753845cfd8b3c234804';
 
 // A HEIF image with alpha whose alpha plane the browser's HEVC decoder handed back in limited range: the lab expands it, but on macOS
 // VideoToolbox larger alpha planes come back offset by 16 and clipped instead of scaled, which cannot be told apart from the frame, so the
@@ -109,7 +112,12 @@ export function createCarAssets(bytes, { report = () => {}, gamut = 'P3', heif =
       const r = select(name, scale, dark);
       if (!r || r.type !== 'image') return null;
       const src = heifOf(r);
-      if (src && heifStart(name, src).status !== 'ready') return null;   // decoding (the host waits with pending() first) or failed: nil, why() says why
+      // decoding: nil (the host waits with pending() first). A HEIF file whose container cannot be read is nil, as CGImageSource answers
+      // NULL for it; one whose container reads but whose pixels the embedder cannot decode (no HEVC decoder, or the decoder failed) is an
+      // image of the rendition's size and scale whose pixels are not available: CoreUI's images of HEIF renditions decode lazily (documented:
+      // CGImageSourceCreateImageAtIndex defers decoding to drawing unless kCGImageSourceShouldCacheImmediately), so UIImage(named:) is not nil
+      // on iOS. Drawing it fails by name: bitmap() answers null and reports why, the painter lists it as not drawn, never a placeholder.
+      if (src) { const st = heifStart(name, src); if (st.status === 'decoding' || (st.status === 'failed' && !st.desc)) return null; }
       const key = `${dark ? 1 : 0}:${Math.round(scale) || 3}:${name}`;   // a rendition per appearance and scale (a trait collection may ask for another scale than the screen's)
       let id = ids.get(key);
       if (id === undefined) { id = groups.length; groups.push({ name, dark, rendition: r }); ids.set(key, id); }
@@ -174,6 +182,8 @@ export function createCarAssets(bytes, { report = () => {}, gamut = 'P3', heif =
     },
     bitmap(id) {
       const g = groups[id]; if (!g) return null;
+      const src = heifOf(g.rendition), st = src && heifState.get(src);
+      if (st && st.status === 'failed') { report(`image "${g.name}": not drawn: its HEIF (HEVC-coded) rendition could not be decoded: ${st.why} (${renditionDetails(car, g.rendition)})`); return null; }
       try { const d = car.decodeImage(g.rendition); return { width: d.width, height: d.height, rgba: d.straightRGBA() }; }
       catch (e) { report(`image "${g.name}": ${e.message} (${renditionDetails(car, g.rendition)})`); return null; }
     },

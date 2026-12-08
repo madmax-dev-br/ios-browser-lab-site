@@ -2,13 +2,13 @@
 // (../abi/host-additions/libsystem-additions.mjs, ../foundation/host-additions/foundation-host.mjs), with the semantics of the system they belong to:
 // libpthread, libkern OSAtomic/OSSpinLock, libsystem_c, libmalloc zones, libsystem_kernel (proc_info, kdebug), libuuid, CommonCrypto's SHA-1.
 // The virtual device: uid/gid 501, one heap, no fork, no kernel trace buffer, the C library's time zone is UTC (zone rules are ICU's business in CF).
-import { tolerate } from './tolerant.js?b=acf0330140604824b11c5ee47e0ccc05a7c6ffe2';
-import { APKError } from '../engine/apk-error.js?b=acf0330140604824b11c5ee47e0ccc05a7c6ffe2';
-import { BLOCKED } from '../engine/cpu.js?b=acf0330140604824b11c5ee47e0ccc05a7c6ffe2';
-import { n, s32, u32, setErrno, E } from './libc.js?b=acf0330140604824b11c5ee47e0ccc05a7c6ffe2';
+import { tolerate } from './tolerant.js?b=5e5f6b6e0584aeecae885753845cfd8b3c234804';
+import { APKError } from '../engine/apk-error.js?b=5e5f6b6e0584aeecae885753845cfd8b3c234804';
+import { BLOCKED } from '../engine/cpu.js?b=5e5f6b6e0584aeecae885753845cfd8b3c234804';
+import { n, s32, u32, setErrno, E } from './libc.js?b=5e5f6b6e0584aeecae885753845cfd8b3c234804';
 
-import { packVersion } from './device.js?b=acf0330140604824b11c5ee47e0ccc05a7c6ffe2';
-import { VERSION_SETS } from './version-sets.js?b=acf0330140604824b11c5ee47e0ccc05a7c6ffe2';
+import { packVersion } from './device.js?b=5e5f6b6e0584aeecae885753845cfd8b3c234804';
+import { VERSION_SETS } from './version-sets.js?b=5e5f6b6e0584aeecae885753845cfd8b3c234804';
 
 export function addExtra(lib, data, ctx) {
   const LAB_DEVICE = ctx.device;   // libsystem/device.js

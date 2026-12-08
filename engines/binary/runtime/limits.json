@@ -448,11 +448,6 @@
      "why": "both modes: an access request without its full-access usage string terminates the app"
     },
     {
-     "what": "CoreText",
-     "answer": "22 implemented, 0 documented unavailable, 165 fail by name",
-     "why": "the font manager for fonts the app registers and CTFonts of them (measured on Mac Catalyst, ../uikit/tests/apps/uikit-fonts); text layout and installed fonts fail by name"
-    },
-    {
      "what": "AVKit",
      "answer": "0 implemented, 0 documented unavailable, 156 fail by name",
      "why": "the common rule"
@@ -461,6 +456,11 @@
      "what": "Accessibility",
      "answer": "0 implemented, 0 documented unavailable, 156 fail by name",
      "why": "the common rule"
+    },
+    {
+     "what": "CoreText",
+     "answer": "34 implemented, 0 documented unavailable, 153 fail by name",
+     "why": "the font manager for fonts the app registers, CTFonts and font descriptors of them and of font files (measured on Mac Catalyst, ../uikit/tests/apps/uikit-fonts); text layout and installed fonts fail by name"
     },
     {
      "what": "Cinematic",
