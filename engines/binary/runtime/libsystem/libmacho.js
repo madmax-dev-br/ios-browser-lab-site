@@ -4,8 +4,8 @@
 // libmacho's C does (getsectbynamefromheader takes a 32-bit header and finds nothing in a 64-bit image; getsectdata answers the unslid address).
 // NXFindBestFatArch is libsystem/system-misc.js's; NXFindBestFatArch_64, NXCombineCpuSubtypes and get_end / get_etext / get_edata are not provided
 // (unresolved by name).
-import { APKError } from '../engine/apk-error.js?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
-import { n, s32, u32 } from './libc.js?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
+import { APKError } from '../engine/apk-error.js?b=9ac6f4f0ec44b908c4a58984b29a6b455b8af13f';
+import { n, s32, u32 } from './libc.js?b=9ac6f4f0ec44b908c4a58984b29a6b455b8af13f';
 
 // [name, cputype, cpusubtype, byteorder (NX_LittleEndian 1, NX_BigEndian 2, NX_UnknownByteOrder 0), description]
 const TABLE = [

@@ -20,7 +20,7 @@
 // timeout }; `emit(event)` queues { kind: 'response', status, url, headers } | { kind: 'data', bytes } | { kind: 'finished' }
 // | { kind: 'failed', code, message } for that request, in order, from any later point (a promise, a timer). Each started
 // request is recorded in ctx.labNetworkLog ({ id, method, url, status, bytes, error }) for the run's trace.
-import { n, s32 } from '../libsystem/libc.js?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
+import { n, s32 } from '../libsystem/libc.js?b=9ac6f4f0ec44b908c4a58984b29a6b455b8af13f';
 
 const KIND = { response: 1, data: 2, finished: 3, failed: 4 };
 

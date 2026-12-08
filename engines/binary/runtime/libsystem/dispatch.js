@@ -3,10 +3,10 @@
 // Timers (dispatch_after, timer sources) use the process clocks. What the lab does not run fails by name; vouchers do not exist (voucher_copy is NULL).
 // Swift jobs (dispatch_async_swift_job) run as libdispatch runs them: the job's metadata is a DispatchClassMetadata whose VTableInvoke (metadata + 48 with
 // ObjC interop: Kind, Opaque, OpaqueObjC[3], VTableType, VTableInvoke) is called with (job, NULL, 0).
-import { tolerate } from './tolerant.js?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
-import { APKError } from '../engine/apk-error.js?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
-import { BLOCKED } from '../engine/cpu.js?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
-import { n, s32, u32 } from './libc.js?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
+import { tolerate } from './tolerant.js?b=9ac6f4f0ec44b908c4a58984b29a6b455b8af13f';
+import { APKError } from '../engine/apk-error.js?b=9ac6f4f0ec44b908c4a58984b29a6b455b8af13f';
+import { BLOCKED } from '../engine/cpu.js?b=9ac6f4f0ec44b908c4a58984b29a6b455b8af13f';
+import { n, s32, u32 } from './libc.js?b=9ac6f4f0ec44b908c4a58984b29a6b455b8af13f';
 
 const NOW = 0n, FOREVER = 0xffffffffffffffffn, MONO = 1n << 63n, WALL = 1n << 62n;
 
@@ -259,7 +259,28 @@ export function addDispatch(lib, data, ctx) {
   lib.dispatch_async_swift_job = (p, c) => { const job = n(c, 1), meta = p.memory.readPtr(job); enqueue(p, c.x[0], { fn: p.memory.readPtr(meta + 48), args: [job, 0, 0] }); };
   // dispatch_after: DISPATCH_TIME_FOREVER returns at once and never runs the work (whatever the queue, NULL included); otherwise the queue is used at the call
   // (a NULL queue crashes there on a device, measured on macOS), so it is checked there, not when the deadline passes on another thread
-  const after = (p, c, item) => { if (c.x[0] === FOREVER) return; const q = n(c, 1); queueOf(p, q); timers.push({ at: deadlineMs(p, c.x[0]), queue: q, from: entry, item: item() }); p.threads.wake(); ensureWorkers(p); };
+  const after = (p, c, item) => { if (c.x[0] === FOREVER) return; const q = n(c, 1), Q = queueOf(p, q), at = deadlineMs(p, c.x[0]);
+    timers.push({ at, queue: q, from: entry, item: item(), ...(embedderPoll(p, Q, at) ? { embedderPoll: true } : {}) }); p.threads.wake(); ensureWorkers(p); };
+  // The embedder's poll timer. A host event loop (the SwiftUI and UIKit hosts' pump: swiftui_host_next_event / uikit_host_next_event) that is told "nothing yet,
+  // ask again in N ms" (the host's `wait` answer, ctx.dispatchEmbedderWait) queues its next pump with dispatch_after onto the main queue, and the main thread then
+  // sleeps in its run loop until that timer. That one timer, and no other, may be brought forward by the embedder when it posts an event (a touch, a wheel step,
+  // a key, a resized screen: ctx.dispatchEmbedderWake), so the event is handled at once instead of when the poll's time is up, as a device's run loop wakes on
+  // its event port. It is the first dispatch_after onto the main queue the same thread makes within a few lab calls of the answer, with the deadline the
+  // answer named; any other timer keeps its time. No time is invented for the app: the pump runs earlier, never anything the app scheduled.
+  let pollArm = null;
+  const embedderPoll = (p, Q, at) => {
+    const a = pollArm; if (!a) return false; pollArm = null;
+    const is = Q.main && a.tid === p.threads.current.tid && p.hostSeq - a.seq <= 32 && at >= a.at - 1 && at <= a.at + 5; if (is) polls++;
+    return is;
+  };
+  let polls = 0; ctx.dispatchEmbedderPolls = () => polls;   // how many poll timers were recognized (0: the host's event loop does not poll this way; its waits run their time)
+  ctx.dispatchEmbedderWait = (p, ms) => { pollArm = { tid: p.threads.current.tid, at: p.now() + ms, seq: p.hostSeq }; };
+  ctx.dispatchEmbedderPollArmed = () => timers.some(t => t.embedderPoll);
+  ctx.dispatchEmbedderWake = p => {   // returns how many poll timers it brought forward (0 or 1)
+    let k = 0; const now = p.now(); for (const t of timers) if (t.embedderPoll) { t.embedderPoll = false; if (t.at > now) { t.at = now; k++; } }
+    if (k) { dueTimers(p); p.threads.wake(); }
+    return k;
+  };
   lib.dispatch_after_f = (p, c) => after(p, c, () => callFn(p, n(c, 3), n(c, 2)));
   lib.dispatch_after = (p, c) => after(p, c, () => blockRun(p, n(c, 2)));
   // what a dispatch_sync waits for, for a stall report (macho/stall.js): the threads running a block on the queue or on a serial queue up its target chain,

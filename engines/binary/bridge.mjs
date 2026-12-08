@@ -5,24 +5,25 @@
 // as `imagebitmap` events before the frame that names them.
 // Waiting for input needs no SharedArrayBuffer: with an empty queue `events` answers `{ kind: 'wait', ms }`, the guest's main thread idles on a timer (a resumable work item), the sliced launcher
 // returns to the Worker's message loop, and the page's messages fill the queue meanwhile. The frame timer the graph asks for (`nextUpdate` seconds) is a `frame` event once it is due.
-import { swiftuiHost } from './runtime/host/swiftui-host.mjs?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
-import { createHostServices } from './runtime/host/host-services.mjs?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
-import { createCarAssets } from './runtime/host/assets-car.mjs?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
-import { installLibSystemAdditions } from './runtime/host/libsystem-additions.mjs?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
-import { installFoundationHost } from './runtime/host/foundation-host.mjs?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
-import { installNetworkHost } from './runtime/host/network-host.mjs?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
-import { installWebSocketHost } from './runtime/libsystem/websocket.js?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
-import { resolveDocument, toPath } from './web-files.mjs?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
-import { takeCoalesced } from './input-coalesce.mjs?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
+import { swiftuiHost } from './runtime/host/swiftui-host.mjs?b=9ac6f4f0ec44b908c4a58984b29a6b455b8af13f';
+import { createHostServices } from './runtime/host/host-services.mjs?b=9ac6f4f0ec44b908c4a58984b29a6b455b8af13f';
+import { createCarAssets } from './runtime/host/assets-car.mjs?b=9ac6f4f0ec44b908c4a58984b29a6b455b8af13f';
+import { installLibSystemAdditions } from './runtime/host/libsystem-additions.mjs?b=9ac6f4f0ec44b908c4a58984b29a6b455b8af13f';
+import { installFoundationHost } from './runtime/host/foundation-host.mjs?b=9ac6f4f0ec44b908c4a58984b29a6b455b8af13f';
+import { installNetworkHost } from './runtime/host/network-host.mjs?b=9ac6f4f0ec44b908c4a58984b29a6b455b8af13f';
+import { installWebSocketHost } from './runtime/libsystem/websocket.js?b=9ac6f4f0ec44b908c4a58984b29a6b455b8af13f';
+import { resolveDocument, toPath } from './web-files.mjs?b=9ac6f4f0ec44b908c4a58984b29a6b455b8af13f';
+import { takeCoalesced } from './input-coalesce.mjs?b=9ac6f4f0ec44b908c4a58984b29a6b455b8af13f';
 // the UIKit host (../uikit/host-additions/uikit-host.mjs, copied by tools/sync-binary-engine.sh when that front has it): a UIKit-lifecycle app's main loop
 // (UIApplicationMain) asks it for events and presents through it; a SwiftUI-lifecycle app asks swiftui-host. Both read the one queue below.
-let uikitHle = null; try { ({ uikitHle } = await import('./runtime/host/uikit-host.mjs?b=310d2640171eb0d2c1549a27fcecb2c82245cda5')); } catch { /* not in this runtime: a UIKit-lifecycle app stops at its first uikit_host_* call, by name */ }
+let uikitHle = null; try { ({ uikitHle } = await import('./runtime/host/uikit-host.mjs?b=9ac6f4f0ec44b908c4a58984b29a6b455b8af13f')); } catch { /* not in this runtime: a UIKit-lifecycle app stops at its first uikit_host_* call, by name */ }
 export const UIKIT_HOST_AVAILABLE = () => !!uikitHle;
 
 const IDLE_WAIT_MS = 16;
 // While input is arriving (a touch is down, or input came in the last INPUT_HOLD_MS) the guest's waits are this short (also before a frame that is due later): the guest's wait is a timer on its main
 // queue (OpenUserlandAppHost's dispatch_after) that an event arriving meanwhile does not cut short, so with the 16 ms wait an input that came just after a
 // frame was handled only when the wait ended (measured: a wheel event each display refresh drew a frame every ~23 ms, 6 ms of work and 16 of waiting).
+// Used only where the event wake (wakeGuest below) cannot end that wait: with it, an event ends the wait at once and the poll is the idle one.
 const INPUT_WAIT_MS = 2;
 const FRAME_INTERVAL_MS = 16;
 
@@ -52,6 +53,20 @@ export function frameDeadline(now, nextUpdate, framesPresented, lastFrameAt, int
   return Math.max(now + nextUpdate * 1000, paceAt);
 }
 
+/**
+ * The same, paced by the display (the page's requestAnimationFrame times, posted to the Worker: `vsyncAt` the latest refresh, `vsyncInterval` the measured interval,
+ * both in this Worker's performance.now() milliseconds): a continuous animation's next frame begins at the refresh after the one the previous frame began at (or
+ * `minInterval` later, in whole refreshes, when frames are heavy), never two in one refresh and never a whole refresh late because the guest's timer drifted
+ * against the display (a 16 ms timer against a 16.7 ms display, plus the timer's own lateness, drew a frame every ~18 ms: about 54 a second at 60 Hz). An
+ * update asked for later than one interval keeps its time (a timer of the app), as frameDeadline.
+ */
+export function vsyncDeadline(now, nextUpdate, framesPresented, lastFrameAt, minInterval, vsyncAt, vsyncInterval) {
+  const want = now + nextUpdate * 1000;
+  if (!(nextUpdate * 1000 < minInterval) || framesPresented === 0 || !(vsyncInterval > 0)) return want;
+  const slot = Math.round((lastFrameAt - vsyncAt) / vsyncInterval), gap = Math.max(1, Math.round(minInterval / vsyncInterval));
+  return Math.max(want, vsyncAt + (slot + gap) * vsyncInterval);
+}
+
 export function createBridge({ surface, textMetrics, send, trace, languages = ['en'], carBytes = null, storage: storage0 = undefined, onPhase = () => {}, steps = () => 0, transport = null, wsTransport = null, onWake = () => {}, frames = undefined, launchURL = null, onSwiftUILaunchURL = () => {} }) {
   textMetrics?.resetFonts?.();   // a new run starts with no font registered (the Worker's text metrics outlive a run)
   const queue = [], stats = { fonts: { loaded: 0, refused: 0, notLoaded: 0 }, frames: 0, events: { pointer: 0, wheel: 0, environment: 0, safeArea: 0, frame: 0, textInput: 0, wait: 0 }, surfaceAsked: false, measureCalls: 0, lastFrameBytes: 0, firstFrameMs: null, kvGets: 0, kvSets: 0, kvRemoves: 0, images: 0, assets: carBytes ? 'Assets.car' : 'none' };
@@ -65,7 +80,7 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
     send('webview', { op: 'file', id, html: r.html, url, kind, readAccess: r.allowed, served: r.served, refused: r.refused, links: r.links, notes: r.notes });
     return true;
   };
-  let networkCtx = null, closed = false, deadline, lastFrameAt = -Infinity, frameStartAt = 0, lastFrameDurMs = 0, t0 = performance.now(), process = null, wake = null;
+  let networkCtx = null, closed = false, deadline, deadlineSlack = 0, lastFrameAt = -Infinity, frameStartAt = 0, lastFrameDurMs = 0, t0 = performance.now(), process = null, wake = null;
   // UIKit's main loop draws on `frame` events and does not ask for one after input (uikit-basic.events.json sends one after each event); for a UIKit-lifecycle app the
   // page's input is followed by a frame event, as a display link would tick after the touch was handled. SwiftUI asks for its frames itself (nextUpdate).
   // Input latency (page timestamp of the input -> the frame the guest presents after it is delivered) and the "input in flight" answer the sliced launcher reads to shorten its slices (macho/launch.js
@@ -77,7 +92,27 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
     lastInputAt = performance.now();
     if (event.kind === 'pointer') { if (event.phase === 'down') down.add(event.id ?? 0); else if (event.phase === 'up' || event.phase === 'cancel') down.delete(event.id ?? 0); }
   };
-  const inputPriority = new URLSearchParams(globalThis.location?.search ?? '').get('inputprio') === '1';   // OFF by default (measured: no gain, ~20% more slices); ?engine-query=inputprio=1: short slices and display-rate frame pacing while input is in flight
+  const engineQuery = new URLSearchParams(globalThis.location?.search ?? '');
+  // Frame pacing by the display (on by default; ?engine-query=vsync=0: the guest's own frame timer, as before): the page posts each requestAnimationFrame time (vsync()),
+  // a continuous animation's frames begin on those refreshes (vsyncDeadline) and the guest's frame wait is ended at the refresh. Without a recent refresh (a hidden tab,
+  // a page that posts none, Node) the timer pacing of frameDeadline runs, unchanged.
+  const vsyncOn = engineQuery.get('vsync') !== '0';
+  const vs = { at: -Infinity, interval: FRAME_INTERVAL_MS, samples: 0, heardAt: -Infinity, said: false };
+  const VSYNC_STALE_MS = 250;
+  const vsyncLive = () => vsyncOn && vs.samples >= 3 && performance.now() - vs.heardAt < VSYNC_STALE_MS;
+  // Waking the guest on input (on by default; ?engine-query=inputwake=0: off): the guest's event pump, told "nothing yet" (a `wait`), sleeps on a main-queue timer
+  // (libsystem/dispatch.js dispatchEmbedderWait); an event posted meanwhile brings that timer forward (dispatchEmbedderWake), so it is handled at once rather than
+  // when the wait is over. Nothing else the app scheduled moves.
+  const inputWakeOn = engineQuery.get('inputwake') !== '0';
+  const wakeGuest = (why) => {
+    if (!inputWakeOn || !process || !networkCtx?.dispatchEmbedderWake) return false;
+    if (!networkCtx.dispatchEmbedderWake(process)) return false;
+    if (!stats.wakes) { stats.wakes = { input: 0, vsync: 0 }; trace(`event wake: an event the page posts (or a display refresh a frame waits for) ends the guest's poll wait at once (?engine-query=inputwake=0: the wait runs its time)`); }
+    stats.wakes[why]++;
+    return true;
+  };
+  const wakeable = () => inputWakeOn && (networkCtx?.dispatchEmbedderPolls?.() ?? 0) > 0;
+  const inputPriority = engineQuery.get('inputprio') === '1';   // OFF by default (measured: no gain, ~20% more slices); ?engine-query=inputprio=1: short slices and display-rate frame pacing while input is in flight
   const inputActive = () => inputPriority && (down.size > 0 || performance.now() - lastInputAt < INPUT_HOLD_MS || queue.some((q) => INPUT_KINDS[q.kind]));
   const recordLatency = () => {   // at a presented frame: the oldest delivered input it answers; returns its epoch time for the page (which adds the time until the frame is shown)
     if (pendingInputAt === Infinity) return null;
@@ -91,7 +126,22 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
   const push = (event) => { if (!closed) { if (event.kind === 'environment' && event.scheme && surface) { if (surface.scheme !== event.scheme) trace(`device: appearance ${event.scheme} sent to the app`); surface.scheme = event.scheme; }   // the UIKit host reads the screen's scheme from this object when it handles the event
     noteInput(event);
     if (event.kind === 'frame' && queue.length && queue[queue.length - 1].kind === 'frame') { queue[queue.length - 1] = event; onWake(); return; }
-    queue.push(event); stats.events[event.kind] = (stats.events[event.kind] ?? 0) + 1; if ((stats.lifecycle?.startsWith('UIKit') || event.kind === 'screen') && event.kind !== 'frame' && event.kind !== 'wait') queue.push({ kind: 'frame', timeMs: performance.now() - t0 }); onWake(); } };   // a resized screen is drawn at once (both lifecycles)
+    queue.push(event); stats.events[event.kind] = (stats.events[event.kind] ?? 0) + 1; if ((stats.lifecycle?.startsWith('UIKit') || event.kind === 'screen') && event.kind !== 'frame' && event.kind !== 'wait') queue.push({ kind: 'frame', timeMs: performance.now() - t0 }); wakeGuest('input'); onWake(); } };   // a resized screen is drawn at once (both lifecycles)
+  // a display refresh of the page (its requestAnimationFrame time, in this Worker's performance.now() ms): the refresh interval is measured from them (a refresh the
+  // page skipped counts as several), and a frame due by now begins at once (the guest's frame wait is ended at the refresh, not when its timer comes)
+  const vsync = (t) => {
+    if (closed || !vsyncOn || !Number.isFinite(t)) return;
+    const d = t - vs.at;
+    // the first deltas: the smallest is the interval (any display rate from 20 to 240 Hz); then each delta counted in whole refreshes moves it a tenth of the way
+    if (d > 0 && d < 200) {
+      if (vs.samples < 4) { if (d >= 4 && d <= 50) { vs.interval = vs.samples === 0 ? d : Math.min(vs.interval, d); vs.samples++; } }
+      else { const one = d / Math.max(1, Math.round(d / vs.interval)); if (one >= 4 && one <= 50) { vs.interval = vs.interval * 0.9 + one * 0.1; vs.samples++; } }
+    }
+    if (t > vs.at) vs.at = t; vs.heardAt = performance.now();
+    if (!vs.said && vsyncLive()) { vs.said = true; trace(`frame pacing: by the page's display refreshes (requestAnimationFrame, ${vs.interval.toFixed(2)} ms measured); without them (a hidden tab) by the engine's frame timer`); }
+    stats.vsync = { interval: +vs.interval.toFixed(2), samples: vs.samples };
+    if (deadline !== undefined && deadline <= performance.now() + 1 && wakeGuest('vsync')) onWake();
+  };
   // the screen resized while the app runs ('screen' event): the bridge's surface (the size of the frames sent to the page, the screen the UIKit host reads) takes the new values when the guest is handed the event
   const onScreen = (next) => { Object.assign(surface, next); stats.screenChanges = (stats.screenChanges ?? 0) + 1; trace(`device: the app's screen is now ${next.width} × ${next.height} pt at ${next.scale}x, safe area ${next.safe.join('/')} (resized while it runs: not launched again)`); };
   let images = null, heifStats = () => null; const sentBitmaps = new Set();
@@ -127,12 +177,23 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
       // Adaptive frame pacing for continuous passive animations (an update asked for sooner than one interval after the first frame: frameDeadline): stays at ~60 Hz when frames are fast (<= 35 ms),
       // and adds breathing room up to 80 ms when frames are heavy so pointer/scroll input is not starved behind back-to-back redraws.
       const adaptiveInterval = inputActive() ? FRAME_INTERVAL_MS : Math.min(80, Math.max(FRAME_INTERVAL_MS, lastFrameDurMs * 0.45));   // input in flight: one frame per display refresh (~60 Hz), no breathing room
-      deadline ??= frameDeadline(now, nextUpdate, stats.frames, lastFrameAt, adaptiveInterval);
+      if (deadline === undefined) {
+        const paced = vsyncLive();
+        deadline = paced ? vsyncDeadline(now, nextUpdate, stats.frames, lastFrameAt, adaptiveInterval, vs.at, vs.interval) : frameDeadline(now, nextUpdate, stats.frames, lastFrameAt, adaptiveInterval);
+        // a frame waiting for a refresh is begun by that refresh's message (vsync(), posted after the page's animation-frame callbacks, so input they send comes
+        // first); the guest's own timer is a fallback half a refresh later (a late or missing message). Only when an event can end the guest's wait (wakeable).
+        deadlineSlack = paced && wakeable() && deadline > now + nextUpdate * 1000 ? vs.interval / 2 : 0;
+        stats.pacing ??= { display: 0, timer: 0 }; stats.pacing[paced ? 'display' : 'timer']++;
+      }
       if (now >= deadline) { deadline = undefined; lastFrameAt = now; frameStartAt = now; stats.events.frame++; return { kind: 'frame', timeMs: now - t0 }; }
     }
     stats.events.wait++;
-    const idle = down.size > 0 || now - lastInputAt < INPUT_HOLD_MS ? INPUT_WAIT_MS : IDLE_WAIT_MS;
-    return { kind: 'wait', ms: Math.max(1, Math.min(idle, nextUpdate >= 0 && deadline !== undefined ? deadline - now : idle)) };
+    // while input arrives the poll is short (INPUT_WAIT_MS) unless an event ends the guest's wait anyway (wakeable: the event wake runs and the host's loop polls on a
+    // timer it recognizes), when a short poll only costs guest work and begins frames on its own time instead of the refresh's
+    const idle = (down.size > 0 || now - lastInputAt < INPUT_HOLD_MS) && !wakeable() ? INPUT_WAIT_MS : IDLE_WAIT_MS;
+    const ms = Math.max(1, Math.min(idle, nextUpdate >= 0 && deadline !== undefined ? deadline + deadlineSlack - now : idle));
+    if (inputWakeOn) networkCtx?.dispatchEmbedderWait?.(process, ms);   // the pump's next poll is a timer an event may bring forward (wakeGuest)
+    return { kind: 'wait', ms };
   };
   const form = frameFormat(frames), formSaid = new Set();
   const sayForm = (f, what) => { if (formSaid.has(f)) return; formSaid.add(f); if (f === 'binary' || form === 'binary' || frames) trace(`frames: ${f === 'binary' ? 'the binary draw list (written by the guest into a buffer, transferred to the page as bytes, decoded there; no JSON)' : 'JSON text'} from ${what}${f !== form ? ` (this page asked for ${form === 'binary' ? 'the binary draw list: the app\'s UI libraries do not offer it' : 'text'})` : ''}`); };
@@ -255,5 +316,5 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
     onEvent: (kind, detail) => { uikitEvents.push({ kind, detail }); trace(`uikit ${kind}: ${typeof detail === 'string' ? detail : JSON.stringify(detail).slice(0, 300)}`); if (kind === 'orientationRequest') send('orientation-request', detail); },   // the app asked to rotate (requestGeometryUpdate): the page rotates its device
   }) : [])];
   Object.defineProperty(stats, 'heif', { enumerable: true, get: heifStats });   // the main catalog's HEIF images: decoded, failed, by which decoder (the run's report)
-  return { hle, hles, uikitEvents, push, get networkLog() { return networkCtx?.labNetworkLog ?? []; }, close() { closed = true; wake?.(); onWake(); }, stats, timeMs: () => (process ? process.now() : performance.now()) - t0, setWake(fn) { wake = fn; }, setAppFiles(f) { appFiles = f; } };
+  return { hle, hles, uikitEvents, push, vsync, get networkLog() { return networkCtx?.labNetworkLog ?? []; }, close() { closed = true; wake?.(); onWake(); }, stats, timeMs: () => (process ? process.now() : performance.now()) - t0, setWake(fn) { wake = fn; }, setAppFiles(f) { appFiles = f; } };
 }

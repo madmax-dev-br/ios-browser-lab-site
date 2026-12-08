@@ -31,11 +31,11 @@
 //                  'thrown' { total, groups, recent, groupsOverflow, notes, hooks }: the errors the app threw, caught or not (macho/thrown-errors.js snapshot(), at most every 500 ms)
 //
 // ---- the Worker protocol (WorkerEngine) --------------------------------------------------------------------------------------------------------------
-//   page -> worker   { id, op, args }   op in: loadApp start setDevice setEnvironment pointer wheel key stop available      (replied with { id, ok, value } or { id, ok: false, error })
+//   page -> worker   { id, op, args }   op in: loadApp start setDevice setEnvironment pointer wheel key vsync stop available      (replied with { id, ok, value } or { id, ok: false, error })
 //   worker -> page   { event, data }    the events above; the worker also answers { id } requests
 //   A Worker engine is a module Worker (type: 'module'); it may import anything under its own directory. It receives files as ArrayBuffers (transferred).
 
-import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
+import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=9ac6f4f0ec44b908c4a58984b29a6b455b8af13f';
 
 export const PROTOCOL = 4;   // the page <-> Worker messages; the Worker answers `hello` with its own (worker.mjs PROTOCOL): a difference is a tab with an older copy of one of them
 export class EngineUnavailable extends Error {
@@ -115,6 +115,7 @@ export class WorkerEngine extends Emitter {
       }   // an Int32Array on a SharedArrayBuffer (the Worker is cross-origin isolated): stop() sets it
       else if (data?.event) {
         if (data.event === 'frame' && data.data?.binary) decodeFrameInPlace(data.data);
+        if (data.event === 'frame' && this.kind === 'binary') this.#vsyncLoop();
         if (data.event === 'frame' && data.data?.inputAt) { const ms = performance.timeOrigin + performance.now() - data.data.inputAt; if (ms >= 0 && ms < 5000) { (this.inputLatencies ??= []).push(ms); if (this.inputLatencies.length > 2000) this.inputLatencies.shift(); } }   // page input -> the frame answering it reaches the page (delivered to the painter in this task)
         // keepworker: a run that ended with a crash or an error (the engine's, the app's, the Worker's own) leaves a Worker the next Run does not reuse
         if (data.event === 'exit' && (data.data?.reason === 'crash' || data.data?.reason === 'error')) this.unfit ??= `the previous run ended with ${data.data.reason === 'crash' ? 'a crash' : 'an error'}`;
@@ -128,6 +129,19 @@ export class WorkerEngine extends Emitter {
       for (const { reject } of this.pending.values()) reject(new Error(message));
       this.pending.clear();
     };
+  }
+  // The display's refreshes for the binary engine's frame pacing (worker.mjs vsync, bridge.mjs vsyncDeadline): once the app draws, each requestAnimationFrame time is
+  // posted to the Worker (a few bytes a refresh). It is posted in the task after the animation frame (a MessageChannel message), so input the page sends from its own
+  // animation-frame callbacks reaches the Worker before the refresh does and is in the frame that refresh begins (posted from inside the callback, the order of
+  // the callbacks decided it: measured, half the runs answered a wheel step one refresh later). A hidden tab runs no animation frames: the Worker then paces by its
+  // own timer. Ends with the Worker.
+  #vsyncLoop() {
+    if (this.vsyncWorker === this.worker || typeof requestAnimationFrame !== 'function') return;
+    const w = this.vsyncWorker = this.worker, after = typeof MessageChannel === 'function' ? new MessageChannel() : null; let at = 0;
+    const post = () => { if (this.worker === w) w.postMessage({ op: 'vsync', args: { t: at, origin: performance.timeOrigin } }); };
+    if (after) after.port1.onmessage = post;
+    const tick = (t) => { if (this.worker !== w) { if (this.vsyncWorker === w) this.vsyncWorker = null; after?.port1.close(); return; } at = t; if (after) after.port2.postMessage(0); else post(); requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
   }
   call(op, args = {}, transfer = []) {
     this.#spawn();

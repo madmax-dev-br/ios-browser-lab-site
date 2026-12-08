@@ -2,8 +2,8 @@
 // Assets.car, through the lab's asset catalog reader; else the loose icon files it names (CFBundleIconFiles, CFBundleIcons's CFBundleIconFiles, or AppIcon*.png at
 // the top of the bundle), a plain PNG or Xcode's iPhone-optimized PNG (the CgBI form: BGRA, premultiplied, raw DEFLATE), decoded here. Returns PNG Blobs (light, and dark
 // when the catalog has its own dark variant), or the reasons there is none (the home screen then draws the lab's placeholder and the trace names them). Never an Apple icon or artwork: only what the app ships.
-import { parsePlist } from './plist.mjs?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
-import { inflateRaw } from '../lib/inflate.js?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
+import { parsePlist } from './plist.mjs?b=9ac6f4f0ec44b908c4a58984b29a6b455b8af13f';
+import { inflateRaw } from '../lib/inflate.js?b=9ac6f4f0ec44b908c4a58984b29a6b455b8af13f';
 
 const SIZE = 180;   // the bitmap kept: 60 pt at 3x
 
@@ -60,7 +60,7 @@ export function iconNames(plist) {
 /** The app icon's pixels from the bundle's Assets.car: { light: { blob, from } | null, dark: { blob, from } | null, why: [reasons] }. The light one is
  *  the default; the dark one only when the catalog has a dark variant of its own (else null: the light one is shown in dark mode too, as on iOS). */
 export async function readCatalogIcon(carBytes, assetName) {
-  const { createCarAssets } = await import('../engines/binary/runtime/host/assets-car.mjs?b=310d2640171eb0d2c1549a27fcecb2c82245cda5');
+  const { createCarAssets } = await import('../engines/binary/runtime/host/assets-car.mjs?b=9ac6f4f0ec44b908c4a58984b29a6b455b8af13f');
   const why = [], assets = createCarAssets(carBytes, { heif: false });
   const one = async (dark) => {
     const hit = assets.appIcon(assetName, { dark, pixels: SIZE });

@@ -5,24 +5,24 @@
 //   launchSliced(options)    async: main runs in slices of instructions with the embedder's turn between them (a browser Worker handles messages there); the
 //                            main thread is suspendable, so its waits (dispatch_main, a mutex, a join) return to the embedder, which runs the other threads
 //                            and sleeps (a timer, not a spin) until the wait can end. Same start-up code, same result record.
-import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
+import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=9ac6f4f0ec44b908c4a58984b29a6b455b8af13f';
 export { formatInstructionScan };
-import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
-import { APKError } from '../engine/apk-error.js?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
-import { RETURN_SENTINEL } from '../engine/cpu.js?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
-import { schedRuns, schedWoken } from '../engine/threads.js?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
-import { MachProcess } from './process.js?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
-import { VirtualClock } from '../engine/clock.js?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
-import { Dyld, asBytes } from './dyld.js?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
-import { parseMachO } from './macho.js?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
-import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
-import { ProcessExit } from '../libsystem/libc.js?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
-import { provenance, decode, threadsReport, threadsLines, weakSymbolicReference } from './provenance.js?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
-import { sampleProgress, recentRate, stallReport } from './stall.js?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
-import { Profiler, profileReport, profileLines } from './profile.js?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
-import { ApiAccounts, apiAccountsReport, apiAccountsLines } from './api-accounts.js?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
-import { cgRasterOption, cgRasterReport, cgRasterLines } from '../libsystem/cg-raster.js?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
-import { ThrownErrors } from './thrown-errors.js?b=310d2640171eb0d2c1549a27fcecb2c82245cda5';
+import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=9ac6f4f0ec44b908c4a58984b29a6b455b8af13f';
+import { APKError } from '../engine/apk-error.js?b=9ac6f4f0ec44b908c4a58984b29a6b455b8af13f';
+import { RETURN_SENTINEL } from '../engine/cpu.js?b=9ac6f4f0ec44b908c4a58984b29a6b455b8af13f';
+import { schedRuns, schedWoken } from '../engine/threads.js?b=9ac6f4f0ec44b908c4a58984b29a6b455b8af13f';
+import { MachProcess } from './process.js?b=9ac6f4f0ec44b908c4a58984b29a6b455b8af13f';
+import { VirtualClock } from '../engine/clock.js?b=9ac6f4f0ec44b908c4a58984b29a6b455b8af13f';
+import { Dyld, asBytes } from './dyld.js?b=9ac6f4f0ec44b908c4a58984b29a6b455b8af13f';
+import { parseMachO } from './macho.js?b=9ac6f4f0ec44b908c4a58984b29a6b455b8af13f';
+import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=9ac6f4f0ec44b908c4a58984b29a6b455b8af13f';
+import { ProcessExit } from '../libsystem/libc.js?b=9ac6f4f0ec44b908c4a58984b29a6b455b8af13f';
+import { provenance, decode, threadsReport, threadsLines, weakSymbolicReference } from './provenance.js?b=9ac6f4f0ec44b908c4a58984b29a6b455b8af13f';
+import { sampleProgress, recentRate, stallReport } from './stall.js?b=9ac6f4f0ec44b908c4a58984b29a6b455b8af13f';
+import { Profiler, profileReport, profileLines } from './profile.js?b=9ac6f4f0ec44b908c4a58984b29a6b455b8af13f';
+import { ApiAccounts, apiAccountsReport, apiAccountsLines } from './api-accounts.js?b=9ac6f4f0ec44b908c4a58984b29a6b455b8af13f';
+import { cgRasterOption, cgRasterReport, cgRasterLines } from '../libsystem/cg-raster.js?b=9ac6f4f0ec44b908c4a58984b29a6b455b8af13f';
+import { ThrownErrors } from './thrown-errors.js?b=9ac6f4f0ec44b908c4a58984b29a6b455b8af13f';
 export { threadsLines, profileLines };
 
 /** The persistent translation cache provider for runs that do not pass one: { load(executable) -> Uint8Array | null, save(executable, Uint8Array) }. */
@@ -613,6 +613,9 @@ async function launchSlicedInner(options) {
             // a thread waits for the embedder (process.waitForEmbedder: the main thread or any other, e.g. a dispatch worker in a host transport's next()): the
             // embedder gets the turn until it posts something, or until the next timer when one is due sooner; nothing is a deadlock while the embedder can wake a thread
             const embedder = threads.embedderWaiting();
+            // the main thread sleeps until the embedder's poll timer (libsystem/dispatch.js dispatchEmbedderWait: a host event loop told "nothing yet"): an event the
+            // embedder posts meanwhile brings that timer forward (dispatchEmbedderWake), so the sleep below also ends when the embedder posts something
+            const wakeable = embedder || process.ctx?.dispatchEmbedderPollArmed?.() === true;
             if (timer === Infinity && embedder) {
               const t2 = performance.now(); await idle(options.waitForEmbedder ? options.waitForEmbedder() : new Promise(r => setTimeout(r, sliceMs))); result.idleMs += performance.now() - t2;
               if (process.clock?.hybrid) process.clock.idle(performance.now() - t2);   // idle: host time passes for the guest too
@@ -634,7 +637,7 @@ async function launchSlicedInner(options) {
             }
             if (process.clock?.hybrid) {   // hybrid: every thread waits for a time, so the host's time passes for the guest until the timer (or an embedder event)
               const ms = Math.max(0, Math.min(timer - process.clock.peek(), sliceMs)), t2 = performance.now(), sleep = new Promise(r => setTimeout(r, ms));
-              await idle(embedder && options.waitForEmbedder ? Promise.race([sleep, options.waitForEmbedder()]) : sleep); const dt = performance.now() - t2; result.idleMs += dt;
+              await idle(wakeable && options.waitForEmbedder ? Promise.race([sleep, options.waitForEmbedder()]) : sleep); const dt = performance.now() - t2; result.idleMs += dt;
               // the whole host time slept passes for the guest, also past the timer: a browser's timer comes late (4 ms at least once nested, more in a busy page),
               // and cutting the idle time at the timer lost that lateness at every wait. With threads that wait a millisecond or two at a time (a runtime's
               // timer and helper threads) the guest's clock then ran several times slower than the host's: a 16 ms frame timer took 120 ms, and every
@@ -642,9 +645,9 @@ async function launchSlicedInner(options) {
               process.clock.idle(dt); if (shouldStop()) throw new StopRequested('message'); continue;
             }
             if (process.clock) { process.clock.advanceTo(timer); if (performance.now() - lastYield >= sliceNow()) await turn(); continue; }   // a virtual clock jumps to the timer (the host does not sleep)
-            const ms = Math.max(0, Math.min(timer - threads.now(), sliceMs)); result.idleMs += ms;
+            const ms = Math.max(0, Math.min(timer - threads.now(), sliceMs)), t3 = performance.now();
             const sleep = new Promise(r => setTimeout(r, ms));
-            await idle(embedder && options.waitForEmbedder ? Promise.race([sleep, options.waitForEmbedder()]) : sleep); if (shouldStop()) throw new StopRequested('message');
+            await idle(wakeable && options.waitForEmbedder ? Promise.race([sleep, options.waitForEmbedder()]) : sleep); result.idleMs += Math.min(ms, performance.now() - t3); if (shouldStop()) throw new StopRequested('message');
           } else if (performance.now() - lastYield >= sliceNow()) await turn();
         }
         mainRecord.state = 'running'; mainRecord.embedderWait = false; result.idle = null; schedWoken(mainRecord);
