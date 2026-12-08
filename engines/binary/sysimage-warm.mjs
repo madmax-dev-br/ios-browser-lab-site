@@ -1,11 +1,12 @@
 // The page warms the system image while the visitor is still choosing an app: once the page is idle, the libraries every app maps (the closure of the
 // manifest's `common` roots over its dependency records, macho/tools/sysimage-deps.mjs) and, with the system translation cache on, their shipped .tcache
-// files, then their symbol sidecars (a served image's <path>.symbols), are fetched from the page's own origin, checked (size and sha256 of the uncompressed bytes, as sysimage.mjs checks them) and written to the same
+// files, then their symbol sidecars (a served image's <path>.symbols), then the interaction parts of the translation cache (<path>.interact.tcache, which a run
+// fetches after its first frame) are fetched from the page's own origin, checked (size and sha256 of the uncompressed bytes, as sysimage.mjs checks them) and written to the same
 // Cache API entries the engine Worker reads, then dropped: nothing is held in the page. Low priority (fetch priority 'low', 2 requests at a time, one file
 // started per idle period), stopped at once when a Run starts or the visitor turns it off (Controls › Execution › Advanced). A Run started meanwhile is told
 // which downloads are still in flight (stop()), and the Worker waits for those instead of fetching them a second time; each one that ends is announced on a
 // BroadcastChannel. Only the page's own static files are fetched; nothing else leaves the page.
-import { CACHE_NAME, WARM_CHANNEL, cacheKeyOf, closureOf, configFiles } from './sysimage.mjs?b=5fe1355b87404c431997adb17a036d121db66b3c';
+import { CACHE_NAME, WARM_CHANNEL, cacheKeyOf, closureOf, configFiles } from './sysimage.mjs?b=7fc479a330796b5a35449a157144dd8c05249f16';
 
 const hex = (buffer) => [...new Uint8Array(buffer)].map((b) => b.toString(16).padStart(2, '0')).join('');
 const canDecompress = (format) => { try { new DecompressionStream(format); return true; } catch { return false; } };
@@ -56,6 +57,7 @@ export function createSystemImageWarm({ base, manifestName = 'manifest.json', on
     start({ config = 'release', tcache = true, sharedMemory = globalThis.crossOriginIsolated === true && typeof SharedArrayBuffer === 'function' } = {}) {
       if (started) return started;
       const tcacheField = sharedMemory ? 'tcacheShared' : 'tcache', tcacheSuffix = sharedMemory ? '.shared.tcache' : '.tcache';
+      const interactField = sharedMemory ? 'tcacheSharedInteract' : 'tcacheInteract', interactSuffix = sharedMemory ? '.shared.interact.tcache' : '.interact.tcache';
       started = (async () => {
         if (typeof caches !== 'object' || typeof crypto?.subtle?.digest !== 'function') { stats.state = 'unavailable (no Cache API or no SubtleCrypto in this context)'; return stats; }
         t0 = performance.now(); stats.state = 'running';
@@ -66,14 +68,15 @@ export function createSystemImageWarm({ base, manifestName = 'manifest.json', on
         const manifest = await response.json(), files = configFiles(manifest, manifest.served?.configuration?.startsWith('release only') ? 'release' : config);
         if (!Array.isArray(manifest.common) || !Object.values(manifest.files).some((e) => e?.deps)) { stats.state = 'not offered by this system image (no dependency records)'; return stats; }
         const releaseBase = new URL('../system-image-release/', base).href, urlOf = (p, e) => new URL(p.slice(1), e.variant === 'release' ? releaseBase : base).href;
-        const sidecars = [];
+        const sidecars = [], interact = [];
         for (const p of closureOf(files, manifest.common)) {
           const e = files[p]; if (!e || e.notPublished || e.onDemand || !e.sha256) continue;
           queue.push({ path: p, entry: e, url: urlOf(p, e) });
           if (tcache && e[tcacheField] && !e.link) queue.push({ path: `${p}${tcacheSuffix}`, entry: e[tcacheField], url: `${urlOf(p, e)}${tcacheSuffix}` });
+          if (tcache && e[interactField] && !e.link) interact.push({ path: `${p}${interactSuffix}`, entry: e[interactField], url: `${urlOf(p, e)}${interactSuffix}` });   // the interaction part (fetched by a run after its first frame): last
           if (e.symbols?.sha256 && !e.link) sidecars.push({ path: `${p}.symbols`, entry: e.symbols, url: `${urlOf(p, e)}.symbols` });   // a served image's symbol sidecar, which the loader reads while the app starts (sysimage.mjs ensureSymbols): after every library
         }
-        queue.push(...sidecars);
+        queue.push(...sidecars, ...interact);
         stats.files = queue.length;
         onEvent(`system image warm-up: ${queue.length} files of the libraries every app maps (${config}), ${concurrency} at a time while the page is idle`);
         await Promise.all(Array.from({ length: concurrency }, worker));

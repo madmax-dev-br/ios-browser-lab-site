@@ -5,24 +5,24 @@
 //   launchSliced(options)    async: main runs in slices of instructions with the embedder's turn between them (a browser Worker handles messages there); the
 //                            main thread is suspendable, so its waits (dispatch_main, a mutex, a join) return to the embedder, which runs the other threads
 //                            and sleeps (a timer, not a spin) until the wait can end. Same start-up code, same result record.
-import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=5fe1355b87404c431997adb17a036d121db66b3c';
+import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=7fc479a330796b5a35449a157144dd8c05249f16';
 export { formatInstructionScan };
-import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=5fe1355b87404c431997adb17a036d121db66b3c';
-import { APKError } from '../engine/apk-error.js?b=5fe1355b87404c431997adb17a036d121db66b3c';
-import { RETURN_SENTINEL } from '../engine/cpu.js?b=5fe1355b87404c431997adb17a036d121db66b3c';
-import { schedRuns, schedWoken } from '../engine/threads.js?b=5fe1355b87404c431997adb17a036d121db66b3c';
-import { MachProcess } from './process.js?b=5fe1355b87404c431997adb17a036d121db66b3c';
-import { VirtualClock } from '../engine/clock.js?b=5fe1355b87404c431997adb17a036d121db66b3c';
-import { Dyld, asBytes } from './dyld.js?b=5fe1355b87404c431997adb17a036d121db66b3c';
-import { parseMachO } from './macho.js?b=5fe1355b87404c431997adb17a036d121db66b3c';
-import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=5fe1355b87404c431997adb17a036d121db66b3c';
-import { ProcessExit } from '../libsystem/libc.js?b=5fe1355b87404c431997adb17a036d121db66b3c';
-import { provenance, decode, threadsReport, threadsLines, weakSymbolicReference } from './provenance.js?b=5fe1355b87404c431997adb17a036d121db66b3c';
-import { sampleProgress, recentRate, stallReport } from './stall.js?b=5fe1355b87404c431997adb17a036d121db66b3c';
-import { Profiler, profileReport, profileLines } from './profile.js?b=5fe1355b87404c431997adb17a036d121db66b3c';
-import { ApiAccounts, apiAccountsReport, apiAccountsLines } from './api-accounts.js?b=5fe1355b87404c431997adb17a036d121db66b3c';
-import { cgRasterOption, cgRasterReport, cgRasterLines } from '../libsystem/cg-raster.js?b=5fe1355b87404c431997adb17a036d121db66b3c';
-import { ThrownErrors } from './thrown-errors.js?b=5fe1355b87404c431997adb17a036d121db66b3c';
+import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=7fc479a330796b5a35449a157144dd8c05249f16';
+import { APKError } from '../engine/apk-error.js?b=7fc479a330796b5a35449a157144dd8c05249f16';
+import { RETURN_SENTINEL } from '../engine/cpu.js?b=7fc479a330796b5a35449a157144dd8c05249f16';
+import { schedRuns, schedWoken } from '../engine/threads.js?b=7fc479a330796b5a35449a157144dd8c05249f16';
+import { MachProcess } from './process.js?b=7fc479a330796b5a35449a157144dd8c05249f16';
+import { VirtualClock } from '../engine/clock.js?b=7fc479a330796b5a35449a157144dd8c05249f16';
+import { Dyld, asBytes } from './dyld.js?b=7fc479a330796b5a35449a157144dd8c05249f16';
+import { parseMachO } from './macho.js?b=7fc479a330796b5a35449a157144dd8c05249f16';
+import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=7fc479a330796b5a35449a157144dd8c05249f16';
+import { ProcessExit } from '../libsystem/libc.js?b=7fc479a330796b5a35449a157144dd8c05249f16';
+import { provenance, decode, threadsReport, threadsLines, weakSymbolicReference } from './provenance.js?b=7fc479a330796b5a35449a157144dd8c05249f16';
+import { sampleProgress, recentRate, stallReport } from './stall.js?b=7fc479a330796b5a35449a157144dd8c05249f16';
+import { Profiler, profileReport, profileLines } from './profile.js?b=7fc479a330796b5a35449a157144dd8c05249f16';
+import { ApiAccounts, apiAccountsReport, apiAccountsLines } from './api-accounts.js?b=7fc479a330796b5a35449a157144dd8c05249f16';
+import { cgRasterOption, cgRasterReport, cgRasterLines } from '../libsystem/cg-raster.js?b=7fc479a330796b5a35449a157144dd8c05249f16';
+import { ThrownErrors } from './thrown-errors.js?b=7fc479a330796b5a35449a157144dd8c05249f16';
 export { threadsLines, profileLines };
 
 /** The persistent translation cache provider for runs that do not pass one: { load(executable) -> Uint8Array | null, save(executable, Uint8Array) }. */
@@ -168,6 +168,28 @@ export function systemImagesOf(dyld) {
     const ex = i.segments.filter(s => (s.initprot & 4) !== 0 && s.address !== undefined); if (!ex.length) return null;
     return { uuid: i.m.uuid, path: i.path, base: i.base, textStart: Math.min(...ex.map(s => s.address)), textEnd: Math.max(...ex.map(s => s.address + s.vmsize)) };
   }).filter(Boolean);
+}
+/**
+ * A later part of the shipped translation cache of the system libraries (the interaction part of an interaction-trained build, which the page fetches after
+ * the first frame): `load(image)` gives the blob of each mapped system image or null. Imported into the running process between two slices, as the launch's
+ * part was (engine/translate.js importSystemCache: the records join those not reached yet; each is still checked against the mapped instructions when its entry
+ * is first reached, and a region translated meanwhile stays as it is; a region of this part runs translated only once hot, tierTuning.sysLateWarm). Returns { mapped, offered, images, regions, rejected, loadMs, prefetch }: prefetch()
+ * starts compiling the next records of this part ahead of need, as the records after a reached one are (engine/translate.js prefetchSystemCache: a few batches
+ * in flight, speculative until reached, held while the live code is over half the code cache's caps; the batches compiled since the last call are installed
+ * first; an embedder calls it between slices, while the app is idle) and returns
+ * how many of the part's records are neither compiled nor reached yet (0 also when translation runs without background compiles).
+ */
+export function importSystemCachePart(process, dyld, load) {
+  const t1 = performance.now(), tier = process.memory.tier, images = systemImagesOf(dyld).map(i => { let blob = null; try { blob = load(i) ?? null; } catch { blob = null; } return { ...i, blob }; });
+  const offered = images.filter(i => i.blob).length, start = tier?.sysOrder?.length ?? 0;
+  const rep = tier ? tier.importSystemCache(images, { late: true }) : { images: 0, regions: 0, rejected: offered ? [{ path: 'all', reason: 'translation is off' }] : [] };
+  const prefetch = () => {
+    if (!tier?.asyncCompile || !tier.sysOrder || tier.sysPersisted === undefined) return 0;
+    tier.drainReady?.();   // the batches compiled since the last call installed now (the run loop installs them only when it turns, and an idle app's does not)
+    tier.prefetchSystemCache(start); let left = 0; for (let i = start; i < tier.sysOrder.length; i++) if (tier.sysOrder[i]) left++;
+    return left;
+  };
+  return { mapped: images.length, offered, images: rep.images, regions: rep.regions, rejected: rep.rejected, loadMs: performance.now() - t1, prefetch };
 }
 /** The diagnostics summary of a run, for a failed or partial run as much as a finished one (the page prints it; NOTES-FOR-LAB-UI.md): the mode, the main
  *  image's platform, minimum OS and SDK, every library by state, the unresolved count per library, the first calls to missing functions in order, the

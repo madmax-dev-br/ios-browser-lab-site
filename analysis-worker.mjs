@@ -3,10 +3,10 @@
 // archive's bytes (handed to the engine Worker by transfer, no copy) when it needs them.
 //   page -> helper  { id, op: 'open', input } | { id, op: 'read', path } | { id, op: 'head', path, n } | { id, op: 'handOver' }
 //   helper -> page  { id, ok, value } | { event: 'progress', ... }
-import { openInput, BundleError, setRangeThreshold, readBundleURLSchemes } from './ios/bundle.mjs?b=5fe1355b87404c431997adb17a036d121db66b3c';
-import { analyzeBundle } from './ios/analyze.mjs?b=5fe1355b87404c431997adb17a036d121db66b3c';
-import { readAppIcon } from './ios/app-icon.mjs?b=5fe1355b87404c431997adb17a036d121db66b3c';
-import { launchStyles } from './ios/launch-style.mjs?b=5fe1355b87404c431997adb17a036d121db66b3c';
+import { openInput, BundleError, setRangeThreshold, readBundleURLSchemes } from './ios/bundle.mjs?b=7fc479a330796b5a35449a157144dd8c05249f16';
+import { analyzeBundle } from './ios/analyze.mjs?b=7fc479a330796b5a35449a157144dd8c05249f16';
+import { readAppIcon } from './ios/app-icon.mjs?b=7fc479a330796b5a35449a157144dd8c05249f16';
+import { launchStyles } from './ios/launch-style.mjs?b=7fc479a330796b5a35449a157144dd8c05249f16';
 
 let bundle = null; const staged = []; { const t = new URLSearchParams(self.location.search).get('rt'); if (t !== null) setRangeThreshold(Number(t)); }
 const progress = (p) => postMessage({ event: 'progress', ...p });

@@ -20,12 +20,12 @@
 //  - Invalidation: a page's translations and decoded instructions go when the page is written by the interpreter or a lab function (src/arm64/decode-cache.js), when it is
 //    mprotect'ed or unmapped, and translated stores to such a page leave the translated code before storing, so the interpreter's write drops them first. Code written or
 //    unpacked at run time is decoded again before it runs.
-import { decodeBitMasks } from './cpu.js?b=5fe1355b87404c431997adb17a036d121db66b3c';
-import { DecodeCache } from './decode-cache.js?b=5fe1355b87404c431997adb17a036d121db66b3c';
-import { ATOMIC, Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF, VX, uleb } from './wasm-emit.js?b=5fe1355b87404c431997adb17a036d121db66b3c';
-import { buildWasmHost, WASM_HEAP_BYTES, HS, WASM_COUNT_AT, WASM_COUNTED_KINDS } from './wasm-host.js?b=5fe1355b87404c431997adb17a036d121db66b3c';
-import { fma as fmaJs, fmaf as fmafJs } from './fma.js?b=5fe1355b87404c431997adb17a036d121db66b3c';
-import { APKError } from './apk-error.js?b=5fe1355b87404c431997adb17a036d121db66b3c';
+import { decodeBitMasks } from './cpu.js?b=7fc479a330796b5a35449a157144dd8c05249f16';
+import { DecodeCache } from './decode-cache.js?b=7fc479a330796b5a35449a157144dd8c05249f16';
+import { ATOMIC, Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF, VX, uleb } from './wasm-emit.js?b=7fc479a330796b5a35449a157144dd8c05249f16';
+import { buildWasmHost, WASM_HEAP_BYTES, HS, WASM_COUNT_AT, WASM_COUNTED_KINDS } from './wasm-host.js?b=7fc479a330796b5a35449a157144dd8c05249f16';
+import { fma as fmaJs, fmaf as fmafJs } from './fma.js?b=7fc479a330796b5a35449a157144dd8c05249f16';
+import { APKError } from './apk-error.js?b=7fc479a330796b5a35449a157144dd8c05249f16';
 
 const PAGE = 4096, SLOT = 1024, MAX_SLOTS = 4096, HEAT_ENTRIES = 1 << 20;
 // The pair locks (macho adaptation, parallel guest threads): with a memory shared with parallel guest Workers, every 16-byte pair atomic (LDXP / STXP / CASP of
@@ -179,6 +179,12 @@ export const tierTuning = { chain: true, host: true, resume: true, threshold: 64
   sysSpecLazy: true,     // a shipped system region compiled ahead of need (prefetchSystemCache, the rest of fromSystemCache's batch) is speculative until its entry is first
                          // reached: its chain-cache entries are published then (Arm64Tier.reached), so every first entry, from the interpreter or from another region,
                          // passes entryKnown, and the app's own cache (exportCache) takes only the regions that ran. The emitted code is the same (not in a key)
+  sysLateWarm: 64,       // a region of a later part of the shipped system cache (the interaction part, imported after the first frame: importSystemCache's `late`)
+                         // runs translated only once its entry has been reached this many times (hotness counted as for code not translated yet); until then the
+                         // interpreter runs it, as without the part, and when hot it is the shipped body (compiled ahead, or alone on this thread), not a translation.
+                         // A first tap reaches over a thousand such regions once each: entering each one translated (its function compiled on its first call) cost
+                         // the tap more than interpreting them (03-counter's first tap 86 -> 113 ms). 0: used when first reached, as a launch part's region is
+                         // (BRINGUP-LOG.md round 50). Not in a key: the emitted code is the same
   resetBackoff: 2,       // when a reset of the code cache follows the previous one within 2 s of wall time (the live code outgrew the caps at once: the next reset
                          // comes as soon as the working set is compiled again, and each one re-warms, re-translates and re-compiles it), this tier's caps double, up
                          // to this many times (0: off, the caps are fixed). Measured with maxCompiledBytes 8 MiB on a Codable-heavy launch (lab-ui/tools/make-codable-startup-app.mjs):
@@ -2589,7 +2595,10 @@ export class Arm64Tier {
   entryKnown(cpu, pc, key, slot, effThreshold, weight) {
     const e = this.entries.get(key);
     if (e !== undefined) {
-      if (e.region.spec === true) this.reached(e.region);   // a shipped region compiled ahead of need, reached now (sysSpecLazy)
+      if (e.region.spec === true) {   // a shipped region compiled ahead of need, reached now (sysSpecLazy)
+        if (e.region.late === true && !this.lateHot(slot, weight)) return undefined;   // a later part's region: interpreted until hot (tierTuning.sysLateWarm)
+        this.reached(e.region);
+      }
       if (e.pending === true) {
         if (e.region.inFlight) {
           // Give V8's background compile thread pool / compiler Workers time to finish across slices; if a tight loop hammers it in the same slice, activate synchronously.
@@ -2611,9 +2620,16 @@ export class Arm64Tier {
     }   // keys are offsets from the memory's base (small integers: faster Map hashing; macho adaptation)
     if (this.persisted !== undefined && this.memory.contains(pc, 4)) { const hit = this.fromCache(key); if (hit !== undefined) return hit; }   // the persistent cache: translated at first execution
     if (this.again !== undefined) { const hit = this.fromRetired(key); if (hit !== undefined) return hit; }   // a body a reset of the code cache dropped (keepAcrossReset)
-    if (this.sysPersisted !== undefined) { const hit = this.fromSystemCache(key); if (hit !== undefined) return hit; }   // the shipped cache of the system libraries
+    if (this.sysPersisted !== undefined) { const hit = this.fromSystemCache(key, slot, weight); if (hit !== undefined) return hit ?? undefined; }   // the shipped cache of the system libraries (null: a later part's region, interpreted until hot)
     if (!this.memory.contains(pc, 4)) return undefined;   // a lab function, the call sentinel, an unmapped address: the interpreter's
     return this.warm(pc, key, slot, effThreshold, weight);
+  }
+  /** One more arrival at the entry of a later part's shipped region (importSystemCache `late`): true once it is hot (tierTuning.sysLateWarm arrivals,
+   *  counted in the hotness table as for code not translated yet), false while the interpreter is to run it. */
+  lateHot(slot, weight) {
+    const need = tierTuning.sysLateWarm ?? 0, counts = this.heatCounts; if (!(need > 0) || counts === null) return true;
+    const h = counts[slot] + weight; if (h < need) { counts[slot] = h; this.counters.sysLateCold = (this.counters.sysLateCold ?? 0) + 1; return false; }
+    counts[slot] = 0; this.counters.sysLateHot = (this.counters.sysLateHot ?? 0) + 1; return true;
   }
   /** One more arrival at `pc`, not translated yet: counted toward the threshold, translated when it reaches it. */
   warm(pc, key, slot, effThreshold, weight) {
@@ -2818,7 +2834,7 @@ export class Arm64Tier {
   // checking that the guest memory holds the same instructions at the same addresses; a mismatch (other code, another layout) is ignored. The region is compiled
   // with the records that follow it in the blob (the order the earlier run translated them in), `batch` to a module. The key the embedder files it under names
   // the engine version, the tuning, the memory base and the lab-function stubs' base, so a blob is only ever offered to a tier that compiles the same way.
-  cacheKey() { const { batch, budgetHold, wasmLibc, asyncCompile, warmThreshold, prefetchBatches, maxRegions, maxCompiledBytes, maxKeptBytes, cacheStubShare, sysReoffer, sysPrefetchBound, sysSpecLazy, keepAcrossReset, resetBackoff, ...tuning } = tierTuning; void sysSpecLazy; void keepAcrossReset; void resetBackoff; void batch; void budgetHold; void wasmLibc; void asyncCompile; void warmThreshold; void prefetchBatches; void maxRegions; void maxCompiledBytes; void maxKeptBytes; void cacheStubShare; void sysReoffer; void sysPrefetchBound; return JSON.stringify({ v: TIER_VERSION, set: APP_CACHE_SET, tuning, base: this.baseN, stubs: this.host?.stubsBase ?? 0, hashAt: this.hashAt, chain: this.chain, host: !!this.host, ...(this.shared ? { shared: 4, pairLocks: this.pairLocksAt - this.hashAt } : {}) }); }
+  cacheKey() { const { batch, budgetHold, wasmLibc, asyncCompile, warmThreshold, prefetchBatches, maxRegions, maxCompiledBytes, maxKeptBytes, cacheStubShare, sysReoffer, sysPrefetchBound, sysSpecLazy, keepAcrossReset, resetBackoff, sysLateWarm, ...tuning } = tierTuning; void sysSpecLazy; void keepAcrossReset; void resetBackoff; void sysLateWarm; void batch; void budgetHold; void wasmLibc; void asyncCompile; void warmThreshold; void prefetchBatches; void maxRegions; void maxCompiledBytes; void maxKeptBytes; void cacheStubShare; void sysReoffer; void sysPrefetchBound; return JSON.stringify({ v: TIER_VERSION, set: APP_CACHE_SET, tuning, base: this.baseN, stubs: this.host?.stubsBase ?? 0, hashAt: this.hashAt, chain: this.chain, host: !!this.host, ...(this.shared ? { shared: 4, pairLocks: this.pairLocksAt - this.hashAt } : {}) }); }
   spanSum(spans) { let a = 0x811c9dc5, b = 0x9e3779b9; const mem = this.memory; for (const [start, len] of spans) for (let pc = start; pc < start + 4 * len; pc += 4) { if (!mem.contains(pc, 4)) return null; const w = mem.fetch32(pc) ^ (pc - this.baseN); a = Math.imul(a ^ w, 0x01000193) >>> 0; b = (Math.imul(b ^ (w >>> 16 | w << 16), 0x85ebca6b) + a) >>> 0; } return a.toString(16) + b.toString(16); }
   /** Loads a blob made by exportCache (ArrayBuffer or Uint8Array) for this run. */
   // A blob this run cannot use (truncated, not JSON, another version's layout, a region record that is not one) is rejected whole: nothing of it is kept,
@@ -2932,7 +2948,7 @@ export class Arm64Tier {
   // the mapped bytes (a checksum of words and offsets, sysSum) when its entry is first reached: a region of another build is never used. Before a region is
   // written out, its relocation is checked by compiling it again at another address and another layout and comparing the bytes with the relocated ones
   // (exportSystemCache): a region whose code depends on something the relocations do not name is left out, by reason.
-  systemKey() { const { batch, budgetHold, wasmLibc, asyncCompile, warmThreshold, prefetchBatches, maxRegions, maxCompiledBytes, maxKeptBytes, cacheStubShare, sysReoffer, sysPrefetchBound, sysSpecLazy, keepAcrossReset, resetBackoff, ...tuning } = tierTuning; void sysSpecLazy; void keepAcrossReset; void resetBackoff; void batch; void budgetHold; void wasmLibc; void asyncCompile; void warmThreshold; void prefetchBatches; void maxRegions; void maxCompiledBytes; void maxKeptBytes; void cacheStubShare; void sysReoffer; void sysPrefetchBound; return JSON.stringify({ v: TIER_VERSION, tuning, base: this.baseN, hostBase: this.host?.hostBase ?? 0, host: !!this.host, chain: this.chain, hashWays: this.hashWays, hashSets: this.hashSets, ...(this.shared ? { shared: 4, pairLocks: this.pairLocksAt - this.hashAt } : {}) }); }
+  systemKey() { const { batch, budgetHold, wasmLibc, asyncCompile, warmThreshold, prefetchBatches, maxRegions, maxCompiledBytes, maxKeptBytes, cacheStubShare, sysReoffer, sysPrefetchBound, sysSpecLazy, keepAcrossReset, resetBackoff, sysLateWarm, ...tuning } = tierTuning; void sysSpecLazy; void keepAcrossReset; void resetBackoff; void sysLateWarm; void batch; void budgetHold; void wasmLibc; void asyncCompile; void warmThreshold; void prefetchBatches; void maxRegions; void maxCompiledBytes; void maxKeptBytes; void cacheStubShare; void sysReoffer; void sysPrefetchBound; return JSON.stringify({ v: TIER_VERSION, tuning, base: this.baseN, hostBase: this.host?.hostBase ?? 0, host: !!this.host, chain: this.chain, hashWays: this.hashWays, hashSets: this.hashSets, ...(this.shared ? { shared: 4, pairLocks: this.pairLocksAt - this.hashAt } : {}) }); }
   /** A position-independent checksum of the instructions of `spans` (absolute) as offsets from `imageBase` (null when one is not mapped). */
   sysSum(spans, imageBase) { let a = 0x811c9dc5, b = 0x9e3779b9; const mem = this.memory; for (const [start, len] of spans) for (let pc = start; pc < start + 4 * len; pc += 4) { if (!mem.contains(pc, 4)) return null; const w = mem.fetch32(pc) ^ (pc - imageBase); a = Math.imul(a ^ w, 0x01000193) >>> 0; b = (Math.imul(b ^ (w >>> 16 | w << 16), 0x85ebca6b) + a) >>> 0; } return a.toString(16) + b.toString(16); }
   /**
@@ -2981,8 +2997,9 @@ export class Arm64Tier {
   /**
    * Offers the shipped cache of the system images mapped in this process: `images` [{ uuid, path, base, textStart, textEnd, blob }] (blob null: nothing shipped).
    * Returns { images, regions, rejected: [{ path, reason }] }; nothing is compiled here (a region is compiled when its entry is first reached).
+   * `late`: a part offered after the launch (the interaction part): its regions run translated only once hot (tierTuning.sysLateWarm, entryKnown).
    */
-  importSystemCache(images) {
+  importSystemCache(images, { late = false } = {}) {
     const report = { images: 0, regions: 0, rejected: [] }, key = this.systemKey(), int = v => Number.isInteger(v);
     if (this.fpPrecise === true) { for (const i of images) if (i.blob) report.rejected.push({ path: i.path, reason: 'the precise floating-point mode is armed' }); return report; }
     const index = this.sysPersisted ?? new Map(), order = this.sysOrder ?? [];
@@ -3003,7 +3020,7 @@ export class Arm64Tier {
         const spans = r.spans.map(([off, len]) => [img.base + off, len]);
         if (!spans.every(([start, len]) => start >= img.textStart && start + 4 * len <= img.textEnd)) { bad = `region ${i} lies outside the image's text`; break; }
         // the bytes stay as shipped until the region is first reached (fromSystemCache decodes and relocates them then); a copy, so the blob itself is not kept
-        recs.push({ spans, sum: r.sum, writeMask: r.writeMask, record: bodies[i].slice(), code: r.code, imageBase: img.base, order: 0 });
+        recs.push({ spans, sum: r.sum, writeMask: r.writeMask, record: bodies[i].slice(), code: r.code, imageBase: img.base, order: 0, late });
       }
       if (bad) { reject(bad); continue; }
       for (const rec of recs) { rec.order = order.length; order.push(rec); for (const [start] of rec.spans) { const k = start - this.baseN; if (!index.has(k)) index.set(k, rec); } }
@@ -3012,15 +3029,18 @@ export class Arm64Tier {
     if (order.length) { this.sysPersisted = index; this.sysOrder = order; this.sysAll = order.slice(); }   // sysAll: every record, offered again after a code-cache reset (resetCodeCache)
     return report;
   }
-  fromSystemCache(key) {
+  fromSystemCache(key, slot = -1, weight = 1) {
     const rec = this.sysPersisted.get(key); if (!rec) return undefined;
+    // a later part's record (the interaction part): interpreted until hot, then compiled alone (the records after it are compiled ahead, in the background)
+    const late = rec.late === true && (tierTuning.sysLateWarm ?? 0) > 0;
+    if (late && slot >= 0 && !this.lateHot(slot, weight)) return null;
     const started = performance.now(), take = r => { for (const [start] of r.spans) if (this.sysPersisted.get(start - this.baseN) === r) this.sysPersisted.delete(start - this.baseN); this.sysOrder[r.order] = null; };
     take(rec);
     // a record is used when none of its blocks is an entry already (a region of this run, or an overlapping shipped one) and its instructions are the mapped
     // ones (sysCacheMisses counts the records refused by the checksum: another build of the image, or code changed in memory)
     const c = this.counters, valid = r => { if (this.overlapsLive(r.spans)) { c.sysCacheOverlaps = (c.sysCacheOverlaps ?? 0) + 1; return false; } if (this.sysSum(r.spans, r.imageBase) !== r.sum) { c.sysCacheMisses = (c.sysCacheMisses ?? 0) + 1; return false; } return true; };
     if (!valid(rec)) return undefined;
-    const group = [rec], batch = Math.max(1, tierTuning.batch ?? 1);
+    const group = [rec], batch = late ? 1 : Math.max(1, tierTuning.batch ?? 1);
     let lastOrder = rec.order;
     for (let i = rec.order + 1; i < this.sysOrder.length && group.length < batch; i++) {
       const r = this.sysOrder[i]; if (!r) continue; take(r); lastOrder = i;
@@ -3031,7 +3051,7 @@ export class Arm64Tier {
       const value = r => (kind, v) => { if (kind === RELOC.I64 || kind === RELOC.F64) return r.imageBase + v; if (kind === RELOC.STUBS) { if (!this.host?.stubsBase) throw new Error('the lab functions\' stubs are not mapped'); return this.host.stubsBase; } return this.hashAt; };
       const bodies = group.map(r => relocateBody(r.record.subarray(0, r.code), decodeRelocs(r.record.subarray(r.code), r.spans[0][0] - r.imageBase), value(r)));
       const lazy = tierTuning.sysSpecLazy !== false;   // the records after the one reached are compiled ahead of need: speculative until reached
-      units = group.map((r, i) => { const region = { alive: true, starts: [], pages: new Set(), fn: null, writeMask: 0, spec: lazy && i > 0 }; this.prepare(region, r.writeMask, r.spans); this.register(region); return { region, body: bodies[i] }; });
+      units = group.map((r, i) => { const region = { alive: true, starts: [], pages: new Set(), fn: null, writeMask: 0, spec: lazy && i > 0, late: r.late === true }; this.prepare(region, r.writeMask, r.spans); this.register(region); return { region, body: bodies[i] }; });
       this.activate(units);
     } catch (error) {   // a stored body this engine cannot compile or relocate: the whole system cache goes, and these regions are translated again when hot
       for (const u of units) this.kill(u.region);
@@ -3066,7 +3086,7 @@ export class Arm64Tier {
       try {
         const bodies = group.map(r => relocateBody(r.record.subarray(0, r.code), decodeRelocs(r.record.subarray(r.code), r.spans[0][0] - r.imageBase), value(r)));
         const lazy = tierTuning.sysSpecLazy !== false;   // compiled ahead of need: speculative until reached
-        units = group.map((r, j) => { const region = { alive: true, starts: [], pages: new Set(), fn: null, writeMask: 0, spec: lazy }; this.prepare(region, r.writeMask, r.spans); this.register(region); return { region, body: bodies[j] }; });
+        units = group.map((r, j) => { const region = { alive: true, starts: [], pages: new Set(), fn: null, writeMask: 0, spec: lazy, late: r.late === true }; this.prepare(region, r.writeMask, r.spans); this.register(region); return { region, body: bodies[j] }; });
         c.sysCacheHits = (c.sysCacheHits ?? 0) + group.length;
         c.prefetchBatches = (c.prefetchBatches ?? 0) + 1;
         this.startAsyncCompile(units, {

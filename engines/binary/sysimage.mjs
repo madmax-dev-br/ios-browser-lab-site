@@ -18,8 +18,8 @@
 // prefetched waits for that download instead of starting a second one, and one still queued is fetched at once. The same check of size and sha256 runs
 // whichever path brought the bytes; stats.fetched says which (`prefetched`). The page warms the Cache API the same way while the visitor chooses an app
 // (sysimage-warm.mjs, Controls › Execution › Advanced): a download it still has in flight is waited for here (BroadcastChannel), never fetched twice.
-import { selectArm64 } from './runtime/macho/macho.js?b=5fe1355b87404c431997adb17a036d121db66b3c';
-import { gunzip, sha256Hex } from './sync-codec.mjs?b=5fe1355b87404c431997adb17a036d121db66b3c';
+import { selectArm64 } from './runtime/macho/macho.js?b=7fc479a330796b5a35449a157144dd8c05249f16';
+import { gunzip, sha256Hex } from './sync-codec.mjs?b=7fc479a330796b5a35449a157144dd8c05249f16';
 
 export const CACHE_NAME = 'ios-lab-system-image-v1', WARM_CHANNEL = 'ios-lab-system-image-warm';
 const LC_LOAD_DYLIB = 0xc, LC_ID_DYLIB = 0xd, LC_RPATH = 0x8000001c, DEP_KINDS = { 0xc: 'load', 0x80000018: 'weak', 0x8000001f: 'reexport', 0x80000023: 'upward', 0x20: 'lazy' };
@@ -137,6 +137,9 @@ export class SystemImage {
       if (e.symbols && !e.notPublished) this.sidecars.set(`${path}.symbols`, { ...e.symbols, variant: e.variant, onDemand: true, sidecar: true });   // asked for only when an address is named
       if (e.tcache && !e.notPublished && !e.link) this.sidecars.set(`${path}.tcache`, { ...e.tcache, variant: e.variant, onDemand: true, sidecar: true });   // the shipped translation cache of the image (ensureTcache)
       if (e.tcacheShared && !e.notPublished && !e.link) this.sidecars.set(`${path}.shared.tcache`, { ...e.tcacheShared, variant: e.variant, onDemand: true, sidecar: true });   // its variant for a memory shared with parallel guest Workers
+      // the interaction part of each (an interaction-trained build): fetched after the first frame (ensureTcacheInteract), never on the launch path
+      if (e.tcacheInteract && !e.notPublished && !e.link) this.sidecars.set(`${path}.interact.tcache`, { ...e.tcacheInteract, variant: e.variant, onDemand: true, sidecar: true });
+      if (e.tcacheSharedInteract && !e.notPublished && !e.link) this.sidecars.set(`${path}.shared.interact.tcache`, { ...e.tcacheSharedInteract, variant: e.variant, onDemand: true, sidecar: true });
     }
     this.onDemandReady = got.onDemand ? this.#mergeOnDemand(manifest, got.onDemand) : Promise.resolve(0);
     try { this.cache = await caches.open(CACHE_NAME); } catch { this.cache = null; this.stats.cacheAvailable = false; }
@@ -175,7 +178,7 @@ export class SystemImage {
     plan.push({ suffix: '', enc: 'identity', size: entry.size });
     return plan;
   }
-  #tick(path, n) { const p = this.progress; p.received += n; const now = performance.now(); if (now - (this.lastReport ?? 0) > 100) { this.lastReport = now; this.onProgress({ path, ...p }); } }
+  #tick(path, n) { if (this.quiet?.has(path)) return; const p = this.progress; p.received += n; const now = performance.now(); if (now - (this.lastReport ?? 0) > 100) { this.lastReport = now; this.onProgress({ path, ...p }); } }
   /** One form of a file over the network: the uncompressed bytes, or null when the server answered not-found (the next form is tried). */
   async #download(path, entry, form) {
     const response = await fetch(this.urlOf(path) + form.suffix);
@@ -299,7 +302,7 @@ export class SystemImage {
   }
   /** The file over the network, the forms tried best first, decoded and checked (size and sha256): { bytes, transfer, how }. */
   async #fetchVerified(path, entry) {
-    const plan = this.#plan(entry); this.progress.files++; this.progress.total += plan[0].size;
+    const plan = this.#plan(entry), counted = !this.quiet?.has(path); if (counted) { this.progress.files++; this.progress.total += plan[0].size; }   // a quiet file (fetched while the app runs) is not the launch's download
     try {
       for (const form of plan) {
         try {
@@ -313,7 +316,7 @@ export class SystemImage {
         }
       }
       throw new Error(`${path}: no form could be fetched`);
-    } finally { this.progress.done++; }
+    } finally { if (counted) this.progress.done++; }
   }
   async #ensure(path, entry) {
     const started = performance.now(); let bytes = null, source = 'network', how = 'cache', transfer = 0, prefetched = false;
@@ -384,6 +387,24 @@ export class SystemImage {
   }
   /** Waits for every symbol sidecar started so far (ensureSymbols): the loader then finds them all in memory. Returns how many were read. */
   async symbolsReady() { let n = 0; for (const job of [...(this.symbolJobs?.values() ?? [])]) if (await job) n++; return n; }
+  /**
+   * The interaction part of the shipped translation cache of every image asked for so far (`<path>.interact.tcache`, or `<path>.shared.interact.tcache` with
+   * `tcacheShared`; manifest `tcacheInteract` / `tcacheSharedInteract`: the system code a build's training interactions made, which the launch never waits
+   * for): fetched like the launch part (Cache API by hash, a compressed form where listed, size and sha256 checked), one at a time unless `concurrency` says
+   * more. Resolves to Map canonical image path -> bytes (the ones that could not be read are left out, said in the trace); handed over, not kept here.
+   */
+  get tcacheInteractSuffix() { return this.tcacheShared === true ? '.shared.interact.tcache' : '.interact.tcache'; }
+  hasTcacheInteract() { for (const p of this.requested ?? []) if (this.sidecars.has(`${this.canon(p)}${this.tcacheInteractSuffix}`)) return true; return false; }
+  async interactTcaches({ concurrency = 2 } = {}) {
+    const todo = [...new Set([...(this.requested ?? [])].map((p) => this.canon(p)))].filter((p) => this.sidecars.has(`${p}${this.tcacheInteractSuffix}`)), out = new Map();
+    const one = async (path) => {
+      const p = `${path}${this.tcacheInteractSuffix}`; (this.quiet ??= new Set()).add(p);   // after the first frame: not shown as the launch's download progress
+      const b = await this.#ensure(p, this.sidecars.get(p)).catch((error) => { this.onEvent(`system image: ${p} could not be read (${error.message}); its interaction code is translated when it runs`); return null; });
+      this.loaded.delete(p); if (b) out.set(path, b);
+    };
+    const queue = todo.slice(); await Promise.all(Array.from({ length: Math.max(1, Math.min(concurrency, queue.length)) }, async () => { while (queue.length) await one(queue.shift()); }));
+    return out;
+  }
   /** Every shipped translation cache started so far: Map canonical image path -> bytes (the ones that could not be read are left out). */
   async tcacheReady() {
     const out = new Map(); for (const [p, job] of this.tcacheJobs ?? []) { const b = await job; this.loaded.delete(p); if (b) out.set(p.slice(0, -(p.endsWith('.shared.tcache') ? '.shared.tcache' : '.tcache').length), b); }   // handed over, not kept here (the run copies the regions it imports)
