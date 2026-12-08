@@ -1,0 +1,229 @@
+Lab: cheaper class and protocol name lookups while images are read (OBJC_LAB, LP64 little-endian only). The NXMapTable string
+hash (_mapStrHash, the XOR of the name's 32-bit little-endian words) is computed a word at a time from aligned 64-bit loads,
+giving the same value as the byte loop, and notes on the way whether the name has a '.'. addNamedClass computes the hash once
+for the duplicate check and the insert, and getClassExceptSomeSwift / getProtocol only build a Swift mangled name
+(copySwiftV1MangledName) for a name with a '.', since only a demangled Swift name has one. SafeRanges::find checks the range
+it last found first and rejects a pointer outside all ranges at once. Duplicate classes are still detected and reported as
+before (tests/src/t10-class-names.m).
+
+--- a/runtime/maptable.mm
++++ b/runtime/maptable.mm
+@@ -491,7 +491,52 @@
+ #endif
+ }
+     
++#if OBJC_LAB
++static_assert(__LP64__ && __LITTLE_ENDIAN__, "the lab device is arm64");
++/* OBJC_LAB: the same hash as below, computed eight bytes at a time. The byte loop XORs byte i at shift 8*(i%4), which is
++   the XOR of the string's little-endian 32-bit words (zero padded). Here: aligned 64-bit loads (an aligned load never
++   crosses a page, so reading past the terminator within its word is safe), bytes before the string and from its
++   terminator on masked off, the two halves folded, then rotated by the string's offset in a 32-bit word. Identical
++   value for every string, so every table's layout and order is unchanged. With hasDot it also tells whether the
++   string has a '.' (for the Swift-demangled-name lookups, which only a name with a dot can take). */
++#define LAB_ONES  0x0101010101010101ULL
++#define LAB_HIGHS 0x8080808080808080ULL
++static inline uint64_t labZeroBytes(uint64_t v) { return (v - LAB_ONES) & ~v & LAB_HIGHS; }   /* exact for the lowest zero byte */
++unsigned _objc_lab_strHash(const char *key, bool *hasDot) {
++    if (hasDot) *hasDot = false;
++    if (!key) return xorHash(0);
++    uintptr_t at = (uintptr_t)key, off = at & 7;
++    const uint64_t *w = (const uint64_t *)(at - off);
++    uint64_t acc = 0, dots = 0;
++    uint64_t lead = off ? ((1ULL << (8 * off)) - 1) : 0;     /* the bytes before the string in its first word */
++    uint64_t v = *w & ~lead;
++    for (;;) {
++        uint64_t z = labZeroBytes(v | lead);
++        if (z) {
++            uint64_t keep = ((z & (0 - z)) >> 7) - 1;          /* the bytes below the terminator */
++            v &= keep;
++            acc ^= v;
++            if (hasDot) dots |= labZeroBytes((v ^ 0x2e2e2e2e2e2e2e2eULL) | ~keep | lead);
++            break;
++        }
++        acc ^= v;
++        if (hasDot) dots |= labZeroBytes((v ^ 0x2e2e2e2e2e2e2e2eULL) | lead);
++        lead = 0;
++        v = *++w;
++    }
++    unsigned h = (unsigned)acc ^ (unsigned)(acc >> 32);
++    unsigned r = (unsigned)(8 * (at & 3));
++    if (r) h = (h >> r) | (h << (32 - r));
++    if (hasDot) *hasDot = dots != 0;
++    return xorHash(h);
++}
++
+ static unsigned _mapStrHash(NXMapTable *table, const void *key) {
++    return _objc_lab_strHash((const char *)key, nullptr);
++}
++
++#else
++static unsigned _mapStrHash(NXMapTable *table, const void *key) {
+     unsigned		hash = 0;
+     unsigned char	*s = (unsigned char *)key;
+     /* unsigned to avoid a sign-extend */
+@@ -508,6 +553,7 @@
+     }
+     return xorHash(hash);
+ }
++#endif
+     
+ static int _mapPtrIsEqual(NXMapTable *table, const void *key1, const void *key2) {
+     return key1 == key2;
+--- a/runtime/objc-private.h
++++ b/runtime/objc-private.h
+@@ -389,6 +389,9 @@
+     uint32_t count;
+     uint32_t size : 31;
+     uint32_t sorted : 1;
++#if OBJC_LAB
++    uint32_t lastFound;   // OBJC_LAB: the range find() answered last (classes of one image are looked up in a row); valid while sorted
++#endif
+ 
+ public:
+     inline bool inSharedCache(uintptr_t ptr) const {
+@@ -548,6 +551,8 @@
+ // the lab's system images, whose small method lists are sorted when prepared (objc-runtime-new.mm)
+ extern void _objc_lab_register_image(const headerType *mhdr, const char *path);
+ extern bool _objc_lab_inSystemImage(const void *p);
++// NXStrValueMapPrototype's hash (maptable.mm), eight bytes at a time; hasDot (may be null): the string has a '.'
++extern unsigned _objc_lab_strHash(const char *key, bool *hasDot);
+ #endif
+ 
+ struct mapped_image_info {
+--- a/runtime/objc-runtime-new.mm
++++ b/runtime/objc-runtime-new.mm
+@@ -2210,8 +2210,40 @@
+     // gdb_objc_realized_classes and want to check that before considering any
+     // newly loaded shared cache binaries.
+     return getPreoptimizedClass(name);
++}
++
++#if OBJC_LAB && !__has_feature(ptrauth_calls)
++// OBJC_LAB: the same lookups with one pass over the name: the table's hash (namedClassTableHash is _mapStrHash without
++// ptrauth) and whether the name has a dot, which copySwiftV1MangledName needs to answer anything but nil (it scans the
++// whole name to say so). Same tables, same order, same answers; addNamedClass inserts with the hash it looked up with.
++static Class getClassExceptSomeSwiftWithHash(const char *name, unsigned hash, bool hasDot)
++{
++    lockdebug::assert_locked(&runtimeLock.get());
++    ASSERT(gdb_objc_realized_classes);
++
++    // Try name as-is (getClass_impl)
++    if (void *result = NXMapGetWithHash(gdb_objc_realized_classes, name, hash))
++        return (Class)ptrauth_auth_data(result, namedClassTablePtrauthKey, namedClassTableDiscriminator(hash));
++    if (Class result = getPreoptimizedClass(name)) return result;
++
++    // Try Swift-mangled equivalent of the given name.
++    if (hasDot) {
++        if (char *swName = copySwiftV1MangledName(name)) {
++            Class result = getClass_impl(swName);
++            free(swName);
++            return result;
++        }
++    }
++    return nil;
+ }
+ 
++static Class getClassExceptSomeSwift(const char *name)
++{
++    bool hasDot;
++    unsigned hash = _objc_lab_strHash(name, &hasDot);
++    return getClassExceptSomeSwiftWithHash(name, hash, hasDot);
++}
++#else
+ static Class getClassExceptSomeSwift(const char *name)
+ {
+     lockdebug::assert_locked(&runtimeLock.get());
+@@ -2229,6 +2261,7 @@
+ 
+     return nil;
+ }
++#endif
+ 
+ 
+ /***********************************************************************
+@@ -2241,7 +2274,13 @@
+ {
+     lockdebug::assert_locked(&runtimeLock.get());
+     Class old;
++#if OBJC_LAB && !__has_feature(ptrauth_calls)
++    bool hasDot;
++    unsigned labHash = _objc_lab_strHash(name, &hasDot);
++    if ((old = getClassExceptSomeSwiftWithHash(name, labHash, hasDot))  &&  old != replacing) {
++#else
+     if ((old = getClassExceptSomeSwift(name))  &&  old != replacing) {
++#endif
+         inform_duplicate(name, old, cls);
+ 
+         // getMaybeUnrealizedNonMetaClass uses name lookups.
+@@ -2249,7 +2288,11 @@
+         // secondary meta->nonmeta table.
+         addNonMetaClass(cls);
+     } else {
++#if OBJC_LAB && !__has_feature(ptrauth_calls)
++        unsigned hash = labHash;
++#else
+         unsigned hash = namedClassTableHash(name);
++#endif
+         void *signedCls = ptrauth_sign_unauthenticated((void *)cls, namedClassTablePtrauthKey, namedClassTableDiscriminator(hash));
+         NXMapInsertWithHash(gdb_objc_realized_classes, name, hash, signedCls);
+     }
+@@ -2809,7 +2852,13 @@
+     lockdebug::assert_locked(&runtimeLock.get());
+ 
+     // Try name as-is.
++#if OBJC_LAB
++    // OBJC_LAB: the protocol table's own hash (_mapStrHash) computed with the dot test copySwiftV1MangledName needs (as getClassExceptSomeSwift)
++    bool hasDot;
++    Protocol *result = (Protocol *)NXMapGetWithHash(protocols(), name, _objc_lab_strHash(name, &hasDot));
++#else
+     Protocol *result = (Protocol *)NXMapGet(protocols(), name);
++#endif
+     if (result) return result;
+ 
+     // Try table from dyld3 closure and dyld shared cache
+@@ -2817,6 +2866,9 @@
+     if (result) return result;
+ 
+     // Try Swift-mangled equivalent of the given name.
++#if OBJC_LAB
++    if (!hasDot) return nullptr;
++#endif
+     if (char *swName = copySwiftV1MangledName(name, true/*isProtocol*/)) {
+         result = (Protocol *)NXMapGet(protocols(), swName);
+ 
+--- a/runtime/objc-runtime.mm
++++ b/runtime/objc-runtime.mm
+@@ -218,8 +218,23 @@
+             return s1.start < s2.start;
+         });
+         sorted = true;
++#if OBJC_LAB
++        lastFound = UINT32_MAX;
++#endif
+     }
+ 
++#if OBJC_LAB
++    // OBJC_LAB: the range found last first; the ranges never overlap, so the answer is the binary search's
++    if (lastFound < count && ranges[lastFound].contains(ptr)) {
++        pos = lastFound;
++        return true;
++    }
++    // below the first range or past the last (sorted, not overlapping: the last ends highest), as heap-allocated classes are
++    if (count == 0 || ptr < ranges[0].start || ptr >= ranges[count - 1].end) {
++        pos = UINT32_MAX;
++        return false;
++    }
++#endif
+     uint32_t l = 0, r = count;
+     while (l < r) {
+         uint32_t i = (l + r) / 2;
+@@ -230,6 +245,9 @@
+             l = i + 1;
+         } else {
+             pos = i;
++#if OBJC_LAB
++            lastFound = i;
++#endif
+             return true;
+         }
+     }

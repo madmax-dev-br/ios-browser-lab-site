@@ -1,4 +1,4 @@
-/* Modified by the iOS Browser Lab project. Changes: patches/0003-lab-system-method-lists.patch. Last change: 2026-12-08. The original file is part of objc4-951.7 (https://github.com/apple-oss-distributions/objc4, commit ebfe77e64331034c867285a95d3ac205203291d5), covered by the Apple Public Source License 2.0 (third-party/apsl/APPLE_LICENSE). */
+/* Modified by the iOS Browser Lab project. Changes: patches/0004-lab-class-names.patch. Last change: 2026-12-08. The original file is part of objc4-951.7 (https://github.com/apple-oss-distributions/objc4, commit ebfe77e64331034c867285a95d3ac205203291d5), covered by the Apple Public Source License 2.0 (third-party/apsl/APPLE_LICENSE). */
 /*
  * Copyright (c) 2005-2009 Apple Inc.  All Rights Reserved.
  *
@@ -2213,6 +2213,38 @@ static Class getClass_impl(const char *name)
     return getPreoptimizedClass(name);
 }
 
+#if OBJC_LAB && !__has_feature(ptrauth_calls)
+// OBJC_LAB: the same lookups with one pass over the name: the table's hash (namedClassTableHash is _mapStrHash without
+// ptrauth) and whether the name has a dot, which copySwiftV1MangledName needs to answer anything but nil (it scans the
+// whole name to say so). Same tables, same order, same answers; addNamedClass inserts with the hash it looked up with.
+static Class getClassExceptSomeSwiftWithHash(const char *name, unsigned hash, bool hasDot)
+{
+    lockdebug::assert_locked(&runtimeLock.get());
+    ASSERT(gdb_objc_realized_classes);
+
+    // Try name as-is (getClass_impl)
+    if (void *result = NXMapGetWithHash(gdb_objc_realized_classes, name, hash))
+        return (Class)ptrauth_auth_data(result, namedClassTablePtrauthKey, namedClassTableDiscriminator(hash));
+    if (Class result = getPreoptimizedClass(name)) return result;
+
+    // Try Swift-mangled equivalent of the given name.
+    if (hasDot) {
+        if (char *swName = copySwiftV1MangledName(name)) {
+            Class result = getClass_impl(swName);
+            free(swName);
+            return result;
+        }
+    }
+    return nil;
+}
+
+static Class getClassExceptSomeSwift(const char *name)
+{
+    bool hasDot;
+    unsigned hash = _objc_lab_strHash(name, &hasDot);
+    return getClassExceptSomeSwiftWithHash(name, hash, hasDot);
+}
+#else
 static Class getClassExceptSomeSwift(const char *name)
 {
     lockdebug::assert_locked(&runtimeLock.get());
@@ -2230,6 +2262,7 @@ static Class getClassExceptSomeSwift(const char *name)
 
     return nil;
 }
+#endif
 
 
 /***********************************************************************
@@ -2242,7 +2275,13 @@ static void addNamedClass(Class cls, const char *name, Class replacing = nil)
 {
     lockdebug::assert_locked(&runtimeLock.get());
     Class old;
+#if OBJC_LAB && !__has_feature(ptrauth_calls)
+    bool hasDot;
+    unsigned labHash = _objc_lab_strHash(name, &hasDot);
+    if ((old = getClassExceptSomeSwiftWithHash(name, labHash, hasDot))  &&  old != replacing) {
+#else
     if ((old = getClassExceptSomeSwift(name))  &&  old != replacing) {
+#endif
         inform_duplicate(name, old, cls);
 
         // getMaybeUnrealizedNonMetaClass uses name lookups.
@@ -2250,7 +2289,11 @@ static void addNamedClass(Class cls, const char *name, Class replacing = nil)
         // secondary meta->nonmeta table.
         addNonMetaClass(cls);
     } else {
+#if OBJC_LAB && !__has_feature(ptrauth_calls)
+        unsigned hash = labHash;
+#else
         unsigned hash = namedClassTableHash(name);
+#endif
         void *signedCls = ptrauth_sign_unauthenticated((void *)cls, namedClassTablePtrauthKey, namedClassTableDiscriminator(hash));
         NXMapInsertWithHash(gdb_objc_realized_classes, name, hash, signedCls);
     }
@@ -2810,7 +2853,13 @@ static NEVER_INLINE Protocol *getProtocol(const char *name)
     lockdebug::assert_locked(&runtimeLock.get());
 
     // Try name as-is.
+#if OBJC_LAB
+    // OBJC_LAB: the protocol table's own hash (_mapStrHash) computed with the dot test copySwiftV1MangledName needs (as getClassExceptSomeSwift)
+    bool hasDot;
+    Protocol *result = (Protocol *)NXMapGetWithHash(protocols(), name, _objc_lab_strHash(name, &hasDot));
+#else
     Protocol *result = (Protocol *)NXMapGet(protocols(), name);
+#endif
     if (result) return result;
 
     // Try table from dyld3 closure and dyld shared cache
@@ -2818,6 +2867,9 @@ static NEVER_INLINE Protocol *getProtocol(const char *name)
     if (result) return result;
 
     // Try Swift-mangled equivalent of the given name.
+#if OBJC_LAB
+    if (!hasDot) return nullptr;
+#endif
     if (char *swName = copySwiftV1MangledName(name, true/*isProtocol*/)) {
         result = (Protocol *)NXMapGet(protocols(), swName);
 

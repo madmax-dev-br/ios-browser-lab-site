@@ -33,6 +33,10 @@ The site serves these components in executable form only (arm64 iOS Mach-O dylib
   - `runtime/objc-os.mm` (0003-lab-system-method-lists.patch)
   - `runtime/objc-runtime-new.mm` (0003-lab-system-method-lists.patch)
   - `runtime/objc-cache.mm` (0003-lab-system-method-lists.patch)
+  - `runtime/maptable.mm` (0004-lab-class-names.patch)
+  - `runtime/objc-private.h` (0004-lab-class-names.patch)
+  - `runtime/objc-runtime-new.mm` (0004-lab-class-names.patch)
+  - `runtime/objc-runtime.mm` (0004-lab-class-names.patch)
   - `ObjectiveC/ObjectiveC.swift` (build-swift-objectivec.sh (sed))
 - Settings of the build: `OBJC_LAB=1` and the prefix header `objc-front-build/include/lab-prefix.h`, which every objc4 and libclosure source is compiled with.
 

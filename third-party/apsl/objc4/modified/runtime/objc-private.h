@@ -1,4 +1,4 @@
-/* Modified by the iOS Browser Lab project. Changes: patches/0003-lab-system-method-lists.patch. Last change: 2026-12-08. The original file is part of objc4-951.7 (https://github.com/apple-oss-distributions/objc4, commit ebfe77e64331034c867285a95d3ac205203291d5), covered by the Apple Public Source License 2.0 (third-party/apsl/APPLE_LICENSE). */
+/* Modified by the iOS Browser Lab project. Changes: patches/0004-lab-class-names.patch. Last change: 2026-12-08. The original file is part of objc4-951.7 (https://github.com/apple-oss-distributions/objc4, commit ebfe77e64331034c867285a95d3ac205203291d5), covered by the Apple Public Source License 2.0 (third-party/apsl/APPLE_LICENSE). */
 /*
  * Copyright (c) 1999-2007 Apple Inc.  All Rights Reserved.
  * 
@@ -390,6 +390,9 @@ private:
     uint32_t count;
     uint32_t size : 31;
     uint32_t sorted : 1;
+#if OBJC_LAB
+    uint32_t lastFound;   // OBJC_LAB: the range find() answered last (classes of one image are looked up in a row); valid while sorted
+#endif
 
 public:
     inline bool inSharedCache(uintptr_t ptr) const {
@@ -549,6 +552,8 @@ extern "C" const char *_dyld_lab_register_selector(const char *name, bool copy);
 // the lab's system images, whose small method lists are sorted when prepared (objc-runtime-new.mm)
 extern void _objc_lab_register_image(const headerType *mhdr, const char *path);
 extern bool _objc_lab_inSystemImage(const void *p);
+// NXStrValueMapPrototype's hash (maptable.mm), eight bytes at a time; hasDot (may be null): the string has a '.'
+extern unsigned _objc_lab_strHash(const char *key, bool *hasDot);
 #endif
 
 struct mapped_image_info {
