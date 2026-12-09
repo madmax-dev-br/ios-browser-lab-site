@@ -2,10 +2,10 @@
 // bytes } } and calls _os_log_impl(dso, log, type, format, buffer, size). The lab decodes it as the unified log shows it on a device (privacy, masks, value
 // annotations: below) and hands it to the runner's log channel, the way a device sends it to the unified log (not to stdout). Signposts go to the same
 // channel, typed signpost-event / -begin / -end, with their name and id.
-import { formatC, slots, varargs } from './format.js?b=f58f130f785e4e7645413c504f07354be01f6f94';
-import { APKError } from '../engine/apk-error.js?b=f58f130f785e4e7645413c504f07354be01f6f94';
-import { tolerate } from './tolerant.js?b=f58f130f785e4e7645413c504f07354be01f6f94';
-import { n, s32, u32 } from './libc.js?b=f58f130f785e4e7645413c504f07354be01f6f94';
+import { formatC, slots, varargs } from './format.js?b=b1e43a1d9c4f42b7473f5bbc083e7efd2398559d';
+import { APKError } from '../engine/apk-error.js?b=b1e43a1d9c4f42b7473f5bbc083e7efd2398559d';
+import { tolerate } from './tolerant.js?b=b1e43a1d9c4f42b7473f5bbc083e7efd2398559d';
+import { n, s32, u32 } from './libc.js?b=b1e43a1d9c4f42b7473f5bbc083e7efd2398559d';
 
 export const LOG_RECORDS_KEPT = 256;   // log records kept in the process (ctx.logRecords): the last ones, for abort()'s message; all go to ctx.osLog
 const TYPE_NAME = { 0: 'default', 1: 'info', 2: 'debug', 16: 'error', 17: 'fault' };

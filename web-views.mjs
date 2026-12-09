@@ -14,7 +14,7 @@
 //     offline, allowed hosts, blocked calls, endpoint mocks) fails by name before anything is requested.
 // Redirect hosts (Controls › Network) apply as they do to URLSession: the frame loads the target, the app is told the URL it asked for. Each load is one Network panel entry (web view).
 // The requests the framed page itself makes are the browser's and are not listed.
-import { compile, matchBlock, matchMock, label, redirectFor } from './net-rules.mjs?b=f58f130f785e4e7645413c504f07354be01f6f94';
+import { compile, matchBlock, matchMock, label, redirectFor } from './net-rules.mjs?b=b1e43a1d9c4f42b7473f5bbc083e7efd2398559d';
 
 export const SANDBOX = 'allow-scripts allow-forms allow-popups';
 const LOAD_TIMEOUT_MS = 30000;

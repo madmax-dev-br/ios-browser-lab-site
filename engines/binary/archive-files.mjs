@@ -2,9 +2,9 @@
 // map answers each path when the loader or the app reads it. A stored (uncompressed) entry is a view of the archive (no copy), checked against its CRC-32 the
 // first time; a deflated one is expanded on its first read (and checked) and kept. A large bundle whose embedded frameworks the app never loads costs only
 // the archive's own bytes. Same interface as the Map of path -> bytes it replaces (has, get, set, keys, size).
-import { ZipArchive } from '../../lib/zip-archive.js?b=f58f130f785e4e7645413c504f07354be01f6f94';
-import { FileZipArchive } from '../../lib/zip-file.js?b=f58f130f785e4e7645413c504f07354be01f6f94';
-import { crc32, inflateEntry } from '../../lib/zip-entry.js?b=f58f130f785e4e7645413c504f07354be01f6f94';
+import { ZipArchive } from '../../lib/zip-archive.js?b=b1e43a1d9c4f42b7473f5bbc083e7efd2398559d';
+import { FileZipArchive } from '../../lib/zip-file.js?b=b1e43a1d9c4f42b7473f5bbc083e7efd2398559d';
+import { crc32, inflateEntry } from '../../lib/zip-entry.js?b=b1e43a1d9c4f42b7473f5bbc083e7efd2398559d';
 
 const INFLATE_SLOTS = 4;   // native expansions at once: each holds its compressed view and its output (a large app's binaries are tens to hundreds of MiB); with an inflate pool (`pool`, inflate-pool.mjs) the pool's size
 
