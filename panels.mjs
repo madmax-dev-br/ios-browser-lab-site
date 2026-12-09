@@ -1,10 +1,10 @@
 // The dock panels and the App summary: the iOS counterparts of the Android page's Execution log, Logcat, Network, Code and Examples tools.
-import { readContainer, parseMachO, readSymbols, libraryShortName } from './ios/macho.mjs?b=b1e43a1d9c4f42b7473f5bbc083e7efd2398559d';
-import { readClassMetadata, classRows } from './ios/objc-classes.mjs?b=b1e43a1d9c4f42b7473f5bbc083e7efd2398559d';
-import { formatBytes } from './ios/analyze.mjs?b=b1e43a1d9c4f42b7473f5bbc083e7efd2398559d';
-import { scrubPaths } from './diagnostics-summary.mjs?b=b1e43a1d9c4f42b7473f5bbc083e7efd2398559d';
-import { renderRequestDetails } from './lib/netlog-details.js?b=b1e43a1d9c4f42b7473f5bbc083e7efd2398559d';
-import { REASONS } from './lib/http-reasons.js?b=b1e43a1d9c4f42b7473f5bbc083e7efd2398559d';
+import { readContainer, parseMachO, readSymbols, libraryShortName } from './ios/macho.mjs?b=014f062660368b907900c64b39ccb091893c488c';
+import { readClassMetadata, classRows } from './ios/objc-classes.mjs?b=014f062660368b907900c64b39ccb091893c488c';
+import { formatBytes } from './ios/analyze.mjs?b=014f062660368b907900c64b39ccb091893c488c';
+import { scrubPaths } from './diagnostics-summary.mjs?b=014f062660368b907900c64b39ccb091893c488c';
+import { renderRequestDetails } from './lib/netlog-details.js?b=014f062660368b907900c64b39ccb091893c488c';
+import { REASONS } from './lib/http-reasons.js?b=014f062660368b907900c64b39ccb091893c488c';
 
 const el = (tag, className, text) => { const n = document.createElement(tag); if (className) n.className = className; if (text !== undefined) n.textContent = text; return n; };
 const pad = (n, w = 2) => String(n).padStart(w, '0');
@@ -99,12 +99,25 @@ export function createNetwork({ root, openModal = null, createMock = null, redir
     return out;
   };
   const statusText = (d) => (d.status ? `${d.status}${REASONS[d.status] ? ` ${REASONS[d.status]}` : ''}` : d.error ? d.error.split(' ')[0] : d.done ? '—' : 'pending');
+  // what the open window shows of a request: rebuilt only when this changes (another request arriving re-renders the
+  // list, not the window, so a scrolled response stays where it is)
+  const detailSignature = (d, view) => [view.tab, view.raw, d.status, d.done, d.complete, d.error, d.outcome, d.note, d.finalUrl, d.mappedUrl, d.durationMs,
+    d.requestBytes, d.responseBytes, d.requestBody?.length, d.responseBody?.length, d.requestHeaders?.length, d.responseHeaders?.length, d.contentType].join('\u0001');
   const renderDetails = () => {
     if (!details) return; const e = entries.find((x) => keyOf(x) === details.key); if (!e) return;
-    const d = detailEntryOf(e); details.modal.setTitle?.(`${d.method} ${d.host}${d.path}`.slice(0, 200));
+    const d = detailEntryOf(e), signature = detailSignature(d, details.view);
+    if (signature === details.signature) return;
+    details.signature = signature;
+    // a change of this request (it completed, its body arrived): keep where the window and its bodies were scrolled
+    const scrolled = [];
+    for (let n = details.box; n && n !== document.body; n = n.parentElement) if (n.scrollTop || n.scrollLeft) scrolled.push([n, n.scrollTop, n.scrollLeft]);
+    const pres = [...details.box.querySelectorAll('pre')].map((p) => [p.scrollTop, p.scrollLeft]);
+    details.modal.setTitle?.(`${d.method} ${d.host}${d.path}`.slice(0, 200));
     renderRequestDetails(details.box, d, { view: details.view, notes: notesOf, on: { view: (next) => { details.view = next; renderDetails(); } },
       actions: { createMock: createMock ? (item) => { details?.modal.close('code'); createMock(item); } : null, redirectHost: redirectHost ? (item) => { details?.modal.close('code'); redirectHost(item); } : null },
       labels: { status: statusText, size: (n) => (n === undefined || n === null ? '' : formatBytes(n)), duration: (ms) => (ms === undefined || ms === null ? '' : `${Math.round(ms)} ms`), time: (t) => (t ? new Date(t).toLocaleTimeString() : ''), category: detailCategory } });
+    for (const [n, top, left] of scrolled) { n.scrollTop = top; n.scrollLeft = left; }
+    [...details.box.querySelectorAll('pre')].forEach((p, i) => { if (pres[i]) { p.scrollTop = pres[i][0]; p.scrollLeft = pres[i][1]; } });
   };
   const openDetails = (e) => {
     if (!openModal) return; if (details) details.modal.close('code');
