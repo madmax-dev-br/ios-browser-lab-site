@@ -2,8 +2,8 @@
 // Block_layout { isa, int flags, int reserved, invoke, descriptor }, Block_descriptor_1 { reserved, size } then { copy, dispose } with BLOCK_HAS_COPY_DISPOSE,
 // Block_byref { isa, forwarding, int flags, int size, keep, destroy }. Object fields are retained through _Block_retain_object (a no-op until libobjc sets the hooks
 // with _Block_use_RR2, as on a device).
-import { APKError } from '../engine/apk-error.js?b=014f062660368b907900c64b39ccb091893c488c';
-import { n, s32 } from './libc.js?b=014f062660368b907900c64b39ccb091893c488c';
+import { APKError } from '../engine/apk-error.js?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
+import { n, s32 } from './libc.js?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
 
 const BLOCK_DEALLOCATING = 0x1, REFCOUNT_MASK = 0xfffe, NEEDS_FREE = 1 << 24, HAS_COPY_DISPOSE = 1 << 25, IS_GC = 1 << 27, IS_GLOBAL = 1 << 28;
 const FIELD_IS_OBJECT = 3, FIELD_IS_BLOCK = 7, FIELD_IS_BYREF = 8, FIELD_IS_WEAK = 16, BYREF_CALLER = 128;

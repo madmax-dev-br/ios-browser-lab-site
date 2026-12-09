@@ -16,7 +16,7 @@
 // a leaf blend mode at its top level is drawn whole by the 2D path.
 // The result is presented by drawing the WebGPU canvas's image into the page's 2D device canvas, so Photo, Record and every reader of the
 // device canvas see the same pixels on both paths. tests/gpu-render.test.mjs compares both paths pixel by pixel on the example apps' frames.
-import { paint } from './engines/source-dev/host/canvas-painter.mjs?b=014f062660368b907900c64b39ccb091893c488c';
+import { paint } from './engines/source-dev/host/canvas-painter.mjs?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
 
 /** Blur filters at most this wide (standard deviation in device pixels) are blurred on the GPU; wider ones by the 2D path (see above). Measured in Chrome
  *  (Metal): the canvas's filter blur matches an exact Gaussian to within 1/255 up to sigma 10 and is 3/255 off at sigma 20 (it downsamples); at sigma 12 the
