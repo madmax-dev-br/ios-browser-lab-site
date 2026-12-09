@@ -10,7 +10,7 @@
 // "symbolPlaceholder": an open geometric vector equivalent of the named SF Symbol in `rgba`
 //                      (sf-symbols.mjs).
 
-import { paintSymbol } from './sf-symbols.mjs?b=de015230f5e2f491ddfe9a640e52ebed310081ba';
+import { paintSymbol } from './sf-symbols.mjs?b=8b16b1a06c693bea2c897bbacd5b38247ec43694';
 
 let assets = null;
 
