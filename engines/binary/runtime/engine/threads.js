@@ -4,8 +4,8 @@
 // A thread at the top of its own run is suspended (its pc stays on the waiting call, retried later); code called synchronously from Java (a native method, a
 // JNI_OnLoad) cannot suspend the Java thread, so its wait runs the other native threads itself until the condition holds. When every thread waits and nothing
 // can wake one, the run fails naming the wait (a deadlock or a missing waker), never silently.
-import { APKError } from './apk-error.js?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23';
-import { Arm64Cpu, BLOCKED, RETURN_SENTINEL } from './cpu.js?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23';
+import { APKError } from './apk-error.js?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
+import { Arm64Cpu, BLOCKED, RETURN_SENTINEL } from './cpu.js?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
 const ART_BLOCKED = 0;   // macho adaptation: Darwin threads start with no signal blocked (the Android lab's ART mask does not apply); a 32-bit mask (libsystem/signals.js)
 
 // macho adaptation: a synchronous wait with nothing else to run sleeps until its time (Atomics.wait where the engine allows it, a Node main thread or a Worker; a clock
@@ -173,11 +173,20 @@ export class NativeThreads {
       if (this.signalFor(caller)) { this.process.signals.deliver(this.process, caller); if (ready()) return true; }   // a timer or a signal for the waiting thread: its handler runs inside the wait, as a signal interrupts a blocking call
       const native = this.runOthers(caller), progressed = this.driveJava(caller) || native;
       if (ready()) return true;
+      if (progressed && !this.ranHere && this.parallelPool?.waitCompletion) {
+        this.parallelPool.waitCompletion(1);
+        if (ready()) return true;
+      }
       if (!progressed) {
         // nothing else can run: the caller (which cannot be suspended) sleeps until the first time-based wake, its own deadline included, then looks again; a timed wait
         // alone on its thread therefore lasts its full time and ends with its timeout result, as on a device
         const until = Math.min(wakeAt?.() ?? Infinity, this.nextTimer(caller), deadline);
-        if (until !== Infinity) { const k = this.process.clock; if (k?.hybrid) { const t0 = performance.now(), ms = until - this.now(); sleepUntil(() => performance.now(), t0 + ms, tick); k.advanceTo(until); } else if (k) k.advanceTo(until); else sleepUntil(this.now, until, tick); continue; }   // a virtual clock jumps there; a hybrid one waits that long in host time
+        if (until !== Infinity) {
+          if (deadline === Infinity && (wakeAt?.() ?? Infinity) === Infinity && until - this.now() > 5000 && this.embedderWaiting()) {
+            throw new APKError(`ARM64 native code waits on ${typeof what === 'function' ? what() : what} while ${this.embedderWaiting().main ? 'the main thread' : `thread ${this.embedderWaiting().tid}`} waits for the embedder, which a nested synchronous call cannot pump`, { kind: 'arm64-threads', wait: typeof what === 'function' ? what() : what });
+          }
+          const k = this.process.clock; if (k?.hybrid) { const t0 = performance.now(), ms = until - this.now(); sleepUntil(() => performance.now(), t0 + ms, tick); k.advanceTo(until); } else if (k) k.advanceTo(until); else sleepUntil(this.now, until, tick); continue;
+        }   // a virtual clock jumps there; a hybrid one waits that long in host time
             if (this.embedderWaiting()) throw new APKError(`ARM64 native code waits on ${typeof what === 'function' ? what() : what} while ${this.embedderWaiting().main ? 'the main thread' : `thread ${this.embedderWaiting().tid}`} waits for the embedder, which a synchronous launch() cannot hand events to between slices (launchSliced can)`, { kind: 'arm64-threads', wait: typeof what === 'function' ? what() : what });
             throw new APKError(`ARM64 native code waits on ${typeof what === 'function' ? what() : what} and no other native thread can make progress (deadlock, or a waker the lab does not run)`, { kind: 'arm64-threads', wait: typeof what === 'function' ? what() : what });
       }
@@ -212,12 +221,13 @@ export class NativeThreads {
    *              engine, not all of it); the threads past it keep their turn for the next pass, and a parallel Worker can still take them in this one
    * Without options (a synchronous wait, a virtual clock) every runnable thread gets one slice, in thread order, as before.
    */
-  runOthers(caller, { until = null, engineMs = Infinity } = {}) {
+  runOthers(caller, { until = null, engineMs = Infinity, rotate = null } = {}) {
     let progressed = this.process.kernelPump?.() === true;   // the other processes (src/process-kernel.js): a child this thread waits for, or that writes the pipe it reads
     const pool = this.parallelPool, dbg = this.process.memory.debugger;
     if (pool?.pollCompleted?.()) progressed = true;
-    const list = this.order ??= [...this.threads.values()].filter(t => !t.main && t.state !== 'done'), n = list.length, rotate = until !== null || engineMs !== Infinity;
-    const start = rotate && this.cursor < n ? this.cursor : 0, t0 = engineMs !== Infinity ? performance.now() : 0;
+    const list = this.order ??= [...this.threads.values()].filter(t => !t.main && t.state !== 'done'), n = list.length;
+    const rotating = rotate ?? (until !== null || engineMs !== Infinity);
+    const start = rotating && this.cursor < n ? this.cursor : 0, t0 = engineMs !== Infinity ? performance.now() : 0;
     let capped = false; this.ranHere = false;
     for (let k = 0; k < n; k++) {
       const i = start + k < n ? start + k : start + k - n, thread = list[i];
@@ -235,14 +245,14 @@ export class NativeThreads {
       // the lab function and the code up to the next translated entry), then a Worker at once; a long slice on the engine only while every Worker is busy
       const hop = parallel && pool.idle > 0;
       const r = this.slice(thread, hop); this.ranHere = true;
-      if (r === 'debug') { if (rotate) this.cursor = i + 1; return 'debug'; }
+      if (r === 'debug') { if (rotating) this.cursor = i + 1; return 'debug'; }
       progressed = r || progressed;
       if (hop && thread.state === 'runnable' && !this.signalFor(thread) && !pool.dispatch(thread)) pool.missed?.(thread);   // the hop did not reach code a Worker runs: a trip of no instructions (worth)
       else if (pool !== null) pool.pollCompleted();   // a Worker that finished during this slice is free for the next threads of this pass, not only the next pass
       if (until !== null && until()) { this.cursor = i + 1; return true; }
       if (engineMs !== Infinity && performance.now() - t0 >= engineMs) { capped = true; this.cursor = i + 1; }
     }
-    if (rotate && !capped) this.cursor = start;
+    if (rotating && !capped) this.cursor = n > 0 ? (start + 1) % n : 0;
     return progressed;
   }
   /**
@@ -281,7 +291,11 @@ export class NativeThreads {
     if (thread !== previous) { thread.cpu.exclusive = null; if (previous?.cpu) previous.cpu.exclusive = null; }
     try {
       p.signals?.deliver(p, thread);   // a signal sent to this thread while it was not running: its handler runs first (src/arm64/signals.js)
-      const adaptive = this.adaptiveSlices === true && sliceState === 0 && !hop, budget = adaptive ? (thread.sliceBudget ?? SLICE) : hop ? HOP_SLICE : nextSlice(), t0 = adaptive ? performance.now() : 0;
+      const adaptive = this.adaptiveSlices === true && sliceState === 0 && !hop;
+      const qos = thread.dispatchQueue?.qos || thread.qos || 0x15;
+      const baseBudget = adaptive ? (thread.sliceBudget ?? SLICE) : hop ? HOP_SLICE : nextSlice();
+      const budget = adaptive ? (qos >= 0x19 ? Math.min(BG_SLICE_MAX, Math.floor(baseBudget * 1.5)) : qos <= 0x11 ? Math.max(SLICE, baseBudget >> 1) : baseBudget) : baseBudget;
+      const t0 = adaptive ? performance.now() : 0;
       // a hop stops where a parallel Worker can take the thread (engine/cpu.js runInner hopAt): its pc on the entry of code the Workers have
       if (hop) thread.cpu.hopAt = this.parallelPool.canTake;
       let outcome; try { outcome = thread.cpu.run(-1, budget); } finally { if (hop) thread.cpu.hopAt = undefined; }

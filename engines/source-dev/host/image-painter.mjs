@@ -10,16 +10,27 @@
 // "symbolPlaceholder": an open geometric vector equivalent of the named SF Symbol in `rgba`
 //                      (sf-symbols.mjs).
 
-import { paintSymbol } from './sf-symbols.mjs?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23';
+import { paintSymbol } from './sf-symbols.mjs?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
 
 let assets = null;
 const tintedCache = new Map();
-const TINTED_CACHE_MAX = 64;
+const TINTED_CACHE_MAX = 32;
+
+function releaseCanvas(canvas) {
+  if (!canvas) return;
+  try { canvas.width = 0; canvas.height = 0; } catch { /* ignore */ }
+}
+
+/** Releases all cached tinted image canvases and zeros their backing stores. */
+export function clearTintedCache() {
+  for (const c of tintedCache.values()) releaseCanvas(c);
+  tintedCache.clear();
+}
 
 // The image assets (createImageAssets, with the bitmaps decoded) the commands refer to.
 export function setImageAssets(value) {
   assets = value;
-  tintedCache.clear();
+  clearTintedCache();
 }
 
 const css = ([r, g, b, a]) =>
@@ -140,7 +151,11 @@ export function paintImageCommand(ctx, c, scale = 1) {
       octx.globalCompositeOperation = 'source-in';
       octx.fillStyle = tint;
       octx.fillRect(0, 0, pw, ph);
-      if (tintedCache.size >= TINTED_CACHE_MAX) tintedCache.delete(tintedCache.keys().next().value);
+      if (tintedCache.size >= TINTED_CACHE_MAX) {
+        const oldestKey = tintedCache.keys().next().value;
+        releaseCanvas(tintedCache.get(oldestKey));
+        tintedCache.delete(oldestKey);
+      }
       tintedCache.set(key, off);
     }
     ctx.drawImage(off, 0, 0, pw, ph, c.x, c.y, c.w, c.h);

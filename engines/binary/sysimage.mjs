@@ -18,8 +18,8 @@
 // prefetched waits for that download instead of starting a second one, and one still queued is fetched at once. The same check of size and sha256 runs
 // whichever path brought the bytes; stats.fetched says which (`prefetched`). The page warms the Cache API the same way while the visitor chooses an app
 // (sysimage-warm.mjs, Controls › Execution › Advanced): a download it still has in flight is waited for here (BroadcastChannel), never fetched twice.
-import { selectArm64 } from './runtime/macho/macho.js?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23';
-import { gunzip, sha256Hex } from './sync-codec.mjs?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23';
+import { selectArm64 } from './runtime/macho/macho.js?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
+import { gunzip, sha256Hex } from './sync-codec.mjs?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
 
 export const CACHE_NAME = 'ios-lab-system-image-v1', WARM_CHANNEL = 'ios-lab-system-image-warm';
 const LC_LOAD_DYLIB = 0xc, LC_ID_DYLIB = 0xd, LC_RPATH = 0x8000001c, DEP_KINDS = { 0xc: 'load', 0x80000018: 'weak', 0x8000001f: 'reexport', 0x80000023: 'upward', 0x20: 'lazy' };
@@ -219,6 +219,12 @@ export class SystemImage {
   }
   /** Stops queued prefetches (those in flight end on their own): a stopped run. */
   cancelPrefetch() { this.prefetchQueue.length = 0; this.prefetchQueued.clear(); this.prefetchedReady.clear(); this.prefetchedReadyBytes = 0; }
+  /** Releases cached prefetch buffers and already-mapped image copies after dyld finishes loading. */
+  clearPrefetchMemory() {
+    this.prefetchQueue.length = 0; this.prefetchQueued.clear();
+    this.prefetchedReady.clear(); this.prefetchedReadyBytes = 0;
+    this.heldCompressed.clear(); this.prefetchedNet.clear(); this.loaded.clear();
+  }
   #putCache(sha256, bytes) {
     if (!this.cache) return;
     const p = this.cache.put(this.#key(sha256), new Response(bytes, { headers: { 'content-type': 'application/octet-stream' } }))
@@ -249,8 +255,8 @@ export class SystemImage {
       try { const hit = await this.cache.match(this.#key(entry.sha256)); if (hit) { this.prefetchStats.cache++; return null; } } catch { /* the network is used */ }
       const got = await this.#fetchVerified(path, entry);
       this.#putCache(entry.sha256, got.bytes);
-      // hand off directly in RAM so ensure() does not read ~65 MiB back from disk; capped at 64 MiB
-      if (this.prefetchedReadyBytes + got.bytes.length <= 64 * 1048576) {
+      // hand off directly in RAM so ensure() does not read back from Cache API; capped at 16 MiB
+      if (this.prefetchedReadyBytes + got.bytes.length <= 16 * 1048576) {
         this.prefetchedReady.set(path, got);
         this.prefetchedReadyBytes += got.bytes.length;
       }

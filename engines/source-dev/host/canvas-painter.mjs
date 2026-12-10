@@ -39,8 +39,8 @@
 //   path data d: 0 x y | 1 x y | 2 cx cy x y | 3 c1x c1y c2x c2y x y | 4 (move line quad cubic close)
 // What the painter cannot paint is returned by name (and the walker lists its own in
 // frame.unsupported).
-import { fontCSS } from './text-metrics.mjs?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23';
-import { paintImageCommand } from './image-painter.mjs?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23';
+import { fontCSS } from './text-metrics.mjs?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
+import { paintImageCommand } from './image-painter.mjs?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
 
 const clamp8 = (v) => Math.round(Math.min(1, Math.max(0, v)) * 255);
 const css = ([r, g, b, a]) => `rgba(${clamp8(r)}, ${clamp8(g)}, ${clamp8(b)}, ${Math.min(1, Math.max(0, a))})`;
@@ -240,10 +240,15 @@ function fillRadial2(ctx, c, p) {
 // Run-time pixels by id (the `bitmap` op): the host's premultiplied BGRA rows, kept as a canvas.
 const bitmaps = new Map();
 
+function releaseCanvas(canvas) {
+  if (!canvas) return;
+  try { canvas.width = 0; canvas.height = 0; } catch { /* ignore */ }
+}
+
 /** Supplies (or replaces) the pixels of bitmap `id`: {width, height, bytesPerRow?, data} with `data` premultiplied
  *  BGRA rows (a Uint8Array / Uint8ClampedArray / ArrayBuffer). null removes them. */
 export function setBitmapPixels(id, pixels) {
-  if (!pixels) { bitmaps.delete(id); return; }
+  if (!pixels) { const prev = bitmaps.get(id); if (prev) releaseCanvas(prev); bitmaps.delete(id); return; }
   const { width, height } = pixels;
   const src = pixels.data instanceof ArrayBuffer ? new Uint8Array(pixels.data) : pixels.data;
   const stride = pixels.bytesPerRow ?? width * 4;
@@ -261,9 +266,17 @@ export function setBitmapPixels(id, pixels) {
       out[o + 2] = Math.min(255, Math.round(src[s] * 255 / a));
     }
   }
+  const prev = bitmaps.get(id);
+  if (prev) releaseCanvas(prev);
   const canvas = makeCanvas(width, height);
   canvas.getContext('2d').putImageData(img, 0, 0);
   bitmaps.set(id, canvas);
+}
+
+/** Releases all retained bitmap canvases and zeros their backing stores. */
+export function clearBitmaps() {
+  for (const bm of bitmaps.values()) releaseCanvas(bm);
+  bitmaps.clear();
 }
 
 function drawBitmap(ctx, c, skipped) {
@@ -426,7 +439,13 @@ function takeLayerCanvas(w, h) {
   ctx.clearRect(0, 0, w, h);
   return { canvas, ctx };
 }
-const giveBack = (canvas) => { if (pool.length < 16) pool.push(canvas); };
+const LAYER_POOL_MAX = 6;
+const giveBack = (canvas) => { if (pool.length < LAYER_POOL_MAX) pool.push(canvas); else releaseCanvas(canvas); };
+
+/** Releases all pooled offscreen layer canvases and zeros their backing stores. */
+export function clearLayerPool() {
+  while (pool.length) releaseCanvas(pool.pop());
+}
 
 function expandBox(b, x0, y0, x1, y1, tr) {
   if (!tr) {
@@ -485,14 +504,64 @@ function measureOpBox(ctx, c, b) {
     return true;
   }
   if (c.kind === 'text') {
-    if (typeof ctx.measureText !== 'function') return false;
-    ctx.font = fontCSS(c.font);
-    const w = ctx.measureText(c.text).width + (c.letterSpacing ? c.text.length * Math.abs(c.letterSpacing) : 0);
-    const fs = c.font?.size ?? 24;
+    let w;
+    if (typeof c.w === 'number' && Number.isFinite(c.w)) {
+      w = c.w + (c.letterSpacing ? c.text.length * Math.abs(c.letterSpacing) : 0);
+    } else {
+      if (typeof ctx.measureText !== 'function') return false;
+      ctx.font = fontCSS(c.font);
+      w = ctx.measureText(c.text).width + (c.letterSpacing ? c.text.length * Math.abs(c.letterSpacing) : 0);
+    }
+    const fs = (typeof c.font === 'object' ? c.font?.size : c.size) ?? 24;
     expandBox(b, c.x - 4, c.y - fs * 1.5, c.x + w + 4, c.y + fs * 0.6, tr);
     return true;
   }
   return false;
+}
+
+const cloneLayerCmd = (c) => ({
+  alpha: c.alpha,
+  blend: c.blend,
+  filters: c.filters ? c.filters.map((f) => (f.m ? { ...f, m: [...f.m] } : { ...f })) : undefined,
+  shadow: c.shadow ? { ...c.shadow, rgba: [...c.shadow.rgba] } : undefined,
+  mask: c.mask,
+  maskInverse: c.maskInverse,
+});
+
+function stepAnalyzeLayer(ctx, c, i, meta, stack, own) {
+  if (c.kind === 'layer') {
+    const plain = c.alpha === 1 && !c.blend && !c.filters && !c.shadow && !c.mask;
+    const matrixFillsAlpha = (c.filters ?? []).some((f) => f.f === 'matrix' && f.m[19] !== 0);
+    stack.push({ i, plain, blendInside: false, full: !!c.mask || matrixFillsAlpha, x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity, cmd: own ? c : cloneLayerCmd(c) });
+  } else if (c.kind === 'endLayer') {
+    const top = stack.pop();
+    const trivial = top.plain && !top.blendInside;
+    let blurPad = 0;
+    for (const f of top.cmd.filters ?? []) if (f.f === 'blur') blurPad += Math.ceil(f.r * 3) + 2;
+    const box = !trivial && !top.full && isFinite(top.x0)
+      ? [top.x0 - blurPad, top.y0 - blurPad, top.x1 + blurPad, top.y1 + blurPad]
+      : null;
+    meta.set(top.i, { trivial, box });
+    if (stack.length) {
+      const parent = stack[stack.length - 1];
+      if (top.blendInside) parent.blendInside = true;
+      if (!box && !trivial) parent.full = true;
+      else if (isFinite(top.x0)) {
+        const sx = top.cmd.shadow ? Math.abs(top.cmd.shadow.dx) + Math.ceil(top.cmd.shadow.r * 3) : 0;
+        const sy = top.cmd.shadow ? Math.abs(top.cmd.shadow.dy) + Math.ceil(top.cmd.shadow.r * 3) : 0;
+        const bx0 = (box ? box[0] : top.x0) - sx, by0 = (box ? box[1] : top.y0) - sy;
+        const bx1 = (box ? box[2] : top.x1) + sx, by1 = (box ? box[3] : top.y1) + sy;
+        expandBox(parent, bx0, by0, bx1, by1, null);
+      }
+    }
+  } else if (c.kind === 'save' || c.kind === 'restore' || c.kind === 'clip' || c.kind === 'mask') {
+    if (c.kind === 'mask' && stack.length) stack[stack.length - 1].full = true;
+  } else if (stack.length) {
+    const top = stack[stack.length - 1];
+    if (c.blend) top.blendInside = true;
+    if (c.blend && UNBOUNDED.has(BLEND[c.blend])) top.full = true;
+    else if (!top.full && !measureOpBox(ctx, c, top)) top.full = true;
+  }
 }
 
 // A layer with nothing to apply and no blend inside it is the same as painting its content
@@ -501,43 +570,112 @@ function measureOpBox(ctx, c, b) {
 function analyzeLayers(ctx, ops) {
   const meta = new Map();
   const stack = [];
-  for (let i = 0; i < ops.length; i++) {
-    const c = ops[i];
-    if (c.kind === 'layer') {
-      const plain = c.alpha === 1 && !c.blend && !c.filters && !c.shadow && !c.mask;
-      const matrixFillsAlpha = (c.filters ?? []).some((f) => f.f === 'matrix' && f.m[19] !== 0);
-      stack.push({ i, plain, blendInside: false, full: !!c.mask || matrixFillsAlpha, x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity, cmd: c });
-    } else if (c.kind === 'endLayer') {
-      const top = stack.pop();
-      const trivial = top.plain && !top.blendInside;
-      let blurPad = 0;
-      for (const f of top.cmd.filters ?? []) if (f.f === 'blur') blurPad += Math.ceil(f.r * 3) + 2;
-      const box = !trivial && !top.full && isFinite(top.x0)
-        ? [top.x0 - blurPad, top.y0 - blurPad, top.x1 + blurPad, top.y1 + blurPad]
-        : null;
-      meta.set(top.i, { trivial, box });
-      if (stack.length) {
-        const parent = stack[stack.length - 1];
-        if (top.blendInside) parent.blendInside = true;
-        if (!box && !trivial) parent.full = true;
-        else if (isFinite(top.x0)) {
-          const sx = top.cmd.shadow ? Math.abs(top.cmd.shadow.dx) + Math.ceil(top.cmd.shadow.r * 3) : 0;
-          const sy = top.cmd.shadow ? Math.abs(top.cmd.shadow.dy) + Math.ceil(top.cmd.shadow.r * 3) : 0;
-          const bx0 = (box ? box[0] : top.x0) - sx, by0 = (box ? box[1] : top.y0) - sy;
-          const bx1 = (box ? box[2] : top.x1) + sx, by1 = (box ? box[3] : top.y1) + sy;
-          expandBox(parent, bx0, by0, bx1, by1, null);
+  for (let i = 0; i < ops.length; i++) stepAnalyzeLayer(ctx, ops[i], i, meta, stack, true);
+  return meta;
+}
+
+function stepPaintOp(c, index, state) {
+  const { W, H, scale, layerInfo, layers, skipped } = state;
+  switch (c.kind) {
+    case 'save':
+      state.cur.save();
+      break;
+    case 'restore':
+      state.cur.restore();
+      break;
+    case 'clip':
+      trace(state.cur, c.d);
+      state.cur.clip(c.rule === 'evenodd' ? 'evenodd' : 'nonzero');
+      break;
+    case 'layer': {
+      const info = layerInfo?.get(index);
+      if (info?.trivial) {
+        layers.push({ noop: true });
+        break;
+      }
+      let bx = 0, by = 0, lw = W, lh = H;
+      const box = info?.box;
+      if (box) {
+        bx = Math.max(0, Math.floor(box[0] * scale) - 1);
+        by = Math.max(0, Math.floor(box[1] * scale) - 1);
+        const bx1 = Math.min(W, Math.ceil(box[2] * scale) + 1);
+        const by1 = Math.min(H, Math.ceil(box[3] * scale) + 1);
+        lw = Math.max(1, bx1 - bx);
+        lh = Math.max(1, by1 - by);
+        if (lw * lh >= W * H * 0.8) { bx = 0; by = 0; lw = W; lh = H; }
+      }
+      const { canvas, ctx: lctx } = takeLayerCanvas(lw, lh);
+      lctx.setTransform(scale, 0, 0, scale, -bx, -by);
+      layers.push({ parent: state.cur, parentBx: state.curBx, parentBy: state.curBy, bx, by, w: lw, h: lh, canvas, ctx: lctx, cmd: state.own ? c : cloneLayerCmd(c), mask: null });
+      state.cur = lctx; state.curBx = bx; state.curBy = by;
+      break;
+    }
+    case 'mask': {
+      const layer = layers[layers.length - 1];
+      const { canvas, ctx: mctx } = takeLayerCanvas(layer.w, layer.h);
+      mctx.setTransform(scale, 0, 0, scale, -layer.bx, -layer.by);
+      layer.mask = { canvas, ctx: mctx };
+      state.cur = mctx;
+      break;
+    }
+    case 'endLayer': {
+      const layer = layers.pop();
+      if (layer.noop) break;
+      const c0 = layer.cmd;
+      if (layer.mask) {
+        layer.ctx.save();
+        layer.ctx.setTransform(1, 0, 0, 1, 0, 0);
+        layer.ctx.globalCompositeOperation = c0.maskInverse ? 'destination-out' : 'destination-in';
+        layer.ctx.drawImage(layer.mask.canvas, 0, 0);
+        layer.ctx.restore();
+        giveBack(layer.mask.canvas);
+      }
+      state.cur = layer.parent; state.curBx = layer.parentBx; state.curBy = layer.parentBy;
+      let src = layer.canvas;
+      let temp = null;
+      for (const f of c0.filters ?? []) {
+        if (f.f === 'matrix') {
+          const sctx = src.getContext('2d');
+          applyMatrix(sctx, f.m);
+        } else if (f.f === 'blur') {
+          if (!('filter' in state.cur)) {
+            skipped.push('blur (ctx.filter is not available)');
+            continue;
+          }
+          if (f.opaque) skipped.push('blur with normalized (opaque) edges');
+          const t = takeLayerCanvas(layer.w, layer.h);
+          t.ctx.filter = `blur(${f.r * scale}px)`;
+          t.ctx.drawImage(src, 0, 0);
+          t.ctx.filter = 'none';
+          if (temp) giveBack(temp);
+          temp = t.canvas;
+          src = t.canvas;
         }
       }
-    } else if (c.kind === 'save' || c.kind === 'restore' || c.kind === 'clip' || c.kind === 'mask') {
-      if (c.kind === 'mask' && stack.length) stack[stack.length - 1].full = true;
-    } else if (stack.length) {
-      const top = stack[stack.length - 1];
-      if (c.blend) top.blendInside = true;
-      if (c.blend && UNBOUNDED.has(BLEND[c.blend])) top.full = true;
-      else if (!top.full && !measureOpBox(ctx, c, top)) top.full = true;
+      state.cur.save();
+      state.cur.setTransform(1, 0, 0, 1, 0, 0);
+      state.cur.globalAlpha = c0.alpha;
+      state.cur.globalCompositeOperation = blendOp(c0.blend, skipped);
+      if (c0.shadow) {
+        const s = c0.shadow;
+        // Canvas shadows are in device pixels and unaffected by the transform; shadowBlur is
+        // twice the Gaussian sigma. SwiftUI's radius is taken as the sigma (inferred from
+        // ResolvedShadowStyle.insets = radius * -2.8).
+        state.cur.shadowColor = css(s.rgba);
+        state.cur.shadowBlur = 2 * s.r * scale;
+        state.cur.shadowOffsetX = s.dx * scale;
+        state.cur.shadowOffsetY = s.dy * scale;
+      }
+      state.cur.drawImage(src, layer.bx - state.curBx, layer.by - state.curBy);
+      state.cur.restore();
+      if (temp) giveBack(temp);
+      giveBack(layer.canvas);
+      break;
     }
+    default:
+      if (c.blend && UNBOUNDED.has(BLEND[c.blend])) drawBounded(state.cur, c, skipped);
+      else drawLeaf(state.cur, c, skipped);
   }
-  return meta;
 }
 
 export function paint(ctx, frame, scale = 1) {
@@ -551,112 +689,9 @@ export function paint(ctx, frame, scale = 1) {
   ctx.setTransform(scale, 0, 0, scale, 0, 0);
 
   const layerInfo = analyzeLayers(ctx, frame.commands);
-  const layers = []; // { parent, parentBx, parentBy, bx, by, w, h, canvas, ctx, cmd, mask: {canvas, ctx}|null, noop }
-  let cur = ctx, curBx = 0, curBy = 0;
-
-  frame.commands.forEach((c, index) => {
-    switch (c.kind) {
-      case 'save':
-        cur.save();
-        break;
-      case 'restore':
-        cur.restore();
-        break;
-      case 'clip':
-        trace(cur, c.d);
-        cur.clip(c.rule === 'evenodd' ? 'evenodd' : 'nonzero');
-        break;
-      case 'layer': {
-        const info = layerInfo.get(index);
-        if (info?.trivial) {
-          layers.push({ noop: true });
-          break;
-        }
-        let bx = 0, by = 0, lw = W, lh = H;
-        const box = info?.box;
-        if (box) {
-          bx = Math.max(0, Math.floor(box[0] * scale) - 1);
-          by = Math.max(0, Math.floor(box[1] * scale) - 1);
-          const bx1 = Math.min(W, Math.ceil(box[2] * scale) + 1);
-          const by1 = Math.min(H, Math.ceil(box[3] * scale) + 1);
-          lw = Math.max(1, bx1 - bx);
-          lh = Math.max(1, by1 - by);
-          if (lw * lh >= W * H * 0.8) { bx = 0; by = 0; lw = W; lh = H; }
-        }
-        const { canvas, ctx: lctx } = takeLayerCanvas(lw, lh);
-        lctx.setTransform(scale, 0, 0, scale, -bx, -by);
-        layers.push({ parent: cur, parentBx: curBx, parentBy: curBy, bx, by, w: lw, h: lh, canvas, ctx: lctx, cmd: c, mask: null });
-        cur = lctx; curBx = bx; curBy = by;
-        break;
-      }
-      case 'mask': {
-        const layer = layers[layers.length - 1];
-        const { canvas, ctx: mctx } = takeLayerCanvas(layer.w, layer.h);
-        mctx.setTransform(scale, 0, 0, scale, -layer.bx, -layer.by);
-        layer.mask = { canvas, ctx: mctx };
-        cur = mctx;
-        break;
-      }
-      case 'endLayer': {
-        const layer = layers.pop();
-        if (layer.noop) break;
-        const c0 = layer.cmd;
-        if (layer.mask) {
-          layer.ctx.save();
-          layer.ctx.setTransform(1, 0, 0, 1, 0, 0);
-          layer.ctx.globalCompositeOperation = c0.maskInverse ? 'destination-out' : 'destination-in';
-          layer.ctx.drawImage(layer.mask.canvas, 0, 0);
-          layer.ctx.restore();
-          giveBack(layer.mask.canvas);
-        }
-        cur = layer.parent; curBx = layer.parentBx; curBy = layer.parentBy;
-        let src = layer.canvas;
-        let temp = null;
-        for (const f of c0.filters ?? []) {
-          if (f.f === 'matrix') {
-            const sctx = src.getContext('2d');
-            applyMatrix(sctx, f.m);
-          } else if (f.f === 'blur') {
-            if (!('filter' in cur)) {
-              skipped.push('blur (ctx.filter is not available)');
-              continue;
-            }
-            if (f.opaque) skipped.push('blur with normalized (opaque) edges');
-            const t = takeLayerCanvas(layer.w, layer.h);
-            t.ctx.filter = `blur(${f.r * scale}px)`;
-            t.ctx.drawImage(src, 0, 0);
-            t.ctx.filter = 'none';
-            if (temp) giveBack(temp);
-            temp = t.canvas;
-            src = t.canvas;
-          }
-        }
-        cur.save();
-        cur.setTransform(1, 0, 0, 1, 0, 0);
-        cur.globalAlpha = c0.alpha;
-        cur.globalCompositeOperation = blendOp(c0.blend, skipped);
-        if (c0.shadow) {
-          const s = c0.shadow;
-          // Canvas shadows are in device pixels and unaffected by the transform; shadowBlur is
-          // twice the Gaussian sigma. SwiftUI's radius is taken as the sigma (inferred from
-          // ResolvedShadowStyle.insets = radius * -2.8).
-          cur.shadowColor = css(s.rgba);
-          cur.shadowBlur = 2 * s.r * scale;
-          cur.shadowOffsetX = s.dx * scale;
-          cur.shadowOffsetY = s.dy * scale;
-        }
-        cur.drawImage(src, layer.bx - curBx, layer.by - curBy);
-        cur.restore();
-        if (temp) giveBack(temp);
-        giveBack(layer.canvas);
-        break;
-      }
-      default:
-        if (c.blend && UNBOUNDED.has(BLEND[c.blend])) drawBounded(cur, c, skipped);
-        else drawLeaf(cur, c, skipped);
-    }
-  });
-  if (layers.length || cur !== ctx) skipped.push('unbalanced layer ops');
+  const state = { W, H, scale, layerInfo, layers: [], skipped, cur: ctx, curBx: 0, curBy: 0, own: true };
+  for (let i = 0; i < frame.commands.length; i++) stepPaintOp(frame.commands[i], i, state);
+  if (state.layers.length || state.cur !== ctx) skipped.push('unbalanced layer ops');
   ctx.restore();
   return skipped;
 }

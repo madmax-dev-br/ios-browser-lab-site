@@ -1,10 +1,10 @@
 // libpthread, os_unfair_lock and the once primitives of the lab's libSystem, over the engine's green threads (engine/threads.js).
 // Darwin layouts: pthread_mutex_t / pthread_cond_t / pthread_rwlock_t / pthread_once_t start with a 64-bit signature (the static initializers' values);
 // the lab keeps its state in the opaque bytes after it. pthread keys are TSD slots (TPIDRRO_EL0 + 8 * key), so inline TSD reads see the same values.
-import { tolerate } from './tolerant.js?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23';
-import { APKError } from '../engine/apk-error.js?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23';
-import { BLOCKED } from '../engine/cpu.js?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23';
-import { n, s32, u32, E } from './libc.js?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23';
+import { tolerate } from './tolerant.js?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
+import { APKError } from '../engine/apk-error.js?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
+import { BLOCKED } from '../engine/cpu.js?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
+import { n, s32, u32, E } from './libc.js?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
 
 const SIG = { MUTEX_INIT: 0x32AAABA7, RMUTEX_INIT: 0x32AAABA1, EMUTEX_INIT: 0x32AAABA2, FFMUTEX_INIT: 0x32AAABA3, MUTEX: 0x4D555458, COND_INIT: 0x3CB0B1BB, COND: 0x434F4E44, ONCE_INIT: 0x30B1BCBA, ONCE: 0x4F4E4345, RWLOCK_INIT: 0x2DA8B3B4, RWLOCK: 0x52574C4B };
 const TYPE = { NORMAL: 0, ERRORCHECK: 1, RECURSIVE: 2 };
@@ -141,23 +141,50 @@ export function addPthread(lib, data, ctx) {
   lib.pthread_mutexattr_getprioceiling = (p, c) => { const a = mattr(p, c); if (!a) return E.INVAL; p.memory.writeU32(n(c, 1), p.memory.int16(a + 14) >>> 0); return 0; };
   lib.pthread_mutex_init = (p, c) => { const m = n(c, 0), attr = n(c, 1); p.memory.fill(m, 0, 64); p.memory.write64(m, BigInt(SIG.MUTEX)); p.memory.writeU32(m + 16, attr ? p.memory.readU32(attr + 8) : TYPE.NORMAL); return 0; };
   lib.pthread_mutex_destroy = () => 0;
-  const mutexWaiters = new Set();
+  const MUTEX_WAITERS = 0x80000000 >>> 0, mutexOwner = (word) => (word & ~MUTEX_WAITERS) >>> 0;
+  const mutexWaiters = new Map();   // tid -> mutex address
+  const othersWaitMutex = (m, tid) => { for (const [t, at] of mutexWaiters) if (t !== tid && at === m) return true; return false; };
   const lock = (p, c, m) => {
     const mem = p.memory, me = T(p).current.tid, type = mutexType(p, m);
-    if (mem.readU32(m + 8) === me) { if (type === TYPE.RECURSIVE) { mem.writeU32(m + 12, mem.readU32(m + 12) + 1); return 0; } if (type === TYPE.ERRORCHECK) return E.DEADLK; }
-    // the owner word is taken with compare-and-exchange (memory.cas32): parallel guest Workers take it in Wasm (engine/wasm-host.js) while this runs, so a
-    // free word seen by the wait may be taken before it is written; the wait is then made again
+    if (mutexOwner(mem.load32(m + 8)) === me) { if (type === TYPE.RECURSIVE) { mem.writeU32(m + 12, mem.readU32(m + 12) + 1); return 0; } if (type === TYPE.ERRORCHECK) return E.DEADLK; }
+    // the owner word is taken with compare-and-exchange (memory.cas32): parallel guest Workers take it in Wasm (engine/wasm-host.js) while this runs, and a
+    // waiter sets MUTEX_WAITERS (bit 31) in the owner word before parking so Wasm unlock cannot miss it (same protocol as os_unfair_lock)
     for (;;) {
-      const got = T(p).wait(c, () => mem.load32(m + 8) === 0, { what: () => `a pthread mutex at ${p.describe(m)} held by thread ${mem.readU32(m + 8)}`, on: () => ({ holders: [mem.readU32(m + 8)] }) });
-      if (got === BLOCKED) { if (!mutexWaiters.has(me)) { mutexWaiters.add(me); mem.tier?.setMutexWaiters?.(mutexWaiters.size); } return BLOCKED; }
-      if (mem.cas32(m + 8, 0, me) === 0) break;
+      const got = T(p).wait(c, () => mem.load32(m + 8) === 0, { what: () => `a pthread mutex at ${p.describe(m)} held by thread ${mutexOwner(mem.load32(m + 8))}`, on: () => ({ holders: [mutexOwner(mem.load32(m + 8))] }) });
+      if (got === BLOCKED) {
+        if (!mutexWaiters.has(me)) { mutexWaiters.set(me, m); mem.tier?.setMutexWaiters?.(mutexWaiters.size); }
+        let freed = false;
+        for (let v = mem.load32(m + 8); ;) {
+          if (v === 0) { freed = true; break; }
+          if ((v & MUTEX_WAITERS) !== 0) break;
+          const o = mem.cas32(m + 8, v, (v | MUTEX_WAITERS) >>> 0);
+          if (o === v) break;
+          v = o;
+        }
+        if (freed) { T(p).current.state = 'running'; continue; }
+        return BLOCKED;
+      }
+      if (mem.cas32(m + 8, 0, othersWaitMutex(m, me) ? (me | MUTEX_WAITERS) >>> 0 : me) === 0) break;
     }
     if (mutexWaiters.delete(me)) mem.tier?.setMutexWaiters?.(mutexWaiters.size);
     mem.writeU32(m + 12, 1); return 0;
   };
-  const unlock = (p, m) => { const mem = p.memory; if (mem.load32(m + 8) !== T(p).current.tid) return E.PERM; const k = mem.readU32(m + 12) - 1; if (k > 0) { mem.writeU32(m + 12, k); return 0; } mem.writeU32(m + 12, 0); mem.store32(m + 8, 0); T(p).wake(); return 0; };   // the count before the owner word: a thread that takes the word next sets its own count
+  const unlock = (p, m) => {
+    const mem = p.memory, tid = T(p).current.tid;
+    if (mutexOwner(mem.load32(m + 8)) !== tid) return E.PERM;
+    const k = mem.readU32(m + 12) - 1;
+    if (k > 0) { mem.writeU32(m + 12, k); return 0; }
+    mem.writeU32(m + 12, 0);   // the count before the owner word: a thread that takes the word next sets its own count
+    for (let v = mem.load32(m + 8); ;) {
+      if (mutexOwner(v) !== tid) return E.PERM;
+      const o = mem.cas32(m + 8, v, 0);
+      if (o === v) break;
+      v = o;   // a waiter set MUTEX_WAITERS meanwhile
+    }
+    T(p).wake(); return 0;
+  };
   lib.pthread_mutex_lock = (p, c) => lock(p, c, n(c, 0));
-  lib.pthread_mutex_trylock = (p, c) => { const m = n(c, 0), mem = p.memory, me = T(p).current.tid, owner = mem.cas32(m + 8, 0, me); if (!owner) { mem.writeU32(m + 12, 1); return 0; } if (owner === me && mutexType(p, m) === TYPE.RECURSIVE) { mem.writeU32(m + 12, mem.readU32(m + 12) + 1); return 0; } return E.BUSY; };
+  lib.pthread_mutex_trylock = (p, c) => { const m = n(c, 0), mem = p.memory, me = T(p).current.tid, owner = mem.cas32(m + 8, 0, othersWaitMutex(m, me) ? (me | MUTEX_WAITERS) >>> 0 : me); if (!owner) { mem.writeU32(m + 12, 1); return 0; } if (mutexOwner(owner) === me && mutexType(p, m) === TYPE.RECURSIVE) { mem.writeU32(m + 12, mem.readU32(m + 12) + 1); return 0; } return E.BUSY; };
   lib.pthread_mutex_unlock = (p, c) => unlock(p, n(c, 0));
   // ---- condition variables (+8: sequence)
   // pthread_condattr_t / pthread_rwlockattr_t: the process-shared setting at 8 (PRIVATE 2 by default, SHARED 1)
@@ -208,7 +235,15 @@ export function addPthread(lib, data, ctx) {
       const got = T(p).wait(c, () => mem.load32(l) === 0, { what: () => `an os_unfair_lock at ${p.describe(l)} held by thread ${owner(mem.readU32(l))}`, on: () => ({ holders: [(owner(mem.readU32(l)) - p.threadSelfPort(0)) / 4] }) });
       if (got === BLOCKED) {
         if (!unfairWaiters.has(tid)) { unfairWaiters.set(tid, l); mem.tier?.setLockWaiters?.(unfairWaiters.size); }
-        for (let v = mem.load32(l); v !== 0 && (v & UNFAIR_WAITERS) === 0;) { const o = mem.cas32(l, v, v | UNFAIR_WAITERS); if (o === v) break; v = o; }   // the owner's unlock must wake this thread
+        let freed = false;
+        for (let v = mem.load32(l); ;) {
+          if (v === 0) { freed = true; break; }
+          if ((v & UNFAIR_WAITERS) !== 0) break;
+          const o = mem.cas32(l, v, v | UNFAIR_WAITERS);
+          if (o === v) break;
+          v = o;
+        }   // the owner's unlock must wake this thread
+        if (freed) { T(p).current.state = 'running'; continue; }
         return BLOCKED;
       }
       if (mem.cas32(l, 0, othersWaitFor(l, tid) ? me | UNFAIR_WAITERS : me) === 0) break;

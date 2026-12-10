@@ -5,7 +5,7 @@
 // over guest memory (m.g) and state memory (m.s) with zero Wasm->JS crossing. Any out-of-bounds access,
 // code/watched page write, overflow, recursive lock, or lock contention falls back to the JS fastHost `m.j`.
 // Casts / helpers used below: V = { ... } for SIMD opcodes
-import { ATOMIC, Code, OP, SIMD, T, V, uleb } from './wasm-emit.js?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23';
+import { ATOMIC, Code, OP, SIMD, T, V, uleb } from './wasm-emit.js?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
 
 export const WASM_HOST_KIND = {
   __chkstk_darwin: 1,
@@ -701,33 +701,48 @@ export function buildWasmHost({ guestMemory, stateMemory, sizeGlobal, jsFallback
     c.get(ME).i32(0x100000).op(OP.i32_lt_u).get(ME).i32(3).op(OP.i32_and, OP.i32_or).op(OP.br_if, c.level - 1 - fb);
     c.get(ME).i32(0x100000).op(OP.i32_sub).i32(2).op(OP.i32_shr_u).set(ME);
     c.get(KIND).i32(28).op(OP.i32_ne).open(OP.if);
-    // lock / trylock: fast path when unowned (owner == 0)
+    // lock / trylock: fast path when unowned (owner == 0); trylock by another thread returns EBUSY (16) directly
     if (shared) {
-      c.get(A0).i32(0).get(ME).atomic(ATOMIC.i32_rmw_cmpxchg, 0, 8, 2).op(OP.br_if, c.level - 1 - fb);
+      c.get(A0).i32(0).get(ME).atomic(ATOMIC.i32_rmw_cmpxchg, 0, 8, 2).tee(P0);
     } else {
-      c.get(A0).mem(OP.i32_load, 0, 8).op(OP.br_if, c.level - 1 - fb);
-      c.get(A0).get(ME).mem(OP.i32_store, 0, 8);
+      c.get(A0).mem(OP.i32_load, 0, 8).tee(P0);
     }
+    c.open(OP.if);
+    c.get(KIND).i32(27).op(OP.i32_eq).get(P0).i32(0x7fffffff).op(OP.i32_and).get(ME).op(OP.i32_ne, OP.i32_and).open(OP.if);
+    c.get(P_S).i64(16).mem(OP.i64_store, 1, SX);
+    c.i32(0).op(OP.return);
+    c.end();
+    c.op(OP.br, c.level - 1 - fb);
+    c.end();
+    if (!shared) c.get(A0).get(ME).mem(OP.i32_store, 0, 8);
     c.get(A0).i32(1).mem(OP.i32_store, 0, 12);
     c.get(P_S).i64(0).mem(OP.i64_store, 1, SX);
     c.i32(0).op(OP.return);
     c.else();
-    // unlock: require owner == me
+    // unlock: require owner == me (ignoring MUTEX_WAITERS bit 31)
     if (shared) c.get(A0).atomic(ATOMIC.i32_load, 0, 8, 2).set(P0);
     else c.get(A0).mem(OP.i32_load, 0, 8).set(P0);
-    c.get(P0).get(ME).op(OP.i32_ne).op(OP.br_if, c.level - 1 - fb);
+    c.get(P0).i32(0x7fffffff).op(OP.i32_and).get(ME).op(OP.i32_ne).op(OP.br_if, c.level - 1 - fb);
     c.get(A0).mem(OP.i32_load, 0, 12).tee(P1).i32(1).op(OP.i32_gt_u).open(OP.if);
     // Recursive count > 1: decrement without waking
     c.get(A0).get(P1).i32(1).op(OP.i32_sub).mem(OP.i32_store, 0, 12);
     c.get(P_S).i64(0).mem(OP.i64_store, 1, SX);
     c.i32(0).op(OP.return);
     c.end();
-    // Final unlock: if any thread is waiting on a mutex, fall back to JS to wake()
+    // Final unlock: if in-word MUTEX_WAITERS bit (bit 31) or HS.MUTEX_WAITERS is set, fall back to JS to wake()
+    c.get(P0).i32(0x80000000 | 0).op(OP.i32_and).op(OP.br_if, c.level - 1 - fb);
     if (shared) c.i32(heapStateAt + HS.MUTEX_WAITERS).atomic(ATOMIC.i32_load, 1, 0, 2).op(OP.br_if, c.level - 1 - fb);
     else c.i32(heapStateAt + HS.MUTEX_WAITERS).mem(OP.i32_load, 1, 0).op(OP.br_if, c.level - 1 - fb);
     c.get(A0).i32(0).mem(OP.i32_store, 0, 12);
-    if (shared) c.get(A0).i32(0).atomic(ATOMIC.i32_store, 0, 8, 2);
-    else c.get(A0).i32(0).mem(OP.i32_store, 0, 8);
+    if (shared) {
+      c.get(A0).get(ME).i32(0).atomic(ATOMIC.i32_rmw_cmpxchg, 0, 8, 2).get(ME).op(OP.i32_ne).open(OP.if);
+      // Waiter set MUTEX_WAITERS concurrently before cmpxchg: restore count and fall back to JS
+      c.get(A0).get(P1).mem(OP.i32_store, 0, 12);
+      c.op(OP.br, c.level - 1 - fb);
+      c.end();
+    } else {
+      c.get(A0).i32(0).mem(OP.i32_store, 0, 8);
+    }
     c.get(P_S).i64(0).mem(OP.i64_store, 1, SX);
     c.i32(0).op(OP.return);
     c.end();
@@ -829,8 +844,8 @@ export function buildWasmHost({ guestMemory, stateMemory, sizeGlobal, jsFallback
   if (shared) c.get(A0).atomic(ATOMIC.i32_load, 0, 0, 2).set(P0);
   else c.get(A0).mem(OP.i32_load, 0, 0).set(P0);
   c.get(KIND).i32(34).op(OP.i32_eq).open(OP.if);
-  // lock_with_options: if owner == ME, count++; else if owner == 0, owner = ME, count = 0; else contended -> fb
-  c.get(P0).get(ME).op(OP.i32_eq).open(OP.if);
+  // lock_with_options: if owner == ME (ignoring UNFAIR_WAITERS bit 0), count++; else if owner == 0, owner = ME, count = 0; else contended -> fb
+  c.get(P0).i32(-2).op(OP.i32_and).get(ME).op(OP.i32_eq).open(OP.if);
   c.get(A0).get(A0).mem(OP.i32_load, 0, 4).i32(1).op(OP.i32_add).mem(OP.i32_store, 0, 4);
   c.i32(0).op(OP.return);
   c.end();
@@ -845,7 +860,7 @@ export function buildWasmHost({ guestMemory, stateMemory, sizeGlobal, jsFallback
   c.else();
   c.get(KIND).i32(35).op(OP.i32_eq).open(OP.if);
   // unlock: if count > 0, count--; else require owner == ME and no waiters, then owner = 0
-  c.get(P0).get(ME).op(OP.i32_ne).op(OP.br_if, c.level - 1 - fb);
+  c.get(P0).i32(-2).op(OP.i32_and).get(ME).op(OP.i32_ne).op(OP.br_if, c.level - 1 - fb);
   c.get(A0).mem(OP.i32_load, 0, 4).tee(P1).open(OP.if);
   c.get(A0).get(P1).i32(1).op(OP.i32_sub).mem(OP.i32_store, 0, 4);
   c.i32(0).op(OP.return);

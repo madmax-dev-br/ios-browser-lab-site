@@ -8,19 +8,19 @@
 // code a library writes, decrypts or patches at run time is decoded again before it runs. The same pages carry the translation tier's regions (src/arm64/translate.js):
 // dropping a page drops its translations.
 
-import { decodeBitMasks, ror, ones, TBI, tbiAddr } from './cpu.js?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23';
-import { compileNum, littleEndianHost } from './decode-num.js?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23';
+import { decodeBitMasks, ror, ones, TBI, tbiAddr } from './cpu.js?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
+import { compileNum, littleEndianHost } from './decode-num.js?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
 
 const M64 = (1n << 64n) - 1n, M32 = 0xffffffffn;
 const bit = (word, n) => (word >>> n) & 1, field = (word, lo, width) => (word >>> lo) & ((1 << width) - 1);
 const signExtend = (value, bits) => (value << (32 - bits)) >> (32 - bits);
 const PAGE = 4096;
-const BLOCK_FRONT = 1 << 14;   // entries of the blocks' direct-mapped front (DecodeCache.block)
+const BLOCK_FRONT = 1 << 11;   // entries of the blocks' direct-mapped front (DecodeCache.block)
 
 // macho adaptation: the cache keeps two generations. Decoded steps go into the young map; when it holds `generation` instructions it becomes the old one and the
 // previous old one is dropped; a step found in the old map moves back to the young one. Code that runs keeps its steps, code that ran once (initializers, the
 // first frames' one-time paths) lets them go, so the cache's size follows the working set instead of everything ever executed. 0 keeps every step (one map).
-export const decodeTuning = { generation: 1 << 16, extended: true, blocks: true, blockMax: 32, numRegs: littleEndianHost, blockFront: true };   // blockFront: the direct-mapped front of the blocks map (false: the map alone, for A/B)   // numRegs: the hot forms on the registers' 32-bit halves (engine/decode-num.js; false: the BigInt closures, for A/B: ?engine-query=regs=big)   // blocks: the run loop dispatches straight-line blocks of decoded steps (cpu.js run)   // extended: the closures added for the forms tools/interp-profile.mjs found (false: the earlier set, for A/B)   // measured (tools/memory-ab.mjs): 65536 halves the heap of a SwiftUI app run at the same speed
+export const decodeTuning = { generation: 1 << 13, extended: true, blocks: true, blockMax: 32, numRegs: littleEndianHost, blockFront: true };   // blockFront: the direct-mapped front of the blocks map (false: the map alone, for A/B)   // numRegs: the hot forms on the registers' 32-bit halves (engine/decode-num.js; false: the BigInt closures, for A/B: ?engine-query=regs=big)   // blocks: the run loop dispatches straight-line blocks of decoded steps (cpu.js run)   // extended: the closures added for the forms tools/interp-profile.mjs found (false: the earlier set, for A/B)
 
 export class DecodeCache {
   // Keys are offsets from the process's base (src/arm64/memory.js): small integers, which the maps hash and compare faster than the window's large addresses.
@@ -71,6 +71,13 @@ export class DecodeCache {
     return step;
   }
   get size() { return this.steps.size + (this.old?.size ?? 0); }
+  /** Drops cached decoded closures and block arrays while retaining code-page write guards. */
+  clear() {
+    this.dropped += this.steps.size + (this.old?.size ?? 0);
+    this.steps = new Map(); this.old = null;
+    this.blocks = new Map(); this.oldBlocks = null;
+    this.frontKeys.fill(-1); this.frontBlocks.fill(null); this.flips++; this.epoch++;
+  }
   /** Did the instruction at offset `key` run (the tier's executedOnly)? Its step in either generation, or a block starting there: a taken branch's target
    *  and a not-taken one's fall-through each start a block, and a hot block stays in the young map however long ago its steps were decoded. */
   ran(key) { return this.steps.has(key) || this.old?.has(key) === true || this.blocks.has(key) || this.oldBlocks?.has(key) === true; }

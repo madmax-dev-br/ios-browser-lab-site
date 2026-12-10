@@ -103,6 +103,7 @@ export function canvasTextMetrics() {
   const fontSet = typeof self !== 'undefined' && self.fonts ? self.fonts : typeof document !== 'undefined' ? document.fonts : null;
   const ownFaces = new Set();
   const widthCache = new Map();
+  const metricsCache = new Map();
   let lastSpec = null;
   const setFontFast = (spec) => {
     if (spec === lastSpec) return;
@@ -132,7 +133,7 @@ export function canvasTextMetrics() {
     // { status: 'loaded' | 'loading' | 'error' | 'unavailable', family, error, face }. The vertical metrics are the
     // font's own in every case; when the browser refuses the bytes the glyphs fall back to the system stack.
     registerFont(desc, bytes) {
-      widthCache.clear(); lastSpec = null;
+      widthCache.clear(); metricsCache.clear(); lastSpec = null;
       const names = [desc.postscript, desc.full, desc.family], metrics = perEmMetrics(desc);
       if (!fontSet || typeof FontFace === 'undefined') { registerFontAlias(names, null, metrics); return { status: 'unavailable', error: 'this context has no FontFace or font set' }; }
       const family = `lab-font-${++labFamilies}`;
@@ -145,24 +146,29 @@ export function canvasTextMetrics() {
       return handle;
     },
     unregisterFont(names) {
-      widthCache.clear(); lastSpec = null;
+      widthCache.clear(); metricsCache.clear(); lastSpec = null;
       const f = customFonts.get(names[0]);
       if (f?.family) for (const face of ownFaces) if (face.family === f.family || face.family === `"${f.family}"`) { fontSet.delete(face); ownFaces.delete(face); }
       unregisterFontAlias(names);
     },
     // a new run: the fonts the previous one registered are gone
-    resetFonts() { widthCache.clear(); lastSpec = null; for (const face of ownFaces) fontSet?.delete(face); ownFaces.clear(); clearFontAliases(); },
+    resetFonts() { widthCache.clear(); metricsCache.clear(); lastSpec = null; for (const face of ownFaces) fontSet?.delete(face); ownFaces.clear(); clearFontAliases(); },
     metrics(spec) {
       const own = customMetrics(spec); if (own) return own;
-      setFont(spec);
+      const hit = metricsCache.get(spec);
+      if (hit !== undefined) return hit;
+      setFontFast(spec);
       const m = ctx.measureText('Hg');
       const h = ctx.measureText('H');
-      return {
+      const res = {
         ascent: m.fontBoundingBoxAscent,
         descent: m.fontBoundingBoxDescent,
         leading: 0, // a canvas does not report a line gap
         capHeight: h.actualBoundingBoxAscent,
       };
+      if (metricsCache.size >= 512) metricsCache.clear();
+      metricsCache.set(spec, res);
+      return res;
     },
   };
 }

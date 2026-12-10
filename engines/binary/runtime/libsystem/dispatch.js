@@ -3,10 +3,10 @@
 // Timers (dispatch_after, timer sources) use the process clocks. What the lab does not run fails by name; vouchers do not exist (voucher_copy is NULL).
 // Swift jobs (dispatch_async_swift_job) run as libdispatch runs them: the job's metadata is a DispatchClassMetadata whose VTableInvoke (metadata + 48 with
 // ObjC interop: Kind, Opaque, OpaqueObjC[3], VTableType, VTableInvoke) is called with (job, NULL, 0).
-import { tolerate } from './tolerant.js?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23';
-import { APKError } from '../engine/apk-error.js?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23';
-import { BLOCKED } from '../engine/cpu.js?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23';
-import { n, s32, u32 } from './libc.js?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23';
+import { tolerate } from './tolerant.js?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
+import { APKError } from '../engine/apk-error.js?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
+import { BLOCKED } from '../engine/cpu.js?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
+import { n, s32, u32 } from './libc.js?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
 
 const NOW = 0n, FOREVER = 0xffffffffffffffffn, MONO = 1n << 63n, WALL = 1n << 62n;
 
@@ -237,7 +237,11 @@ export function addDispatch(lib, data, ctx) {
     startItem(p, c, Q, Q.items.shift(), t, p.hostEntry('dispatch:4cf-continue', cfContinue));
   };
   const cfContinue = (p, c) => {
-    const t = p.threads.current, M = queues.get(mainQueue(p)); finishNested(p, t);
+    const t = p.threads.current;
+    chain(c, finishItem(p, t), p.hostEntry('dispatch:4cf-next', cfNext));
+  };
+  const cfNext = (p, c) => {
+    const t = p.threads.current, M = queues.get(mainQueue(p));
     const st = t.cf[t.cf.length - 1], Q = --st.remaining > 0 ? pick(p, true) : null;
     if (Q) { startItem(p, c, Q, Q.items.shift(), t, p.hostEntry('dispatch:4cf-continue', cfContinue)); return; }
     t.cf.pop(); t.inMainQueue = st.prevInMain; if (mainWaiting(p) && M.port) ctx.machPorts.poke(M.port);
@@ -250,7 +254,11 @@ export function addDispatch(lib, data, ctx) {
     const Q = queueOf(p, c.x[0]), t = p.threads.current; dueTimers(p); if (!Q.items.length) return 0;
     (t.performs ??= []).push({ Q, savedLR: Number(c.x[30]) }); startItem(p, c, Q, Q.items.shift(), t, p.hostEntry('dispatch:perform-continue', performContinue));
   };
-  const performContinue = (p, c) => { const t = p.threads.current; finishNested(p, t); const st = t.performs.pop(); c.x[0] = st.Q.items.length ? 1n : 0n; c.jumpTo = st.savedLR; };
+  const performContinue = (p, c) => {
+    const t = p.threads.current;
+    chain(c, finishItem(p, t), p.hostEntry('dispatch:perform-done', performDone));
+  };
+  const performDone = (p, c) => { const t = p.threads.current, st = t.performs.pop(); c.x[0] = st.Q.items.length ? 1n : 0n; c.jumpTo = st.savedLR; };
   const callFn = (p, fn, arg) => ({ fn, args: [arg] });
   const blockCopy = (p, b) => Number(p.call(p.dyld.lookupIn({ hle: p.dyld.hle.get('/usr/lib/libSystem.B.dylib') }, '__Block_copy'), [b]));
   const blockRun = (p, b) => { const copy = blockCopy(p, b), release = p.dyld.lookupIn({ hle: p.dyld.hle.get('/usr/lib/libSystem.B.dylib') }, '__Block_release'); return { fn: p.memory.readPtr(copy + 16), args: [copy], release: { fn: release, args: [copy] } }; };
@@ -325,11 +333,22 @@ export function addDispatch(lib, data, ctx) {
   // Block_release keep it as it is): it lives as long as the process, as the lab's dispatch objects do (TOLERANT-ANSWERS.md, dispatch lifetimes).
   const dblocks = new Map();   // wrapper -> { inner, done, started, canceled, notify: [[queue, block]] }
   const BLOCK_IS_GLOBAL = 1 << 28, BLOCK_NEEDS_FREE = 1 << 24, BLOCK_REFCOUNT_MASK = 0xfffe;
-  const dblockInvoke = (p, c) => {
-    const b = dblocks.get(n(c, 0)); if (!b) throw new APKError(`dispatch block invoke of an unknown block 0x${n(c, 0).toString(16)} (known ${[...dblocks.keys()].map(k => k.toString(16)).join(' ')})`, { kind: 'libsystem-dispatch' });
-    if (!b.canceled) p.call(p.memory.readPtr(b.inner + 16), [b.inner]);   // each invocation runs it (perform twice runs twice); wait and notify see the first
+  const dblockFinish = (p, b) => {
     const first = !b.done; b.done = true; if (!first) return; p.threads.wake();
     for (const [q, nb] of b.notify.splice(0)) enqueue(p, q, blockRun(p, nb));
+  };
+  const dblockContinue = (p, c) => {
+    const st = p.threads.current.dblocks.pop();
+    dblockFinish(p, st.b);
+    c.jumpTo = st.savedLR;
+  };
+  const dblockInvoke = (p, c) => {
+    const b = dblocks.get(n(c, 0)); if (!b) throw new APKError(`dispatch block invoke of an unknown block 0x${n(c, 0).toString(16)} (known ${[...dblocks.keys()].map(k => k.toString(16)).join(' ')})`, { kind: 'libsystem-dispatch' });
+    if (b.canceled) { dblockFinish(p, b); return; }
+    (p.threads.current.dblocks ??= []).push({ b, savedLR: Number(c.x[30]) });
+    c.x[0] = BigInt.asUintN(64, BigInt(b.inner));
+    c.x[30] = BigInt(p.hostEntry('dispatch_block.continue', dblockContinue));
+    c.jumpTo = p.memory.readPtr(b.inner + 16);
   };
   const dblockCreate = (p, inner) => {
     const mem = p.memory, w = p.malloc(40), desc = p.malloc(16); mem.fill(w, 0, 40); mem.fill(desc, 0, 16); mem.write64(desc + 8, 40n);
@@ -340,7 +359,7 @@ export function addDispatch(lib, data, ctx) {
   const dblock = (p, b) => { const r = dblocks.get(b); if (!r) throw new APKError(`dispatch block function on 0x${b.toString(16)}, which dispatch_block_create did not make (an undefined behavior on a device)`, { kind: 'libsystem-dispatch' }); return r; };
   lib.dispatch_block_create = (p, c) => dblockCreate(p, n(c, 1));   // (flags, block): the flags only change QoS and voucher propagation, which the lab does not have
   lib.dispatch_block_create_with_qos_class = (p, c) => dblockCreate(p, n(c, 3));   // (flags, qos, relative priority, block)
-  lib.dispatch_block_perform = (p, c) => { const b = n(c, 1); p.call(p.memory.readPtr(b + 16), [b]); };
+  lib.dispatch_block_perform = (p, c) => { const b = n(c, 1); c.x[0] = BigInt.asUintN(64, BigInt(b)); c.jumpTo = p.memory.readPtr(b + 16); };
   lib.dispatch_block_cancel = (p, c) => { dblock(p, n(c, 0)).canceled = true; };
   lib.dispatch_block_testcancel = (p, c) => dblock(p, n(c, 0)).canceled ? 1 : 0;
   lib.dispatch_block_notify = (p, c) => { queueOf(p, n(c, 1)); const b = dblock(p, n(c, 0)); if (b.done) enqueue(p, c.x[1], blockRun(p, n(c, 2))); else b.notify.push([c.x[1], n(c, 2)]); };
@@ -437,7 +456,22 @@ export function addDispatch(lib, data, ctx) {
   lib.dispatch_group_notify = (p, c) => { queueOf(p, n(c, 1)); const g = groupOf(p, n(c, 0)), nfy = { queue: n(c, 1), item: blockRun(p, n(c, 2)) }; if (!g.count) enqueue(p, nfy.queue, nfy.item); else g.notify.push(nfy); };
   // the deadline is fixed at the first entry: a retried wait keeps it
   lib.dispatch_group_wait = (p, c) => { const g = groupOf(p, n(c, 0)), t = p.threads.current, dl = t.groupDeadline ??= deadlineMs(p, c.x[1]); const got = p.threads.wait(c, () => g.count === 0 || p.now() >= dl, { what: 'dispatch_group_wait', deadline: dl, wakeAt: nextTimer, external: true, on: () => ({ holders: [], note: `a group with ${g.count} entries not left` }) }); if (got === BLOCKED) return BLOCKED; t.groupDeadline = undefined; return g.count === 0 ? 0 : KERN_OPERATION_TIMED_OUT; };
-  lib.dispatch_apply_f = (p, c) => { const count = n(c, 0), fn = n(c, 3), arg = n(c, 2); for (let i = 0; i < count; i++) p.call(fn, [arg, i]); };   // the iterations run in order on the caller (a valid schedule of a concurrent apply)
+  const applyStep = (p, c) => {
+    const t = p.threads.current, st = t.applies[t.applies.length - 1];
+    if (st.i >= st.count) { t.applies.pop(); c.jumpTo = st.savedLR; return; }
+    const idx = st.i++;
+    c.x[0] = BigInt.asUintN(64, BigInt(st.arg));
+    c.x[1] = BigInt(idx);
+    c.x[30] = BigInt(p.hostEntry('dispatch:apply-step', applyStep));
+    c.jumpTo = st.fn;
+  };
+  const startApply = (p, c, count, fn, arg) => {
+    if (count <= 0) return;
+    (p.threads.current.applies ??= []).push({ i: 0, count, fn, arg, savedLR: Number(c.x[30]) });
+    applyStep(p, c);
+  };
+  ctx.dispatchApply = startApply;
+  lib.dispatch_apply_f = (p, c) => { startApply(p, c, n(c, 0), n(c, 3), n(c, 2)); };   // suspendable top-level iterations (no cpu.nested > 0)
 
   // ---- dispatch data: an immutable list of leaves, each a contiguous region of guest memory (a leaf is itself a data object, the "region" apply hands out).
   // DISPATCH_DATA_DESTRUCTOR_DEFAULT copies the bytes; FREE, MUNMAP, NONE and a block take the buffer as it is. The objects live as long as the process (the lab's
@@ -571,7 +605,7 @@ export function addDispatch(lib, data, ctx) {
     submitIo(p, pp => { const r = ioWrite(op, pp); callBlock(pp, q, blk, [1, r.error ? remaining(pp, op) : 0, r.error]); }, () => { ch.pending--; cleanupIfDone(p, ch); }, ch.ioq);
   };
   lib.dispatch_io_close = (p, c) => { const ch = channelOf(p, n(c, 0)); if (ch.closed) return; ch.closed = true; cleanupIfDone(p, ch); };   // DISPATCH_IO_STOP: the lab's operations finish quickly; they are not interrupted
-  lib.dispatch_io_barrier = (p, c) => { const ch = channelOf(p, n(c, 0)), blk = keepBlock(p, n(c, 1)); ch.pending++; submitIo(p, pp => { pp.call(blk.fn, [blk.copy]); }, () => { ch.pending--; cleanupIfDone(p, ch); }, ch.ioq); };
+  lib.dispatch_io_barrier = (p, c) => { const ch = channelOf(p, n(c, 0)), blk = keepBlock(p, n(c, 1)); ch.pending++; enqueue(p, ch.ioq, { fn: blk.fn, args: [blk.copy], after: () => { ch.pending--; cleanupIfDone(p, ch); } }); };
   // every function of this module records which one runs and its caller (the guest's x30 at entry), so a stop on a bad argument names the libdispatch
   // function and the code that called it, not only the module (the work it runs is started as top-level guest calls, after the function returned)
   for (const name of Object.keys(lib)) {

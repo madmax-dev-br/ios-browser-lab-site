@@ -48,26 +48,31 @@ export function isBinaryFrame(bytes) {
 export function decodeFrame(bytes) {
   const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   if (!isBinaryFrame(u8)) throw new Error('binary draw list: not a frame (no WCB1 magic)');
-  const r = reader(u8, 4, u8.length);
+  const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+  const r = reader(u8, dv, 4, u8.length);
   const v = r.value();
   if (r.at() !== u8.length) throw new Error(`binary draw list: ${u8.length - r.at()} bytes after the frame's value`);
   return v;
 }
 
-function reader(u8, start, end) {
-  const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+function reader(u8, dv, start, end) {
   let p = start;
   const need = (n) => { if (p + n > end) throw new Error(`binary draw list: truncated at byte ${p} (needs ${n} more of ${end})`); };
   const u8at = () => { need(1); return u8[p++]; };
   const u32 = () => { need(4); const v = dv.getUint32(p, true); p += 4; return v; };
   const text = (n) => { need(n); const s = utf8.decode(u8.subarray(p, p + n)); p += n; return s; };
   const name = (k) => { const s = NAMES[k]; if (s === undefined || s === null) throw new Error(`binary draw list: name ${k} is not in the table (byte ${p - 1})`); return s; };
-  // the values of a spliced run (a fragment's payload, a text op list) pushed into `out`
-  const splice = (out, from, to) => { const inner = reader(u8, from, to); while (inner.at() < to) inner.element(out); };
+  // the values of a spliced run (a fragment's payload, a text op list) pushed into `out`, reusing `dv`
+  const splice = (out, from, to) => {
+    const savedEnd = end; end = to; p = from;
+    while (p < end) element(out);
+    p = to; end = savedEnd;
+  };
   function element(out) {
+    need(1);
     const tag = u8[p];
     if (tag === 0x0D) { p++; const s = text(u32()); if (s.trim()) for (const v of JSON.parse(`[${s}]`)) out.push(v); return; }
-    if (tag === 0x0E) { p++; const n = u32(); need(n); splice(out, p, p + n); p += n; return; }
+    if (tag === 0x0E) { p++; const n = u32(); need(n); splice(out, p, p + n); return; }
     out.push(value());
   }
   function value() {
@@ -82,7 +87,7 @@ function reader(u8, start, end) {
         o[key] = value();
       }
     }
-    case 0x03: { const a = []; while (u8[p] !== 0x04) { need(1); element(a); } p++; return a; }
+    case 0x03: { const a = []; for (;;) { need(1); if (u8[p] === 0x04) { p++; return a; } element(a); } }
     case 0x05: return null;
     case 0x06: return true;
     case 0x07: return false;
@@ -94,7 +99,9 @@ function reader(u8, start, end) {
     default: throw new Error(`binary draw list: unknown tag 0x${tag.toString(16)} at byte ${p - 1}`);
     }
   }
-  return { value, element, at: () => p };
+  return {
+    value, element, at: () => p,
+  };
 }
 
 /** Decodes the frame a page event carries in place: { binary: ArrayBuffer, ...host fields } becomes the frame the text path

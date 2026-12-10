@@ -3,8 +3,8 @@
 // Background threads (pthread_create / libdispatch) run their hot Wasm regions + pure-Wasm libSystem calls
 // truly in parallel on separate CPU cores while the main thread runs on the engine Worker.
 
-import { APKError } from './runtime/engine/apk-error.js?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23';
-import { schedRuns } from './runtime/engine/threads.js?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23';
+import { APKError } from './runtime/engine/apk-error.js?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
+import { schedRuns } from './runtime/engine/threads.js?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
 
 // The mailbox of a Worker (guest-thread-worker.mjs, which lists the layout): the completion words, the run the engine hands over (CMD and its arguments, no
 // message: a Worker between slices waits on EVT with Atomics.wait), the count of messages sent (installs, drops, clears: a Worker takes them before a run),
@@ -14,21 +14,23 @@ const TRAP_TEXT_AT = 80, MAILBOX_BYTES = TRAP_TEXT_AT + 512;
 // A thread whose slices on a Worker end after few instructions (a lab function every few hundred: string formatting, the run loop's calls) gains nothing there:
 // each trip costs the engine the hand-over and the reap and the thread a Worker's wake-up. Below PAR_MIN instructions a trip (a moving average) it runs on the
 // engine, and every PROBE_EVERY-th chance it tries a Worker again (its code may have moved on to a loop that stays in WebAssembly).
-const PAR_MIN = 5000, PROBE_EVERY = 32, TRIP_BUDGET = 4000000;
+const PAR_MIN = 5000, PROBE_EVERY = 32, TRIP_BUDGET = 4000000, IDLE_RECLAIM_MS = 15000;
 
 export function createGuestThreadPool(process, { count, query = '', onWake = null } = {}) {
   const mem = process?.memory, tier = mem?.tier;
   if (!mem?.shared || !tier?.shared || typeof Worker !== 'function' || typeof SharedArrayBuffer !== 'function') return null;
   const hw = typeof navigator === 'object' && Number.isFinite(navigator.hardwareConcurrency) ? navigator.hardwareConcurrency : 4;
   const asked = Number(new URLSearchParams(query).get('guestworkers'));   // ?engine-query=guestworkers=N: an investigation's pool size (1..16)
-  const n = Number.isInteger(asked) && asked > 0 ? Math.min(16, asked) : Math.max(1, Math.min(4, count ?? Math.max(1, hw - 1)));
-  const url = new URL('./guest-thread-worker.mjs?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23', import.meta.url);
+  const maxWorkers = Number.isInteger(asked) && asked > 0 ? Math.min(16, asked) : Math.max(1, Math.min(2, count ?? Math.max(1, hw - 1)));
+  const url = new URL('./guest-thread-worker.mjs?b=91063ae58de72d996a2372d803e56b147c3fdcc7', import.meta.url);
   if (query) { for (const [k, v] of new URLSearchParams(query)) if (!url.searchParams.has(k)) url.searchParams.set(k, v); }
   const workers = [];
   const knownKeys = new Set();   // PC keys installed on the pool's Workers
+  const liveModules = [];        // { mod, meta } currently active in this code-cache epoch (replayed to lazily spawned Workers)
+  const droppedKeys = new Set(); // keys killed since the last code-cache reset (suppressed when replaying to new Workers)
   const activeByTid = new Map();
-  let alive = true;
-  const metrics = { workers: 0, dispatches: 0, completed: 0, instructions: 0, errors: 0, dropped: 0, resets: 0 };
+  let alive = true, spawnFailed = false, idleTimer = null;
+  const metrics = { workers: 0, maxWorkers, peakWorkers: 0, reclaimed: 0, dispatches: 0, completed: 0, instructions: 0, errors: 0, dropped: 0, resets: 0 };
   // Translations the engine dropped: the Workers' copies go too. The epoch in every mailbox changes at once (a running Worker stops before its next region);
   // the keys follow by message before any later 'install' or 'run' (flushDrops), and the Worker takes the new epoch with them.
   let epoch = 0, pendingDrops = [];
@@ -98,13 +100,41 @@ export function createGuestThreadPool(process, { count, query = '', onWake = nul
     return true;
   }
 
-  for (let i = 0; i < n; i++) {
+  const cancelIdleTimer = () => { if (idleTimer !== null) { clearTimeout(idleTimer); idleTimer = null; } };
+  const reclaimIdleWorkers = () => {
+    idleTimer = null;
+    if (!alive || activeByTid.size > 0 || !workers.length) return;
+    let freed = 0;
+    for (const slot of workers) {
+      if (slot.thread) return;
+      if (slot.ok) freed++;
+      slot.ok = false;
+      try { slot.worker.terminate(); } catch { /* already stopped */ }
+    }
+    workers.length = 0;
+    metrics.workers = 0;
+    metrics.reclaimed += freed;
+  };
+  const scheduleIdleReclaim = () => {
+    if (!alive || activeByTid.size > 0 || !workers.length || idleTimer !== null) return;
+    idleTimer = setTimeout(reclaimIdleWorkers, IDLE_RECLAIM_MS);
+    idleTimer.unref?.();
+  };
+
+  function spawnWorker() {
+    if (!alive || spawnFailed || workers.length >= maxWorkers) return null;
     try {
-      const w = new Worker(url, { type: 'module', name: `lab-guest-${i}` });
+      const idx = workers.length;
+      const w = new Worker(url, { type: 'module', name: `lab-guest-${idx}` });
       const mailbox = new SharedArrayBuffer(MAILBOX_BYTES);
-      const slot = { worker: w, mailbox, mailboxI32: new Int32Array(mailbox), mailboxF64: new Float64Array(mailbox), mailboxU8: new Uint8Array(mailbox), ready: false, ok: true, thread: null, tierSlot: -1 };
+      const mailboxI32 = new Int32Array(mailbox);
+      Atomics.store(mailboxI32, EPOCH, epoch);
+      const slot = { worker: w, mailbox, mailboxI32, mailboxF64: new Float64Array(mailbox), mailboxU8: new Uint8Array(mailbox), ready: false, ok: true, thread: null, tierSlot: -1 };
       w.onmessage = ({ data }) => {
-        if (data?.op === 'ready') slot.ready = true;   // a finished slice is seen by polling (pollCompleted) or waited for (waitCompletion): no message
+        if (data?.op === 'ready') {
+          slot.ready = true;   // a finished slice is seen by polling (pollCompleted) or waited for (waitCompletion): no message
+          onWake?.();
+        }
       };
       w.onerror = () => {
         slot.ok = false;
@@ -119,33 +149,43 @@ export function createGuestThreadPool(process, { count, query = '', onWake = nul
         }
       };
       w.postMessage({ op: 'init', guestMemory: mem.wasmMemory, stateMemory: tier.state, mailbox, doorbell: doorbell.buffer, config: initConfig });
+      for (const entry of liveModules) post(slot, { op: 'install', mod: entry.mod, meta: entry.meta });
+      if (epoch !== 0 || droppedKeys.size > 0) post(slot, { op: 'drop', keys: [...droppedKeys], epoch });
       workers.push(slot);
+      const liveCount = workers.filter((s) => s.ok).length;
+      metrics.workers = liveCount;
+      metrics.peakWorkers = Math.max(metrics.peakWorkers, liveCount);
+      return slot;
     } catch {
-      break;
+      spawnFailed = true;
+      return null;
     }
   }
-  if (!workers.length) return null;
-  metrics.workers = workers.length;
 
-  // Broadcast every newly compiled WebAssembly.Module to all guest-thread Workers.
+  // Broadcast every newly compiled WebAssembly.Module to live guest-thread Workers (and remember it for lazily spawned Workers).
   tier.onRegionKilled = (region) => {
     if (!alive) return;
     let known = false;
-    for (const pc of region.starts) { const key = pc - tier.baseN, live = tier.entries.get(key); if (live?.region && live.region !== region && live.fn) continue; if (knownKeys.delete(key)) { pendingDrops.push(key); known = true; } }
+    for (const pc of region.starts) {
+      const key = pc - tier.baseN, live = tier.entries.get(key);
+      if (live?.region && live.region !== region && live.fn) continue;
+      if (knownKeys.delete(key)) { pendingDrops.push(key); droppedKeys.add(key); known = true; }
+    }
     if (!known) return;   // never sent to the Workers (compiled before the pool, or still on its way)
     metrics.dropped++;
     bumpEpoch();
   };
   tier.onCodeCacheReset = () => {
     if (!alive) return;
-    pendingDrops = []; knownKeys.clear(); metrics.resets++;
+    pendingDrops = []; knownKeys.clear(); liveModules.length = 0; droppedKeys.clear(); metrics.resets++;
     bumpEpoch();
     for (const slot of workers) if (slot.ok) post(slot, { op: 'clear', epoch });
   };
   tier.onModuleCompiled = (mod, meta) => {
     if (!alive || !mod || !meta?.length) return;
     flushDrops();   // a key killed and compiled again: the drop must reach the Workers before the new install
-    for (const m of meta) for (const s of m.starts) knownKeys.add(s - tier.baseN);
+    for (const m of meta) for (const s of m.starts) { const k = s - tier.baseN; knownKeys.add(k); droppedKeys.delete(k); }
+    liveModules.push({ mod, meta });
     for (const slot of workers) if (slot.ok) post(slot, { op: 'install', mod, meta });
   };
 
@@ -154,8 +194,14 @@ export function createGuestThreadPool(process, { count, query = '', onWake = nul
   const pool = {
     canTake,
     get size() { return workers.filter((w) => w.ok).length; },
+    get maxWorkers() { return maxWorkers; },
     /** Workers free for a slice now (engine/threads.js runOthers: a thread that cannot go to one yet gets a short hop on the engine, then goes). */
-    get idle() { if (!alive) return 0; let k = 0; for (const slot of workers) if (slot.ok && slot.ready && (!slot.thread || Atomics.load(slot.mailboxI32, 0) === 2)) k++; return k; },
+    get idle() {
+      if (!alive) return 0;
+      let k = 0;
+      for (const slot of workers) if (slot.ok && slot.ready && (!slot.thread || Atomics.load(slot.mailboxI32, 0) === 2)) k++;
+      return k;
+    },
     /** Is a trip to a Worker worth it for this thread now (its recent trips ran PAR_MIN instructions or more; otherwise a probe now and then)? */
     worth(thread) { const s = thread.parSteps; if (s === undefined || s >= PAR_MIN) return true; thread.parProbe = (thread.parProbe ?? 0) + 1; return thread.parProbe % PROBE_EVERY === 0; },
     /** A hop on the engine (engine/threads.js runOthers) ended where no Worker can take the thread: counted as a trip of no instructions. */
@@ -163,6 +209,7 @@ export function createGuestThreadPool(process, { count, query = '', onWake = nul
     pollCompleted() {
       let nReaped = 0;
       for (const slot of workers) if (reapSlot(slot)) nReaped++;
+      if (activeByTid.size === 0 && workers.length > 0) scheduleIdleReclaim();
       if (traps.length) throw traps.shift();
       return nReaped;
     },
@@ -180,9 +227,13 @@ export function createGuestThreadPool(process, { count, query = '', onWake = nul
         } else return false;
       }
       if (!canTake(cpu.pc)) return false;
+      cancelIdleTimer();
       let idle = null;
       for (const slot of workers) {
         if (slot.ok && slot.ready && !slot.thread) { idle = slot; break; }
+      }
+      if (!idle && workers.length < maxWorkers) {
+        spawnWorker();   // spawned asynchronously; becomes eligible once its 'ready' message lands
       }
       if (!idle) return false;
       const S = cpu.tierSlot;
@@ -215,6 +266,7 @@ export function createGuestThreadPool(process, { count, query = '', onWake = nul
     terminate() {
       if (!alive) return;
       alive = false;
+      cancelIdleTimer();
       tier.onModuleCompiled = null; tier.onRegionKilled = null; tier.onCodeCacheReset = null;
       tier.parallelActive = 0;
       for (const slot of workers) {
@@ -226,7 +278,10 @@ export function createGuestThreadPool(process, { count, query = '', onWake = nul
       }
       activeByTid.clear();
       knownKeys.clear();
+      liveModules.length = 0;
+      droppedKeys.clear();
       workers.length = 0;
+      metrics.workers = 0;
     },
   };
 

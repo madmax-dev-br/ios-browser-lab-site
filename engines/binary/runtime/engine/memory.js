@@ -4,8 +4,8 @@
 // the thread stacks by src/arm64/process.js. An access outside it (the first page of the window included, so NULL plus a small offset) is a segmentation fault: it
 // stops the run with an error naming the address and the instruction, as SIGSEGV would end the process.
 // `u8` and `dv` are views of the buffer itself, indexed by address - base: code outside this file uses the methods, which take addresses.
-import { APKError } from './apk-error.js?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23';
-import { Arm64Tier, tierSupported, pairLockIndex } from './translate.js?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23';
+import { APKError } from './apk-error.js?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
+import { Arm64Tier, tierSupported, pairLockIndex } from './translate.js?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
 
 let sharedMem64Cache;
 /** True when this engine supports shared WebAssembly memory64 + growable SharedArrayBuffer views (requires COOP/COEP in browsers). */
@@ -28,7 +28,7 @@ export class Arm64Memory {
   // With the translation tier (src/arm64/translate.js, `translate` true, the default) the buffer is a WebAssembly memory64's resizable view: the same buffer, grown in
   // place, that translated code reads and writes directly. Where the engine lacks memory64 or resizable views of it, the memory is a plain resizable buffer and the
   // interpreter runs alone.
-  constructor(bytes = 64 * 1024 * 1024, { maxBytes = 16 * 1024 * 1024 * 1024, base = 0, translate = true, shared = false } = {}) {
+  constructor(bytes = 64 * 1024 * 1024, { maxBytes = 4 * 1024 * 1024 * 1024, base = 0, translate = true, shared = false } = {}) {
     this.cpu = null;   // set by the process: names the faulting instruction
     this.base = base;   // the lowest address the buffer holds (the process's window, src/arm64/process.js; 0 for a bare memory)
     this.tier = undefined;   // the translation tier, made by the first CPU that asks (translationTier)

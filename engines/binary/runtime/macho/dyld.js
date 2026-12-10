@@ -2,11 +2,11 @@
 // @rpath, @executable_path and @loader_path resolved inside the app bundle and the system image), applies chained fixups or the legacy rebase/bind opcodes, binds
 // two-level (flat fallback recorded), runs initializers and terminators, sets up thread-local variables, and answers the dyld API (macho/dyld-api.js).
 // Libraries the lab implements itself (libSystem) are "HLE images": their exports are lab functions and data objects.
-import { APKError } from '../engine/apk-error.js?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23';
-import { parseMachO, LazyExports, symtabExports, cstr, decodeName, describeSlices, MH, S, EXPORT, VM_PROT } from './macho.js?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23';
-import { chainedImports, walkChains, walkRebaseOpcodes, walkBindOpcodes, ORDINAL } from './fixups.js?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23';
-import { PAGE, UNRESOLVED_BASE } from './process.js?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23';
-import { tolerate } from '../libsystem/tolerant.js?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23';
+import { APKError } from '../engine/apk-error.js?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
+import { parseMachO, LazyExports, symtabExports, cstr, decodeName, describeSlices, MH, S, EXPORT, VM_PROT } from './macho.js?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
+import { chainedImports, walkChains, walkRebaseOpcodes, walkBindOpcodes, ORDINAL } from './fixups.js?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
+import { PAGE, UNRESOLVED_BASE } from './process.js?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
+import { tolerate } from '../libsystem/tolerant.js?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
 const COMPLEX_NAMES = new Set(['cabs', 'cacos', 'cacosh', 'carg', 'casin', 'casinh', 'catan', 'catanh', 'ccos', 'ccosh', 'cexp', 'cimag', 'clog', 'conj', 'cpow', 'cproj', 'creal', 'csin', 'csinh', 'csqrt', 'ctan', 'ctanh'].flatMap(n => [`_${n}`, `_${n}f`, `_${n}l`]));
 const UNRESOLVED_HI = Math.floor(UNRESOLVED_BASE / 4294967296);
 
@@ -754,11 +754,15 @@ export class Dyld {
         return sym;
       }
     }
-    if (!image.sorted && !image.scanned) {
+    const scanCount = image.scanned ? (image.scanCount ?? 0) : 0;
+    if (!image.sorted && scanCount < 3) {
       let bestA = -1, bestR = 0;
       this.eachSymbol(image, (a, r) => { if (a <= address && a >= bestA) { bestA = a; bestR = r; } });
-      image.scanned = new Map(); if (bestA < 0) return null;
-      const sym = { name: this.symbolName(image, bestR), address: bestA }; image.scanned.set(bestR, sym); return sym;
+      image.scanned ??= new Map(); image.scanCount = scanCount + 1;
+      if (bestA < 0) return null;
+      let sym = image.scanned.get(bestR);
+      if (!sym) { sym = { name: this.symbolName(image, bestR), address: bestA }; image.scanned.set(bestR, sym); }
+      return sym;
     }
     return this.symbolAtSorted(image, address);
   }

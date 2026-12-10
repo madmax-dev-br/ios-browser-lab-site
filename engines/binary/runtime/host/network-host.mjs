@@ -20,7 +20,7 @@
 // timeout }; `emit(event)` queues { kind: 'response', status, url, headers } | { kind: 'data', bytes } | { kind: 'finished' }
 // | { kind: 'failed', code, message } for that request, in order, from any later point (a promise, a timer). Each started
 // request is recorded in ctx.labNetworkLog ({ id, method, url, status, bytes, error }) for the run's trace.
-import { n, s32 } from '../libsystem/libc.js?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23';
+import { n, s32 } from '../libsystem/libc.js?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
 
 const KIND = { response: 1, data: 2, finished: 3, failed: 4 };
 
@@ -40,7 +40,7 @@ export function installNetworkHost(libSystem, ctx, process, transport = defaultT
       if (ev.kind === 'response') entry.status = ev.status;
       if (ev.kind === 'data') entry.bytes += ev.bytes.length;
       if (ev.kind === 'failed') entry.error = `${ev.code} ${ev.message}`;
-      q.push(ev); ctx.labNetworkNotify?.();
+      q.push(ev); process?.threads?.wake?.(); ctx.wakeThreads?.(); ctx.labNetworkNotify?.();
     };
     if (!transport) emit({ kind: 'failed', code: -1009, message: 'The lab has no network transport attached (no request leaves the page without one).' });
     else transport.start({ id, method: req.method, url: req.url, headers: req.headers ?? {}, body, timeout: req.timeout }, emit);
@@ -73,6 +73,7 @@ export function installNetworkHost(libSystem, ctx, process, transport = defaultT
     transport?.cancel?.(id);
     queues.set(id, [{ kind: 'failed', code: -999, message: 'cancelled' }]);
     const e = log.find(x => x.id === id); if (e) e.error = '-999 cancelled';
+    process?.threads?.wake?.(); ctx.wakeThreads?.(); ctx.labNetworkNotify?.();
     return 0;
   };
   return lib;

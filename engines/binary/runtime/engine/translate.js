@@ -20,14 +20,14 @@
 //  - Invalidation: a page's translations and decoded instructions go when the page is written by the interpreter or a lab function (src/arm64/decode-cache.js), when it is
 //    mprotect'ed or unmapped, and translated stores to such a page leave the translated code before storing, so the interpreter's write drops them first. Code written or
 //    unpacked at run time is decoded again before it runs.
-import { decodeBitMasks } from './cpu.js?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23';
-import { DecodeCache } from './decode-cache.js?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23';
-import { ATOMIC, Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF, VX, uleb } from './wasm-emit.js?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23';
-import { buildWasmHost, WASM_HEAP_BYTES, HS, WASM_COUNT_AT, WASM_COUNTED_KINDS } from './wasm-host.js?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23';
-import { fma as fmaJs, fmaf as fmafJs } from './fma.js?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23';
-import { APKError } from './apk-error.js?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23';
+import { decodeBitMasks } from './cpu.js?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
+import { DecodeCache } from './decode-cache.js?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
+import { ATOMIC, Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF, VX, uleb } from './wasm-emit.js?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
+import { buildWasmHost, WASM_HEAP_BYTES, HS, WASM_COUNT_AT, WASM_COUNTED_KINDS } from './wasm-host.js?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
+import { fma as fmaJs, fmaf as fmafJs } from './fma.js?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
+import { APKError } from './apk-error.js?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
 
-const PAGE = 4096, SLOT = 1024, MAX_SLOTS = 4096, HEAT_ENTRIES = 1 << 20;
+const PAGE = 4096, SLOT = 1024, MAX_SLOTS = 256, HEAT_ENTRIES = 1 << 19;
 // The pair locks (macho adaptation, parallel guest threads): with a memory shared with parallel guest Workers, every 16-byte pair atomic (LDXP / STXP / CASP of
 // two X registers), translated (pairLocked below) or interpreted (engine/memory.js pairLock), holds the lock word of its address in the state memory while it
 // reads, compares and writes the two halves: neither WebAssembly nor JavaScript has a 16-byte atomic. One table of PAIR_LOCKS words, after the heap state.
@@ -166,14 +166,11 @@ export const tierTuning = { chain: true, host: true, resume: true, threshold: 64
   fpPreciseTier: true,   // with the precise floating-point mode armed, only the floating-point arithmetic is the interpreter's (not every instruction of the SIMD and FP group), and the common scalar forms stay translated with FPSR's flags computed exactly while FPCR is the default
   wasmLibc: true,        // pure-Wasm fast path for hot libSystem functions (memcpy, memmove, memset, bzero, memcmp, strlen, malloc/calloc/free, pthread_mutex, __chkstk_darwin, pthread_getspecific, uncontended os_unfair_lock)
   asyncCompile: true,    // compile batches and cache prefetches in parallel on V8's background WebAssembly thread pool (launchSliced only; sync launch stays synchronous)
-  warmThreshold: 64,     // runtime hotness threshold (keeps threshold: 64 in cacheKey/systemKey so shipped .tcache blobs stay valid). Was 16; measured in Chrome with COOP/COEP
-                         // (lab-ui/tools/open-phases.mjs, medians of 3 interleaved runs, time to the first frame): a debug Swift app decoding 400 Codable types at launch
-                         // (lab-ui/tools/make-codable-startup-app.mjs) 30.0 -> 14.7 s cold (50 000 -> 13 000 regions translated, 4 -> 1 resets of the code cache),
-                         // showcase 2.67 -> 1.91 s, 10-realistic and 20-big-screen unchanged within the noise; 32 and 128 measured too (32 slower on the Codable app)
-  prefetchBatches: 4,    // parallel WebAssembly.compile batches prefetched ahead in fromSystemCache / fromCache
-  maxRegions: 20000,     // soft cap on live compiled Wasm regions: resetting the code cache at a safe slice boundary lets V8 GC cold boot/initializer Wasm modules on huge apps (0 = unbounded)
-  maxCompiledBytes: 32 * 1024 * 1024,   // soft cap on live compiled Wasm bytecode bytes (0 = unbounded)
-  maxKeptBytes: 24 * 1024 * 1024,       // cap on raw function bodies retained in JS heap for persistent translation cache export
+  warmThreshold: 64,     // runtime hotness threshold (keeps threshold: 64 in cacheKey/systemKey so shipped .tcache blobs stay valid).
+  prefetchBatches: 2,    // parallel WebAssembly.compile batches prefetched ahead in fromSystemCache / fromCache
+  maxRegions: 10000,     // soft cap on live compiled Wasm regions: resetting the code cache at a safe slice boundary lets V8 GC cold boot/initializer Wasm modules on huge apps (0 = unbounded)
+  maxCompiledBytes: 12 * 1024 * 1024,   // soft cap on live compiled Wasm bytecode bytes (0 = unbounded)
+  maxKeptBytes: 6 * 1024 * 1024,        // cap on raw function bodies retained in JS heap for persistent translation cache export
   sysReoffer: true,      // after a code-cache reset the shipped system cache's records are offered again (resetCodeCache); off: they were gone for the run
   sysPrefetchBound: true,   // shipped system regions compiled ahead of need only while the live code is under half the caps (prefetchSystemCache)
   sysSpecLazy: true,     // a shipped system region compiled ahead of need (prefetchSystemCache, the rest of fromSystemCache's batch) is speculative until its entry is first
@@ -2410,6 +2407,7 @@ export class Arm64Tier {
     for (const e of this.entries.values()) { if (e.region) { e.region.alive = false; e.region.fn = null; e.region.bytes = null; e.region.inFlight = false; e.region.inFlightGroup = null; } }
     this.entries.clear();
     this.pages.clear();
+    this.memory.decodeCache?.clear?.();
     if (this.queue) this.queue.length = 0;
     for (const item of this.readyModules) { if (item.group) { item.group.done = true; item.group.wasmBytes = null; item.group.units = null; } }
     this.readyModules.length = 0;
@@ -2620,7 +2618,7 @@ export class Arm64Tier {
   /** The entry at `pc`: a translation (fn set), a failed one (fn null), or undefined while the address is not hot yet. */
   entryAt(cpu, pc, weight = 1) {
     if (this.readyModules.length) this.drainReady();
-    const effThreshold = this.explicitThreshold ? this.threshold : Math.min(this.threshold, tierTuning.warmThreshold ?? this.threshold);
+    const effThreshold = this.explicitThreshold ? this.threshold : (tierTuning.warmThreshold ?? this.threshold);
     const key = pc - this.baseN, slot = (key >>> 2) & (HEAT_ENTRIES - 1);
     if (this.known[slot] !== 0) return this.entryKnown(cpu, pc, key, slot, effThreshold, weight);
     if (!this.memory.contains(pc, 4)) return undefined;   // a lab function, the call sentinel, an unmapped address: the interpreter's

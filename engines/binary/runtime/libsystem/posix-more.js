@@ -1,10 +1,10 @@
 // More of libSystem, each one exact for the arguments it accepts (tests/src/posix-more.c against macOS; NEEDED-FROM-LIBSYSTEM.md lists what is still missing):
 // fcntl (descriptor flags, status flags, duplication, POSIX record locks in a process that is alone, Darwin's sync and path commands), getline / getdelim,
 // strncasecmp_l / strcasecmp_l, readdir_r, remquo / remquof, statvfs / fstatvfs, uname, dispatch_apply and MB_CUR_MAX.
-import { APKError } from '../engine/apk-error.js?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23';
-import { varargs } from './format.js?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23';
-import { refuse } from './tolerant.js?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23';
-import { n, s32, u32, setErrno, E } from './libc.js?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23';
+import { APKError } from '../engine/apk-error.js?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
+import { varargs } from './format.js?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
+import { refuse } from './tolerant.js?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
+import { n, s32, u32, setErrno, E } from './libc.js?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
 
 const F = { DUPFD: 0, GETFD: 1, SETFD: 2, GETFL: 3, SETFL: 4, GETOWN: 5, SETOWN: 6, GETLK: 7, SETLK: 8, SETLKW: 9, FLUSH_DATA: 40, CHKCLEAN: 41, PREALLOCATE: 42, SETSIZE: 43,
   RDADVISE: 44, RDAHEAD: 45, NOCACHE: 48, GETPATH: 50, FULLFSYNC: 51, DUPFD_CLOEXEC: 67, BARRIERFSYNC: 85 };
@@ -146,8 +146,8 @@ export function addPosixMore(lib, data, ctx) {
     return 0;
   };
 
-  // ---- dispatch_apply(iterations, queue, block): the iterations in order on the caller (a valid schedule of a concurrent apply, as dispatch_apply_f does here)
-  lib.dispatch_apply = (p, c) => { const count = n(c, 0), block = n(c, 2), fn = p.memory.readPtr(block + 16); for (let i = 0; i < count; i++) p.call(fn, [block, i]); };
+  // ---- dispatch_apply(iterations, queue, block): suspendable top-level iterations (delegated to dispatch.js ctx.dispatchApply)
+  lib.dispatch_apply = (p, c) => { const count = n(c, 0), block = n(c, 2), fn = p.memory.readPtr(block + 16); ctx.dispatchApply(p, c, count, fn, block); };
 
   // ---- backtrace_symbols / backtrace_symbols_fd: Libc's format "%-4d%-35s 0x%016lx %s + %lu" (frame, image file name, address, the symbol dladdr names
   //      without its leading underscore, the offset from it); outside every image "???" and "0x0" with the address as offset, as dladdr answers there

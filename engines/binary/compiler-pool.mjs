@@ -2,21 +2,46 @@
 // Works without COOP/COEP (including GitHub Pages): posts the blocks of hot regions (found by the tier on its thread) and receives their bodies and the
 // compiled WebAssembly.Module back (compiler-worker.mjs, engine/translate.js compileBlocksBatch).
 
+const IDLE_RECLAIM_MS = 15000;
+
 export function createCompilerPool({ count, query = '' } = {}) {
   if (typeof Worker !== 'function') return null;
   const hw = typeof navigator === 'object' && Number.isFinite(navigator.hardwareConcurrency) ? navigator.hardwareConcurrency : 4;
-  const n = Math.max(1, Math.min(4, count ?? Math.max(2, hw - 1)));
-  const url = new URL('./compiler-worker.mjs?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23', import.meta.url);
+  const asked = Number(new URLSearchParams(query).get('tcompileworkers'));
+  const maxWorkers = Number.isInteger(asked) && asked > 0 ? Math.min(8, asked) : Math.max(1, Math.min(2, count ?? Math.max(1, hw - 1)));
+  const url = new URL('./compiler-worker.mjs?b=91063ae58de72d996a2372d803e56b147c3fdcc7', import.meta.url);
   if (query) { for (const [k, v] of new URLSearchParams(query)) if (!url.searchParams.has(k)) url.searchParams.set(k, v); }
   const workers = [];
   const pending = new Map();
-  let nextId = 1, alive = true, totalInFlight = 0;
-  const maxInFlight = n * 3;
-  const metrics = { workers: 0, submitted: 0, completed: 0, errors: 0 };
+  let nextId = 1, alive = true, spawnFailed = false, totalInFlight = 0, idleTimer = null;
+  const maxInFlight = maxWorkers * 3;
+  const metrics = { workers: 0, maxWorkers, peakWorkers: 0, reclaimed: 0, submitted: 0, completed: 0, errors: 0 };
 
-  for (let i = 0; i < n; i++) {
+  const cancelIdleTimer = () => { if (idleTimer !== null) { clearTimeout(idleTimer); idleTimer = null; } };
+  const reclaimIdleWorkers = () => {
+    idleTimer = null;
+    if (!alive || totalInFlight > 0 || !workers.length) return;
+    let freed = 0;
+    for (const slot of workers) {
+      if (slot.ok) freed++;
+      slot.ok = false;
+      try { slot.worker.terminate(); } catch { /* already stopped */ }
+    }
+    workers.length = 0;
+    metrics.workers = 0;
+    metrics.reclaimed += freed;
+  };
+  const scheduleIdleReclaim = () => {
+    if (!alive || totalInFlight > 0 || !workers.length || idleTimer !== null) return;
+    idleTimer = setTimeout(reclaimIdleWorkers, IDLE_RECLAIM_MS);
+    idleTimer.unref?.();
+  };
+
+  function spawnWorker() {
+    if (!alive || spawnFailed || workers.length >= maxWorkers) return null;
     try {
-      const w = new Worker(url, { type: 'module', name: `lab-compiler-${i}` });
+      const idx = workers.length;
+      const w = new Worker(url, { type: 'module', name: `lab-compiler-${idx}` });
       const slot = { worker: w, inFlight: 0, ok: true };
       w.onmessage = ({ data }) => {
         const cb = pending.get(data?.id);
@@ -27,31 +52,42 @@ export function createCompilerPool({ count, query = '' } = {}) {
         if (data.error) metrics.errors++;
         else metrics.completed++;
         cb(data);
+        if (totalInFlight === 0) scheduleIdleReclaim();
       };
       w.onerror = () => {
         slot.ok = false;
         metrics.errors++;
       };
       workers.push(slot);
+      const liveCount = workers.filter((s) => s.ok).length;
+      metrics.workers = liveCount;
+      metrics.peakWorkers = Math.max(metrics.peakWorkers, liveCount);
+      return slot;
     } catch {
-      break;
+      spawnFailed = true;
+      return null;
     }
   }
-  if (!workers.length) return null;
-  metrics.workers = workers.length;
 
   return {
     get size() { return workers.filter((w) => w.ok).length; },
+    get maxWorkers() { return maxWorkers; },
     canAccept() {
       if (!alive || totalInFlight >= maxInFlight) return false;
-      return workers.some((w) => w.ok);
+      if (workers.some((w) => w.ok)) return true;
+      return !spawnFailed && workers.length < maxWorkers;
     },
     submit(payload, transfers, onDone) {
       if (!alive || totalInFlight >= maxInFlight) return false;
+      cancelIdleTimer();
       let best = null;
       for (const slot of workers) {
         if (!slot.ok) continue;
         if (!best || slot.inFlight < best.inFlight) best = slot;
+      }
+      if ((!best || best.inFlight > 0) && workers.length < maxWorkers) {
+        const created = spawnWorker();
+        if (created) best = created;
       }
       if (!best) return false;
       const id = nextId++;
@@ -68,6 +104,7 @@ export function createCompilerPool({ count, query = '' } = {}) {
         totalInFlight = Math.max(0, totalInFlight - 1);
         best.ok = false;
         metrics.errors++;
+        if (totalInFlight === 0) scheduleIdleReclaim();
         return false;
       }
     },
@@ -75,6 +112,7 @@ export function createCompilerPool({ count, query = '' } = {}) {
     terminate() {
       if (!alive) return;
       alive = false;
+      cancelIdleTimer();
       pending.clear();
       totalInFlight = 0;
       for (const slot of workers) {
@@ -82,6 +120,7 @@ export function createCompilerPool({ count, query = '' } = {}) {
         try { slot.worker.terminate(); } catch { /* already stopped */ }
       }
       workers.length = 0;
+      metrics.workers = 0;
     },
   };
 }

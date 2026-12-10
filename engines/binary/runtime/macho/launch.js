@@ -5,24 +5,24 @@
 //   launchSliced(options)    async: main runs in slices of instructions with the embedder's turn between them (a browser Worker handles messages there); the
 //                            main thread is suspendable, so its waits (dispatch_main, a mutex, a join) return to the embedder, which runs the other threads
 //                            and sleeps (a timer, not a spin) until the wait can end. Same start-up code, same result record.
-import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23';
+import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
 export { formatInstructionScan };
-import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23';
-import { APKError } from '../engine/apk-error.js?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23';
-import { RETURN_SENTINEL } from '../engine/cpu.js?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23';
-import { schedRuns, schedWoken } from '../engine/threads.js?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23';
-import { MachProcess } from './process.js?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23';
-import { VirtualClock } from '../engine/clock.js?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23';
-import { Dyld, asBytes } from './dyld.js?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23';
-import { parseMachO } from './macho.js?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23';
-import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23';
-import { ProcessExit } from '../libsystem/libc.js?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23';
-import { provenance, decode, threadsReport, threadsLines, weakSymbolicReference } from './provenance.js?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23';
-import { sampleProgress, recentRate, stallReport } from './stall.js?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23';
-import { Profiler, profileReport, profileLines } from './profile.js?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23';
-import { ApiAccounts, apiAccountsReport, apiAccountsLines } from './api-accounts.js?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23';
-import { cgRasterOption, cgRasterReport, cgRasterLines } from '../libsystem/cg-raster.js?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23';
-import { ThrownErrors } from './thrown-errors.js?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23';
+import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
+import { APKError } from '../engine/apk-error.js?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
+import { RETURN_SENTINEL } from '../engine/cpu.js?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
+import { schedRuns, schedWoken } from '../engine/threads.js?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
+import { MachProcess } from './process.js?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
+import { VirtualClock } from '../engine/clock.js?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
+import { Dyld, asBytes } from './dyld.js?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
+import { parseMachO } from './macho.js?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
+import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
+import { ProcessExit } from '../libsystem/libc.js?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
+import { provenance, decode, threadsReport, threadsLines, weakSymbolicReference } from './provenance.js?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
+import { sampleProgress, recentRate, stallReport } from './stall.js?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
+import { Profiler, profileReport, profileLines } from './profile.js?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
+import { ApiAccounts, apiAccountsReport, apiAccountsLines } from './api-accounts.js?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
+import { cgRasterOption, cgRasterReport, cgRasterLines } from '../libsystem/cg-raster.js?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
+import { ThrownErrors } from './thrown-errors.js?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
 export { threadsLines, profileLines };
 
 /** The persistent translation cache provider for runs that do not pass one: { load(executable) -> Uint8Array | null, save(executable, Uint8Array) }. */
@@ -67,7 +67,7 @@ function prepare({ executable, args = [], env = {}, vfs, exists = null, release 
   const vclock = clock === 'virtual' ? new VirtualClock() : clock === 'hybrid' ? new VirtualClock({ hybrid: true }) : clock === 'paced' ? new VirtualClock({ paced: true }) : clock && typeof clock === 'object' ? new VirtualClock(clock) : null;
   // Size the preferred-address reservation below the main stack to the executable: avoids colliding with the stack (and wasting 256 MiB) on >256 MiB executables, and shrinks initial WebAssembly.Memory on small apps.
   const exeBytes = (typeof vfs.sizeOf === 'function' ? vfs.sizeOf(executable) : vfs.meta?.(executable)?.size) ?? 0;
-  const mainReserve = exeBytes > 0 ? Math.max(64 * 1024 * 1024, Math.min(2 * 1024 * 1024 * 1024, Math.ceil((exeBytes * 1.35 + 32 * 1024 * 1024) / (64 * 1024 * 1024)) * 64 * 1024 * 1024)) : 0x10000000;
+  const mainReserve = exeBytes > 0 ? Math.max(16 * 1024 * 1024, Math.min(2 * 1024 * 1024 * 1024, Math.ceil((exeBytes * 1.35 + 16 * 1024 * 1024) / (16 * 1024 * 1024)) * 16 * 1024 * 1024)) : 0x10000000;
   const process = new MachProcess({ translate, log, clock: vclock, mainReserve, shared: sharedMemory === true }); vclock?.attach(process);
   if (translate && compilerPool) process.memory.translationTier?.()?.setCompilerPool?.(compilerPool);
   // a run that builds the shipped system translation cache (tools/build-system-tcache.mjs: systemTranslationCache { record: true }): every region records its
@@ -635,7 +635,7 @@ async function launchSlicedInner(options) {
         const due = () => threads.now() >= Math.min(mainRecord.deadline ?? Infinity, mainRecord.wakeAt?.() ?? Infinity) || mainRecord.ready?.() === true || threads.signalFor(mainRecord);
         for (let first = true; first || !due(); first = false) {   // the others get a turn at least once: a timer already due (wakeAt in the past) is served by another thread
           sampleProgress(process, stepsOf(process)); pace();
-          const ran = adaptive && !first ? threads.runOthers(mainRecord, { until: due }) : threads.runOthers(mainRecord);   // the first pass is whole (see above)
+          const ran = adaptive ? threads.runOthers(mainRecord, first ? { rotate: true } : { until: due }) : threads.runOthers(mainRecord);   // the first pass is whole and rotates cursor (see above)
           if (ran === 'debug') { await drainBgDebug(); continue; }
           if (due()) break;
           // the only progress was on parallel Workers (every thread that can run is on one, the rest wait): the engine waits for a Worker to finish, at most

@@ -1,11 +1,12 @@
 // The device view: the iPhone frame on the preview stage, its system bars, the canvas the engine's frames are painted on, and input.
 // It is the iOS counterpart of the Android page's src/device-view.js: the whole device is scaled to the stage with a CSS transform (fitDevice), the screen is in points,
 // pointer and wheel events are converted to points and given to the engine, and the page (not the app) draws the status bar and the home indicator.
-import { paint } from './engines/source-dev/host/canvas-painter.mjs?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23';
-import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23';
-import { geometryFor } from './devices.mjs?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23';
-import { layoutStatusBar, drawStatusBar, clockText } from './ios/status-bar.mjs?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23';
-import { createGpuRenderer } from './gpu-renderer.mjs?b=9e216a7eccfeb475cbd72052a575eaed9cf68a23';
+import { paint, clearBitmaps, clearLayerPool } from './engines/source-dev/host/canvas-painter.mjs?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
+import { clearTintedCache } from './engines/source-dev/host/image-painter.mjs?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
+import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
+import { geometryFor } from './devices.mjs?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
+import { layoutStatusBar, drawStatusBar, clockText } from './ios/status-bar.mjs?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
+import { createGpuRenderer } from './gpu-renderer.mjs?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
 
 export function createDeviceView({ $, deviceState, input, onRenderer = () => {} }) {
   const device = $('ios-device'), screen = $('ios-screen'), canvas = $('ios-canvas'), home = $('ios-home'), stage = $('preview-stage');
@@ -134,7 +135,7 @@ export function createDeviceView({ $, deviceState, input, onRenderer = () => {} 
     c.fillStyle = screen.dataset.appearance === 'dark' ? '#000' : '#fff'; c.fillRect(0, 0, composite.width, composite.height); c.drawImage(canvas, 0, 0);
     if (!sbCanvas.hidden && sbCanvas.width) c.drawImage(sbCanvas, 0, 0); return composite;
   }
-  const clearCanvas = () => { ctx.clearRect(0, 0, canvas.width, canvas.height); view.hasFrame = false; };
+  const clearCanvas = () => { ctx.clearRect(0, 0, canvas.width, canvas.height); view.hasFrame = false; view.lastFrame = null; clearBitmaps(); clearLayerPool(); clearTintedCache(); };
 
   // ---- input: points in the screen's coordinate space ----
   const toPoints = (event) => {
