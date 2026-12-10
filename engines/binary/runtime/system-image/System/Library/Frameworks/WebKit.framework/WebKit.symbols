@@ -92,245 +92,259 @@
 4bd4 -[WKNavigationAction .cxx_destruct]
 4c10 -[WKWebView initWithFrame:]
 4c84 -[WKWebView initWithFrame:configuration:]
-4e00 -[WKWebView initWithCoder:]
-4e18 -[WKWebView dealloc]
-4e84 _host
-4f64 -[WKWebView configuration]
-4f84 -[WKWebView navigationDelegate]
-4fa4 -[WKWebView setNavigationDelegate:]
-4fb8 -[WKWebView UIDelegate]
-4fd8 -[WKWebView setUIDelegate:]
-4fec -[WKWebView scrollView]
-4ffc -[WKWebView URL]
-500c -[WKWebView title]
-501c -[WKWebView isLoading]
-502c -[WKWebView estimatedProgress]
-503c -[WKWebView canGoBack]
-5044 -[WKWebView canGoForward]
-504c -[WKWebView hasOnlySecureContent]
-5094 -[WKWebView customUserAgent]
-50a4 -[WKWebView setCustomUserAgent:]
-5100 -[WKWebView allowsBackForwardNavigationGestures]
-5108 -[WKWebView setAllowsBackForwardNavigationGestures:]
-510c -[WKWebView allowsLinkPreview]
-5114 -[WKWebView setAllowsLinkPreview:]
-5118 -[WKWebView isInspectable]
-5120 -[WKWebView setInspectable:]
-5124 -[WKWebView _labEnsureCreated]
-5298 -[WKWebView _labRect]
-54fc -[WKWebView didMoveToWindow]
-55b4 -[WKWebView layoutSubviews]
-560c -[WKWebView _labPlaceWithOrder:]
-5c5c -[WKWebView _labNavigate:html:base:type:]
-5c78 +[WKWebView _labReadAccessForBase:]
-5db0 -[WKWebView _labNavigate:html:base:type:fileAccess:]
-5ff0 ___52-[WKWebView _labNavigate:html:base:type:fileAccess:]_block_invoke
-682c ___52-[WKWebView _labNavigate:html:base:type:fileAccess:]_block_invoke_2
-68c8 ___copy_helper_block_e8_32s40s48s
-68f8 ___destroy_helper_block_e8_32s40s48s
-6928 ___52-[WKWebView _labNavigate:html:base:type:fileAccess:]_block_invoke.353
-69c4 ___copy_helper_block_e8_32s40s48s56s64s72s
-6a0c ___destroy_helper_block_e8_32s40s48s56s64s72s
-6a54 ___52-[WKWebView _labNavigate:html:base:type:fileAccess:]_block_invoke.363
-6ba0 ___52-[WKWebView _labNavigate:html:base:type:fileAccess:]_block_invoke_2.366
-6bac ___52-[WKWebView _labNavigate:html:base:type:fileAccess:]_block_invoke.370
-6bb8 ___copy_helper_block_e8_32s40s48b
-6bf4 -[WKWebView loadRequest:]
-6d00 -[WKWebView loadHTMLString:baseURL:]
-6d34 -[WKWebView loadFileURL:allowingReadAccessToURL:]
-6ff8 ___49-[WKWebView loadFileURL:allowingReadAccessToURL:]_block_invoke
-7094 -[WKWebView loadData:MIMEType:characterEncodingName:baseURL:]
-7170 -[WKWebView reload]
-71c4 -[WKWebView reloadFromOrigin]
-71dc -[WKWebView stopLoading]
-722c -[WKWebView goBack]
-726c -[WKWebView goForward]
-72ac -[WKWebView evaluateJavaScript:completionHandler:]
-7344 ___50-[WKWebView evaluateJavaScript:completionHandler:]_block_invoke
-7434 -[WKWebView callAsyncJavaScript:arguments:inFrame:inContentWorld:completionHandler:]
-74cc ___84-[WKWebView callAsyncJavaScript:arguments:inFrame:inContentWorld:completionHandler:]_block_invoke
-75bc -[WKWebView takeSnapshotWithConfiguration:completionHandler:]
-7634 ___61-[WKWebView takeSnapshotWithConfiguration:completionHandler:]_block_invoke
-7724 -[WKWebView _labEvent:json:]
-7c98 ___28-[WKWebView _labEvent:json:]_block_invoke
-7d68 ___28-[WKWebView _labEvent:json:]_block_invoke_2
-8098 ___copy_helper_block_e8_32s40s48s56s
-80d0 ___destroy_helper_block_e8_32s40s48s56s
-8108 -[WKWebView _labSet:apply:]
-8174 -[WKWebView _labSetTitle:]
-8234 ___26-[WKWebView _labSetTitle:]_block_invoke
-826c ___copy_helper_block_e8_32s40s
-8294 ___destroy_helper_block_e8_32s40s
-82bc -[WKWebView _labSetLoading:]
-8324 ___28-[WKWebView _labSetLoading:]_block_invoke
-833c ___copy_helper_block_e8_32s
-8344 -[WKWebView _labSetProgress:]
-83ac ___29-[WKWebView _labSetProgress:]_block_invoke
-83c4 -[WKWebView _labSetURL:]
-8460 ___24-[WKWebView _labSetURL:]_block_invoke
-8474 -[WKWebView .cxx_destruct]
-8574 _registerWebEvents
-8598 _webEvent
-86b0 _beforePresent
-8890 _paintOrder
-89d8 -[WKContentWorld initLabNamed:]
-8a44 +[WKContentWorld pageWorld]
-8a74 ___27+[WKContentWorld pageWorld]_block_invoke
-8aa4 +[WKContentWorld defaultClientWorld]
-8ad4 ___36+[WKContentWorld defaultClientWorld]_block_invoke
-8b04 +[WKContentWorld worldWithName:]
-8be8 ___32+[WKContentWorld worldWithName:]_block_invoke
-8c14 -[WKContentWorld name]
-8c1c -[WKContentWorld .cxx_destruct]
-8c28 -[WKWebsiteDataRecord init]
-8ca0 -[WKWebsiteDataRecord displayName]
-8ca8 -[WKWebsiteDataRecord dataTypes]
-8cb0 -[WKWebsiteDataRecord .cxx_destruct]
-8ce0 -[WKWebsiteDataStore(LabRecords) removeDataOfTypes:forDataRecords:completionHandler:]
-8d20 -[WKNavigationResponse initLabResponse:navigation:]
-8dc4 -[WKNavigationResponse isForMainFrame]
-8dcc -[WKNavigationResponse response]
-8dd4 -[WKNavigationResponse canShowMIMEType]
-8ddc -[WKNavigationResponse mainFrameNavigation]
-8de4 -[WKNavigationResponse .cxx_destruct]
-8e14 +[WKContentWorld pageWorld].cold.1
-8e28 +[WKContentWorld defaultClientWorld].cold.1
-8e3c +[WKContentWorld worldWithName:].cold.1
-9180 _objc_msgSend$CGColor
-91a0 _objc_msgSend$HTTPBody
-91c0 _objc_msgSend$HTTPMethod
-91e0 _objc_msgSend$JSONObjectWithData:options:error:
-9200 _objc_msgSend$MIMEType
-9220 _objc_msgSend$URL
-9240 _objc_msgSend$URLWithString:
-9260 _objc_msgSend$UTF8String
-9280 _objc_msgSend$_labEnsureCreated
-92a0 _objc_msgSend$_labEvent:json:
-92c0 _objc_msgSend$_labNavigate:html:base:type:
-92e0 _objc_msgSend$_labNavigate:html:base:type:fileAccess:
-9300 _objc_msgSend$_labPlaceWithOrder:
-9320 _objc_msgSend$_labReadAccessForBase:
-9340 _objc_msgSend$_labRect
-9360 _objc_msgSend$_labSet:apply:
-9380 _objc_msgSend$_labSetLoading:
-93a0 _objc_msgSend$_labSetProgress:
-93c0 _objc_msgSend$_labSetTitle:
-93e0 _objc_msgSend$_labSetURL:
-9400 _objc_msgSend$absoluteString
-9420 _objc_msgSend$addObject:
-9440 _objc_msgSend$addScriptMessageHandler:name:
-9460 _objc_msgSend$alpha
-9480 _objc_msgSend$arrayWithObjects:count:
-94a0 _objc_msgSend$attributesOfItemAtPath:error:
-94c0 _objc_msgSend$backgroundColor
-94e0 _objc_msgSend$borderWidth
-9500 _objc_msgSend$bounds
-9520 _objc_msgSend$containsObject:
-9540 _objc_msgSend$convertRect:toView:
-9560 _objc_msgSend$copy
-9580 _objc_msgSend$count
-95a0 _objc_msgSend$countByEnumeratingWithState:objects:count:
-95c0 _objc_msgSend$data
-95e0 _objc_msgSend$dataWithBytes:length:
-9600 _objc_msgSend$dataWithContentsOfURL:
-9620 _objc_msgSend$dataWithJSONObject:options:error:
-9640 _objc_msgSend$defaultDataStore
-9660 _objc_msgSend$defaultManager
-9680 _objc_msgSend$defaultWebpagePreferences
-96a0 _objc_msgSend$dictionaryWithObjects:forKeys:count:
-96c0 _objc_msgSend$didChangeValueForKey:
-96e0 _objc_msgSend$errorWithDomain:code:userInfo:
-9700 _objc_msgSend$fileExistsAtPath:isDirectory:
-9720 _objc_msgSend$frame
-9740 _objc_msgSend$hasSuffix:
-9760 _objc_msgSend$indexOfObjectIdenticalTo:
-9780 _objc_msgSend$initLabMain:
-97a0 _objc_msgSend$initLabNamed:
-97c0 _objc_msgSend$initLabResponse:navigation:
-97e0 _objc_msgSend$initLabWith:type:
-9800 _objc_msgSend$initWithData:encoding:
-9820 _objc_msgSend$initWithFrame:
-9840 _objc_msgSend$initWithFrame:configuration:
-9860 _objc_msgSend$initWithURL:MIMEType:expectedContentLength:textEncodingName:
-9880 _objc_msgSend$isDescendantOfView:
-98a0 _objc_msgSend$isEqual:
-98c0 _objc_msgSend$isEqualToString:
-98e0 _objc_msgSend$isFileURL
-9900 _objc_msgSend$isHidden
-9920 _objc_msgSend$isMainThread
-9940 _objc_msgSend$isReadableFileAtPath:
-9960 _objc_msgSend$layer
-9980 _objc_msgSend$length
-99a0 _objc_msgSend$loadHTMLString:baseURL:
-99c0 _objc_msgSend$longLongValue
-99e0 _objc_msgSend$longValue
-9a00 _objc_msgSend$lowercaseString
-9a20 _objc_msgSend$mutableCopy
-9a40 _objc_msgSend$name
-9a60 _objc_msgSend$numberWithBool:
-9a80 _objc_msgSend$numberWithDouble:
-9aa0 _objc_msgSend$numberWithInt:
-9ac0 _objc_msgSend$numberWithLong:
-9ae0 _objc_msgSend$objectAtIndexedSubscript:
-9b00 _objc_msgSend$objectForKey:
-9b20 _objc_msgSend$objectForKeyedSubscript:
-9b40 _objc_msgSend$path
-9b60 _objc_msgSend$pathExtension
-9b80 _objc_msgSend$raise:format:
-9ba0 _objc_msgSend$reload
-9bc0 _objc_msgSend$removeAllObjects
-9be0 _objc_msgSend$removeObjectForKey:
-9c00 _objc_msgSend$requestWithURL:
-9c20 _objc_msgSend$scheme
-9c40 _objc_msgSend$set
-9c60 _objc_msgSend$setAllowsInlineMediaPlayback:
-9c80 _objc_msgSend$setApplicationNameForUserAgent:
-9ca0 _objc_msgSend$setDefaultWebpagePreferences:
-9cc0 _objc_msgSend$setFrame:
-9ce0 _objc_msgSend$setMediaTypesRequiringUserActionForPlayback:
-9d00 _objc_msgSend$setNeedsLayout
-9d20 _objc_msgSend$setObject:forKey:
-9d40 _objc_msgSend$setObject:forKeyedSubscript:
-9d60 _objc_msgSend$setPreferences:
-9d80 _objc_msgSend$setProcessPool:
-9da0 _objc_msgSend$setUserContentController:
-9dc0 _objc_msgSend$setWebsiteDataStore:
-9de0 _objc_msgSend$setWithArray:
-9e00 _objc_msgSend$shadowOpacity
-9e20 _objc_msgSend$stringByAppendingString:
-9e40 _objc_msgSend$stringByDeletingLastPathComponent
-9e60 _objc_msgSend$stringByStandardizingPath
-9e80 _objc_msgSend$stringWithFormat:
-9ea0 _objc_msgSend$strongToWeakObjectsMapTable
-9ec0 _objc_msgSend$sublayers
-9ee0 _objc_msgSend$subviews
-9f00 _objc_msgSend$webView:decidePolicyForNavigationAction:decisionHandler:
-9f20 _objc_msgSend$webView:decidePolicyForNavigationAction:preferences:decisionHandler:
-9f40 _objc_msgSend$webView:decidePolicyForNavigationResponse:decisionHandler:
-9f60 _objc_msgSend$webView:didCommitNavigation:
-9f80 _objc_msgSend$webView:didFailProvisionalNavigation:withError:
-9fa0 _objc_msgSend$webView:didFinishNavigation:
-9fc0 _objc_msgSend$webView:didStartProvisionalNavigation:
-9fe0 _objc_msgSend$willChangeValueForKey:
-a000 _objc_msgSend$window
-a028 __OBJC_$_CLASS_METHODS_WKContentWorld
-a058 __OBJC_$_CLASS_METHODS_WKWebView
-a070 __OBJC_$_CLASS_METHODS_WKWebsiteDataStore
-a0a0 __OBJC_$_INSTANCE_METHODS_WKContentWorld
-a0d0 __OBJC_$_INSTANCE_METHODS_WKFrameInfo
-a118 __OBJC_$_INSTANCE_METHODS_WKHTTPCookieStore
-a160 __OBJC_$_INSTANCE_METHODS_WKNavigationAction
-a1c0 __OBJC_$_INSTANCE_METHODS_WKNavigationResponse
-a210 __OBJC_$_INSTANCE_METHODS_WKPreferences
-a290 __OBJC_$_INSTANCE_METHODS_WKUserContentController
-a310 __OBJC_$_INSTANCE_METHODS_WKUserScript
-a360 __OBJC_$_INSTANCE_METHODS_WKWebView
-a5d0 __OBJC_$_INSTANCE_METHODS_WKWebViewConfiguration
-a750 __OBJC_$_INSTANCE_METHODS_WKWebpagePreferences
-a798 __OBJC_$_INSTANCE_METHODS_WKWebsiteDataRecord
-a7d0 __OBJC_$_INSTANCE_METHODS_WKWebsiteDataStore(LabRecords)
-a820 __OBJC_$_PROTOCOL_INSTANCE_METHODS_NSCopying
-d604 GCC_except_table5
+4e10 -[WKWebView initWithCoder:]
+4e28 -[WKWebView dealloc]
+4e94 _host
+4f74 -[WKWebView configuration]
+4f94 -[WKWebView navigationDelegate]
+4fb4 -[WKWebView setNavigationDelegate:]
+4fc8 -[WKWebView UIDelegate]
+4fe8 -[WKWebView setUIDelegate:]
+4ffc -[WKWebView scrollView]
+500c -[WKWebView URL]
+501c -[WKWebView title]
+502c -[WKWebView isLoading]
+503c -[WKWebView estimatedProgress]
+504c -[WKWebView canGoBack]
+5054 -[WKWebView canGoForward]
+505c -[WKWebView hasOnlySecureContent]
+50a4 -[WKWebView customUserAgent]
+50b4 -[WKWebView setCustomUserAgent:]
+5110 -[WKWebView allowsBackForwardNavigationGestures]
+5118 -[WKWebView setAllowsBackForwardNavigationGestures:]
+511c -[WKWebView allowsLinkPreview]
+5124 -[WKWebView setAllowsLinkPreview:]
+5128 -[WKWebView isInspectable]
+5130 -[WKWebView setInspectable:]
+5134 -[WKWebView underPageBackgroundColor]
+5144 -[WKWebView setUnderPageBackgroundColor:]
+5178 -[WKWebView themeColor]
+5180 -[WKWebView pageZoom]
+5190 -[WKWebView setPageZoom:]
+51a0 -[WKWebView mediaType]
+51b0 -[WKWebView setMediaType:]
+51e4 -[WKWebView interactionState]
+51f4 -[WKWebView setInteractionState:]
+5228 -[WKWebView minimumViewportInset]
+5240 -[WKWebView maximumViewportInset]
+5258 -[WKWebView setMinimumViewportInset:maximumViewportInset:]
+5284 -[WKWebView isFindInteractionEnabled]
+5294 -[WKWebView setFindInteractionEnabled:]
+52a4 -[WKWebView _labEnsureCreated]
+5418 -[WKWebView _labRect]
+567c -[WKWebView didMoveToWindow]
+5734 -[WKWebView layoutSubviews]
+578c -[WKWebView _labPlaceWithOrder:]
+5ddc -[WKWebView _labNavigate:html:base:type:]
+5df8 +[WKWebView _labReadAccessForBase:]
+5f30 -[WKWebView _labNavigate:html:base:type:fileAccess:]
+6170 ___52-[WKWebView _labNavigate:html:base:type:fileAccess:]_block_invoke
+69ac ___52-[WKWebView _labNavigate:html:base:type:fileAccess:]_block_invoke_2
+6a48 ___copy_helper_block_e8_32s40s48s
+6a78 ___destroy_helper_block_e8_32s40s48s
+6aa8 ___52-[WKWebView _labNavigate:html:base:type:fileAccess:]_block_invoke.353
+6b44 ___copy_helper_block_e8_32s40s48s56s64s72s
+6b8c ___destroy_helper_block_e8_32s40s48s56s64s72s
+6bd4 ___52-[WKWebView _labNavigate:html:base:type:fileAccess:]_block_invoke.363
+6d20 ___52-[WKWebView _labNavigate:html:base:type:fileAccess:]_block_invoke_2.366
+6d2c ___52-[WKWebView _labNavigate:html:base:type:fileAccess:]_block_invoke.370
+6d38 ___copy_helper_block_e8_32s40s48b
+6d74 -[WKWebView loadRequest:]
+6e80 -[WKWebView loadHTMLString:baseURL:]
+6eb4 -[WKWebView loadFileURL:allowingReadAccessToURL:]
+7178 ___49-[WKWebView loadFileURL:allowingReadAccessToURL:]_block_invoke
+7214 -[WKWebView loadData:MIMEType:characterEncodingName:baseURL:]
+72f0 -[WKWebView reload]
+7344 -[WKWebView reloadFromOrigin]
+735c -[WKWebView stopLoading]
+73ac -[WKWebView goBack]
+73ec -[WKWebView goForward]
+742c -[WKWebView evaluateJavaScript:completionHandler:]
+74c4 ___50-[WKWebView evaluateJavaScript:completionHandler:]_block_invoke
+75b4 -[WKWebView callAsyncJavaScript:arguments:inFrame:inContentWorld:completionHandler:]
+764c ___84-[WKWebView callAsyncJavaScript:arguments:inFrame:inContentWorld:completionHandler:]_block_invoke
+773c -[WKWebView takeSnapshotWithConfiguration:completionHandler:]
+77b4 ___61-[WKWebView takeSnapshotWithConfiguration:completionHandler:]_block_invoke
+78a4 -[WKWebView _labEvent:json:]
+7e18 ___28-[WKWebView _labEvent:json:]_block_invoke
+7ee8 ___28-[WKWebView _labEvent:json:]_block_invoke_2
+8218 ___copy_helper_block_e8_32s40s48s56s
+8250 ___destroy_helper_block_e8_32s40s48s56s
+8288 -[WKWebView _labSet:apply:]
+82f4 -[WKWebView _labSetTitle:]
+83b4 ___26-[WKWebView _labSetTitle:]_block_invoke
+83ec ___copy_helper_block_e8_32s40s
+8414 ___destroy_helper_block_e8_32s40s
+843c -[WKWebView _labSetLoading:]
+84a4 ___28-[WKWebView _labSetLoading:]_block_invoke
+84bc ___copy_helper_block_e8_32s
+84c4 -[WKWebView _labSetProgress:]
+852c ___29-[WKWebView _labSetProgress:]_block_invoke
+8544 -[WKWebView _labSetURL:]
+85e0 ___24-[WKWebView _labSetURL:]_block_invoke
+85f4 -[WKWebView .cxx_destruct]
+8730 _registerWebEvents
+8754 _webEvent
+886c _beforePresent
+8a4c _paintOrder
+8b94 -[WKContentWorld initLabNamed:]
+8c00 +[WKContentWorld pageWorld]
+8c30 ___27+[WKContentWorld pageWorld]_block_invoke
+8c60 +[WKContentWorld defaultClientWorld]
+8c90 ___36+[WKContentWorld defaultClientWorld]_block_invoke
+8cc0 +[WKContentWorld worldWithName:]
+8da4 ___32+[WKContentWorld worldWithName:]_block_invoke
+8dd0 -[WKContentWorld name]
+8dd8 -[WKContentWorld .cxx_destruct]
+8de4 -[WKWebsiteDataRecord init]
+8e5c -[WKWebsiteDataRecord displayName]
+8e64 -[WKWebsiteDataRecord dataTypes]
+8e6c -[WKWebsiteDataRecord .cxx_destruct]
+8e9c -[WKWebsiteDataStore(LabRecords) removeDataOfTypes:forDataRecords:completionHandler:]
+8edc -[WKNavigationResponse initLabResponse:navigation:]
+8f80 -[WKNavigationResponse isForMainFrame]
+8f88 -[WKNavigationResponse response]
+8f90 -[WKNavigationResponse canShowMIMEType]
+8f98 -[WKNavigationResponse mainFrameNavigation]
+8fa0 -[WKNavigationResponse .cxx_destruct]
+8fd0 +[WKContentWorld pageWorld].cold.1
+8fe4 +[WKContentWorld defaultClientWorld].cold.1
+8ff8 +[WKContentWorld worldWithName:].cold.1
+9340 _objc_msgSend$CGColor
+9360 _objc_msgSend$HTTPBody
+9380 _objc_msgSend$HTTPMethod
+93a0 _objc_msgSend$JSONObjectWithData:options:error:
+93c0 _objc_msgSend$MIMEType
+93e0 _objc_msgSend$URL
+9400 _objc_msgSend$URLWithString:
+9420 _objc_msgSend$UTF8String
+9440 _objc_msgSend$_labEnsureCreated
+9460 _objc_msgSend$_labEvent:json:
+9480 _objc_msgSend$_labNavigate:html:base:type:
+94a0 _objc_msgSend$_labNavigate:html:base:type:fileAccess:
+94c0 _objc_msgSend$_labPlaceWithOrder:
+94e0 _objc_msgSend$_labReadAccessForBase:
+9500 _objc_msgSend$_labRect
+9520 _objc_msgSend$_labSet:apply:
+9540 _objc_msgSend$_labSetLoading:
+9560 _objc_msgSend$_labSetProgress:
+9580 _objc_msgSend$_labSetTitle:
+95a0 _objc_msgSend$_labSetURL:
+95c0 _objc_msgSend$absoluteString
+95e0 _objc_msgSend$addObject:
+9600 _objc_msgSend$addScriptMessageHandler:name:
+9620 _objc_msgSend$alpha
+9640 _objc_msgSend$arrayWithObjects:count:
+9660 _objc_msgSend$attributesOfItemAtPath:error:
+9680 _objc_msgSend$backgroundColor
+96a0 _objc_msgSend$borderWidth
+96c0 _objc_msgSend$bounds
+96e0 _objc_msgSend$containsObject:
+9700 _objc_msgSend$convertRect:toView:
+9720 _objc_msgSend$copy
+9740 _objc_msgSend$count
+9760 _objc_msgSend$countByEnumeratingWithState:objects:count:
+9780 _objc_msgSend$data
+97a0 _objc_msgSend$dataWithBytes:length:
+97c0 _objc_msgSend$dataWithContentsOfURL:
+97e0 _objc_msgSend$dataWithJSONObject:options:error:
+9800 _objc_msgSend$defaultDataStore
+9820 _objc_msgSend$defaultManager
+9840 _objc_msgSend$defaultWebpagePreferences
+9860 _objc_msgSend$dictionaryWithObjects:forKeys:count:
+9880 _objc_msgSend$didChangeValueForKey:
+98a0 _objc_msgSend$errorWithDomain:code:userInfo:
+98c0 _objc_msgSend$fileExistsAtPath:isDirectory:
+98e0 _objc_msgSend$frame
+9900 _objc_msgSend$hasSuffix:
+9920 _objc_msgSend$indexOfObjectIdenticalTo:
+9940 _objc_msgSend$initLabMain:
+9960 _objc_msgSend$initLabNamed:
+9980 _objc_msgSend$initLabResponse:navigation:
+99a0 _objc_msgSend$initLabWith:type:
+99c0 _objc_msgSend$initWithData:encoding:
+99e0 _objc_msgSend$initWithFrame:
+9a00 _objc_msgSend$initWithFrame:configuration:
+9a20 _objc_msgSend$initWithURL:MIMEType:expectedContentLength:textEncodingName:
+9a40 _objc_msgSend$isDescendantOfView:
+9a60 _objc_msgSend$isEqual:
+9a80 _objc_msgSend$isEqualToString:
+9aa0 _objc_msgSend$isFileURL
+9ac0 _objc_msgSend$isHidden
+9ae0 _objc_msgSend$isMainThread
+9b00 _objc_msgSend$isReadableFileAtPath:
+9b20 _objc_msgSend$layer
+9b40 _objc_msgSend$length
+9b60 _objc_msgSend$loadHTMLString:baseURL:
+9b80 _objc_msgSend$longLongValue
+9ba0 _objc_msgSend$longValue
+9bc0 _objc_msgSend$lowercaseString
+9be0 _objc_msgSend$mutableCopy
+9c00 _objc_msgSend$name
+9c20 _objc_msgSend$numberWithBool:
+9c40 _objc_msgSend$numberWithDouble:
+9c60 _objc_msgSend$numberWithInt:
+9c80 _objc_msgSend$numberWithLong:
+9ca0 _objc_msgSend$objectAtIndexedSubscript:
+9cc0 _objc_msgSend$objectForKey:
+9ce0 _objc_msgSend$objectForKeyedSubscript:
+9d00 _objc_msgSend$path
+9d20 _objc_msgSend$pathExtension
+9d40 _objc_msgSend$raise:format:
+9d60 _objc_msgSend$reload
+9d80 _objc_msgSend$removeAllObjects
+9da0 _objc_msgSend$removeObjectForKey:
+9dc0 _objc_msgSend$requestWithURL:
+9de0 _objc_msgSend$scheme
+9e00 _objc_msgSend$set
+9e20 _objc_msgSend$setAllowsInlineMediaPlayback:
+9e40 _objc_msgSend$setApplicationNameForUserAgent:
+9e60 _objc_msgSend$setDefaultWebpagePreferences:
+9e80 _objc_msgSend$setFrame:
+9ea0 _objc_msgSend$setMediaTypesRequiringUserActionForPlayback:
+9ec0 _objc_msgSend$setNeedsLayout
+9ee0 _objc_msgSend$setObject:forKey:
+9f00 _objc_msgSend$setObject:forKeyedSubscript:
+9f20 _objc_msgSend$setPreferences:
+9f40 _objc_msgSend$setProcessPool:
+9f60 _objc_msgSend$setUserContentController:
+9f80 _objc_msgSend$setWebsiteDataStore:
+9fa0 _objc_msgSend$setWithArray:
+9fc0 _objc_msgSend$shadowOpacity
+9fe0 _objc_msgSend$stringByAppendingString:
+a000 _objc_msgSend$stringByDeletingLastPathComponent
+a020 _objc_msgSend$stringByStandardizingPath
+a040 _objc_msgSend$stringWithFormat:
+a060 _objc_msgSend$strongToWeakObjectsMapTable
+a080 _objc_msgSend$sublayers
+a0a0 _objc_msgSend$subviews
+a0c0 _objc_msgSend$webView:decidePolicyForNavigationAction:decisionHandler:
+a0e0 _objc_msgSend$webView:decidePolicyForNavigationAction:preferences:decisionHandler:
+a100 _objc_msgSend$webView:decidePolicyForNavigationResponse:decisionHandler:
+a120 _objc_msgSend$webView:didCommitNavigation:
+a140 _objc_msgSend$webView:didFailProvisionalNavigation:withError:
+a160 _objc_msgSend$webView:didFinishNavigation:
+a180 _objc_msgSend$webView:didStartProvisionalNavigation:
+a1a0 _objc_msgSend$willChangeValueForKey:
+a1c0 _objc_msgSend$window
+a1e8 __OBJC_$_CLASS_METHODS_WKContentWorld
+a218 __OBJC_$_CLASS_METHODS_WKWebView
+a230 __OBJC_$_CLASS_METHODS_WKWebsiteDataStore
+a260 __OBJC_$_INSTANCE_METHODS_WKContentWorld
+a290 __OBJC_$_INSTANCE_METHODS_WKFrameInfo
+a2d8 __OBJC_$_INSTANCE_METHODS_WKHTTPCookieStore
+a320 __OBJC_$_INSTANCE_METHODS_WKNavigationAction
+a380 __OBJC_$_INSTANCE_METHODS_WKNavigationResponse
+a3d0 __OBJC_$_INSTANCE_METHODS_WKPreferences
+a450 __OBJC_$_INSTANCE_METHODS_WKUserContentController
+a4d0 __OBJC_$_INSTANCE_METHODS_WKUserScript
+a520 __OBJC_$_INSTANCE_METHODS_WKWebView
+a838 __OBJC_$_INSTANCE_METHODS_WKWebViewConfiguration
+a9b8 __OBJC_$_INSTANCE_METHODS_WKWebpagePreferences
+aa00 __OBJC_$_INSTANCE_METHODS_WKWebsiteDataRecord
+aa38 __OBJC_$_INSTANCE_METHODS_WKWebsiteDataStore(LabRecords)
+aa88 __OBJC_$_PROTOCOL_INSTANCE_METHODS_NSCopying
+da90 GCC_except_table5
 101d8 ___block_descriptor_40_e8_32bs_e5_v8?0l
 10208 ___block_descriptor_56_e8_32s40s48s_e5_v8?0l
 10238 ___block_descriptor_80_e8_32s40s48s56s64s72s_e8_v16?0q8l
@@ -390,88 +404,95 @@ d604 GCC_except_table5
 14c80 __OBJC_CLASS_RO_$_WKNavigation
 14cc8 __OBJC_METACLASS_RO_$_WKWebView
 14d10 __OBJC_$_INSTANCE_VARIABLES_WKWebView
-14f98 __OBJC_CLASS_RO_$_WKWebView
-14fe0 __OBJC_METACLASS_RO_$_WKContentWorld
-15028 __OBJC_$_INSTANCE_VARIABLES_WKContentWorld
-15050 __OBJC_$_PROP_LIST_WKContentWorld
-15068 __OBJC_CLASS_RO_$_WKContentWorld
-150b0 __OBJC_METACLASS_RO_$_WKWebsiteDataRecord
-150f8 __OBJC_$_INSTANCE_VARIABLES_WKWebsiteDataRecord
-15140 __OBJC_$_PROP_LIST_WKWebsiteDataRecord
-15168 __OBJC_CLASS_RO_$_WKWebsiteDataRecord
-151b0 __OBJC_METACLASS_RO_$_WKNavigationResponse
-151f8 __OBJC_$_INSTANCE_VARIABLES_WKNavigationResponse
-15280 __OBJC_$_PROP_LIST_WKNavigationResponse
-152c8 __OBJC_CLASS_RO_$_WKNavigationResponse
-15b70 _OBJC_IVAR_$_WKPreferences._javaScriptEnabled
-15b74 _OBJC_IVAR_$_WKPreferences._javaScriptCanOpenWindowsAutomatically
-15b78 _OBJC_IVAR_$_WKPreferences._fraudulentWebsiteWarningEnabled
-15b7c _OBJC_IVAR_$_WKPreferences._minimumFontSize
-15b80 _OBJC_IVAR_$_WKWebpagePreferences._allowsContentJavaScript
-15b84 _OBJC_IVAR_$_WKWebpagePreferences._preferredContentMode
-15b88 _OBJC_IVAR_$_WKUserScript._forMainFrameOnly
-15b8c _OBJC_IVAR_$_WKUserScript._source
-15b90 _OBJC_IVAR_$_WKUserScript._injectionTime
-15b94 _OBJC_IVAR_$_WKUserContentController._scripts
-15b98 _OBJC_IVAR_$_WKUserContentController._handlers
-15b9c _OBJC_IVAR_$_WKWebsiteDataStore._persistent
-15ba0 _OBJC_IVAR_$_WKWebsiteDataStore._cookies
-15ba4 _OBJC_IVAR_$_WKWebViewConfiguration._allowsInlineMediaPlayback
-15ba8 _OBJC_IVAR_$_WKWebViewConfiguration._allowsAirPlayForMediaPlayback
-15bac _OBJC_IVAR_$_WKWebViewConfiguration._allowsPictureInPictureMediaPlayback
-15bb0 _OBJC_IVAR_$_WKWebViewConfiguration._suppressesIncrementalRendering
-15bb4 _OBJC_IVAR_$_WKWebViewConfiguration._limitsNavigationsToAppBoundDomains
-15bb8 _OBJC_IVAR_$_WKWebViewConfiguration._userContentController
-15bbc _OBJC_IVAR_$_WKWebViewConfiguration._preferences
-15bc0 _OBJC_IVAR_$_WKWebViewConfiguration._defaultWebpagePreferences
-15bc4 _OBJC_IVAR_$_WKWebViewConfiguration._websiteDataStore
-15bc8 _OBJC_IVAR_$_WKWebViewConfiguration._processPool
-15bcc _OBJC_IVAR_$_WKWebViewConfiguration._applicationNameForUserAgent
-15bd0 _OBJC_IVAR_$_WKWebViewConfiguration._mediaTypesRequiringUserActionForPlayback
-15bd4 _OBJC_IVAR_$_WKWebViewConfiguration._dataDetectorTypes
-15bd8 _OBJC_IVAR_$_WKFrameInfo._mainFrame
-15bdc _OBJC_IVAR_$_WKFrameInfo._request
-15be0 _OBJC_IVAR_$_WKNavigationAction._request
-15be4 _OBJC_IVAR_$_WKNavigationAction._navigationType
-15be8 _OBJC_IVAR_$_WKNavigationAction._sourceFrame
-15bec _OBJC_IVAR_$_WKNavigationAction._targetFrame
-15bf0 _OBJC_IVAR_$_WKWebView._configuration
-15bf4 _OBJC_IVAR_$_WKWebView._ident
-15bf8 _OBJC_IVAR_$_WKWebView._scroll
-15bfc _OBJC_IVAR_$_WKWebView._created
-15c00 _OBJC_IVAR_$_WKWebView._navigationDelegate
-15c04 _OBJC_IVAR_$_WKWebView._UIDelegate
-15c08 _OBJC_IVAR_$_WKWebView._url
-15c0c _OBJC_IVAR_$_WKWebView._title
-15c10 _OBJC_IVAR_$_WKWebView._loading
-15c14 _OBJC_IVAR_$_WKWebView._progress
-15c18 _OBJC_IVAR_$_WKWebView._customUserAgent
-15c1c _OBJC_IVAR_$_WKWebView._available
-15c20 _OBJC_IVAR_$_WKWebView._lastPlacement
-15c24 _OBJC_IVAR_$_WKWebView._navigation
-15c28 _OBJC_IVAR_$_WKWebView._responseDecided
-15c2c _OBJC_IVAR_$_WKWebView._awaitingResponsePolicy
-15c30 _OBJC_IVAR_$_WKWebView._dropUntilStart
-15c34 _OBJC_IVAR_$_WKWebView._heldEvents
-15c38 _OBJC_IVAR_$_WKWebView._navigationURL
-15c3c _OBJC_IVAR_$_WKWebView._response
-15c40 _OBJC_IVAR_$_WKContentWorld._name
-15c44 _OBJC_IVAR_$_WKWebsiteDataRecord._displayName
-15c48 _OBJC_IVAR_$_WKWebsiteDataRecord._dataTypes
-15c4c _OBJC_IVAR_$_WKNavigationResponse._forMainFrame
-15c50 _OBJC_IVAR_$_WKNavigationResponse._canShowMIMEType
-15c54 _OBJC_IVAR_$_WKNavigationResponse._response
-15c58 _OBJC_IVAR_$_WKNavigationResponse._mainFrameNavigation
-16110 __OBJC_PROTOCOL_$_NSCopying
-16170 _nextIdent
-16178 _defaultDataStore.d
-16180 _liveViews
-16188 _reportOnce.seen
-16190 _drawsSomething.plain
-16198 _drawsSomething.noDraw
-161a0 _pageWorld.w
-161a8 _pageWorld.once
-161b0 _defaultClientWorld.w
-161b8 _defaultClientWorld.once
-161c0 _worldWithName:.named
-161c8 _worldWithName:.once
+15078 __OBJC_CLASS_RO_$_WKWebView
+150c0 __OBJC_METACLASS_RO_$_WKContentWorld
+15108 __OBJC_$_INSTANCE_VARIABLES_WKContentWorld
+15130 __OBJC_$_PROP_LIST_WKContentWorld
+15148 __OBJC_CLASS_RO_$_WKContentWorld
+15190 __OBJC_METACLASS_RO_$_WKWebsiteDataRecord
+151d8 __OBJC_$_INSTANCE_VARIABLES_WKWebsiteDataRecord
+15220 __OBJC_$_PROP_LIST_WKWebsiteDataRecord
+15248 __OBJC_CLASS_RO_$_WKWebsiteDataRecord
+15290 __OBJC_METACLASS_RO_$_WKNavigationResponse
+152d8 __OBJC_$_INSTANCE_VARIABLES_WKNavigationResponse
+15360 __OBJC_$_PROP_LIST_WKNavigationResponse
+153a8 __OBJC_CLASS_RO_$_WKNavigationResponse
+15cc0 _OBJC_IVAR_$_WKPreferences._javaScriptEnabled
+15cc4 _OBJC_IVAR_$_WKPreferences._javaScriptCanOpenWindowsAutomatically
+15cc8 _OBJC_IVAR_$_WKPreferences._fraudulentWebsiteWarningEnabled
+15ccc _OBJC_IVAR_$_WKPreferences._minimumFontSize
+15cd0 _OBJC_IVAR_$_WKWebpagePreferences._allowsContentJavaScript
+15cd4 _OBJC_IVAR_$_WKWebpagePreferences._preferredContentMode
+15cd8 _OBJC_IVAR_$_WKUserScript._forMainFrameOnly
+15cdc _OBJC_IVAR_$_WKUserScript._source
+15ce0 _OBJC_IVAR_$_WKUserScript._injectionTime
+15ce4 _OBJC_IVAR_$_WKUserContentController._scripts
+15ce8 _OBJC_IVAR_$_WKUserContentController._handlers
+15cec _OBJC_IVAR_$_WKWebsiteDataStore._persistent
+15cf0 _OBJC_IVAR_$_WKWebsiteDataStore._cookies
+15cf4 _OBJC_IVAR_$_WKWebViewConfiguration._allowsInlineMediaPlayback
+15cf8 _OBJC_IVAR_$_WKWebViewConfiguration._allowsAirPlayForMediaPlayback
+15cfc _OBJC_IVAR_$_WKWebViewConfiguration._allowsPictureInPictureMediaPlayback
+15d00 _OBJC_IVAR_$_WKWebViewConfiguration._suppressesIncrementalRendering
+15d04 _OBJC_IVAR_$_WKWebViewConfiguration._limitsNavigationsToAppBoundDomains
+15d08 _OBJC_IVAR_$_WKWebViewConfiguration._userContentController
+15d0c _OBJC_IVAR_$_WKWebViewConfiguration._preferences
+15d10 _OBJC_IVAR_$_WKWebViewConfiguration._defaultWebpagePreferences
+15d14 _OBJC_IVAR_$_WKWebViewConfiguration._websiteDataStore
+15d18 _OBJC_IVAR_$_WKWebViewConfiguration._processPool
+15d1c _OBJC_IVAR_$_WKWebViewConfiguration._applicationNameForUserAgent
+15d20 _OBJC_IVAR_$_WKWebViewConfiguration._mediaTypesRequiringUserActionForPlayback
+15d24 _OBJC_IVAR_$_WKWebViewConfiguration._dataDetectorTypes
+15d28 _OBJC_IVAR_$_WKFrameInfo._mainFrame
+15d2c _OBJC_IVAR_$_WKFrameInfo._request
+15d30 _OBJC_IVAR_$_WKNavigationAction._request
+15d34 _OBJC_IVAR_$_WKNavigationAction._navigationType
+15d38 _OBJC_IVAR_$_WKNavigationAction._sourceFrame
+15d3c _OBJC_IVAR_$_WKNavigationAction._targetFrame
+15d40 _OBJC_IVAR_$_WKWebView._configuration
+15d44 _OBJC_IVAR_$_WKWebView._ident
+15d48 _OBJC_IVAR_$_WKWebView._pageZoom
+15d4c _OBJC_IVAR_$_WKWebView._scroll
+15d50 _OBJC_IVAR_$_WKWebView._created
+15d54 _OBJC_IVAR_$_WKWebView._navigationDelegate
+15d58 _OBJC_IVAR_$_WKWebView._UIDelegate
+15d5c _OBJC_IVAR_$_WKWebView._url
+15d60 _OBJC_IVAR_$_WKWebView._title
+15d64 _OBJC_IVAR_$_WKWebView._loading
+15d68 _OBJC_IVAR_$_WKWebView._progress
+15d6c _OBJC_IVAR_$_WKWebView._customUserAgent
+15d70 _OBJC_IVAR_$_WKWebView._underPageBackgroundColor
+15d74 _OBJC_IVAR_$_WKWebView._mediaType
+15d78 _OBJC_IVAR_$_WKWebView._interactionState
+15d7c _OBJC_IVAR_$_WKWebView._minViewportInset
+15d80 _OBJC_IVAR_$_WKWebView._maxViewportInset
+15d84 _OBJC_IVAR_$_WKWebView._findInteractionEnabled
+15d88 _OBJC_IVAR_$_WKWebView._available
+15d8c _OBJC_IVAR_$_WKWebView._lastPlacement
+15d90 _OBJC_IVAR_$_WKWebView._navigation
+15d94 _OBJC_IVAR_$_WKWebView._responseDecided
+15d98 _OBJC_IVAR_$_WKWebView._awaitingResponsePolicy
+15d9c _OBJC_IVAR_$_WKWebView._dropUntilStart
+15da0 _OBJC_IVAR_$_WKWebView._heldEvents
+15da4 _OBJC_IVAR_$_WKWebView._navigationURL
+15da8 _OBJC_IVAR_$_WKWebView._response
+15dac _OBJC_IVAR_$_WKContentWorld._name
+15db0 _OBJC_IVAR_$_WKWebsiteDataRecord._displayName
+15db4 _OBJC_IVAR_$_WKWebsiteDataRecord._dataTypes
+15db8 _OBJC_IVAR_$_WKNavigationResponse._forMainFrame
+15dbc _OBJC_IVAR_$_WKNavigationResponse._canShowMIMEType
+15dc0 _OBJC_IVAR_$_WKNavigationResponse._response
+15dc4 _OBJC_IVAR_$_WKNavigationResponse._mainFrameNavigation
+16278 __OBJC_PROTOCOL_$_NSCopying
+162d8 _nextIdent
+162e0 _defaultDataStore.d
+162e8 _liveViews
+162f0 _reportOnce.seen
+162f8 _drawsSomething.plain
+16300 _drawsSomething.noDraw
+16308 _pageWorld.w
+16310 _pageWorld.once
+16318 _defaultClientWorld.w
+16320 _defaultClientWorld.once
+16328 _worldWithName:.named
+16330 _worldWithName:.once
