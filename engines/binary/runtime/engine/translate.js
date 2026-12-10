@@ -20,12 +20,12 @@
 //  - Invalidation: a page's translations and decoded instructions go when the page is written by the interpreter or a lab function (src/arm64/decode-cache.js), when it is
 //    mprotect'ed or unmapped, and translated stores to such a page leave the translated code before storing, so the interpreter's write drops them first. Code written or
 //    unpacked at run time is decoded again before it runs.
-import { decodeBitMasks } from './cpu.js?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
-import { DecodeCache } from './decode-cache.js?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
-import { ATOMIC, Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF, VX, uleb } from './wasm-emit.js?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
-import { buildWasmHost, WASM_HEAP_BYTES, HS, WASM_COUNT_AT, WASM_COUNTED_KINDS } from './wasm-host.js?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
-import { fma as fmaJs, fmaf as fmafJs } from './fma.js?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
-import { APKError } from './apk-error.js?b=91063ae58de72d996a2372d803e56b147c3fdcc7';
+import { decodeBitMasks } from './cpu.js?b=d2532cd7b754aa7576fd27c555380c1e0333dc83';
+import { DecodeCache } from './decode-cache.js?b=d2532cd7b754aa7576fd27c555380c1e0333dc83';
+import { ATOMIC, Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF, VX, uleb } from './wasm-emit.js?b=d2532cd7b754aa7576fd27c555380c1e0333dc83';
+import { buildWasmHost, WASM_HEAP_BYTES, HS, WASM_COUNT_AT, WASM_COUNTED_KINDS } from './wasm-host.js?b=d2532cd7b754aa7576fd27c555380c1e0333dc83';
+import { fma as fmaJs, fmaf as fmafJs } from './fma.js?b=d2532cd7b754aa7576fd27c555380c1e0333dc83';
+import { APKError } from './apk-error.js?b=d2532cd7b754aa7576fd27c555380c1e0333dc83';
 
 const PAGE = 4096, SLOT = 1024, MAX_SLOTS = 256, HEAT_ENTRIES = 1 << 19;
 // The pair locks (macho adaptation, parallel guest threads): with a memory shared with parallel guest Workers, every 16-byte pair atomic (LDXP / STXP / CASP of
@@ -2425,7 +2425,7 @@ export class Arm64Tier {
     // first reached), so system code is not translated again from its instructions after a reset of a large app (it was: every one, for the rest of the run)
     if (this.sysAll && this.fpPrecise !== true && tierTuning.sysReoffer !== false) {
       const index = new Map(); this.sysOrder = this.sysAll.slice();
-      for (const rec of this.sysOrder) for (const [start] of rec.spans) { const k = start - this.baseN; if (!index.has(k)) index.set(k, rec); }
+      for (const rec of this.sysOrder) { if (!rec) continue; for (const [start] of rec.spans) { const k = start - this.baseN; if (!index.has(k)) index.set(k, rec); } }
       this.sysPersisted = index; this.counters.sysCacheReoffered = (this.counters.sysCacheReoffered ?? 0) + 1;
     }
     this.counters.codeCacheResets = (this.counters.codeCacheResets ?? 0) + 1;
@@ -3056,7 +3056,7 @@ export class Arm64Tier {
   importSystemCache(images, { late = false } = {}) {
     const report = { images: 0, regions: 0, rejected: [] }, key = this.systemKey(), int = v => Number.isInteger(v);
     if (this.fpPrecise === true) { for (const i of images) if (i.blob) report.rejected.push({ path: i.path, reason: 'the precise floating-point mode is armed' }); return report; }
-    const index = this.sysPersisted ?? new Map(), order = this.sysOrder ?? [];
+    const index = this.sysPersisted ?? new Map(), order = this.sysOrder ?? [], all = this.sysAll ?? [];
     for (const img of images) {
       if (!img.blob) continue;
       const reject = reason => { report.rejected.push({ path: img.path, reason }); };
@@ -3077,10 +3077,10 @@ export class Arm64Tier {
         recs.push({ spans, sum: r.sum, writeMask: r.writeMask, record: bodies[i], code: r.code, imageBase: img.base, order: 0, late });
       }
       if (bad) { reject(bad); continue; }
-      for (const rec of recs) { rec.order = order.length; order.push(rec); for (const [start] of rec.spans) { const k = start - this.baseN; if (!index.has(k)) index.set(k, rec); } }
+      for (const rec of recs) { rec.order = order.length; order.push(rec); all.push(rec); for (const [start] of rec.spans) { const k = start - this.baseN; if (!index.has(k)) index.set(k, rec); } }
       report.images++; report.regions += recs.length;
     }
-    if (order.length) { this.sysPersisted = index; this.sysOrder = order; this.sysAll = order.slice(); }   // sysAll: every record, offered again after a code-cache reset (resetCodeCache)
+    if (order.length) { this.sysPersisted = index; this.sysOrder = order; this.sysAll = all; }   // sysAll: every record, offered again after a code-cache reset (resetCodeCache)
     return report;
   }
   fromSystemCache(key, slot = -1, weight = 1) {
@@ -3110,7 +3110,7 @@ export class Arm64Tier {
     } catch (error) {   // a stored body this engine cannot compile or relocate: the whole system cache goes, and these regions are translated again when hot
       for (const u of units) this.kill(u.region);
       for (const u of units) for (const pc of u.region.starts) this.entries.delete(pc - this.baseN);
-      this.sysPersisted = undefined; this.sysOrder = []; this.sysCacheRejected = `a shipped region could not be used (${error.message})`; c.sysCacheRejected = (c.sysCacheRejected ?? 0) + 1;
+      this.sysPersisted = undefined; this.sysOrder = []; this.sysAll = undefined; this.sysCacheRejected = `a shipped region could not be used (${error.message})`; c.sysCacheRejected = (c.sysCacheRejected ?? 0) + 1;
       return undefined;
     }
     c.sysCacheHits = (c.sysCacheHits ?? 0) + group.length; c.sysCacheMs = (c.sysCacheMs ?? 0) + performance.now() - started;
