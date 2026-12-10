@@ -2,11 +2,11 @@
 // @rpath, @executable_path and @loader_path resolved inside the app bundle and the system image), applies chained fixups or the legacy rebase/bind opcodes, binds
 // two-level (flat fallback recorded), runs initializers and terminators, sets up thread-local variables, and answers the dyld API (macho/dyld-api.js).
 // Libraries the lab implements itself (libSystem) are "HLE images": their exports are lab functions and data objects.
-import { APKError } from '../engine/apk-error.js?b=577eee9e8b892faa066c66a8f291c191593d2662';
-import { parseMachO, LazyExports, symtabExports, cstr, decodeName, describeSlices, MH, S, EXPORT, VM_PROT } from './macho.js?b=577eee9e8b892faa066c66a8f291c191593d2662';
-import { chainedImports, walkChains, walkRebaseOpcodes, walkBindOpcodes, ORDINAL } from './fixups.js?b=577eee9e8b892faa066c66a8f291c191593d2662';
-import { PAGE, UNRESOLVED_BASE } from './process.js?b=577eee9e8b892faa066c66a8f291c191593d2662';
-import { tolerate } from '../libsystem/tolerant.js?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { APKError } from '../engine/apk-error.js?b=a8719c36353064d972efba8cb910eff24758ed91';
+import { parseMachO, LazyExports, symtabExports, cstr, decodeName, describeSlices, MH, S, EXPORT, VM_PROT } from './macho.js?b=a8719c36353064d972efba8cb910eff24758ed91';
+import { chainedImports, walkChains, walkRebaseOpcodes, walkBindOpcodes, ORDINAL } from './fixups.js?b=a8719c36353064d972efba8cb910eff24758ed91';
+import { PAGE, UNRESOLVED_BASE } from './process.js?b=a8719c36353064d972efba8cb910eff24758ed91';
+import { tolerate } from '../libsystem/tolerant.js?b=a8719c36353064d972efba8cb910eff24758ed91';
 const COMPLEX_NAMES = new Set(['cabs', 'cacos', 'cacosh', 'carg', 'casin', 'casinh', 'catan', 'catanh', 'ccos', 'ccosh', 'cexp', 'cimag', 'clog', 'conj', 'cpow', 'cproj', 'creal', 'csin', 'csinh', 'csqrt', 'ctan', 'ctanh'].flatMap(n => [`_${n}`, `_${n}f`, `_${n}l`]));
 const UNRESOLVED_HI = Math.floor(UNRESOLVED_BASE / 4294967296);
 
@@ -335,18 +335,20 @@ export class Dyld {
         const expanded = rp.startsWith('@executable_path') ? dirname(this.main?.path ?? img.path) + rp.slice(16) : rp.startsWith('@loader_path') ? dirname(img.path) + rp.slice(12) : rp;
         candidates.push(normalize(expanded + '/' + rest));
       }
+      // On iOS 12.2+ (Swift ABI stability), dyld resolves @rpath/libswift*.dylib in /usr/lib/swift/ when not bundled in an LC_RPATH
+      if (/^libswift[A-Za-z0-9_]+\.dylib$/.test(rest) && !candidates.includes(SWIFT + rest)) candidates.push(SWIFT + rest);
     } else candidates.push(normalize(name));
     for (const path of candidates) {
       tried.push(path);
       if (this.byPath.has(path)) return { image: this.byPath.get(path) };
       const found = this.images.find(i => i.installName === name && !name.startsWith('@')); if (found) return { image: found };
       if (this.exists(path)) return { path };
-    }
-    const alias = overlayAlias(name), present = alias?.targets.filter(t => this.byPath.has(t) || this.exists(t)) ?? [];
-    if (present.length) {
-      if (!(this.overlayAliases ??= new Map()).has(name)) { this.overlayAliases.set(name, present.join(' + ')); this.events.push(`${name} is served by ${present.join(' and ')} (${alias.why}); a symbol ${present.length > 1 ? 'none of them exports' : 'it does not export'} stays unresolved by name`); }
-      const [first, ...rest] = present.map(t => this.byPath.has(t) ? { image: this.byPath.get(t) } : { path: t });
-      return rest.length ? { ...first, also: rest } : first;
+      const alias = overlayAlias(path), present = alias?.targets.filter(t => this.byPath.has(t) || this.exists(t)) ?? [];
+      if (present.length) {
+        if (!(this.overlayAliases ??= new Map()).has(name)) { this.overlayAliases.set(name, present.join(' + ')); this.events.push(`${name} is served by ${present.join(' and ')} (${alias.why}); a symbol ${present.length > 1 ? 'none of them exports' : 'it does not export'} stays unresolved by name`); }
+        const [first, ...rest] = present.map(t => this.byPath.has(t) ? { image: this.byPath.get(t) } : { path: t });
+        return rest.length ? { ...first, also: rest } : first;
+      }
     }
     return null;
   }
