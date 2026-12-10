@@ -4,8 +4,8 @@
 // the thread stacks by src/arm64/process.js. An access outside it (the first page of the window included, so NULL plus a small offset) is a segmentation fault: it
 // stops the run with an error naming the address and the instruction, as SIGSEGV would end the process.
 // `u8` and `dv` are views of the buffer itself, indexed by address - base: code outside this file uses the methods, which take addresses.
-import { APKError } from './apk-error.js?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { Arm64Tier, tierSupported, pairLockIndex } from './translate.js?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
+import { APKError } from './apk-error.js?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { Arm64Tier, tierSupported, pairLockIndex } from './translate.js?b=577eee9e8b892faa066c66a8f291c191593d2662';
 
 let sharedMem64Cache;
 /** True when this engine supports shared WebAssembly memory64 + growable SharedArrayBuffer views (requires COOP/COEP in browsers). */
@@ -235,11 +235,11 @@ export class Arm64Memory {
    * byte (a large zero-filled data section stays unbacked until the program writes it). The destination is not read: on macOS reading an untouched page
    * backs it too. The bytes the program reads are the same as after copyIn.
    */
-  copyInFresh(address, data) {
+  copyInFresh(address, data, { skipZeroScan = false } = {}) {
     const at = this.check(address, data.length, 'write'); if (this.decodeCache !== undefined) this.decodeCache.writtenAt(at, data.length);
     const CHUNK = 65536, n = data.length;
-    if (n < 4 * CHUNK) { this.u8.set(data, at); this.after(at, n); return; }
-    const zero = (from, len) => { let i = from; const end = from + len; for (; i < end && (data.byteOffset + i) % 8; i++) if (data[i]) return false; const w = Math.floor((end - i) / 8), v = new BigUint64Array(data.buffer, data.byteOffset + i, w); for (let k = 0; k < w; k++) if (v[k] !== 0n) return false; for (i += w * 8; i < end; i++) if (data[i]) return false; return true; };
+    if (skipZeroScan || n < 4 * CHUNK) { this.u8.set(data, at); this.after(at, n); return; }
+    const zero = (from, len) => { let i = from; const end = from + len; for (; i < end && (data.byteOffset + i) & 3; i++) if (data[i]) return false; const w = (end - i) >> 2, v = new Int32Array(data.buffer, data.byteOffset + i, w); for (let k = 0; k < w; k++) if (v[k] !== 0) return false; for (i += w * 4; i < end; i++) if (data[i]) return false; return true; };
     for (let off = 0; off < n; off += CHUNK) { const len = Math.min(CHUNK, n - off); if (!zero(off, len)) this.u8.set(data.subarray(off, off + len), at + off); }
     this.after(at, n);
   }

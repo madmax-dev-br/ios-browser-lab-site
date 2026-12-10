@@ -5,24 +5,24 @@
 //   launchSliced(options)    async: main runs in slices of instructions with the embedder's turn between them (a browser Worker handles messages there); the
 //                            main thread is suspendable, so its waits (dispatch_main, a mutex, a join) return to the embedder, which runs the other threads
 //                            and sleeps (a timer, not a spin) until the wait can end. Same start-up code, same result record.
-import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
+import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=577eee9e8b892faa066c66a8f291c191593d2662';
 export { formatInstructionScan };
-import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { APKError } from '../engine/apk-error.js?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { RETURN_SENTINEL } from '../engine/cpu.js?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { schedRuns, schedWoken } from '../engine/threads.js?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { MachProcess } from './process.js?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { VirtualClock } from '../engine/clock.js?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { Dyld, asBytes } from './dyld.js?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { parseMachO } from './macho.js?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { ProcessExit } from '../libsystem/libc.js?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { provenance, decode, threadsReport, threadsLines, weakSymbolicReference } from './provenance.js?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { sampleProgress, recentRate, stallReport } from './stall.js?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { Profiler, profileReport, profileLines } from './profile.js?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { ApiAccounts, apiAccountsReport, apiAccountsLines } from './api-accounts.js?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { cgRasterOption, cgRasterReport, cgRasterLines } from '../libsystem/cg-raster.js?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { ThrownErrors } from './thrown-errors.js?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
+import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { APKError } from '../engine/apk-error.js?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { RETURN_SENTINEL } from '../engine/cpu.js?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { schedRuns, schedWoken } from '../engine/threads.js?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { MachProcess } from './process.js?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { VirtualClock } from '../engine/clock.js?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { Dyld, asBytes } from './dyld.js?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { parseMachO } from './macho.js?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { ProcessExit } from '../libsystem/libc.js?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { provenance, decode, threadsReport, threadsLines, weakSymbolicReference } from './provenance.js?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { sampleProgress, recentRate, stallReport } from './stall.js?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { Profiler, profileReport, profileLines } from './profile.js?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { ApiAccounts, apiAccountsReport, apiAccountsLines } from './api-accounts.js?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { cgRasterOption, cgRasterReport, cgRasterLines } from '../libsystem/cg-raster.js?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { ThrownErrors } from './thrown-errors.js?b=577eee9e8b892faa066c66a8f291c191593d2662';
 export { threadsLines, profileLines };
 
 /** The persistent translation cache provider for runs that do not pass one: { load(executable) -> Uint8Array | null, save(executable, Uint8Array) }. */
@@ -325,6 +325,11 @@ export const ENGINE_REPORT = 'macho-report-3';
  * process and gigabyte-scale Arm64Memory allocation on large apps. Works identically in strict and tolerant modes.
  */
 export function analyzeLoadedImports(p, dyld, { executable = dyld.main?.path, scanInstructions: doScan = false } = {}) {
+  const wantBundle = img => img === dyld.main || img.path.startsWith(dyld.main.path.slice(0, dyld.main.path.lastIndexOf('/')) + '/');
+  const weakMap = dyld.weakNullImports(wantBundle, { explain: false });
+  const weakFirst = [];
+  for (const libs of weakMap.values()) for (const e of libs.values()) if (e.first) weakFirst.push(e.first.symbol);
+  if (p.unresolved.length || weakFirst.length) dyld.primeSymtabIndex(weakFirst);
   const kinds = dyld.unresolvedKinds(), main = dyld.main, bundle = main.path.slice(0, main.path.lastIndexOf('/'));
   const inBundle = short => { const img = dyld.images.find(i => i.shortName === short); return img ? img === main || img.path.startsWith(bundle + '/') : false; };
   const per = new Map();   // requester -> library -> { functions, data, classes }
@@ -350,13 +355,15 @@ export function analyzeLoadedImports(p, dyld, { executable = dyld.main?.path, sc
     return { image, inBundle: inBundle(image), total: libraries.reduce((a, l) => a + l.functions.length + l.data.length + l.classes.length, 0), libraries }; })
     .sort((a, b) => (b.inBundle - a.inBundle) || (a.image === main.shortName ? -1 : b.image === main.shortName ? 1 : b.total - a.total));
   // the weak imports nobody provides (dyld binds them to NULL; the virtual device's OS version makes the app's availability checks pass, so a call to one crashes): apart from the strong ones
-  const wantBundle = img => img === main || img.path.startsWith(bundle + '/');
-  const weakNull = [...dyld.weakNullImports(wantBundle, { explain: true })].map(([image, libs]) => { const libraries = [...libs.values()].map(l => ({ library: l.library, functions: [...l.functions].sort(), data: [...l.data].sort(), classes: [...l.classes].sort(), ...(l.how ? { example: l.example, how: l.how } : {}) })).sort((a, b) => (b.functions.length + b.data.length + b.classes.length) - (a.functions.length + a.data.length + a.classes.length));
+  dyld.weakLookups(weakMap);
+  const weakNull = [...weakMap].map(([image, libs]) => { const libraries = [...libs.values()].map(l => ({ library: l.library, functions: [...l.functions].sort(), data: [...l.data].sort(), classes: [...l.classes].sort(), ...(l.how ? { example: l.example, how: l.how } : {}) })).sort((a, b) => (b.functions.length + b.data.length + b.classes.length) - (a.functions.length + a.data.length + a.classes.length));
     return { image, inBundle: true, total: libraries.reduce((a, l) => a + l.functions.length + l.data.length + l.classes.length, 0), libraries }; }).sort((a, b) => (a.image === main.shortName ? -1 : b.image === main.shortName ? 1 : b.total - a.total));
   // options.scanInstructions: also decode every word of the app's own code sections (macho/insn-scan.js): the instructions the engine does not execute
   const instructions = doScan ? scanInstructions(p, dyld.images.filter(i => i === main || i.path.startsWith(bundle + '/'))) : null;
+  // the Objective-C selectors the app's own images send that no loaded image implements (each one an unrecognized selector where it is sent)
+  const selT0 = performance.now(), selectors = dyld.missingSelectors ? { list: dyld.missingSelectors(wantBundle), ms: 0 } : null; if (selectors) selectors.ms = performance.now() - selT0;
   dyld.symtabIndex = null;   // drop the transient symbol-table scan index once the analysis has been built
-  return { executable, images, total: images.filter(i => i.inBundle).reduce((a, i) => a + i.total, 0), weakNull, weakNullTotal: weakNull.reduce((a, i) => a + i.total, 0), libraries: dyld.libraryStates?.() ?? [], instructions };
+  return { executable, images, total: images.filter(i => i.inBundle).reduce((a, i) => a + i.total, 0), weakNull, weakNullTotal: weakNull.reduce((a, i) => a + i.total, 0), libraries: dyld.libraryStates?.() ?? [], instructions, selectors };
 }
 export function analyzeImports(options) {
   const result = { mode: 'analysis', steps: 0 };
@@ -512,6 +519,11 @@ async function launchSlicedInner(options) {
     if (typeof options.fetchImage?.settled === 'function') await options.fetchImage.settled();
     // the system translation cache's ready() hears how many regions the app's own cache brought (imported here first): a warm app cache already holds the regions
     // its last run used, the shipped ones among them, so the embedder may leave the shipped cache out ({ skipped: reason }) instead of fetching and importing it
+    const earlyTier = s.process.memory.tier;
+    if (earlyTier) {
+      earlyTier.moduleCache = options.translationCache?.moduleCache ?? null;
+      if (options.compilerPool) earlyTier.setCompilerPool?.(options.compilerPool);
+    }
     if (typeof options.systemTranslationCache?.ready === 'function') {
       importAppCache(s, result);
       const answer = await options.systemTranslationCache.ready({ appCacheRegions: result.translationCacheRegions ?? 0 });
@@ -524,7 +536,6 @@ async function launchSlicedInner(options) {
     // delivery latency; back to sliceMs when idle. No shared memory needed: the embedder's own queue answers (options.activeSliceMs, default 10).
     const activeSliceMs = Math.min(sliceMs, options.activeSliceMs ?? 10);
     const sliceNow = () => (process.inputActive?.() ? activeSliceMs : sliceMs);
-    if (options.compilerPool) tier?.setCompilerPool?.(options.compilerPool);
     tier?.enableAsyncCompile?.();
     threads.mainSuspendable = true;   // engine/threads.js: a wait of the main thread at the top of its own run returns BLOCKED (retried) instead of driving the others itself
     // a host-timed clock (hybrid, or none): the other threads get slices of host time, the main thread's wait ends a pass as soon as it is over, and between the
@@ -601,8 +612,9 @@ async function launchSlicedInner(options) {
       process.signals?.deliver(process, mainRecord);   // a signal another thread sent to the main thread: its handler runs before the slice (libsystem/signals.js)
       let outcome, dt = 0;
       const s0 = performance.now(); schedRuns(mainRecord, s0);   // the run's report: how long main was runnable before this slice (engine/threads.js)
+      const sliceBudget = process.inputActive?.() ? Math.min(budget, 500000) : budget;
       try {
-        outcome = cpu.run(RETURN_SENTINEL, budget);
+        outcome = cpu.run(RETURN_SENTINEL, sliceBudget);
         dt = performance.now() - s0;
       } catch (err) {
         if (err?.details?.kind === 'arm64-brk' && (process.fatalTrapMode === 'pause' || process.fatalTrapMode === 'park') && dbg?.onPause) {
@@ -680,7 +692,7 @@ async function launchSlicedInner(options) {
         continue;
       }
       if (outcome !== 'yield') throw new APKError(`ARM64 interpreter: the main thread's call ended as '${outcome}' (pc 0x${cpu.pc.toString(16)})`, { kind: 'arm64-threads' });
-      if (!process.clock || process.clock.hybrid) { const sl = sliceNow(); budget = dt < sl * 0.6 ? Math.min(budget * 2, 16e6) : dt > sl * 1.6 ? Math.max(Math.floor(budget / 2), 20000) : budget; }   // a virtual clock keeps the slice fixed: how the threads interleave then does not depend on the host's speed
+      if (!process.clock || process.clock.hybrid) { const sl = sliceNow(); budget = dt < sl * 0.6 ? Math.min(Math.floor(budget * 1.5), 4e6) : dt > sl * 1.4 ? Math.max(Math.floor(budget * 0.65), 20000) : budget; }   // a virtual clock keeps the slice fixed: how the threads interleave then does not depend on the host's speed
       mainRecord.readySince = performance.now();   // preempted at the end of its slice: runnable until its next one
       await turn();
       if ((adaptive ? threads.runOthers(mainRecord, { engineMs: sliceNow() * OTHERS_SHARE }) : threads.runOthers(mainRecord)) === 'debug') await drainBgDebug();   // the other threads get a turn between the main thread's slices too (a worker an embedder event just woke runs while main computes)

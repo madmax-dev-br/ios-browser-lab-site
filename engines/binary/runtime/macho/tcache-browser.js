@@ -4,13 +4,21 @@
 //   const translationCache = await openBrowserTranslationCache(executablePath);   launch({ ..., translationCache })
 export async function openBrowserTranslationCache(executable, { name = 'lab-translation-cache-v1' } = {}) {
   const url = `https://lab.invalid/tcache/${encodeURIComponent(executable)}`;   // a Cache API key only: never fetched
-  let blob = null, cache = null;
+  let blob = null, cache = null, modCache = null;
   try { cache = await caches.open(name); const hit = await cache.match(url); if (hit) blob = new Uint8Array(await hit.arrayBuffer()); } catch { cache = null; }
+  if (typeof caches !== 'undefined' && typeof WebAssembly?.compileStreaming === 'function') {
+    try { modCache = await caches.open('lab-wasm-modules-v1'); } catch { modCache = null; }
+  }
+  const modUrl = key => `https://lab.invalid/wasm-mod/${encodeURIComponent(key)}`;
   return {
     bytes: blob?.length ?? 0,   // the size of the stored blob when it was read (0: none): the embedder can tell a warm start from a cold one before the launch
     // the blob is handed over once and forgotten here: launch() copies the regions it uses out of it (importCache), so keeping it would hold its size
     // (14 MiB for a large app, measured in Chrome with tools/chrome-memory.mjs) for the whole run
     load: exe => { if (exe !== executable) return null; const b = blob; blob = null; return b; },
     save: (exe, bytes) => { if (exe !== executable || !cache) return; cache.put(url, new Response(bytes, { headers: { 'content-type': 'application/octet-stream' } })).catch(() => {}); },
+    moduleCache: modCache ? {
+      match: key => modCache.match(modUrl(key)),
+      put: (key, bytes) => modCache.put(modUrl(key), new Response(bytes, { headers: { 'content-type': 'application/wasm' } })).catch(() => {}),
+    } : null,
   };
 }

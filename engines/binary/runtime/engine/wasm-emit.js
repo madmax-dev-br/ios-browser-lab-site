@@ -17,7 +17,7 @@ export const OP = {
   f32_abs: 0x8b, f32_neg: 0x8c, f32_ceil: 0x8d, f32_floor: 0x8e, f32_trunc: 0x8f, f32_nearest: 0x90, f32_sqrt: 0x91, f32_add: 0x92, f32_sub: 0x93, f32_mul: 0x94, f32_div: 0x95, f32_min: 0x96, f32_max: 0x97,
   f64_abs: 0x99, f64_neg: 0x9a, f64_ceil: 0x9b, f64_floor: 0x9c, f64_trunc: 0x9d, f64_nearest: 0x9e, f64_sqrt: 0x9f, f64_add: 0xa0, f64_sub: 0xa1, f64_mul: 0xa2, f64_div: 0xa3, f64_min: 0xa4, f64_max: 0xa5,
   f32_demote_f64: 0xb6, f64_convert_i32_s: 0xb7, f64_convert_i32_u: 0xb8, f64_convert_i64_s: 0xb9, f64_promote_f32: 0xbb,
-  i32_clz: 0x67, i32_add: 0x6a, i32_sub: 0x6b, i32_mul: 0x6c, i32_div_s: 0x6d, i32_div_u: 0x6e, i32_and: 0x71, i32_or: 0x72, i32_xor: 0x73, i32_shl: 0x74, i32_shr_s: 0x75, i32_shr_u: 0x76, i32_rotr: 0x78,
+  i32_clz: 0x67, i32_ctz: 0x68, i32_add: 0x6a, i32_sub: 0x6b, i32_mul: 0x6c, i32_div_s: 0x6d, i32_div_u: 0x6e, i32_and: 0x71, i32_or: 0x72, i32_xor: 0x73, i32_shl: 0x74, i32_shr_s: 0x75, i32_shr_u: 0x76, i32_rotr: 0x78,
   i64_clz: 0x79, i64_add: 0x7c, i64_sub: 0x7d, i64_mul: 0x7e, i64_div_s: 0x7f, i64_div_u: 0x80, i64_and: 0x83, i64_or: 0x84, i64_xor: 0x85, i64_shl: 0x86, i64_shr_s: 0x87, i64_shr_u: 0x88, i64_rotr: 0x8a,
   return_call: 0x12, return_call_indirect: 0x13, i64_trunc_f64_u: 0xb1, i32_wrap_i64: 0xa7, i64_extend_i32_s: 0xac, i64_extend_i32_u: 0xad, f64_convert_i64_u: 0xba,
   i32_extend8_s: 0xc0, i32_extend16_s: 0xc1, i64_extend8_s: 0xc2, i64_extend16_s: 0xc3, i64_extend32_s: 0xc4,
@@ -42,7 +42,7 @@ export const V = {
   add: [110, 142, 174, 206], sub: [113, 145, 177, 209], mul: [null, 149, 181, null],
   add_sat_s: [111, 143, null, null], add_sat_u: [112, 144, null, null], sub_sat_s: [114, 146, null, null], sub_sat_u: [115, 147, null, null],
   min_s: [118, 150, 182, null], min_u: [119, 151, 183, null], max_s: [120, 152, 184, null], max_u: [121, 153, 185, null], avgr_u: [123, 155, null, null],
-  swizzle: 14,
+  swizzle: 14, bitmask8: 100,
 };
 // floating-point SIMD operators by lane size (32, 64 bits)
 export const VF = { eq: [65, 71], ne: [66, 72], lt: [67, 73], gt: [68, 74], le: [69, 75], ge: [70, 76], abs: [224, 236], add: [228, 240], sub: [229, 241], mul: [230, 242], div: [231, 243], min: [232, 244], max: [233, 245],

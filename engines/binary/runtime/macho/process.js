@@ -3,12 +3,12 @@
 // Layout: the window starts 1 MiB below 0x100000000 (so everything below 4 GiB, __PAGEZERO, faults as on a device), images and regions are placed upward from
 // 0x100000000 (the main executable lands at its preferred address), the per-thread TSD block (what TPIDRRO_EL0 points at) sits above each thread's stack.
 // No process.* (Node) here: the module runs in a browser Worker too.
-import { missingLibSystemSymbol } from '../libsystem/unavailable.js?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { APKError } from '../engine/apk-error.js?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { Arm64Cpu, HOST_BASE, BLOCKED } from '../engine/cpu.js?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { Arm64Memory } from '../engine/memory.js?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { NativeThreads } from '../engine/threads.js?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { WASM_HOST_KIND, WASM_HEAP_MAX, HS, FREE_TAG_SHIFT, FREE_ADDR_MASK, wasmHostOn } from '../engine/wasm-host.js?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
+import { missingLibSystemSymbol } from '../libsystem/unavailable.js?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { APKError } from '../engine/apk-error.js?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { Arm64Cpu, HOST_BASE, BLOCKED } from '../engine/cpu.js?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { Arm64Memory } from '../engine/memory.js?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { NativeThreads } from '../engine/threads.js?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { WASM_HOST_KIND, WASM_HEAP_MAX, HS, FREE_TAG_SHIFT, FREE_ADDR_MASK, wasmHostOn } from '../engine/wasm-host.js?b=577eee9e8b892faa066c66a8f291c191593d2662';
 
 export const WINDOW_BASE = 0x100000000 - 0x100000;
 export const IMAGE_BASE = 0x100000000;
@@ -16,7 +16,7 @@ export const PAGE = 0x4000;   // arm64 iOS pages are 16 KiB
 const HOST_STUBS = 65536, STUB_BYTES = 32;
 // the Wasm host's kinds (engine/wasm-host.js) the interpreter may hand to it (process.dispatchHost): they read only X0-X3 and memory (not the thread's TSD
 // or a lock owner), never block and never call guest code
-const DIRECT_KINDS = new Uint8Array(64); for (const k of [2, 3, 4, 5, 6, 7, 12, 15, 16, 18, 19, 20, 21, 22, 23, 24, 25, 29, 30, 37, 38]) DIRECT_KINDS[k] = 1;
+const DIRECT_KINDS = new Uint8Array(64); for (const k of [2, 3, 4, 5, 6, 7, 12, 15, 16, 18, 19, 20, 21, 22, 23, 24, 25, 29, 30, 37, 38, 39, 40, 41]) DIRECT_KINDS[k] = 1;
 const HEAP_LARGE = 256 * 1024, HEAP_USED = 0x4d42414c, HEAP_FREE = 0x4642414c;   // 'LABM' / 'LABF' marks in a block's header
 export const TSD_SLOTS = 768, TSD_BYTES = TSD_SLOTS * 8;
 export const ADDRESS_LIMIT = 0xFC0000000;   // objc4's isa masks keep 36 address bits: every guest address stays below 63 GiB (asserted)
@@ -34,6 +34,7 @@ export class MachProcess {
       'pthread_getspecific', 'pthread_setspecific', 'pthread_self', 'os_unfair_lock_lock', 'os_unfair_lock_unlock', 'os_unfair_lock_lock_with_options', 'os_unfair_lock_lock_with_flags', 'os_unfair_lock_trylock', 'pthread_mutex_lock', 'pthread_mutex_unlock', 'pthread_mutex_trylock',
       'os_unfair_recursive_lock_lock_with_options', 'os_unfair_recursive_lock_unlock', 'os_unfair_recursive_lock_tryunlock4objc', 'mach_absolute_time', '__error', 'arc4random', 'arc4random_buf', 'clock_gettime', 'clock_gettime_nsec_np', 'mach_continuous_time', 'tlv_get_addr', 'pthread_main_np',
       '_dyld_get_objc_selector', '_dyld_lab_register_selector', '_dyld_lab_selrefs_uniqued',
+      'swiftui-host _swiftui_host_measure_text', 'swiftui-host _swiftui_host_font_metrics', 'uikit-host _uikit_host_measure_text', 'uikit-host _uikit_host_screen',
       '__chkstk_darwin', 'malloc_default_zone', 'wmemchr', 'os_signpost_enabled', 'os_signpost_id_generate', 'dyld_program_sdk_at_least']);   // __chkstk_darwin: every function with a frame over a page probes through it (64k calls in a push transition, tools/push-profile.mjs)
     this.fastIndex = [];
     this.wasmKinds = [];

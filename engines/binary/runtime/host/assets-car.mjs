@@ -25,9 +25,9 @@
 // Group ids are assigned in the order of first request per (appearance, scale, name), as image-assets.mjs does per (appearance, name).
 // A colour stored in another colour space than sRGB, or a rendition the reader cannot decode, is reported through
 // `report` (never converted silently).
-import { openCar } from '../assetscar/reader/car.mjs?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { parseHeif, describeHeif } from '../assetscar/reader/heif.mjs?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { decodeHeifImage } from '../assetscar/reader/heif-decode.mjs?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
+import { openCar } from '../assetscar/reader/car.mjs?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { parseHeif, describeHeif } from '../assetscar/reader/heif.mjs?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { decodeHeifImage } from '../assetscar/reader/heif-decode.mjs?b=577eee9e8b892faa066c66a8f291c191593d2662';
 
 // A HEIF image with alpha whose alpha plane the browser's HEVC decoder handed back in limited range: the lab expands it, but on macOS
 // VideoToolbox larger alpha planes come back offset by 16 and clipped instead of scaled, which cannot be told apart from the frame, so the
@@ -69,8 +69,8 @@ export function toExtendedSRGB(space, comps) {
 
 // options.heif: the HEVC decoder environment ({ VideoDecoder, EncodedVideoChunk }, the global ones by default), or false: this
 // embedder offers none (named as such); options.onDecoded(): a HEIF decode settled (the embedder wakes the waiting thread)
-export function createCarAssets(bytes, { report = () => {}, gamut = 'P3', heif = undefined, onDecoded = () => {} } = {}) {
-  const car = openCar(bytes);
+export function createCarAssets(bytes, { car: existingCar = null, report = () => {}, gamut = 'P3', heif = undefined, onDecoded = () => {} } = {}) {
+  const car = existingCar ?? openCar(bytes);
   const groups = [], ids = new Map();
   const select = (name, scale, dark) => car.select(name, { idiom: 'phone', scale: Math.round(scale) || 3, appearance: dark ? 'dark' : 'light', gamut });
   // HEIF renditions: one decode per source rendition (an image, or the atlas images link into): { status: 'decoding' | 'ready' | 'failed', why }

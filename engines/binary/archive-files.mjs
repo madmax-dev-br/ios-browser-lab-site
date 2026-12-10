@@ -2,9 +2,9 @@
 // map answers each path when the loader or the app reads it. A stored (uncompressed) entry is a view of the archive (no copy), checked against its CRC-32 the
 // first time; a deflated one is expanded on its first read (and checked) and kept. A large bundle whose embedded frameworks the app never loads costs only
 // the archive's own bytes. Same interface as the Map of path -> bytes it replaces (has, get, set, keys, size).
-import { ZipArchive } from '../../lib/zip-archive.js?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { FileZipArchive } from '../../lib/zip-file.js?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { crc32, inflateEntry } from '../../lib/zip-entry.js?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
+import { ZipArchive } from '../../lib/zip-archive.js?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { FileZipArchive } from '../../lib/zip-file.js?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { crc32, inflateEntry } from '../../lib/zip-entry.js?b=577eee9e8b892faa066c66a8f291c191593d2662';
 
 const INFLATE_SLOTS = 4;   // native expansions at once: each holds its compressed view and its output (a large app's binaries are tens to hundreds of MiB); with an inflate pool (`pool`, inflate-pool.mjs) the pool's size
 
@@ -52,6 +52,7 @@ export class ArchiveFiles {
       try {
         if (this.cache.has(path)) return this.cache.get(path);
         let bytes = null, checked = false;
+        if (!this.pool && this.poolFactory && e.size > 512 * 1024) this.pool = this.poolFactory();
         if (this.pool) {   // inflate-pool.mjs: expanded and checked (CRC-32, size) on an inflate Worker, read there from the archive's File; the engine thread's own path if that fails
           try { bytes = await this.pool.inflate({ source: this.zip.file instanceof Blob ? this.zip.file : this.zip.rangeBytes(range.start, range.length).slice(), start: range.start, length: range.length, size: e.size, crc: e.crc, name }); checked = true; this.stats.inflatedPool = (this.stats.inflatedPool ?? 0) + 1; }
           catch (error) { this.stats.poolFailures = (this.stats.poolFailures ?? 0) + 1; this.poolError ??= error?.message ?? String(error); bytes = null; }

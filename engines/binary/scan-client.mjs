@@ -4,8 +4,8 @@
 // (each code section is checked again once all images are mapped: one that changed since it was posted is posted again and the list scanned anew), so the same
 // findings; the addresses it names are described here by the process, as the scan on this thread describes them. Without a helper Worker the scan runs on this
 // thread, as before, and says so.
-import { scanInstructions } from './runtime/macho/insn-scan.js?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { ContentSum } from '../../lib/zip-entry.js?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
+import { scanInstructions } from './runtime/macho/insn-scan.js?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { ContentSum } from '../../lib/zip-entry.js?b=577eee9e8b892faa066c66a8f291c191593d2662';
 
 const ADDRESS_TOKEN = '\u0000at:';   // the same token as scan-worker.mjs
 const PURE_INSTRUCTIONS = 0x80000000, SOME_INSTRUCTIONS = 0x400;
@@ -25,7 +25,7 @@ const sumOf = (bytes) => new ContentSum().update(bytes).hex();
  */
 export function createStreamingScan({ query = '', isAppImage }) {
   if (typeof Worker !== 'function') return null;
-  let worker; try { const url = new URL('./scan-worker.mjs?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb', import.meta.url); for (const [k, v] of new URLSearchParams(query)) if (!url.searchParams.has(k)) url.searchParams.set(k, v); worker = new Worker(url, { type: 'module', name: 'lab-insn-scan' }); } catch { return null; }
+  let worker; try { const url = new URL('./scan-worker.mjs?b=577eee9e8b892faa066c66a8f291c191593d2662', import.meta.url); for (const [k, v] of new URLSearchParams(query)) if (!url.searchParams.has(k)) url.searchParams.set(k, v); worker = new Worker(url, { type: 'module', name: 'lab-insn-scan' }); } catch { return null; }
   const posted = new Map();   // image -> { id, sums: [ContentSum of each code section when posted] }
   let failed = null, copied = 0, shared = false, nextId = 1, reply = null;
   worker.onerror = (event) => { failed ??= event?.message || 'the scan Worker could not start'; reply?.reject(new Error(failed)); };
@@ -39,7 +39,8 @@ export function createStreamingScan({ query = '', isAppImage }) {
       else { const copy = bytes.slice(); spans.push({ start, bytes: copy }); transfer.push(copy.buffer); copied += copy.length; }
     }
     const m = image.m, descriptor = { shortName: image.shortName, slide: image.slide, m: { sections: sections.map((s) => ({ addr: s.addr, size: s.size, flags: s.flags })), segments: m.segments.filter((s) => s.name === '__TEXT').map((s) => ({ name: s.name, vmaddr: s.vmaddr, fileoff: s.fileoff })), dataInCode: m.dataInCode ?? [] } };
-    worker.postMessage({ op, id, image: descriptor, spans }, transfer); posted.set(image, { id, sums });
+    const writable = sections.map((s) => ((s.segment?.initprot ?? 0) & 2) !== 0);
+    worker.postMessage({ op, id, image: descriptor, spans }, transfer); posted.set(image, { id, sums, writable });
   };
   return {
     onMapped(image, dyld) {
@@ -53,7 +54,7 @@ export function createStreamingScan({ query = '', isAppImage }) {
         for (const image of images) {   // every code section as it is now: one that changed since it was posted (or an image not posted) goes again
           const p = posted.get(image);
           if (!p) { post('add', image, process.memory, nextId++); continue; }
-          const now = codeSections(image).map((s) => { try { return sumOf(process.memory.bytes(s.addr + image.slide, s.size)); } catch { return null; } });
+          const now = codeSections(image).map((s, i) => { if (!p.writable[i] && p.sums[i] !== null) return p.sums[i]; try { return sumOf(process.memory.bytes(s.addr + image.slide, s.size)); } catch { return null; } });
           if (now.some((v, i) => v !== p.sums[i])) post('replace', image, process.memory, p.id);
         }
         const answer = await new Promise((resolve, reject) => { reply = { resolve, reject }; if (failed) reject(new Error(failed)); worker.postMessage({ op: 'finish', ids: images.map((i) => posted.get(i).id) }); });

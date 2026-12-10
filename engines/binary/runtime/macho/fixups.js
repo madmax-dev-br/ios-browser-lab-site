@@ -1,7 +1,7 @@
 // Fixups of a mapped Mach-O image: LC_DYLD_CHAINED_FIXUPS (<mach-o/fixup-chains.h>) and the legacy LC_DYLD_INFO rebase / bind / weak-bind / lazy-bind opcodes.
 // Both walk the image's own data and report each fixup to the loader: rebase(address, imageOffset) and bind(address, import, addend). No value is invented here.
-import { APKError } from '../engine/apk-error.js?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { cstr, uleb, ulebBig, sleb } from './macho.js?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
+import { APKError } from '../engine/apk-error.js?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { cstr, uleb, ulebBig, sleb } from './macho.js?b=577eee9e8b892faa066c66a8f291c191593d2662';
 // offsets that a bind opcode adds may be negative (two's complement in 64 bits): added as BigInt and wrapped, never through a rounded Number
 const addAddr = (offset, b, p) => { const [n, next] = ulebBig(b, p); return [Number(BigInt.asIntN(64, BigInt(offset) + n)), next]; };
 
@@ -32,9 +32,12 @@ export function chainedImports(m) {
  * Reports rebase(address, targetOffset, high8) — targetOffset is relative to the image's preferred base for DYLD_CHAINED_PTR_64 (a vmaddr minus the
  * unslid base) and relative to the mach_header for DYLD_CHAINED_PTR_64_OFFSET — and bind(address, importIndex, addend).
  */
-export function walkChains(m, mem, base, unslidBase, { rebase, bind }) {
+export function walkChains(m, mem, base, unslidBase, { rebase, bind }, { startsOffset: givenStartsOffset } = {}) {
   const [off] = m.chainedFixups, b = m.bytes, dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
-  const { startsOffset } = chainedImports(m), starts = off + startsOffset, segCount = dv.getUint32(starts, true), formats = new Set();
+  const startsOffset = givenStartsOffset ?? chainedImports(m).startsOffset, starts = off + startsOffset, segCount = dv.getUint32(starts, true), formats = new Set();
+  const fast = !mem.decodeCache && !mem.watched && !mem.shared && mem.u8;
+  const u32 = fast ? (mem._u32 && mem._u32.buffer === mem.u8.buffer && mem._u32.byteLength === mem.u8.byteLength ? mem._u32 : (mem._u32 = new Uint32Array(mem.u8.buffer, mem.u8.byteOffset, mem.u8.byteLength >>> 2))) : null;
+  const memBase = mem.base, memSize = mem.size;
   for (let s = 0; s < segCount; s++) {
     const infoOffset = dv.getUint32(starts + 4 + 4 * s, true); if (!infoOffset) continue;
     const si = starts + infoOffset, pageSize = dv.getUint16(si + 4, true), pointerFormat = dv.getUint16(si + 6, true), segmentOffset = Number(dv.getBigUint64(si + 8, true)), pageCount = dv.getUint16(si + 20, true);
@@ -44,8 +47,13 @@ export function walkChains(m, mem, base, unslidBase, { rebase, bind }) {
       const start = dv.getUint16(si + 22 + 2 * p, true); if (start === 0xffff) continue;
       let at = base + segmentOffset + p * pageSize + start;
       for (;;) {   // 32-bit halves (no BigInt per pointer): bind bit 63, next 51..62, then rebase target 0..35 + high8 36..43, or bind ordinal 0..23 + addend 24..31
-        const lo = mem.readU32(at), hi = mem.readU32(at + 4), next = (hi >>> 19) & 0xfff;
-        if (hi >>> 31) bind(at, lo & 0xffffff, BigInt((lo >> 24)));
+        let lo, hi;
+        if (u32 && (at & 3) === 0) {
+          const offAt = at - memBase; if (offAt < 4096 || offAt + 8 > memSize) mem.fault(at, 8, 'read');
+          const idx = offAt >>> 2; lo = u32[idx]; hi = u32[idx + 1];
+        } else { lo = mem.readU32(at); hi = mem.readU32(at + 4); }
+        const next = (hi >>> 19) & 0xfff;
+        if (hi >>> 31) bind(at, lo & 0xffffff, lo >> 24);
         else { const target = lo + (hi & 0xf) * 4294967296, high8 = (hi >>> 4) & 0xff; rebase(at, pointerFormat === 2 ? target - unslidBase : target, high8); }
         if (!next) break;
         at += next * 4;

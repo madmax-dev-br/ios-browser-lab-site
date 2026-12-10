@@ -1,40 +1,40 @@
 // The iOS Browser Lab page: wires the controls, the device view, the dock panels, input of an .ipa / .app / folder, and the engines (engine-api.mjs).
 // Structure and behaviour follow the Android lab's src/app.js; everything runs in this browser and the page makes no request beyond its own origin.
-import { initCollapsibleSections } from './lib/panel-sections.js?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { initHelpTips } from './lib/help-tips.js?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { initControlPanelUI } from './lib/control-panel-ui.js?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { DEFAULT_RELAY_ORIGIN, loopbackOrigin, probeLocalRelay } from './local-relay.mjs?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { createToolDock } from './lib/tool-dock.js?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { createDeviceZoom } from './lib/device-zoom.js?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { createModalHost } from './lib/lab-modal.js?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { DEVICES, deviceById, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { createDeviceView } from './device-view.mjs?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { createEngines, EngineUnavailable, PROTOCOL, stallSentence, stallLines } from './engine-api.mjs?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { runSimctl } from './simctl.mjs?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { createTerminal } from './terminal.mjs?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { createAnalysisClient } from './analysis-client.mjs?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { registerFontAlias, unregisterFontAlias, clearFontAliases, perEmMetrics } from './engines/source-dev/host/text-metrics.mjs?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { createLayoutPanel } from './layout-panel.mjs?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { diagnosticsSummary, diagnosticsSections, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import * as installedApps from './installed-apps.mjs?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { createHomeScreen } from './home-screen.mjs?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { createNetRulesPanel } from './net-rules-panel.mjs?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { createWebViews } from './web-views.mjs?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { createShareRequests } from './share-requests.mjs?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { createServicesUI } from './services-ui.mjs?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { createWebAuthSheet } from './web-auth-sheet.mjs?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { createLayoutBoundsOverlay } from './layout-bounds.mjs?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { createPluginHost, layoutBoundsFromFrame, matchFrameTargets } from './plugins/plugin-host.mjs?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { createPluginsPanel } from './plugins/plugins-panel.mjs?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { createExtensionStore } from './plugins/extension-store.mjs?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { SETTINGS_KEYS, KEPT, RESET_NOTE_KEY, resetStoredSettings, resetTraceLine } from './lab-settings-reset.mjs?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
+import { initCollapsibleSections } from './lib/panel-sections.js?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { initHelpTips } from './lib/help-tips.js?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { initControlPanelUI } from './lib/control-panel-ui.js?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { DEFAULT_RELAY_ORIGIN, loopbackOrigin, probeLocalRelay } from './local-relay.mjs?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { createToolDock } from './lib/tool-dock.js?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { createDeviceZoom } from './lib/device-zoom.js?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { createModalHost } from './lib/lab-modal.js?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { DEVICES, deviceById, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { createDeviceView } from './device-view.mjs?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { createEngines, EngineUnavailable, PROTOCOL, stallSentence, stallLines } from './engine-api.mjs?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { runSimctl } from './simctl.mjs?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { createTerminal } from './terminal.mjs?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { createAnalysisClient } from './analysis-client.mjs?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { registerFontAlias, unregisterFontAlias, clearFontAliases, perEmMetrics } from './engines/source-dev/host/text-metrics.mjs?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { createLayoutPanel } from './layout-panel.mjs?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { diagnosticsSummary, diagnosticsSections, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import * as installedApps from './installed-apps.mjs?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { createHomeScreen } from './home-screen.mjs?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { createNetRulesPanel } from './net-rules-panel.mjs?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { createWebViews } from './web-views.mjs?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { createShareRequests } from './share-requests.mjs?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { createServicesUI } from './services-ui.mjs?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { createWebAuthSheet } from './web-auth-sheet.mjs?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { createLayoutBoundsOverlay } from './layout-bounds.mjs?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { createPluginHost, layoutBoundsFromFrame, matchFrameTargets } from './plugins/plugin-host.mjs?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { createPluginsPanel } from './plugins/plugins-panel.mjs?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { createExtensionStore } from './plugins/extension-store.mjs?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { SETTINGS_KEYS, KEPT, RESET_NOTE_KEY, resetStoredSettings, resetTraceLine } from './lab-settings-reset.mjs?b=577eee9e8b892faa066c66a8f291c191593d2662';
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = 'iosweb-lab', PERMS_KEY = 'iosweb-permissions';
@@ -567,11 +567,12 @@ $('app-info').addEventListener('click', () => {
 
 /** Opening an app (drop, file, folder, a home-screen icon) installs it and launches it at once, as on a phone; `autoRun: false` only reads and summarises it. */
 async function openApp(input, options = {}) {
+  const openSeq = (state.openSeq = (state.openSeq ?? 0) + 1);
   if (options.autoRun !== false && state.settings.engine !== 'source-dev') {
     beginOpening('read');
     showLaunchScreen({ early: true, input, fromInstalled: options.fromInstalled });   // the splash is on screen at once, before anything is read
   }
-  const info = await openAppOnly(input, options);
+  const info = await openAppOnly(input, { ...options, backgroundInstall: options.autoRun !== false, openSeq });
   if (info?.canRun && !info.notAnApp && options.autoRun !== false) {
     if (state.settings.engine !== 'binary') { state.settings.engine = 'binary'; applySettings({ pushToEngine: false }); }
     setOpeningStage('open');
@@ -581,7 +582,7 @@ async function openApp(input, options = {}) {
   }
   return info;
 }
-async function openAppOnly(input, { label = null, ref = null, fromInstalled = null } = {}) {
+async function openAppOnly(input, { label = null, ref = null, fromInstalled = null, backgroundInstall = false, openSeq = state.openSeq } = {}) {
   if (state.busy) return;
   state.busy = true; updateRunButton(); hideError(); setStatus('Reading the app…');
   if (state.availability) await state.availability.catch(() => {});
@@ -596,13 +597,18 @@ async function openAppOnly(input, { label = null, ref = null, fromInstalled = nu
     if (!$('boot-overlay').hidden) showLaunchScreen({ fadeIcon: true });   // the splash gets the app's own icon as soon as it is known
     // opening installs it (the bundle as given, kept in IndexedDB) unless it came from the home screen; a refused app is not installed
     if (!fromInstalled && !info.refusals.length && !info.notAnApp) {
-      try {
-        const icon = opened.icon; state.appIcon = icon?.blob ?? null; state.appIconDark = icon?.dark?.blob ?? null;
-        const rec = await installedApps.install(info, input, icon?.blob ?? null, icon?.dark?.blob ?? null); state.installed = rec;
-        trace.append(`${rec.replaced ? 'Reinstalled' : 'Installed'} ${rec.name} (${rec.bundleId}${rec.version ? ` ${rec.version}` : ''}, ${(rec.size / 1048576).toFixed(1)} MiB) in this browser${rec.replaced ? '; its data container is kept' : ''}; icon: ${icon ? `${icon.from}${icon.dark ? `, dark: ${icon.dark.from}` : ''}` : 'none shown (the lab\'s placeholder)'}`);
-        for (const why of opened.iconWhy ?? []) trace.append(`icon: ${why}`);
-        await refreshInstalled();
-      } catch (error) { $('installed-status').textContent = error.message; trace.append(`Install: ${error.message}`); }
+      const icon = opened.icon; state.appIcon = icon?.blob ?? null; state.appIconDark = icon?.dark?.blob ?? null;
+      const doInstall = async () => {
+        try {
+          const rec = await installedApps.install(info, input, icon?.blob ?? null, icon?.dark?.blob ?? null);
+          if (openSeq === state.openSeq) state.installed = rec;
+          trace.append(`${rec.replaced ? 'Reinstalled' : 'Installed'} ${rec.name} (${rec.bundleId}${rec.version ? ` ${rec.version}` : ''}, ${(rec.size / 1048576).toFixed(1)} MiB) in this browser${rec.replaced ? '; its data container is kept' : ''}; icon: ${icon ? `${icon.from}${icon.dark ? `, dark: ${icon.dark.from}` : ''}` : 'none shown (the lab\'s placeholder)'}`);
+          for (const why of opened.iconWhy ?? []) trace.append(`icon: ${why}`);
+          await refreshInstalled();
+        } catch (error) { $('installed-status').textContent = error.message; trace.append(`Install: ${error.message}`); }
+      };
+      if (backgroundInstall && info.canRun) state.installPending = doInstall();
+      else await doInstall();
     } else if (fromInstalled) {
       trace.append(`Opened the installed ${fromInstalled.name} (${fromInstalled.bundleId}, installed ${fromInstalled.installedAt.slice(0, 10)})`);
       // a record kept by an earlier build may lack the icon (or its dark variant) today's reader finds in the bundle: it is updated, and the reasons for none are named
@@ -752,7 +758,9 @@ async function goHome() {
   if (state.busy && !state.running && !wasOpening) return;
   endOpening(); stopRunClock();
   const was = state.running; if (was) { await Promise.race([state.engine?.lifecycle?.('background', 250, 'home').catch(() => {}), new Promise((r) => setTimeout(r, 600))]); }   // bounded: a Worker that does not answer must not hold Home   // the app leaves the foreground before it is closed, as on a device
-  await stopEngine(); clearStop(); dropLaunchScreen(); view.showApp(false);
+  await stopEngine(); clearStop(); dropLaunchScreen();
+  if (state.installPending) { await state.installPending.catch(() => {}); state.installPending = null; }
+  view.showApp(false);
   setStatus(was ? `Home · ${$('status-text').textContent} (its data is kept)` : 'Home'); if (was) trace.append('Home: the app was closed');
 }
 $('cancel-operation')?.addEventListener('click', () => goHome());
@@ -1136,10 +1144,11 @@ function keptInflated() {
 }
 async function runBinary(engine, launchURL) {
   const systemImageWarm = stopSysWarm();   // the page's warm-up stops here; what it still has in flight is waited for by the Worker, not fetched twice
+  const handOverPromise = state.bundle.handOver ? state.bundle.handOver() : null;
   await verifyBuild(engine);
   state.runGeom = geometryFor(state.settings);
-  if (state.bundle.handOver) {
-    const { bytes, file, prefix, transfer } = await state.bundle.handOver(), kept = keptInflated();
+  if (handOverPromise) {
+    const { bytes, file, prefix, transfer } = await handOverPromise, kept = keptInflated();
     await engine.loadApp({ info: state.info, archive: { bytes, file, prefix, preloaded: kept?.list(), keep: state.keepInflated !== false && !!kept, keepMax: kept?.maxBytes ?? KEEP_INFLATED_MAX } }, transfer);
   }   // the archive moves to the Worker, which reads each file from it when asked; the page reads the File again if it needs a file later
   else if (Array.isArray(state.openInput)) {   // a folder: the engine Worker reads each File itself (no byte passes through this thread)
@@ -1603,7 +1612,7 @@ for (const id of ['ext-store-open', 'pl-store']) $(id)?.addEventListener('click'
       if (coiEl.checked) {
         store.set(COI_KEY, true);
         if (coiStatus) coiStatus.textContent = 'Enabling Cross-origin isolation (registering coi-sw.js)…';
-        const swUrl = new URL('./coi-sw.js?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb', import.meta.url);
+        const swUrl = new URL('./coi-sw.js?b=577eee9e8b892faa066c66a8f291c191593d2662', import.meta.url);
         const reg = await navigator.serviceWorker.register(swUrl.href, { scope: './' });
         const worker = reg.installing || reg.waiting || reg.active;
         if (worker && worker.state !== 'activated') {
@@ -1637,7 +1646,7 @@ const sysWarmQuery = new URLSearchParams(new URLSearchParams(location.search).ge
 const sysWarmOn = () => sysWarmQuery !== '0' && state.settings.systemImageWarm !== false && state.settings.engine === 'binary' && navigator.connection?.saveData !== true;
 function startSysWarm() {
   if (sysWarm || !sysWarmOn() || state.running || state.busy) return;
-  import('./engines/binary/sysimage-warm.mjs?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb').then(({ createSystemImageWarm }) => {
+  import('./engines/binary/sysimage-warm.mjs?b=577eee9e8b892faa066c66a8f291c191593d2662').then(({ createSystemImageWarm }) => {
     if (sysWarm || !sysWarmOn() || state.running || state.busy) return;
     sysWarm = createSystemImageWarm({ base: new URL('./engines/binary/runtime/system-image/', import.meta.url).href, manifestName: systemImageManifestName(), onEvent: (line) => trace.append(line), paused: () => !!state.opening || state.busy });
     sysWarm.start({ config: state.settings.swiftuiConfig === 'debug' ? 'debug' : 'release', tcache: state.settings.systemTranslationCache !== false });

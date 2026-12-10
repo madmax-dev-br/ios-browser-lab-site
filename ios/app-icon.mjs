@@ -2,8 +2,8 @@
 // Assets.car, through the lab's asset catalog reader; else the loose icon files it names (CFBundleIconFiles, CFBundleIcons's CFBundleIconFiles, or AppIcon*.png at
 // the top of the bundle), a plain PNG or Xcode's iPhone-optimized PNG (the CgBI form: BGRA, premultiplied, raw DEFLATE), decoded here. Returns PNG Blobs (light, and dark
 // when the catalog has its own dark variant), or the reasons there is none (the home screen then draws the lab's placeholder and the trace names them). Never an Apple icon or artwork: only what the app ships.
-import { parsePlist } from './plist.mjs?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { inflateRaw } from '../lib/inflate.js?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
+import { parsePlist } from './plist.mjs?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { inflateRaw } from '../lib/inflate.js?b=577eee9e8b892faa066c66a8f291c191593d2662';
 
 const SIZE = 180;   // the bitmap kept: 60 pt at 3x
 
@@ -59,9 +59,9 @@ export function iconNames(plist) {
 
 /** The app icon's pixels from the bundle's Assets.car: { light: { blob, from } | null, dark: { blob, from } | null, why: [reasons] }. The light one is
  *  the default; the dark one only when the catalog has a dark variant of its own (else null: the light one is shown in dark mode too, as on iOS). */
-export async function readCatalogIcon(carBytes, assetName) {
-  const { createCarAssets } = await import('../engines/binary/runtime/host/assets-car.mjs?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb');
-  const why = [], assets = createCarAssets(carBytes, { heif: false });
+export async function readCatalogIcon(carBytes, assetName, { car: existingCar = null } = {}) {
+  const { createCarAssets } = await import('../engines/binary/runtime/host/assets-car.mjs?b=577eee9e8b892faa066c66a8f291c191593d2662');
+  const why = [], assets = createCarAssets(carBytes, { ...(existingCar ? { car: existingCar } : {}), heif: false });
   const one = async (dark) => {
     const hit = assets.appIcon(assetName, { dark, pixels: SIZE });
     if (!hit.rgba) { why.push(`Assets.car "${assetName}"${dark ? ' (dark)' : ''}: ${hit.why}`); return null; }
@@ -83,7 +83,7 @@ export async function readAppIcon(bundle) {
   const { assetName, files } = iconNames(plist);
   if (assetName && bundle.has('Assets.car')) {
     try {
-      const r = await readCatalogIcon(await bundle.read('Assets.car'), assetName);
+      const r = await readCatalogIcon(await bundle.read('Assets.car'), assetName, bundle.openCar ? { car: await bundle.openCar() } : undefined);
       why.push(...r.why);
       if (r.light) return { blob: r.light.blob, from: r.light.from, dark: r.dark, why };
     } catch (e) { why.push(`Assets.car cannot be read for the icon "${assetName}" (${e.message})`); }

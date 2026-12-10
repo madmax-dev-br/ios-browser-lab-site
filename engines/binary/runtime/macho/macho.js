@@ -1,6 +1,6 @@
 // Mach-O reader (arm64): fat/thin headers and the load commands the loader uses (<mach-o/loader.h>, <mach-o/fat.h>, <mach-o/fixup-chains.h>).
 // Pure data: no memory, no process. Everything not understood is recorded, never skipped silently.
-import { APKError } from '../engine/apk-error.js?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
+import { APKError } from '../engine/apk-error.js?b=577eee9e8b892faa066c66a8f291c191593d2662';
 
 export const MH_MAGIC_64 = 0xfeedfacf, FAT_MAGIC = 0xcafebabe, FAT_MAGIC_64 = 0xcafebabf;
 export const CPU_TYPE_ARM64 = 0x0100000c, CPU_SUBTYPE_ARM64E = 2;
@@ -22,7 +22,7 @@ export const PLATFORM = { 1: 'macOS', 2: 'iOS', 3: 'tvOS', 4: 'watchOS', 5: 'bri
 export const S = { ZEROFILL: 0x1, MOD_INIT_FUNC_POINTERS: 0x9, MOD_TERM_FUNC_POINTERS: 0xa, GB_ZEROFILL: 0xc, THREAD_LOCAL_REGULAR: 0x11, THREAD_LOCAL_ZEROFILL: 0x12, THREAD_LOCAL_VARIABLES: 0x13, THREAD_LOCAL_VARIABLE_POINTERS: 0x14, THREAD_LOCAL_INIT_FUNCTION_POINTERS: 0x15, INIT_FUNC_OFFSETS: 0x16 };
 export const VM_PROT = { READ: 1, WRITE: 2, EXECUTE: 4 };
 
-import { utf8 as utf8text } from '../engine/text.js?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
+import { utf8 as utf8text } from '../engine/text.js?b=577eee9e8b892faa066c66a8f291c191593d2662';
 const utf8 = new TextEncoder();
 // Names are decoded without handing a view to TextDecoder: after fixups __LINKEDIT is read in place from the guest memory, a resizable buffer, and browsers'
 // TextDecoder rejects views of one (engine/text.js). ASCII (every symbol name in practice) is decoded by hand, which measured slightly faster than copying
@@ -202,10 +202,18 @@ export function parseExportsTrie(bytes, start, size) {
  *  (dyld: malformed trie, not found). */
 export function trieLookup(bytes, start, size, name) {
   if (!size) return undefined;
-  const end = start + size, key = utf8.encode(name), visited = [0]; let node = start, i = 0;
+  let ascii = true; const nlen = name.length;
+  for (let k = 0; k < nlen; k++) if (name.charCodeAt(k) >= 0x80) { ascii = false; break; }
+  const key = ascii ? null : utf8.encode(name), keyLen = ascii ? nlen : key.length;
+  const end = start + size, visited = [0]; let node = start, i = 0;
   while (node < end) {
-    let p = node, terminal; [terminal, p] = uleb(bytes, p);
-    if (i === key.length && terminal) {
+    let p = node, terminal = bytes[p++];
+    if (terminal & 0x80) {
+      let r = terminal & 0x7f, sh = 7, b;
+      do { b = bytes[p++]; r += (b & 0x7f) * (sh < 28 ? (1 << sh) : 2 ** sh); sh += 7; } while (b & 0x80);
+      terminal = r;
+    }
+    if (i === keyLen && terminal) {
       let q = p, flags; [flags, q] = uleb(bytes, q);
       if (flags & EXPORT.REEXPORT) { let ordinal; [ordinal, q] = uleb(bytes, q); const other = cstr(bytes, q, end); return { flags, reexport: { ordinal, name: other || name } }; }
       let offset; [offset, q] = exportValue(bytes, q); const entry = { flags, offset }; if (flags & EXPORT.STUB_AND_RESOLVER) { let r; [r, q] = uleb(bytes, q); entry.resolver = r; } return entry;
@@ -214,8 +222,18 @@ export function trieLookup(bytes, start, size, name) {
     const children = bytes[p++]; let next = -1;
     for (let c = 0; c < children && next < 0; c++) {
       let k = 0, matched = true;   // the edge label against the name's UTF-8 bytes at i (a label longer than the rest of the name is a wrong edge)
-      while (p < end && bytes[p] !== 0) { if (matched && (i + k >= key.length || key[i + k] !== bytes[p])) matched = false; p++; k++; }
-      p++; let child; [child, p] = uleb(bytes, p);
+      if (ascii) {
+        while (p < end && bytes[p] !== 0) { if (matched && (i + k >= keyLen || name.charCodeAt(i + k) !== bytes[p])) matched = false; p++; k++; }
+      } else {
+        while (p < end && bytes[p] !== 0) { if (matched && (i + k >= keyLen || key[i + k] !== bytes[p])) matched = false; p++; k++; }
+      }
+      p++;
+      let child = bytes[p++];
+      if (child & 0x80) {
+        let r = child & 0x7f, sh = 7, b;
+        do { b = bytes[p++]; r += (b & 0x7f) * (sh < 28 ? (1 << sh) : 2 ** sh); sh += 7; } while (b & 0x80);
+        child = r;
+      }
       if (matched) { if (child === 0 || child > size || visited.includes(child)) return undefined; visited.push(child); next = start + child; i += k; }
     }
     if (next < 0) return undefined;

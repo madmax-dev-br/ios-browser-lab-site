@@ -1,10 +1,10 @@
 // The text of Controls › Execution › Diagnostics summary: what the last run did and where it stopped, in one text the visitor copies and sends.
 // It names nothing of the visitor's machine beyond the browser's name and version, and any host path that reaches it is cut (scrubPaths).
 
-import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { stallSentence, stallLines, stallThreadLines } from './engine-api.mjs?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { shortSymbol, shortSwiftNamesIn } from './swift-names.mjs?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { thrownPriorityLine, thrownSectionLines } from './thrown-errors.mjs?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
+import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { stallSentence, stallLines, stallThreadLines } from './engine-api.mjs?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { shortSymbol, shortSwiftNamesIn } from './swift-names.mjs?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { thrownPriorityLine, thrownSectionLines } from './thrown-errors.mjs?b=577eee9e8b892faa066c66a8f291c191593d2662';
 
 /** What an end message adds to the stop it repeats (the last line the app wrote to stderr before abort(), as the Worker appends it):
  *  printed after 'as in "stopped at" above', so the reason of an uncaught exception is never hidden. */
@@ -307,6 +307,12 @@ function likelyCause(dg) {
   const pv = dg?.provenance, certain = pv?.causes?.find((c) => c.certain);
   return pv?.named ?? (certain ? `${certain.how}${certain.symbol ? ` (${certain.symbol} of ${certain.library}: ${certain.why})` : ''}` : null) ?? dg?.stop?.cause ?? null;
 }
+/** The Objective-C selectors the app's own images send that no loaded library implements (importAnalysis.selectors, macho/dyld.js missingSelectors): `cap` of them as "-name" text. */
+function selectorNames(importAnalysis, cap) {
+  const sel = importAnalysis?.selectors; if (!sel?.total) return { total: 0, names: [] };
+  return { total: sel.total, names: (sel.list ?? []).slice(0, cap).map((x) => x.name) };
+}
+const SELECTOR_NOTE = 'each stops the run as an unrecognized selector where it is sent; one behind respondsToSelector:, or answered by forwarding or a method added at run time, never stops';
 /** One line: how many stops are likely next, pointing at their section. */
 function nextPointer({ reports, sym, importAnalysis }) {
   const by = missingByLibrary(reports); if (sym) for (const e of by.values()) e.delete(sym);
@@ -318,6 +324,7 @@ function nextPointer({ reports, sym, importAnalysis }) {
   { const lines = importAnalysis?.instructionLines ?? [], real = lines.filter((l) => /^    /.test(l)).length;
     if (real) parts.push(`${importAnalysis?.instructions?.found ?? real} instructions in the app's own code the engine does not execute (they stop the run in both modes where they are reached)`);
     else if (importAnalysis?.instructions && (importAnalysis.instructions.found ?? 0) === 0) parts.push('no instruction the engine does not execute (every instruction of the app\'s own code decodes)'); }
+  { const sel = selectorNames(importAnalysis, 0); if (sel.total) parts.push(`${sel.total} Objective-C selectors the app sends that no loaded library implements`); }
   return `  next likely stops: ${parts.join('; ')}; see "${SECTIONS.next}"`;
 }
 /** What the stopped image imports and nobody provides, per library, without the symbol the run stopped on (it is in RESULT); `had` says whether it was in the set. */
@@ -344,6 +351,11 @@ export function nextStopLines({ dg, failure, exit, reports = [], importAnalysis 
       L.push(`  per library: ${w.per.slice(0, 12).map((e) => `${e.library} ${e.count}`).join(', ')}${w.per.length > 12 ? `, … ${w.per.length - 12} more libraries` : ''}`);
       const first = w.names.slice(0, 10).map((x) => `${shortSymbol(x.name, 80)}${x.kind === 'function' ? '' : ` [${x.kind}]`} (${libShort(x.library)})`);
       L.push(`  first ${first.length}: ${first.join(' ')}${w.total > first.length ? ` … all named under "${SECTIONS.imports}"` : ''}`);
+    } }
+  { const sel = selectorNames(importAnalysis, 60);   // the selectors nothing implements (the whole list is under the import section)
+    if (sel.total) {
+      L.push(`next likely stops: ${sel.total} Objective-C selectors the app's own code sends that no loaded library implements (${SELECTOR_NOTE})`);
+      L.push(...wrapLines(`${sel.names.join(' ')}${sel.total > sel.names.length ? ` … all ${sel.total} under "${SECTIONS.imports}"` : ''}`, '  ', '  ', 8));
     } }
   { const lines = importAnalysis?.instructionLines ?? [];   // the instructions of the app's own code the engine does not execute (macho/insn-scan.js): they stop the run in both modes
     if (lines.length) L.push(`${lines[0]}${lines.some((l) => /^    /.test(l)) ? ` (they stop the run in both modes where they are reached; each named under "${SECTIONS.imports}")` : ''}`); }
@@ -426,6 +438,8 @@ export function diagnosticsSummary({ rules = null, installed = null, info, repor
   { const L = S.imports;
     L.push(...importAnalysisLines(importAnalysis, { instructions: false }));
     L.push(...nextStopFullLines({ dg, failure, exit, reports }));
+    { const sel = selectorNames(importAnalysis, 600);
+      if (sel.total) { L.push(`Objective-C selectors the app's own images send that no loaded library implements, whole: ${sel.total}${importAnalysis.selectors.ms != null ? ` (found in ${Math.round(importAnalysis.selectors.ms)} ms)` : ''}${sel.total > sel.names.length ? `, the first ${sel.names.length}` : ''}`); L.push(...wrapLines(sel.names.join(' '), '  ', '  ', 200)); } }
     L.push(...(importAnalysis?.instructionLines ?? []).slice(1).some((l) => /^    /.test(l)) ? [`instructions the engine does not execute, each (the count is under "${SECTIONS.next}"):`, ...(importAnalysis.instructionLines.slice(1))] : []);
     if (dg) {
       L.push(`unresolved imports: ${dg.unresolvedTotal ?? 0}${dg.unresolved?.length ? ` (${dg.unresolved.map((u) => `${u.library} ${u.count}`).join(', ')})` : ''}`);
@@ -649,7 +663,7 @@ export function priorityLines({ dg, failure, exit, reports = [], report, importA
     }
     const insns = importAnalysis?.instructions?.found, weak = weakNullSummary(importAnalysis);
     const weakText = weak.total ? `; ${weak.total} weak import${weak.total === 1 ? '' : 's'} bound NULL (${weak.names.slice(0, 3).map((x) => shortSymbol(x.name, 40)).join(', ')}${weak.total > 3 ? ', …' : ''})` : '';
-    L.push(clip(`NEXT: ${n ? `${n} more missing import${n === 1 ? '' : 's'}${per.length ? ` (${per.slice(0, 4).join(', ')}${per.length > 4 ? ', …' : ''})` : ''}` : importAnalysis && !importAnalysis.skipped ? 'no other missing import' : 'not known (no import analysis)'}${weakText}${insns ? `; ${insns} instructions the engine does not execute` : ''}`));
+    L.push(clip(`NEXT: ${n ? `${n} more missing import${n === 1 ? '' : 's'}${per.length ? ` (${per.slice(0, 4).join(', ')}${per.length > 4 ? ', …' : ''})` : ''}` : importAnalysis && !importAnalysis.skipped ? 'no other missing import' : 'not known (no import analysis)'}${weakText}${insns ? `; ${insns} instructions the engine does not execute` : ''}${selectorNames(importAnalysis, 0).total ? `; ${selectorNames(importAnalysis, 0).total} ObjC selectors no library implements (see "${SECTIONS.next}")` : ''}`));
     if (names.length) L.push(...wrapLines(`${names.slice(0, 5).join(', ')}${names.length > 5 ? ', …' : ''}`, '  ', '  ', 2));
   }
   // 5. time: the top functions; the expensive call when it took more than 5%

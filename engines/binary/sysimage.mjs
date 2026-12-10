@@ -18,8 +18,8 @@
 // prefetched waits for that download instead of starting a second one, and one still queued is fetched at once. The same check of size and sha256 runs
 // whichever path brought the bytes; stats.fetched says which (`prefetched`). The page warms the Cache API the same way while the visitor chooses an app
 // (sysimage-warm.mjs, Controls › Execution › Advanced): a download it still has in flight is waited for here (BroadcastChannel), never fetched twice.
-import { selectArm64 } from './runtime/macho/macho.js?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { gunzip, sha256Hex } from './sync-codec.mjs?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
+import { selectArm64 } from './runtime/macho/macho.js?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { gunzip, sha256Hex } from './sync-codec.mjs?b=577eee9e8b892faa066c66a8f291c191593d2662';
 
 export const CACHE_NAME = 'ios-lab-system-image-v1', WARM_CHANNEL = 'ios-lab-system-image-warm';
 const LC_LOAD_DYLIB = 0xc, LC_ID_DYLIB = 0xd, LC_RPATH = 0x8000001c, DEP_KINDS = { 0xc: 'load', 0x80000018: 'weak', 0x8000001f: 'reexport', 0x80000023: 'upward', 0x20: 'lazy' };
@@ -116,6 +116,7 @@ export class SystemImage {
     this.allowed = encodings;
     this.progress = { received: 0, total: 0, files: 0, done: 0 };
     this.prefetchJobs = new Map(); this.prefetchSettled = new Set(); this.prefetchQueue = []; this.prefetchQueued = new Set(); this.prefetchActive = 0; this.prefetchConcurrency = 6; this.heldCompressed = new Map(); this.prefetchedNet = new Map();
+    this.prefetchedReady = new Map(); this.prefetchedReadyBytes = 0; this.pendingPuts = new Set();
     this.prefetchStats = { started: 0, network: 0, cache: 0, failed: 0, waitedForPage: 0, peakInFlight: 0, bytesHeldPeak: 0 };
     this.stats = { prefetch: this.prefetchStats, fetched: [], networkBytes: 0, transferBytes: 0, cacheBytes: 0, networkFiles: 0, cacheFiles: 0, syncFetches: [], cacheAvailable: true, verified: typeof crypto?.subtle?.digest === 'function', decompression: { brotli: this.native.br ? 'DecompressionStream' : 'not offered by this browser', gzip: this.native.gz ? 'DecompressionStream' : 'the page\'s own inflate (lib/inflate.js)' }, fallbacks: [] };
   }
@@ -217,7 +218,15 @@ export class SystemImage {
     this.#pump(); return n;
   }
   /** Stops queued prefetches (those in flight end on their own): a stopped run. */
-  cancelPrefetch() { this.prefetchQueue.length = 0; this.prefetchQueued.clear(); }
+  cancelPrefetch() { this.prefetchQueue.length = 0; this.prefetchQueued.clear(); this.prefetchedReady.clear(); this.prefetchedReadyBytes = 0; }
+  #putCache(sha256, bytes) {
+    if (!this.cache) return;
+    const p = this.cache.put(this.#key(sha256), new Response(bytes, { headers: { 'content-type': 'application/octet-stream' } }))
+      .catch(() => { this.stats.cacheAvailable = false; })
+      .finally(() => this.pendingPuts.delete(p));
+    this.pendingPuts.add(p);
+  }
+  async flushCache() { if (this.pendingPuts.size) await Promise.allSettled([...this.pendingPuts]); }
   #pump() {
     while (this.prefetchActive < this.prefetchConcurrency && this.prefetchQueue.length) {
       const p = this.prefetchQueue.shift(); if (!this.prefetchQueued.delete(p)) continue;
@@ -239,7 +248,12 @@ export class SystemImage {
       if (await this.#waitForPage(entry.sha256)) this.prefetchStats.waitedForPage++;
       try { const hit = await this.cache.match(this.#key(entry.sha256)); if (hit) { this.prefetchStats.cache++; return null; } } catch { /* the network is used */ }
       const got = await this.#fetchVerified(path, entry);
-      try { await this.cache.put(this.#key(entry.sha256), new Response(got.bytes, { headers: { 'content-type': 'application/octet-stream' } })); } catch { this.stats.cacheAvailable = false; }
+      this.#putCache(entry.sha256, got.bytes);
+      // hand off directly in RAM so ensure() does not read ~65 MiB back from disk; capped at 64 MiB
+      if (this.prefetchedReadyBytes + got.bytes.length <= 64 * 1048576) {
+        this.prefetchedReady.set(path, got);
+        this.prefetchedReadyBytes += got.bytes.length;
+      }
       this.prefetchStats.network++; this.prefetchedNet.set(path, { transfer: got.transfer, how: got.how, ms: performance.now() - started });
       return got;
     }
@@ -321,7 +335,11 @@ export class SystemImage {
   async #ensure(path, entry) {
     const started = performance.now(); let bytes = null, source = 'network', how = 'cache', transfer = 0, prefetched = false;
     const job = this.prefetchJobs.get(path);
-    if (job) { const got = await job; if (got?.bytes) { ({ bytes, transfer, how } = got); prefetched = true; this.prefetchedNet.delete(path); } }   // a prefetch of this file in flight: its bytes, never a second download
+    if (job) { const got = await job; if (got?.bytes) { ({ bytes, transfer, how } = got); prefetched = true; this.prefetchedReady.delete(path); this.prefetchedNet.delete(path); } }   // a prefetch of this file in flight: its bytes, never a second download
+    if (!bytes && this.prefetchedReady.has(path)) {
+      const got = this.prefetchedReady.get(path); this.prefetchedReady.delete(path); this.prefetchedReadyBytes = Math.max(0, this.prefetchedReadyBytes - got.bytes.length);
+      ({ bytes, transfer, how } = got); prefetched = true; source = 'network'; this.prefetchedNet.delete(path);
+    }
     if (!bytes && this.cache && !this.prefetchJobs.has(path) && await this.#waitForPage(entry.sha256)) this.prefetchStats.waitedForPage++;   // the page's warm-up is writing it
     if (!bytes) try { const hit = await this.cache?.match(this.#key(entry.sha256)); if (hit) { const buffer = await hit.arrayBuffer(); if (buffer.byteLength === entry.size) { bytes = new Uint8Array(buffer); source = 'cache'; } } } catch { /* the cache cannot be read: the network is used */ }
     const net = this.prefetchedNet.get(path);
@@ -329,7 +347,7 @@ export class SystemImage {
     if (!bytes && this.heldCompressed.has(path)) { const got = await this.#decodeHeld(path, entry); if (got) { ({ bytes, transfer, how } = got); prefetched = true; } }
     if (!bytes) {
       ({ bytes, transfer, how } = await this.#fetchVerified(path, entry));
-      try { await this.cache?.put(this.#key(entry.sha256), new Response(bytes, { headers: { 'content-type': 'application/octet-stream' } })); } catch { this.stats.cacheAvailable = false; }
+      this.#putCache(entry.sha256, bytes);
     }
     if (prefetched) how = `${how}, prefetched`;
     const ms = performance.now() - started;

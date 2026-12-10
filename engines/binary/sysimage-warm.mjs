@@ -6,7 +6,7 @@
 // started per idle period), stopped at once when a Run starts or the visitor turns it off (Controls › Execution › Advanced). A Run started meanwhile is told
 // which downloads are still in flight (stop()), and the Worker waits for those instead of fetching them a second time; each one that ends is announced on a
 // BroadcastChannel. Only the page's own static files are fetched; nothing else leaves the page.
-import { CACHE_NAME, WARM_CHANNEL, cacheKeyOf, closureOf, configFiles } from './sysimage.mjs?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
+import { CACHE_NAME, WARM_CHANNEL, cacheKeyOf, closureOf, configFiles } from './sysimage.mjs?b=577eee9e8b892faa066c66a8f291c191593d2662';
 
 const hex = (buffer) => [...new Uint8Array(buffer)].map((b) => b.toString(16).padStart(2, '0')).join('');
 const canDecompress = (format) => { try { new DecompressionStream(format); return true; } catch { return false; } };
@@ -31,7 +31,7 @@ export function createSystemImageWarm({ base, manifestName = 'manifest.json', on
         let transfer = 0; const counted = response.body.pipeThrough(new TransformStream({ transform(chunk, c) { transfer += chunk.length; c.enqueue(chunk); } }));
         // a host that decodes a .gz itself hands over the plain bytes: taken as they are when their size is the file's (checked below like any other)
         const head = await new Response(counted).arrayBuffer();
-        const raw = new Uint8Array(head), decoded = form.format && !(form.format === 'gzip' && !(raw[0] === 0x1f && raw[1] === 0x8b)) ? new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream(form.format))).arrayBuffer()) : raw;
+        const raw = new Uint8Array(head), decoded = form.format && !(form.format === 'gzip' && !(raw[0] === 0x1f && raw[1] === 0x8b)) ? new Uint8Array(await new Response(new ReadableStream({ start(c) { c.enqueue(raw); c.close(); } }).pipeThrough(new DecompressionStream(form.format))).arrayBuffer()) : raw;
         if (decoded.length !== entry.size) throw new Error(`${decoded.length} bytes, the manifest says ${entry.size}`);
         const digest = hex(await crypto.subtle.digest('SHA-256', decoded)); if (digest !== entry.sha256) throw new Error(`sha256 ${digest} does not match the manifest`);
         await cache.put(cacheKeyOf(base, entry.sha256), new Response(decoded, { headers: { 'content-type': 'application/octet-stream' } }));

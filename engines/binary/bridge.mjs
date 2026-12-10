@@ -5,18 +5,18 @@
 // as `imagebitmap` events before the frame that names them.
 // Waiting for input needs no SharedArrayBuffer: with an empty queue `events` answers `{ kind: 'wait', ms }`, the guest's main thread idles on a timer (a resumable work item), the sliced launcher
 // returns to the Worker's message loop, and the page's messages fill the queue meanwhile. The frame timer the graph asks for (`nextUpdate` seconds) is a `frame` event once it is due.
-import { swiftuiHost } from './runtime/host/swiftui-host.mjs?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { createHostServices } from './runtime/host/host-services.mjs?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { createCarAssets } from './runtime/host/assets-car.mjs?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { installLibSystemAdditions } from './runtime/host/libsystem-additions.mjs?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { installFoundationHost } from './runtime/host/foundation-host.mjs?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { installNetworkHost } from './runtime/host/network-host.mjs?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { installWebSocketHost } from './runtime/libsystem/websocket.js?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { resolveDocument, toPath } from './web-files.mjs?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { takeCoalesced, frameBeforePhase } from './input-coalesce.mjs?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
+import { swiftuiHost } from './runtime/host/swiftui-host.mjs?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { createHostServices } from './runtime/host/host-services.mjs?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { createCarAssets } from './runtime/host/assets-car.mjs?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { installLibSystemAdditions } from './runtime/host/libsystem-additions.mjs?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { installFoundationHost } from './runtime/host/foundation-host.mjs?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { installNetworkHost } from './runtime/host/network-host.mjs?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { installWebSocketHost } from './runtime/libsystem/websocket.js?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { resolveDocument, toPath } from './web-files.mjs?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { takeCoalesced, frameBeforePhase } from './input-coalesce.mjs?b=577eee9e8b892faa066c66a8f291c191593d2662';
 // the UIKit host (../uikit/host-additions/uikit-host.mjs, copied by tools/sync-binary-engine.sh when that front has it): a UIKit-lifecycle app's main loop
 // (UIApplicationMain) asks it for events and presents through it; a SwiftUI-lifecycle app asks swiftui-host. Both read the one queue below.
-let uikitHle = null; try { ({ uikitHle } = await import('./runtime/host/uikit-host.mjs?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb')); } catch { /* not in this runtime: a UIKit-lifecycle app stops at its first uikit_host_* call, by name */ }
+let uikitHle = null; try { ({ uikitHle } = await import('./runtime/host/uikit-host.mjs?b=577eee9e8b892faa066c66a8f291c191593d2662')); } catch { /* not in this runtime: a UIKit-lifecycle app stops at its first uikit_host_* call, by name */ }
 export const UIKIT_HOST_AVAILABLE = () => !!uikitHle;
 
 const IDLE_WAIT_MS = 16;
@@ -150,13 +150,14 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
   if (carBytes) {
     // a HEIF rendition is decoded by the browser's HEVC decoder (WebCodecs VideoDecoder in this Worker) when the app first looks it up: the lookup holds the
     // calling thread (images.pending, the host's waitForEmbedder) and the decode's end wakes the run; ?engine-query=webcodecs=0 runs as a browser without one
-    const car = createCarAssets(carBytes, { report: (m) => trace(`assets: ${m}`), onDecoded: onWake, ...(noWebCodecs ? { heif: false } : {}) });
-    heifStats = car.heifStats;
+    let car = null;
+    const getCar = () => (car ??= createCarAssets(carBytes, { report: (m) => trace(`assets: ${m}`), onDecoded: onWake, ...(noWebCodecs ? { heif: false } : {}) }));
+    heifStats = () => (car ? car.heifStats() : { decoded: 0, alphaApproximate: 0, alphaApproximateNote: null, failed: 0, ms: 0, decoders: [], last: [] });
     images = {
-      pending: (name, scale, dark) => car.pending(name, scale, dark),
-      image(name, scale, dark) { const r = car.image(name, scale, dark); if (r && !sentBitmaps.has(r[0])) { sentBitmaps.add(r[0]); const bm = car.bitmap(r[0]); if (bm) { stats.images++; send('imagebitmap', { id: r[0], width: bm.width, height: bm.height, rgba: bm.rgba }, [bm.rgba.buffer]); } } return r; },
-      color: (name, dark) => car.color(name, dark),
-      why: (name, scale, dark) => car.why(name, scale, dark),   // the reason of a lookup that answered nothing (UIKit's report of nil lookups)
+      pending: (name, scale, dark) => getCar().pending(name, scale, dark),
+      image(name, scale, dark) { const c = getCar(), r = c.image(name, scale, dark); if (r && !sentBitmaps.has(r[0])) { sentBitmaps.add(r[0]); const bm = c.bitmap(r[0]); if (bm) { stats.images++; send('imagebitmap', { id: r[0], width: bm.width, height: bm.height, rgba: bm.rgba }, [bm.rgba.buffer]); } } return r; },
+      color: (name, dark) => getCar().color(name, dark),
+      why: (name, scale, dark) => getCar().why(name, scale, dark),   // the reason of a lookup that answered nothing (UIKit's report of nil lookups)
     };
   }
   // the one event queue both hosts read: the page's events, frames when the graph asks for one (nextUpdate), else a short wait (the guest idles on a timer)
@@ -178,6 +179,8 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
     if (e) { deadline = undefined; if (e.kind === 'frame') { const now = performance.now(); lastFrameAt = now; frameStartAt = now; touchSinceFrame = false; } else if (e.kind === 'pointer') touchSinceFrame = true; return e; }
     if (closed) return { kind: 'quit' };
     const now = performance.now();
+    if (frameStartAt > 0) { lastFrameDurMs *= 0.5; frameStartAt = 0; }
+    else if (now - lastFrameAt > 200 && lastFrameDurMs > 0) { lastFrameDurMs = now - lastFrameAt > 600 ? 0 : lastFrameDurMs * 0.7; }
     if (nextUpdate >= 0) {
       // Adaptive frame pacing for continuous passive animations (an update asked for sooner than one interval after the first frame: frameDeadline): stays at ~60 Hz when frames are fast (<= 35 ms),
       // and adds breathing room up to 80 ms when frames are heavy so pointer/scroll input is not starved behind back-to-back redraws.

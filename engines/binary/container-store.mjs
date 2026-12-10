@@ -1,7 +1,7 @@
 // The app's data container, persisted per bundle id in IndexedDB (same origin, used by the Worker and by the page's Container panel). A snapshot is what the engine's libsystem/container.js
 // gives and takes: { "<absolute path>": { dir, mode, mtime, data: Uint8Array } } for everything under the app's HOME (UserDefaults plist, Documents, Library, tmp is cleared: /tmp is not kept).
 // treeOf() turns a snapshot into the tree the Container panel shows (plists parsed to values).
-import { parsePlist } from '../../ios/plist.mjs?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
+import { parsePlist } from '../../ios/plist.mjs?b=577eee9e8b892faa066c66a8f291c191593d2662';
 
 const DB = 'ios-lab-containers', STORE = 'containers';
 /** The stored format of the containers, the key-value stores and the per-app system stores (permissions, notification state, keychain). Records without a `fmt:<id>` entry are format 1 (the first builds): repaired on load,
@@ -9,8 +9,34 @@ const DB = 'ios-lab-containers', STORE = 'containers';
 export const FORMAT = 2;
 /** Whether the browser let this page use IndexedDB at all (private windows and denied storage do not): { ok, error }. Everything below then answers "nothing stored" and a save is dropped, by name in `notes`. */
 export const storageStatus = { ok: true, error: null };
-const open = () => new Promise((resolve, reject) => { try { const r = indexedDB.open(DB, 1); r.onupgradeneeded = () => r.result.createObjectStore(STORE); r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error); r.onblocked = () => reject(new Error('IndexedDB is blocked by another tab')); } catch (error) { reject(error); } });
-const tx = async (mode, fn) => { try { const db = await open(); try { return await new Promise((resolve, reject) => { const t = db.transaction(STORE, mode), req = fn(t.objectStore(STORE)); t.oncomplete = () => resolve(req?.result); t.onerror = () => reject(t.error); t.onabort = () => reject(t.error ?? new Error('aborted')); }); } finally { db.close(); } } catch (error) { storageStatus.ok = false; storageStatus.error = `${error?.name ?? 'Error'}: ${error?.message ?? error}`; throw error; } };
+let dbp = null;
+const open = () => {
+  dbp ??= new Promise((resolve, reject) => {
+    try {
+      const r = indexedDB.open(DB, 1);
+      r.onupgradeneeded = () => r.result.createObjectStore(STORE);
+      r.onsuccess = () => {
+        const db = r.result;
+        db.onversionchange = () => { db.close(); dbp = null; };
+        db.onclose = () => { dbp = null; };
+        resolve(db);
+      };
+      r.onerror = () => { dbp = null; reject(r.error); };
+      r.onblocked = () => { dbp = null; reject(new Error('IndexedDB is blocked by another tab')); };
+    } catch (error) { dbp = null; reject(error); }
+  });
+  return dbp;
+};
+const tx = async (mode, fn) => {
+  try {
+    const db = await open();
+    return await new Promise((resolve, reject) => {
+      const t = db.transaction(STORE, mode), req = fn(t.objectStore(STORE));
+      t.oncomplete = () => resolve(req && typeof req === 'object' && 'result' in req ? req.result : req);
+      t.onerror = () => reject(t.error); t.onabort = () => reject(t.error ?? new Error('aborted'));
+    });
+  } catch (error) { dbp = null; storageStatus.ok = false; storageStatus.error = `${error?.name ?? 'Error'}: ${error?.message ?? error}`; throw error; }
+};
 
 const isObject = (v) => v && typeof v === 'object' && !Array.isArray(v);
 const toBytes = (v) => (v instanceof Uint8Array ? v : v instanceof ArrayBuffer ? new Uint8Array(v) : ArrayBuffer.isView(v) ? new Uint8Array(v.buffer, v.byteOffset, v.byteLength) : Array.isArray(v) && v.every((x) => Number.isInteger(x) && x >= 0 && x < 256) ? Uint8Array.from(v) : null);
@@ -32,6 +58,37 @@ export function normalizeSnapshot(raw) {
   if (repaired) notes.push(`${repaired} stored container entries were in an older shape and repaired`); if (dropped) notes.push(`${dropped} stored container entries could not be read and were dropped`);
   return { snapshot: Object.keys(out).length ? out : null, notes };
 }
+export async function loadAllForLaunch(bundleId) {
+  let fmt = 1, rawKV, rawSys, rawCont;
+  try {
+    await tx('readonly', (s) => {
+      const rFmt = s.get(`fmt:${bundleId}`), rKV = s.get(`kv:${bundleId}`), rSys = s.get(`sys:${bundleId}`), rCont = s.get(bundleId);
+      rFmt.onsuccess = () => { fmt = rFmt.result ?? 1; };
+      rKV.onsuccess = () => { rawKV = rKV.result; };
+      rSys.onsuccess = () => { rawSys = rSys.result; };
+      rCont.onsuccess = () => { rawCont = rCont.result; };
+    });
+  } catch {
+    return {
+      kv: {},
+      sys: { system: emptySystem(), notes: [] },
+      container: { snapshot: null, notes: [`app data storage is unavailable (${storageStatus.error}): nothing is restored and nothing of this run is kept`] },
+    };
+  }
+  const kv = isObject(rawKV) ? Object.fromEntries(Object.entries(rawKV).filter(([, v]) => typeof v === 'string')) : {};
+  if (fmt > FORMAT) {
+    return {
+      kv,
+      sys: { system: emptySystem(), notes: [`the stored permissions and keychain were written by a newer copy of the lab (format ${fmt}): not used`], newer: true },
+      container: { snapshot: null, notes: [`the stored container was written by a newer copy of the lab (format ${fmt}, this copy reads ${FORMAT}): not used and not overwritten; reload the page`], newer: true },
+    };
+  }
+  const sys = normalizeSystem(rawSys);
+  const container = normalizeSnapshot(rawCont ?? null);
+  if (fmt < FORMAT && rawCont) container.notes.unshift(`the stored container is in format ${fmt} (this copy writes ${FORMAT}): read as it is, rewritten in the new format at the end of the run`);
+  return { kv, sys, container };
+}
+
 /** The app's stored container: { snapshot, notes } (notes: what was repaired, dropped or refused, by name). */
 export async function loadContainerChecked(bundleId) {
   const fmt = await formatOf(bundleId); if (fmt > FORMAT) return { snapshot: null, notes: [`the stored container was written by a newer copy of the lab (format ${fmt}, this copy reads ${FORMAT}): not used and not overwritten; reload the page`], newer: true };

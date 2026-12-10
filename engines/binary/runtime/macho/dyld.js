@@ -2,11 +2,11 @@
 // @rpath, @executable_path and @loader_path resolved inside the app bundle and the system image), applies chained fixups or the legacy rebase/bind opcodes, binds
 // two-level (flat fallback recorded), runs initializers and terminators, sets up thread-local variables, and answers the dyld API (macho/dyld-api.js).
 // Libraries the lab implements itself (libSystem) are "HLE images": their exports are lab functions and data objects.
-import { APKError } from '../engine/apk-error.js?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { parseMachO, LazyExports, symtabExports, cstr, decodeName, describeSlices, MH, S, EXPORT, VM_PROT } from './macho.js?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { chainedImports, walkChains, walkRebaseOpcodes, walkBindOpcodes, ORDINAL } from './fixups.js?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { PAGE, UNRESOLVED_BASE } from './process.js?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { tolerate } from '../libsystem/tolerant.js?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
+import { APKError } from '../engine/apk-error.js?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { parseMachO, LazyExports, symtabExports, cstr, decodeName, describeSlices, MH, S, EXPORT, VM_PROT } from './macho.js?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { chainedImports, walkChains, walkRebaseOpcodes, walkBindOpcodes, ORDINAL } from './fixups.js?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { PAGE, UNRESOLVED_BASE } from './process.js?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { tolerate } from '../libsystem/tolerant.js?b=577eee9e8b892faa066c66a8f291c191593d2662';
 const COMPLEX_NAMES = new Set(['cabs', 'cacos', 'cacosh', 'carg', 'casin', 'casinh', 'catan', 'catanh', 'ccos', 'ccosh', 'cexp', 'cimag', 'clog', 'conj', 'cpow', 'cproj', 'creal', 'csin', 'csinh', 'csqrt', 'ctan', 'ctanh'].flatMap(n => [`_${n}`, `_${n}f`, `_${n}l`]));
 const UNRESOLVED_HI = Math.floor(UNRESOLVED_BASE / 4294967296);
 
@@ -83,6 +83,7 @@ export function asBytes(value, path) {
  * left out. The nlist entries are read in place: a name's bytes are hashed (FNV-1a) as they are walked, and decoded only when the hash is one of a wanted
  * name's, so the scan allocates nothing per entry whatever the size of the tables (tests/loader-stress.test.mjs bounds its heap).
  */
+const SYS_SELECTOR_CACHE = new Map();
 export function scanSymbolTables(images, names) {
   const fnv = bytes => { let h = 0x811c9dc5; for (const c of bytes) h = Math.imul(h ^ c, 0x01000193); return h >>> 0; };
   const enc = new TextEncoder(), wanted = new Map(), by = new Map();
@@ -260,7 +261,7 @@ export class Dyld {
     const slide = start - low, base = text.vmaddr + slide, fresh = p.lastReservationFresh === true;
     for (const seg of segs) {
       const at = seg.vmaddr + slide;
-      if (seg.filesize) { const bytes = m.bytes.subarray(seg.fileoff, seg.fileoff + Math.min(seg.filesize, seg.vmsize)); if (fresh) p.memory.copyInFresh(at, bytes); else p.memory.copyIn(at, bytes); }   // into a fresh reservation the file's zero chunks are not written (engine/memory.js copyInFresh)
+      if (seg.filesize) { const bytes = m.bytes.subarray(seg.fileoff, seg.fileoff + Math.min(seg.filesize, seg.vmsize)); if (fresh) p.memory.copyInFresh(at, bytes, { skipZeroScan: (seg.initprot & 2) === 0 }); else p.memory.copyIn(at, bytes); }   // into a fresh reservation the file's zero chunks are not written (engine/memory.js copyInFresh)
       seg.address = at; seg.protection = prot(seg.initprot);
     }
     const image = { path, identity: real ?? null, shortName: basename(path), m, base, slide, start, end: start + size, installName: m.installName ?? path, main, deps: [], segments: segs, initialized: false, fixed: false, refs: 1 };
@@ -434,12 +435,17 @@ export class Dyld {
     return `library ordinal ${ordinal} of ${image.deps.length} in ${image.shortName} (${image.m.chainedFixups ? 'chained fixups' : 'bind opcodes'}${image.m.flags & MH.TWOLEVEL ? ', two-level namespace' : ', flat namespace image'}): ${d?.name} [${linkage}] -> ${file}`;
   }
   /** Where else a name appears in the loaded images' symbol tables (an unresolved import's report): defined but not exported, or only imported. */
+  primeSymtabIndex(extraNames = []) {
+    const names = this.process.unresolved.map(u => u.name);
+    if (extraNames.length) for (const n of extraNames) names.push(n);
+    this.symtabIndex = { images: this.images.length, names: this.process.unresolved.length, wanted: new Set(names), by: scanSymbolTables(this.images, names) };
+  }
   definedElsewhere(name) {
     // one scan of every loaded image's symbol table for all the unresolved names at once (kept until an image or an unresolved name is added). A large
     // debug app has tens of millions of nlist entries: the scan reads them in place and decodes a name only when its bytes hash like a wanted one, so its
     // memory is the wanted names and the matches, never a copy of a symbol table (a copy as objects exhausted a browser tab's heap on a large app)
     if (!this.symtabIndex || this.symtabIndex.images !== this.images.length || this.symtabIndex.names !== this.process.unresolved.length) {
-      this.symtabIndex = { images: this.images.length, names: this.process.unresolved.length, by: scanSymbolTables(this.images, this.process.unresolved.map(u => u.name)) };
+      this.primeSymtabIndex();
     }
     const found = [];
     for (const { image, s } of this.symtabIndex.by.get(name) ?? []) {
@@ -509,20 +515,45 @@ export class Dyld {
   applyFixups(image) {
     image.fixed = true; this.at('fixups', image);
     const { m } = image, mem = this.process.memory, unslidBase = image.base - image.slide;
-    const cache = new Map(), value = (ordinal, name, weak) => { const key = `${ordinal}\0${name}\0${weak}`; if (!cache.has(key)) cache.set(key, this.bindValue(image, ordinal, name, weak)); return cache.get(key); };
+    const byOrdWeak = new Map(), value = (ordinal, name, weak) => {
+      const ow = (ordinal << 1) | (weak ? 1 : 0);
+      let m2 = byOrdWeak.get(ow); if (!m2) byOrdWeak.set(ow, m2 = new Map());
+      let v = m2.get(name); if (v === undefined) { v = this.bindValue(image, ordinal, name, weak); m2.set(name, v); }
+      return v;
+    };
+    const fast = !mem.decodeCache && !mem.watched && !mem.shared && mem.u8;
+    const u32 = fast ? (mem._u32 && mem._u32.buffer === mem.u8.buffer && mem._u32.byteLength === mem.u8.byteLength ? mem._u32 : (mem._u32 = new Uint32Array(mem.u8.buffer, mem.u8.byteOffset, mem.u8.byteLength >>> 2))) : null;
+    const memBase = mem.base, memSize = mem.size;
     let rebases = 0, binds = 0, hasComplex = false;
     if (m.chainedFixups) {
-      const { imports } = chainedImports(m), resolved = imports.map(i => null);
+      const { imports, startsOffset } = chainedImports(m), resolved = new Array(imports.length).fill(null);
       for (let i = 0; i < imports.length; i++) if (COMPLEX_NAMES.has(imports[i].name)) { hasComplex = true; break; }
       image.pointerFormats = walkChains(m, mem, image.base, unslidBase, {
-        rebase: (at, target, high8) => { const v = image.base + target; mem.writeU32(at, v % 4294967296); mem.writeU32(at + 4, Math.floor(v / 4294967296) + high8 * 0x1000000); rebases++; },
+        rebase: (at, target, high8) => {
+          const v = image.base + target, lo = v >>> 0, hi = Math.floor(v / 4294967296) + high8 * 0x1000000;
+          if (u32 && (at & 3) === 0) {
+            const offAt = at - memBase; if (offAt < 4096 || offAt + 8 > memSize) mem.fault(at, 8, 'write');
+            const idx = offAt >>> 2; u32[idx] = lo; u32[idx + 1] = hi;
+          } else { mem.writeU32(at, lo); mem.writeU32(at + 4, hi); }
+          rebases++;
+        },
         bind: (at, index, addend) => {
           const imp = imports[index]; if (!imp) throw new APKError(`${image.shortName}: chained bind to import ${index} of ${imports.length}`, { kind: 'macho-fixups' });
-          resolved[index] ??= value(imp.ordinal, imp.name, imp.weak);
-          const target = resolved[index]; mem.write64(at, target === 0 && imp.weak ? 0n : BigInt.asUintN(64, BigInt(target) + imp.addend + addend)); binds++;
+          let target = resolved[index];
+          if (target === null) target = resolved[index] = value(imp.ordinal, imp.name, imp.weak);
+          if (addend === 0 && imp.addend === 0n && typeof target === 'number' && target >= 0) {
+            const v = target === 0 && imp.weak ? 0 : target, lo = v >>> 0, hi = Math.floor(v / 4294967296);
+            if (u32 && (at & 3) === 0) {
+              const offAt = at - memBase; if (offAt < 4096 || offAt + 8 > memSize) mem.fault(at, 8, 'write');
+              const idx = offAt >>> 2; u32[idx] = lo; u32[idx + 1] = hi;
+            } else { mem.writeU32(at, lo); mem.writeU32(at + 4, hi); }
+          } else {
+            mem.write64(at, target === 0 && imp.weak ? 0n : BigInt.asUintN(64, BigInt(target) + imp.addend + BigInt(addend)));
+          }
+          binds++;
           if (target === 0) this.noteZeroSlot(at, image, imp.ordinal, imp.name, imp.weak); else if (target >= UNRESOLVED_BASE) (image.unresolvedSlots ??= []).push(at);
         },
-      });
+      }, { startsOffset });
     } else if (m.dyldInfo) {
       const seg = i => image.m.segments[i];
       const at = (s, off) => { const sg = seg(s); if (!sg) throw new APKError(`${image.shortName}: fixup in segment ${s}, which does not exist`, { kind: 'macho-fixups' }); return sg.vmaddr + image.slide + off; };
@@ -630,7 +661,9 @@ export class Dyld {
   eachTableSymbol(image, visit) {
     const m = image.m, st = m.symtab;
     if (st) {
-      const b = m.bytes, dv = new DataView(b.buffer, b.byteOffset, b.byteLength), slide = image.slide;
+      const b = m.bytes;
+      if (m._dvBytes !== b) { m._dv = new DataView(b.buffer, b.byteOffset, b.byteLength); m._dvBytes = b; }
+      const dv = m._dv, slide = image.slide;
       for (let i = 0; i < st.nsyms; i++) {
         const o = st.symoff + 16 * i, type = b[o + 4], strx = dv.getUint32(o, true), hi = dv.getUint32(o + 12, true);
         if ((type & 0x0e) !== 0x0e || (type & 0xe0) || !strx || hi >= 0x200000 || strx >= st.strsize || b[st.stroff + strx] === 0) continue;   // N_SECT, not a debugging entry, named, an exact Number
@@ -791,6 +824,63 @@ export class Dyld {
       }
     return stubSlots;
   }
+  /**
+   * The Objective-C selectors the images `want(image)` accepts name in their __objc_selrefs (every message their code sends, Swift's @objc calls
+   * included) that no loaded image implements: no method of that name in any class, metaclass or category method list of any mapped image (the app's
+   * own and the system's). A message with such a selector stops the run as an unrecognized selector wherever it is sent; the analysis cannot say
+   * whether it is sent (a selector behind respondsToSelector:, or answered by forwarding or a method added at run time, is listed too). Read from
+   * the mapped images before any initializer runs; no name table is kept beyond the wanted selectors. The names of the app's own protocols' methods
+   * are left out (the toolchain gives each a selref; they are what an adopter implements, not messages). Returns [{ name, images: [short names] }] sorted.
+   */
+  missingSelectors(want = () => true) {
+    const p = this.process, mem = p.memory, wanted = new Map();   // selector name -> Set of the images that name it
+    const str = a => { try { return a ? p.readString(a) : ''; } catch { return ''; } };
+    for (const image of this.images) {
+      if (!want(image)) continue;
+      for (const at of this.sectionPointers(image, '__objc_selrefs')) { const n = str(at); if (n) (wanted.get(n) ?? wanted.set(n, new Set()).get(n)).add(image.shortName); }
+    }
+    if (!wanted.size) return [];
+    const delWanted = (name) => wanted.delete(name);
+    const methods = (list, onName) => {   // a method_list_t: big entries (name pointer) or small ones (a relative offset to a selref)
+      if (!list) return;
+      try {
+        const flags = mem.readU32(list), count = mem.readU32(list + 4), entsize = flags & 0xfffc, small = (flags & 0x80000000) !== 0;
+        if (entsize < 12 || entsize > 64 || count > 65536) return;
+        for (let i = 0, e = list + 8; i < count && (onName !== delWanted || wanted.size); i++, e += entsize) {
+          let name;
+          if (small) { const rel = mem.readU32(e) | 0; name = str(mem.readPtr(e + rel)); }
+          else name = str(mem.readPtr(e));
+          if (name) onName(name);
+        }
+      } catch { /* an unreadable list: its names stay wanted */ }
+    };
+    // a protocol's method lists name what an adopter may implement (the toolchain gives each name a selref), not messages the app sends: left out
+    for (const image of this.images) {
+      if (!want(image)) continue;
+      for (const proto of this.sectionPointers(image, '__objc_protolist')) { if (!proto) continue; for (const off of [24, 32, 40, 48]) { try { methods(mem.readPtr(proto + off), delWanted); } catch { /* unreadable */ } } }
+    }
+    const roMethods = (cls, onName) => { try { const ro = Math.floor(mem.readPtr(cls + 32) / 8) * 8 % 2 ** 47; if (ro) methods(mem.readPtr(ro + 32), onName); } catch { /* not a class */ } };
+    const scanImage = (image, onName) => {
+      for (const cls of this.sectionPointers(image, '__objc_classlist')) { if (!cls) continue; roMethods(cls, onName); try { const meta = mem.readPtr(cls); if (meta) roMethods(meta, onName); } catch { /* no metaclass */ } }
+      for (const list of ['__objc_catlist', '__objc_catlist2', '__objc_nlcatlist']) for (const cat of this.sectionPointers(image, list)) { if (!cat) continue; try { methods(mem.readPtr(cat + 16), onName); methods(mem.readPtr(cat + 24), onName); } catch { /* unreadable */ } }
+    };
+    for (const image of this.images) {
+      if (!wanted.size) break;
+      const cacheKey = !image.main && image.m.uuid && (image.path.startsWith('/usr/') || image.path.startsWith('/System/')) ? `${image.path}|${image.m.uuid}` : null;
+      if (cacheKey) {
+        let sysSet = SYS_SELECTOR_CACHE.get(cacheKey);
+        if (!sysSet) {
+          sysSet = new Set();
+          scanImage(image, (name) => sysSet.add(name));
+          if (SYS_SELECTOR_CACHE.size < 512) SYS_SELECTOR_CACHE.set(cacheKey, sysSet);
+        }
+        for (const name of wanted.keys()) if (sysSet.has(name)) wanted.delete(name);
+      } else {
+        scanImage(image, delWanted);
+      }
+    }
+    return [...wanted].map(([name, images]) => ({ name, images: [...images].sort() })).sort((a, b) => a.name.localeCompare(b.name));
+  }
   /** The weak imports of the images `want(image)` accepts that nobody provides (dyld binds them to NULL): a Map importing image name -> Map library -> { library, functions, data, classes } (Sets of names). A function is told from data by its stub (as unresolvedKinds does). Reads the slots recorded at bind time, no symbol table. */
   weakNullImports(want = () => true, { explain = false } = {}) {
     const per = new Map(), stubs = new Map();
@@ -813,7 +903,8 @@ export class Dyld {
   weakLookups(per) {
     const firsts = []; for (const libs of per.values()) for (const e of libs.values()) if (e.first) firsts.push(e);
     if (!firsts.length) return;
-    const tables = scanSymbolTables(this.images, firsts.map(e => e.first.symbol));
+    const reuse = this.symtabIndex && this.symtabIndex.images === this.images.length && firsts.every(e => this.symtabIndex.wanted?.has(e.first.symbol));
+    const tables = reuse ? this.symtabIndex.by : scanSymbolTables(this.images, firsts.map(e => e.first.symbol));
     for (const e of firsts) {
       const z = e.first, image = z.img, ordinal = z.ordinal; delete e.first;
       const trace = [], flat = ordinal === ORDINAL.FLAT_LOOKUP || ordinal === ORDINAL.WEAK_LOOKUP;
@@ -836,16 +927,19 @@ export class Dyld {
   /** unresolved index -> 'function' | 'class' | 'data' (see unresolvedByKind) */
   unresolvedKinds() {
     const p = this.process, mem = p.memory, kinds = new Map();   // unresolved index -> kind
+    const uIndex = new Map();
+    for (let i = 0; i < p.unresolved.length; i++) uIndex.set(p.unresolved[i], i);
     for (const image of this.images) {
+      if (!image.unresolvedSlots?.length) continue;
       const stubSlots = this.stubSlotsOf(image);
       // the slots the fixups bound to an unresolved address (applyFixups records them): only these can hold one, so the report reads them instead of every word
       // of every data section (a 200 MiB __data took 200 ms); the value read now, as before, so a slot the program rewrote since counts as what it holds
       const sects = image.m.sections.filter(x => /^__(got|auth_got|la_symbol_ptr|objc_classrefs|objc_superrefs|data|const|objc_data)$/.test(x.name));
-      for (const a of image.unresolvedSlots ?? []) {
+      for (const a of image.unresolvedSlots) {
         const sect = sects.find(x => a >= x.addr + image.slide && a + 8 <= x.addr + image.slide + x.size); if (!sect) continue;
         let v; try { v = mem.readPtr(a); } catch { continue; }
         const u = p.unresolvedOf(v); if (!u || u.derived) continue;
-        const i = p.unresolved.indexOf(u), k = /^_OBJC_(META)?CLASS_\$_/.test(u.name) || /^__objc_(classrefs|superrefs|data)$/.test(sect.name) ? 'class' : stubSlots.has(a) ? 'function' : 'data';
+        const i = uIndex.get(u), k = /^_OBJC_(META)?CLASS_\$_/.test(u.name) || /^__objc_(classrefs|superrefs|data)$/.test(sect.name) ? 'class' : stubSlots.has(a) ? 'function' : 'data';
         const was = kinds.get(i); if (!was || (was === 'data' && k === 'function')) kinds.set(i, k);
       }
     }

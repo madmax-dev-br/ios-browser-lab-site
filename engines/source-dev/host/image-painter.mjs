@@ -10,13 +10,16 @@
 // "symbolPlaceholder": an open geometric vector equivalent of the named SF Symbol in `rgba`
 //                      (sf-symbols.mjs).
 
-import { paintSymbol } from './sf-symbols.mjs?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
+import { paintSymbol } from './sf-symbols.mjs?b=577eee9e8b892faa066c66a8f291c191593d2662';
 
 let assets = null;
+const tintedCache = new Map();
+const TINTED_CACHE_MAX = 64;
 
 // The image assets (createImageAssets, with the bitmaps decoded) the commands refer to.
 export function setImageAssets(value) {
   assets = value;
+  tintedCache.clear();
 }
 
 const css = ([r, g, b, a]) =>
@@ -117,18 +120,29 @@ export function paintImageCommand(ctx, c, scale = 1) {
       return null;
     }
     // A template is a mask: its alpha painted in the foreground color. Offscreen at device
-    // resolution: the bitmap, then the color through source-in.
+    // resolution: the bitmap, then the color through source-in. Cached in LRU map by key.
     const pw = Math.max(1, Math.ceil(c.w * scale));
     const ph = Math.max(1, Math.ceil(c.h * scale));
-    const off = offscreen(pw, ph);
-    const octx = off.getContext('2d');
-    octx.setTransform(pw / c.w, 0, 0, ph / c.h, -c.x * (pw / c.w), -c.y * (ph / c.h));
-    smoothing(octx, c.smooth ?? 'low');
-    drawOps(octx, bitmap, ops);
-    octx.setTransform(1, 0, 0, 1, 0, 0);
-    octx.globalCompositeOperation = 'source-in';
-    octx.fillStyle = css(c.rgba);
-    octx.fillRect(0, 0, pw, ph);
+    const tint = css(c.rgba);
+    const smooth = c.smooth ?? 'low';
+    const key = `${variant.file}|${pw}x${ph}|${smooth}|${c.mode ?? ''}|${c.insets ? c.insets.join(',') : ''}|${tint}`;
+    let off = tintedCache.get(key);
+    if (off !== undefined) {
+      tintedCache.delete(key);
+      tintedCache.set(key, off);
+    } else {
+      off = offscreen(pw, ph);
+      const octx = off.getContext('2d');
+      octx.setTransform(pw / c.w, 0, 0, ph / c.h, -c.x * (pw / c.w), -c.y * (ph / c.h));
+      smoothing(octx, smooth);
+      drawOps(octx, bitmap, ops);
+      octx.setTransform(1, 0, 0, 1, 0, 0);
+      octx.globalCompositeOperation = 'source-in';
+      octx.fillStyle = tint;
+      octx.fillRect(0, 0, pw, ph);
+      if (tintedCache.size >= TINTED_CACHE_MAX) tintedCache.delete(tintedCache.keys().next().value);
+      tintedCache.set(key, off);
+    }
     ctx.drawImage(off, 0, 0, pw, ph, c.x, c.y, c.w, c.h);
     return null;
   } finally {

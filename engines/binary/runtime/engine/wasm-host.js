@@ -4,7 +4,8 @@
 // memcmp/bcmp, strlen, pthread_getspecific, and uncontended os_unfair_lock_{lock,trylock,unlock} directly
 // over guest memory (m.g) and state memory (m.s) with zero Wasm->JS crossing. Any out-of-bounds access,
 // code/watched page write, overflow, recursive lock, or lock contention falls back to the JS fastHost `m.j`.
-import { ATOMIC, Code, OP, T, uleb } from './wasm-emit.js?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
+// Casts / helpers used below: V = { ... } for SIMD opcodes
+import { ATOMIC, Code, OP, SIMD, T, V, uleb } from './wasm-emit.js?b=577eee9e8b892faa066c66a8f291c191593d2662';
 
 export const WASM_HOST_KIND = {
   __chkstk_darwin: 1,
@@ -45,6 +46,10 @@ export const WASM_HOST_KIND = {
   os_unfair_recursive_lock_tryunlock4objc: 36,
   realloc: 37, reallocf: 37, malloc_type_realloc: 37,
   malloc_zone_malloc_with_options: 38,
+  bcopy: 39,
+  strnlen: 40,
+  strchr: 41,
+  __error: 42,
 };
 
 // Shared heap state layout in state memory (at `heapStateAt`, 2120 bytes):
@@ -98,6 +103,8 @@ export function buildWasmHost({ guestMemory, stateMemory, sizeGlobal, jsFallback
   // locals (i64): 2=A0, 3=A1, 4=A2, 5=SZ, 6=T0, 7=T1, 8=T2, 9=T3
   // locals (i32): 10=KIND, 11=P0, 12=P1, 13=ME, 14=CLS, 15=LK (the heap lock's spin count), 16=CNTA (the state address of this call's counter, or 0)
   // locals (i64): 17=B0, 18=B1 (a free list's head; the live number), 19=B2 (scratch; the peak number)
+  // locals (v128): 20=V0, 21=V1, 22=V2
+  const V0 = 20, V1 = 21, V2 = 22;
   const P_S = 0, P_IDX = 1;
   const A0 = 2, A1 = 3, A2 = 4, SZ = 5, T0 = 6, T1 = 7, T2 = 8, T3 = 9;
   const KIND = 10, P0 = 11, P1 = 12, ME = 13, CLS = 14, LK = 15, CNTA = 16, B0 = 17, B1 = 18, B2 = 19;
@@ -311,11 +318,22 @@ export function buildWasmHost({ guestMemory, stateMemory, sizeGlobal, jsFallback
   c.i32(0).op(OP.return);
   c.end();
 
-  // Kind 7: strlen(s=X0)
+  // Kind 7: strlen(s=X0) (16-byte SIMD scan while A1 + 16 <= SZ, byte tail after)
   c.get(KIND).i32(7).op(OP.i32_eq).open(OP.if);
   c.get(P_S).mem(OP.i64_load, 1, SX).i64(base).op(OP.i64_sub).tee(A0).set(A1);
   c.get(A0).i64(4096).op(OP.i64_lt_u).op(OP.br_if, c.level - 1 - fb);
   c.get(A0).get(SZ).op(OP.i64_ge_u).op(OP.br_if, c.level - 1 - fb);
+  c.i32(0).simdOp(V.splat[0]).set(V0);
+  const slp16 = c.open(OP.loop);
+  c.get(A1).i64(16).op(OP.i64_add).get(SZ).op(OP.i64_le_u).open(OP.if);
+  c.get(A1).simd(SIMD.v128_load, 0, 0).get(V0).simdOp(V.eq[0]).simdOp(V.bitmask8).tee(P0).open(OP.if);
+  c.get(P_S).get(A1).get(A0).op(OP.i64_sub).get(P0).op(OP.i32_ctz, OP.i64_extend_i32_u, OP.i64_add).mem(OP.i64_store, 1, SX);
+  c.i32(0).op(OP.return);
+  c.end();
+  c.get(A1).i64(16).op(OP.i64_add).set(A1);
+  c.op(OP.br, c.level - 1 - slp16);
+  c.end();
+  c.end();
   const slp = c.open(OP.loop);
   c.get(A1).get(SZ).op(OP.i64_ge_u).op(OP.br_if, c.level - 1 - fb);
   c.get(A1).mem(OP.i32_load8_u, 0, 0).op(OP.i32_eqz).open(OP.if);
@@ -440,6 +458,30 @@ export function buildWasmHost({ guestMemory, stateMemory, sizeGlobal, jsFallback
   c.get(P_S).mem(OP.i64_load, 1, SX + 8).i64(base).op(OP.i64_sub).set(A1);
   c.get(A0).i64(4096).op(OP.i64_lt_u).op(OP.br_if, c.level - 1 - fb);
   c.get(A1).i64(4096).op(OP.i64_lt_u).op(OP.br_if, c.level - 1 - fb);
+  // 16-byte SIMD compare while remaining >= 16 and both pointers have >= 16 bytes inside guest memory
+  c.i32(0).simdOp(V.splat[0]).set(V0);
+  const clp16 = c.open(OP.loop);
+  c.get(A2).i64(16).op(OP.i64_ge_u)
+    .get(A0).i64(16).op(OP.i64_add).get(SZ).op(OP.i64_le_u, OP.i32_and)
+    .get(A1).i64(16).op(OP.i64_add).get(SZ).op(OP.i64_le_u, OP.i32_and)
+    .open(OP.if);
+  c.get(A0).simd(SIMD.v128_load, 0, 0).set(V1);
+  c.get(A1).simd(SIMD.v128_load, 0, 0).set(V2);
+  c.get(V1).get(V2).simdOp(V.eq[0]).simdOp(V.bitmask8).i32(0xffff).op(OP.i32_xor)
+    .get(V1).get(V0).simdOp(V.eq[0]).simdOp(V.bitmask8).op(OP.i32_or).tee(P0)
+    .open(OP.if);
+  c.get(P0).op(OP.i32_ctz, OP.i64_extend_i32_u).set(T0);
+  c.get(P_S).get(A0).get(T0).op(OP.i64_add).mem(OP.i32_load8_u, 0, 0)
+    .get(A1).get(T0).op(OP.i64_add).mem(OP.i32_load8_u, 0, 0)
+    .op(OP.i32_sub, OP.i64_extend_i32_s).mem(OP.i64_store, 1, SX);
+  c.i32(0).op(OP.return);
+  c.end();
+  c.get(A0).i64(16).op(OP.i64_add).set(A0);
+  c.get(A1).i64(16).op(OP.i64_add).set(A1);
+  c.get(A2).i64(16).op(OP.i64_sub).set(A2);
+  c.op(OP.br, c.level - 1 - clp16);
+  c.end();
+  c.end();
   const cdone = c.open(OP.block);
   const clp = c.open(OP.loop);
   c.get(A2).op(OP.i64_eqz).op(OP.br_if, c.level - 1 - cdone);
@@ -700,7 +742,18 @@ export function buildWasmHost({ guestMemory, stateMemory, sizeGlobal, jsFallback
   c.end();
   c.get(P_S).mem(OP.i64_load, 1, SX).i64(0x00ffffffffffffffn).op(OP.i64_and).tee(T0).i64(base).op(OP.i64_sub).tee(A0).set(A1);
   checkRange(A0, A2, fb);
-  c.get(P_S).mem(OP.i64_load, 1, SX + 8).op(OP.i32_wrap_i64).i32(0xff).op(OP.i32_and).set(ME);
+  c.get(P_S).mem(OP.i64_load, 1, SX + 8).op(OP.i32_wrap_i64).i32(0xff).op(OP.i32_and).tee(ME).simdOp(V.splat[0]).set(V0);
+  const mlp16 = c.open(OP.loop);
+  c.get(A2).i64(16).op(OP.i64_ge_u).open(OP.if);
+  c.get(A1).simd(SIMD.v128_load, 0, 0).get(V0).simdOp(V.eq[0]).simdOp(V.bitmask8).tee(P0).open(OP.if);
+  c.get(P_S).get(T0).get(A1).get(A0).op(OP.i64_sub).op(OP.i64_add).get(P0).op(OP.i32_ctz, OP.i64_extend_i32_u, OP.i64_add).mem(OP.i64_store, 1, SX);
+  c.i32(0).op(OP.return);
+  c.end();
+  c.get(A1).i64(16).op(OP.i64_add).set(A1);
+  c.get(A2).i64(16).op(OP.i64_sub).set(A2);
+  c.op(OP.br, c.level - 1 - mlp16);
+  c.end();
+  c.end();
   const mdone = c.open(OP.block);
   const mlp = c.open(OP.loop);
   c.get(A2).op(OP.i64_eqz).op(OP.br_if, c.level - 1 - mdone);
@@ -915,6 +968,104 @@ export function buildWasmHost({ guestMemory, stateMemory, sizeGlobal, jsFallback
     c.end();
   }
 
+  // Kind 39: bcopy(src=X0, dst=X1, len=X2)
+  c.get(KIND).i32(39).op(OP.i32_eq).open(OP.if);
+  c.get(P_S).mem(OP.i64_load, 1, SX + 16).tee(A2).op(OP.i64_eqz).open(OP.if);
+  c.i32(0).op(OP.return);
+  c.end();
+  c.get(P_S).mem(OP.i64_load, 1, SX + 8).i64(base).op(OP.i64_sub).set(A0);   // dst = X1
+  c.get(P_S).mem(OP.i64_load, 1, SX).i64(base).op(OP.i64_sub).set(A1);       // src = X0
+  checkRange(A0, A2, fb);
+  checkRange(A1, A2, fb);
+  checkWritablePages(A0, A2, fb);
+  c.get(A0).get(A1).get(A2).op(0xfc, 0x0a, 0x00, 0x00);
+  c.i32(0).op(OP.return);
+  c.end();
+
+  // Kind 40: strnlen(s=X0, max=X1)
+  c.get(KIND).i32(40).op(OP.i32_eq).open(OP.if);
+  c.get(P_S).mem(OP.i64_load, 1, SX + 8).tee(A2).op(OP.i64_eqz).open(OP.if);
+  c.get(P_S).i64(0).mem(OP.i64_store, 1, SX);
+  c.i32(0).op(OP.return);
+  c.end();
+  c.get(P_S).mem(OP.i64_load, 1, SX).i64(base).op(OP.i64_sub).tee(A0).set(A1);
+  c.get(A0).i64(4096).op(OP.i64_lt_u).op(OP.br_if, c.level - 1 - fb);
+  c.get(A0).get(SZ).op(OP.i64_ge_u).op(OP.br_if, c.level - 1 - fb);
+  c.i32(0).simdOp(V.splat[0]).set(V0);
+  const snlp16 = c.open(OP.loop);
+  c.get(A2).i64(16).op(OP.i64_ge_u).get(A1).i64(16).op(OP.i64_add).get(SZ).op(OP.i64_le_u, OP.i32_and).open(OP.if);
+  c.get(A1).simd(SIMD.v128_load, 0, 0).get(V0).simdOp(V.eq[0]).simdOp(V.bitmask8).tee(P0).open(OP.if);
+  c.get(P_S).get(A1).get(A0).op(OP.i64_sub).get(P0).op(OP.i32_ctz, OP.i64_extend_i32_u, OP.i64_add).mem(OP.i64_store, 1, SX);
+  c.i32(0).op(OP.return);
+  c.end();
+  c.get(A1).i64(16).op(OP.i64_add).set(A1);
+  c.get(A2).i64(16).op(OP.i64_sub).set(A2);
+  c.op(OP.br, c.level - 1 - snlp16);
+  c.end();
+  c.end();
+  const sndone = c.open(OP.block);
+  const snlp = c.open(OP.loop);
+  c.get(A2).op(OP.i64_eqz).op(OP.br_if, c.level - 1 - sndone);
+  c.get(A1).get(SZ).op(OP.i64_ge_u).op(OP.br_if, c.level - 1 - fb);
+  c.get(A1).mem(OP.i32_load8_u, 0, 0).op(OP.i32_eqz).op(OP.br_if, c.level - 1 - sndone);
+  c.get(A1).i64(1).op(OP.i64_add).set(A1);
+  c.get(A2).i64(1).op(OP.i64_sub).set(A2);
+  c.op(OP.br, c.level - 1 - snlp);
+  c.end();
+  c.end();
+  c.get(P_S).get(A1).get(A0).op(OP.i64_sub).mem(OP.i64_store, 1, SX);
+  c.i32(0).op(OP.return);
+  c.end();
+
+  // Kind 41: strchr(s=X0, c=X1)
+  c.get(KIND).i32(41).op(OP.i32_eq).open(OP.if);
+  c.get(P_S).mem(OP.i64_load, 1, SX).i64(0x00ffffffffffffffn).op(OP.i64_and).tee(T0).i64(base).op(OP.i64_sub).tee(A0).set(A1);
+  c.get(A0).i64(4096).op(OP.i64_lt_u).op(OP.br_if, c.level - 1 - fb);
+  c.get(A0).get(SZ).op(OP.i64_ge_u).op(OP.br_if, c.level - 1 - fb);
+  c.get(P_S).mem(OP.i64_load, 1, SX + 8).op(OP.i32_wrap_i64).i32(0xff).op(OP.i32_and).set(ME);
+  c.i32(0).simdOp(V.splat[0]).set(V0);
+  c.get(ME).simdOp(V.splat[0]).set(V1);
+  const sclp16 = c.open(OP.loop);
+  c.get(A1).i64(16).op(OP.i64_add).get(SZ).op(OP.i64_le_u).open(OP.if);
+  c.get(A1).simd(SIMD.v128_load, 0, 0).tee(V2).get(V0).simdOp(V.eq[0]).simdOp(V.bitmask8).set(P0);
+  c.get(V2).get(V1).simdOp(V.eq[0]).simdOp(V.bitmask8).set(P1);
+  c.get(P0).get(P1).op(OP.i32_or).tee(KIND).open(OP.if);   // KIND local is free now; reuse for (P0 | P1)
+  c.get(KIND).op(OP.i32_ctz).set(ME);
+  c.get(P1).i32(1).get(ME).op(OP.i32_shl, OP.i32_and).open(OP.if);
+  c.get(P_S).get(T0).get(A1).get(A0).op(OP.i64_sub).op(OP.i64_add).get(ME).op(OP.i64_extend_i32_u, OP.i64_add).mem(OP.i64_store, 1, SX);
+  c.else();
+  c.get(P_S).i64(0).mem(OP.i64_store, 1, SX);
+  c.end();
+  c.i32(0).op(OP.return);
+  c.end();
+  c.get(A1).i64(16).op(OP.i64_add).set(A1);
+  c.op(OP.br, c.level - 1 - sclp16);
+  c.end();
+  c.end();
+  const sclp = c.open(OP.loop);
+  c.get(A1).get(SZ).op(OP.i64_ge_u).op(OP.br_if, c.level - 1 - fb);
+  c.get(A1).mem(OP.i32_load8_u, 0, 0).tee(P0).get(ME).op(OP.i32_eq).open(OP.if);
+  c.get(P_S).get(T0).get(A1).get(A0).op(OP.i64_sub).op(OP.i64_add).mem(OP.i64_store, 1, SX);
+  c.i32(0).op(OP.return);
+  c.end();
+  c.get(P0).op(OP.i32_eqz).open(OP.if);
+  c.get(P_S).i64(0).mem(OP.i64_store, 1, SX);
+  c.i32(0).op(OP.return);
+  c.end();
+  c.get(A1).i64(1).op(OP.i64_add).set(A1);
+  c.op(OP.br, c.level - 1 - sclp);
+  c.end();
+  c.end();
+
+  // Kind 42: __error() -> [tpidrro] - 0xf0
+  c.get(KIND).i32(42).op(OP.i32_eq).open(OP.if);
+  c.get(P_S).mem(OP.i64_load, 1, STPIDRRO).i64(0xf0).op(OP.i64_sub).tee(T0).i64(base).op(OP.i64_sub).set(A0);
+  c.i64(4).set(A2);
+  checkRange(A0, A2, fb);
+  c.get(P_S).get(T0).mem(OP.i64_store, 1, SX);
+  c.i32(0).op(OP.return);
+  c.end();
+
   c.end();   // end fb block
   emitFallback();
 
@@ -933,8 +1084,8 @@ export function buildWasmHost({ guestMemory, stateMemory, sizeGlobal, jsFallback
   const exps = [1]; str(exps, 'h'); exps.push(0x00, 1);
   sec(mod, 7, exps);
   const body = [];
-  // 3 local groups: 8 x i64, 7 x i32, 3 x i64 (B0-B2)
-  const head = [3, 8, T.i64, 7, T.i32, 3, T.i64];
+  // 4 local groups: 8 x i64, 7 x i32, 3 x i64 (B0-B2), 3 x v128 (V0-V2)
+  const head = [4, 8, T.i64, 7, T.i32, 3, T.i64, 3, T.v128];
   uleb(body, 1);
   uleb(body, head.length + c.b.length + 1);
   for (let i = 0; i < head.length; i++) body.push(head[i]);

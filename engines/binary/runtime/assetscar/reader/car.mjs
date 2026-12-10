@@ -11,10 +11,10 @@
 //   car.undecodable()            -> what cannot be decoded, by name
 //   car.heifFile(rendition)      -> the HEIF file of a HEVC-coded rendition (heif.mjs reads it, heif-decode.mjs decodes it
 //                                   asynchronously with the browser's HEVC decoder; decodeImage refuses it by name)
-import { BomStore } from './bom.mjs?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { lzfseDecode, lzvnDecode } from './lzfse.mjs?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { decodeDmp2 } from './deepmap.mjs?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
-import { selectRendition, selectAppIcon } from './select.mjs?b=20e32e6ac7e9e8eff4caa297b077e373a8e19cfb';
+import { BomStore } from './bom.mjs?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { lzfseDecode, lzvnDecode } from './lzfse.mjs?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { decodeDmp2 } from './deepmap.mjs?b=577eee9e8b892faa066c66a8f291c191593d2662';
+import { selectRendition, selectAppIcon } from './select.mjs?b=577eee9e8b892faa066c66a8f291c191593d2662';
 
 export class CarError extends Error {}
 /** thrown for a rendition whose payload kind the reader does not decode; .kind names it */
@@ -321,14 +321,31 @@ export class CarFile {
     this.identifierNames = new Map();
     for (const [name, f] of this.facets) if (f.attributes.identifier !== undefined) this.identifierNames.set(f.attributes.identifier, name);
     this.renditions = [];
+    this._packed = [];
+    this._packedByDim = new Map();
+    const keyNames = this.keyFormatNames;
     for (const e of this.bom.tree('RENDITIONS')) {
       const kr = new Reader(e.key), key = {};
-      this.keyFormat.forEach((a, i) => { key[ATTRIBUTES[a] || `attr${a}`] = kr.u16(2 * i); });
+      for (let i = 0; i < keyNames.length; i++) key[keyNames[i]] = kr.u16(2 * i);
       const csi = parseCSI(e.value);
-      this.renditions.push(this._describe(key, csi, e.value.length));
+      const r = this._describe(key, csi, e.value.length);
+      this.renditions.push(r);
+      if (r.type === 'packed') {
+        this._packed.push(r);
+        const dim = r.key.dimension1 ?? 0;
+        let bucket = this._packedByDim.get(dim);
+        if (!bucket) { bucket = []; this._packedByDim.set(dim, bucket); }
+        bucket.push(r);
+      }
     }
     this._cache = new Map();
-    for (const r of this.renditions) if (r.type === 'image' || r.type === 'packed') r.opaque = this.isOpaque(r);
+    const car = this;
+    for (const r of this.renditions) if (r.type === 'image' || r.type === 'packed') {
+      Object.defineProperty(r, 'opaque', {
+        enumerable: true, configurable: true,
+        get() { const v = car.isOpaque(this); Object.defineProperty(this, 'opaque', { value: v, writable: true, enumerable: true, configurable: true }); return v; },
+      });
+    }
   }
 
   _describe(key, csi, size) {
@@ -397,7 +414,16 @@ export class CarFile {
   // those of the linking rendition when such an atlas exists (an image thinned for a
   // deployment target links to the atlas of the same target), else 0.
   linkTarget(link, from) {
-    const fits = this.renditions.filter((c) => c.type === 'packed' && Object.entries(link.key).every(([k, v]) => (c.key[k] ?? 0) === v));
+    const pool = link.key.dimension1 !== undefined ? (this._packedByDim?.get(link.key.dimension1) ?? []) : (this._packed ?? this.renditions);
+    const linkEntries = Object.entries(link.key);
+    const fits = [];
+    for (let i = 0; i < pool.length; i++) {
+      const c = pool[i];
+      if (c.type !== 'packed') continue;
+      let ok = true;
+      for (let j = 0; j < linkEntries.length; j++) { const [k, v] = linkEntries[j]; if ((c.key[k] ?? 0) !== v) { ok = false; break; } }
+      if (ok) fits.push(c);
+    }
     if (fits.length <= 1 || !from) return fits[0] ?? null;
     const agree = (c) => this.keyFormatNames.filter((k) => !(k in link.key) && k !== 'identifier' && (c.key[k] ?? 0) === (from.key[k] ?? 0)).length;
     return fits.reduce((a, c) => (agree(c) > agree(a) ? c : a));

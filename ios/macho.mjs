@@ -34,10 +34,11 @@ export function archName(cputype, cpusubtype) {
   return `cpu${cputype}.${sub}`;
 }
 
+const UTF8 = new TextDecoder();
 const cstr = (bytes, start, max) => {
   let end = start; const limit = Math.min(bytes.length, start + max);
   while (end < limit && bytes[end] !== 0) end++;
-  return new TextDecoder().decode(bytes.subarray(start, end));
+  return UTF8.decode(bytes.subarray(start, end));
 };
 
 /**
@@ -175,7 +176,7 @@ export function readImports(bytes, image) {
     if (ordinal === -3) return '(weak lookup)';
     return `(ordinal ${ordinal} out of range)`;
   };
-  const undefinedSymbols = image.symtab ? readSymbols(bytes, image).filter((s) => s.undefined).map((s) => ({ name: s.name, library: libraryOf(s.ordinal), ordinal: s.ordinal, weak: s.weak })) : [];
+  const undefinedSymbols = image.symtab ? readUndefinedSymbols(bytes, image).map((s) => ({ name: s.name, library: libraryOf(s.ordinal), ordinal: s.ordinal, weak: s.weak })) : [];
   if (image.chainedFixups) {
     const { offset, size } = image.chainedFixups;
     if (!size) return { source: 'chained-fixups', imports: [], undefinedSymbols };
@@ -198,6 +199,24 @@ export function readImports(bytes, image) {
   }
   if (image.symtab) return { source: 'symbol-table', imports: undefinedSymbols, undefinedSymbols };
   return { source: 'none', imports: [], undefinedSymbols };
+}
+
+/** Fast path for readImports(): scans LC_SYMTAB and decodes only external undefined symbols (skipping stabs and defined/local symbols). */
+function readUndefinedSymbols(bytes, image) {
+  const st = image.symtab; if (!st) return [];
+  if (st.symoff + st.nsyms * 16 > bytes.length) fail('Symbol table runs past the end of the image');
+  if (st.stroff + st.strsize > bytes.length) fail('String table runs past the end of the image');
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const out = [], n = st.nsyms;
+  for (let i = 0; i < n; i++) {
+    const q = st.symoff + i * 16, type = bytes[q + 4];
+    if ((type & 0xef) !== 1) continue;   // !stab (0xe0 === 0), kind === 0 (0x0e === 0), external (0x01 === 1)
+    const strx = view.getUint32(q, true), desc = view.getUint16(q + 6, true);
+    const name = strx && strx < st.strsize ? cstr(bytes, st.stroff + strx, Math.min(4096, st.strsize - strx)) : '';
+    let ordinal = (desc >> 8) & 0xff; if (ordinal === 0xfe) ordinal = -2; else if (ordinal === 0xff) ordinal = -1;
+    out.push({ name, ordinal, weak: (desc & 0x40) !== 0 });
+  }
+  return out;
 }
 
 /**
