@@ -1220,29 +1220,163 @@ export function readViewTree(process, { after = 0, budgetMs = 150, maxNodes = 30
 
   let nodes = 0, truncated = false;
   const visited = new Set();
+  const round2 = (x) => Math.round(x * 100) / 100;
   const textOf = (addr, cls) => {
     for (const n of ['_text', '_title', '_placeholder']) {
       const iv = ivarOf(cls, [n]); if (!iv || !(iv.type ?? '').startsWith('@')) continue;
       const p = m.ptr(addr + iv.offset); const s = p ? readNSString(p, 200) : null;
       if (s) return s;
     }
+    const cfgIv = ivarOf(cls, ['_config']);
+    if (cfgIv && (cfgIv.type ?? '').startsWith('@')) {
+      const cfg = m.ptr(addr + cfgIv.offset);
+      if (cfg && m.ok(cfg, 8)) {
+        const ccls = idx.resolveIsa(m.u64(cfg));
+        const tIv = ccls && ivarOf(ccls, ['_title']);
+        const tp = tIv ? m.ptr(cfg + tIv.offset) : 0;
+        const ts = tp ? readNSString(tp, 200) : null;
+        if (ts) return ts;
+      }
+    }
     return null;
   };
-  function geometry(view, cls) {
-    const layerIv = ivarOf(cls, ['_layer']);
-    const layer = layerIv ? m.ptr(view + layerIv.offset) : 0;
-    if (!layer) return { frame: null, note: 'no _layer ivar on this view: its frame is not readable' };
-    const lcls = idx.resolveIsa(m.u64(layer));
+  const imageInfoOf = (imgAddr) => {
+    if (!imgAddr || !m.ok(imgAddr, 8)) return null;
+    const icls = idx.resolveIsa(m.u64(imgAddr)); if (!icls) return null;
+    for (const field of ['_catalogName', '_glyphName', '_symbol']) {
+      const iv = ivarOf(icls, [field]); if (!iv) continue;
+      const p = m.ptr(imgAddr + iv.offset);
+      const s = p ? readNSString(p, 160) : null;
+      if (s) return { imageName: s, isSymbol: field === '_symbol' || field === '_glyphName' };
+    }
+    return null;
+  };
+  const layerGeometry = (layer, lcls) => {
     const b = lcls && ivarOf(lcls, ['_bounds']), pos = lcls && ivarOf(lcls, ['_position']), ap = lcls && ivarOf(lcls, ['_anchorPoint']);
     if (!b || !pos || !ap) return { frame: null, note: `its layer (${lcls?.name ?? 'unknown class'}) has no _bounds/_position/_anchorPoint ivars: the frame is not readable` };
     const w = f64(layer + b.offset + 16), h = f64(layer + b.offset + 24), px = f64(layer + pos.offset), py = f64(layer + pos.offset + 8);
     const ax = f64(layer + ap.offset), ay = f64(layer + ap.offset + 8);
-    const round = (x) => Math.round(x * 100) / 100;
     const hid = ivarOf(lcls, ['_hidden']), op = ivarOf(lcls, ['_opacity']);
     return {
-      frame: [round(px - ax * w), round(py - ay * h), round(w), round(h)], bounds: [round(f64(layer + b.offset)), round(f64(layer + b.offset + 8))],
-      hidden: hid ? m.u8(layer + hid.offset) !== 0 : false, alpha: op ? Math.round(bitsToF32(m.u32(layer + op.offset)) * 100) / 100 : 1,
+      frame: [round2(px - ax * w), round2(py - ay * h), round2(w), round2(h)],
+      bounds: [round2(f64(layer + b.offset)), round2(f64(layer + b.offset + 8))],
+      hidden: hid ? m.u8(layer + hid.offset) !== 0 : false,
+      alpha: op ? Math.round(bitsToF32(m.u32(layer + op.offset)) * 100) / 100 : 1,
     };
+  };
+  function geometry(view, cls) {
+    const layerIv = ivarOf(cls, ['_layer']);
+    const layer = layerIv ? m.ptr(view + layerIv.offset) : 0;
+    if (!layer) return { layer: 0, lcls: null, frame: null, note: 'no _layer ivar on this view: its frame is not readable' };
+    const lcls = idx.resolveIsa(m.u64(layer));
+    return { layer, lcls, ...layerGeometry(layer, lcls) };
+  }
+  const rectFromNSValue = (valAddr) => {
+    if (!valAddr || !m.ok(valAddr, 8)) return null;
+    const vcls = idx.resolveIsa(m.u64(valAddr)); if (!vcls) return null;
+    const bIv = ivarOf(vcls, ['_bytes']), sIv = ivarOf(vcls, ['_size']);
+    const sz = sIv ? Number(m.u64(valAddr + sIv.offset)) : 0;
+    const bp = bIv ? m.ptr(valAddr + bIv.offset) : 0;
+    if (!bp || (sz && sz < 32) || !m.ok(bp, 32)) return null;
+    return [round2(f64(bp)), round2(f64(bp + 8)), round2(f64(bp + 16)), round2(f64(bp + 24))];
+  };
+  let subNodeCount = 0;
+  const maxSubNodes = Math.max(500, maxNodes);
+  function collectLayerSubitems(layer, lcls, childViewSet, depth) {
+    if (!layer || !lcls || depth > 16 || subNodeCount >= maxSubNodes) return [];
+    const subIv = ivarOf(lcls, ['_sublayers']);
+    const arr = subIv ? m.ptr(layer + subIv.offset) : 0;
+    const col = arr ? readCollection(arr, 512) : null;
+    if (!col?.items?.length) return [];
+    const out = [];
+    for (const it of col.items) {
+      if (subNodeCount >= maxSubNodes) break;
+      const sl = it.rawPtr; if (!sl || !m.ok(sl, 8)) continue;
+      const slCls = idx.resolveIsa(m.u64(sl)); if (!slCls) continue;
+      const delIv = ivarOf(slCls, ['_delegate']);
+      const del = delIv ? m.ptr(sl + delIv.offset) : 0;
+      if (del && childViewSet.has(del)) continue;   // view-backed layers are already listed as UIView children
+      subNodeCount++;
+      const g = layerGeometry(sl, slCls);
+      const strIv = ivarOf(slCls, ['_string']);
+      const strPtr = strIv && (strIv.type ?? '').startsWith('@') ? m.ptr(sl + strIv.offset) : 0;
+      const txt = strPtr ? readNSString(strPtr, 200) : null;
+      const kids = collectLayerSubitems(sl, slCls, childViewSet, depth + 1);
+      out.push({ kind: 'layer', handle: handleOf(process, sl), className: slCls.name, frame: g.frame, boundsOrigin: g.bounds ?? null, hidden: g.hidden ?? false, alpha: g.alpha ?? 1, text: txt, subitems: kids });
+    }
+    return out;
+  }
+  function controlSubitems(view, cls, frame) {
+    if (subNodeCount >= maxSubNodes) return [];
+    const out = [];
+    if (idx.isSubclassOf(cls, 'UITabBar')) {
+      const itemsIv = ivarOf(cls, ['_items']), selIv = ivarOf(cls, ['_selected']);
+      const arr = itemsIv ? m.ptr(view + itemsIv.offset) : 0;
+      const col = arr ? readCollection(arr, 64) : null;
+      const items = col?.items ?? [];
+      const sel = selIv ? Number(m.u64(view + selIv.offset)) : -1;
+      const n = Math.max(items.length, 1), w = frame?.[2] ?? 402;
+      const capW = n === 2 ? 188 : n === 3 ? 275 : n >= 4 ? Math.max(80, w - 42) : 103.33;
+      const pillW = n <= 3 ? 94 : n === 4 ? 97.33 : 76.33;
+      const firstCenter = (w - capW) / 2 + 4.67 + pillW / 2, lastCenter = (w + capW) / 2 - 4.67 - pillW / 2;
+      for (let i = 0; i < items.length && subNodeCount < maxSubNodes; i++) {
+        const ptr = items[i].rawPtr; if (!ptr || !m.ok(ptr, 8)) continue;
+        const icls = idx.resolveIsa(m.u64(ptr)); if (!icls) continue;
+        const tIv = ivarOf(icls, ['_title']), imIv = ivarOf(icls, ['_image']);
+        const title = tIv ? readNSString(m.ptr(ptr + tIv.offset), 120) : null;
+        const img = imIv ? imageInfoOf(m.ptr(ptr + imIv.offset)) : null;
+        const cx = items.length > 1 ? firstCenter + (lastCenter - firstCenter) * i / (items.length - 1) : w / 2;
+        subNodeCount++;
+        out.push({ kind: 'item', handle: handleOf(process, ptr), className: icls.name, frame: [round2(cx - pillW / 2), 4, round2(pillW), 53.67], text: title, ...(img ?? {}), detail: i === sel ? 'selected' : null });
+      }
+    } else if (idx.isSubclassOf(cls, 'UINavigationBar')) {
+      const backIv = ivarOf(cls, ['_back']), itemIv = ivarOf(cls, ['_item']), slotsIv = ivarOf(cls, ['_slots']);
+      const navItem = itemIv ? m.ptr(view + itemIv.offset) : 0;
+      let showsBack = backIv ? m.u8(view + backIv.offset) !== 0 : false;
+      if (showsBack && navItem && m.ok(navItem, 8)) {
+        const nicls = idx.resolveIsa(m.u64(navItem));
+        const hidesIv = nicls && ivarOf(nicls, ['_hidesBack']);
+        const leftIv = nicls && ivarOf(nicls, ['_left']), supIv = nicls && ivarOf(nicls, ['_supplementBack']);
+        const leftCol = leftIv ? readCollection(m.ptr(navItem + leftIv.offset), 32) : null;
+        if (hidesIv && m.u8(navItem + hidesIv.offset) !== 0) showsBack = false;
+        else if (leftCol?.size && !(supIv && m.u8(navItem + supIv.offset) !== 0)) showsBack = false;
+      }
+      if (showsBack && subNodeCount < maxSubNodes) {
+        subNodeCount++;
+        out.push({ kind: 'item', className: 'UINavigationBarBackButton', frame: [16, 0, 44, 44], imageName: 'chevron.backward', isSymbol: true });
+      }
+      const slotsArr = slotsIv ? m.ptr(view + slotsIv.offset) : 0;
+      const slotsCol = slotsArr ? readCollection(slotsArr, 64) : null;
+      for (const s of slotsCol?.items ?? []) {
+        if (subNodeCount >= maxSubNodes) break;
+        const pairCol = s.rawPtr ? readCollection(s.rawPtr, 4) : null;
+        const btn = pairCol?.items?.[0]?.rawPtr, val = pairCol?.items?.[1]?.rawPtr;
+        if (!btn || !m.ok(btn, 8)) continue;
+        const bcls = idx.resolveIsa(m.u64(btn)); if (!bcls) continue;
+        const cvIv = ivarOf(bcls, ['_customView']);
+        if (cvIv && m.ptr(btn + cvIv.offset)) continue;   // customView is already in _subviews
+        const tIv = ivarOf(bcls, ['_title']), imIv = ivarOf(bcls, ['_image']);
+        const title = tIv ? readNSString(m.ptr(btn + tIv.offset), 120) : null;
+        const img = imIv ? imageInfoOf(m.ptr(btn + imIv.offset)) : null;
+        subNodeCount++;
+        out.push({ kind: 'item', handle: handleOf(process, btn), className: bcls.name, frame: rectFromNSValue(val), text: title, ...(img ?? {}) });
+      }
+    } else if (idx.isSubclassOf(cls, 'UISegmentedControl')) {
+      const titlesIv = ivarOf(cls, ['_titles']), selIv = ivarOf(cls, ['_selected']);
+      const arr = titlesIv ? m.ptr(view + titlesIv.offset) : 0;
+      const col = arr ? readCollection(arr, 64) : null;
+      const segs = col?.items ?? [];
+      const sel = selIv ? Number(BigInt.asIntN(64, m.u64(view + selIv.offset))) : -1;
+      const w = frame?.[2] ?? 0, h = frame?.[3] ?? 32, n = segs.length;
+      for (let i = 0; i < n && subNodeCount < maxSubNodes; i++) {
+        const ptr = segs[i].rawPtr;
+        const title = ptr ? readNSString(ptr, 120) : null;
+        const img = !title && ptr ? imageInfoOf(ptr) : null;
+        subNodeCount++;
+        out.push({ kind: 'item', className: 'UISegment', frame: w > 0 ? [round2(i * w / n), 0, round2(w / n), round2(h)] : null, text: title, ...(img ?? {}), detail: i === sel ? 'selected' : null });
+      }
+    }
+    return out;
   }
   function node(view, depth) {
     if (!view || !m.ok(view, 8)) return null;
@@ -1251,16 +1385,30 @@ export function readViewTree(process, { after = 0, budgetMs = 150, maxNodes = 30
     visited.add(view); nodes++;
     const g = geometry(view, cls);
     const out = { handle: handleOf(process, view), className: cls.name, library: cls.library, frame: g.frame, boundsOrigin: g.bounds ?? null, hidden: g.hidden ?? false, alpha: g.alpha ?? 1, text: textOf(view, cls), controller: controllerOfView.get(view) ?? null, children: [], childCount: 0, note: g.note ?? null };
+    if (idx.isSubclassOf(cls, 'UIImageView')) {
+      const imIv = ivarOf(cls, ['_configured']) || ivarOf(cls, ['_image']);
+      const imPtr = (ivarOf(cls, ['_configured']) && m.ptr(view + ivarOf(cls, ['_configured']).offset)) || (ivarOf(cls, ['_image']) ? m.ptr(view + ivarOf(cls, ['_image']).offset) : 0);
+      const imInfo = imPtr ? imageInfoOf(imPtr) : null;
+      if (imInfo) Object.assign(out, imInfo);
+      void imIv;
+    } else if (idx.isSubclassOf(cls, 'UISwitch')) {
+      const onIv = ivarOf(cls, ['_on']);
+      if (onIv) out.detail = m.u8(view + onIv.offset) !== 0 ? 'on' : 'off';
+    }
     const sub = ivarOf(cls, ['_subviews']); const arr = sub ? m.ptr(view + sub.offset) : 0;
     const col = arr ? readCollection(arr, 4096) : null;
     if (sub && arr && !col) out.note = [out.note, 'its _subviews array could not be read'].filter(Boolean).join('; ');
     out.childCount = col?.size ?? 0;
+    const childPtrs = new Set();
+    for (const it of col?.items ?? []) if (it.rawPtr) childPtrs.add(it.rawPtr);
     if (depth >= maxDepth && out.childCount) { truncated = true; out.note = [out.note, `children not read: depth limit ${maxDepth}`].filter(Boolean).join('; '); return out; }
     for (const it of col?.items ?? []) {
       if (nodes >= maxNodes) { truncated = true; break; }
       const c = it.rawPtr ? node(it.rawPtr, depth + 1) : null;
       if (c) out.children.push(c);
     }
+    const subitems = [...controlSubitems(view, cls, g.frame), ...collectLayerSubitems(g.layer, g.lcls, childPtrs, 0)];
+    if (subitems.length) out.subitems = subitems;
     return out;
   }
   const trees = windows.map(({ addr, cls }) => {

@@ -6,16 +6,16 @@
 // entry (a libc or JNI function the lab provides, src/arm64/libc.js, src/arm64/jni.js; code reaches it through the 16-byte stub src/arm64/process.js gives each one): branching there calls the JavaScript body with the AAPCS64 argument
 // registers and returns to X30. An encoding this interpreter does not implement stops the run with an Arm64Unsupported error naming the encoding: nothing is
 // emulated by approximation.
-import { APKError } from './apk-error.js?b=d2532cd7b754aa7576fd27c555380c1e0333dc83';
-import { executeNeon } from './neon.js?b=d2532cd7b754aa7576fd27c555380c1e0333dc83';
-import { fma, fmaf } from './fma.js?b=d2532cd7b754aa7576fd27c555380c1e0333dc83';
-import { halfToNumber, numberToHalf, convertNaN } from './half.js?b=d2532cd7b754aa7576fd27c555380c1e0333dc83';
+import { APKError } from './apk-error.js?b=ae6ee2631b7547ee3cd216c62e8ee5c7f8ed1897';
+import { executeNeon } from './neon.js?b=ae6ee2631b7547ee3cd216c62e8ee5c7f8ed1897';
+import { fma, fmaf } from './fma.js?b=ae6ee2631b7547ee3cd216c62e8ee5c7f8ed1897';
+import { halfToNumber, numberToHalf, convertNaN } from './half.js?b=ae6ee2631b7547ee3cd216c62e8ee5c7f8ed1897';
 const nudgeView = new DataView(new ArrayBuffer(8));
 /** the double next to v towards the sign of `toward` (one ulp: it cannot cross a single-precision boundary, only break a tie the way the exact value would) */
 const nudge = (v, toward) => { nudgeView.setFloat64(0, v); const b = nudgeView.getBigUint64(0); nudgeView.setBigUint64(0, (toward > 0) === (v > 0) ? b + 1n : b - 1n); return nudgeView.getFloat64(0); };
-import { executePrecise } from './fp-precise-exec.js?b=d2532cd7b754aa7576fd27c555380c1e0333dc83';
-import { ALL_FLAGS, FMT, FpState, minmax, fma as fmaBits } from './fp-precise.js?b=d2532cd7b754aa7576fd27c555380c1e0333dc83';
-import { DecodeCache, decodeTuning } from './decode-cache.js?b=d2532cd7b754aa7576fd27c555380c1e0333dc83';
+import { executePrecise } from './fp-precise-exec.js?b=ae6ee2631b7547ee3cd216c62e8ee5c7f8ed1897';
+import { ALL_FLAGS, FMT, FpState, minmax, fma as fmaBits } from './fp-precise.js?b=ae6ee2631b7547ee3cd216c62e8ee5c7f8ed1897';
+import { DecodeCache, decodeTuning } from './decode-cache.js?b=ae6ee2631b7547ee3cd216c62e8ee5c7f8ed1897';
 
 export const M64 = (1n << 64n) - 1n, M32 = 0xffffffffn;
 // Top Byte Ignore (macho adaptation): Darwin arm64 user space runs with TCR_EL1.TBI0 set and, on the PAC hardware every iOS 17/18 device has, TBID0 (TBI for data

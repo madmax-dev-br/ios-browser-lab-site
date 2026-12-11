@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en">
-<head><meta name="lab-build" content="d2532cd7b754aa7576fd27c555380c1e0333dc83">
+<head><meta name="lab-build" content="ae6ee2631b7547ee3cd216c62e8ee5c7f8ed1897">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="dark light">
@@ -24,11 +24,11 @@
           <div class="apk-open">
           <h2 class="rail-title">Open app</h2>
           <label id="drop-zone" class="drop-zone" for="app-file">
-            <strong>Drop an .ipa here</strong><span>or <u>choose a file</u></span><small>Accepts an .ipa, a zipped .app, an .app folder (drop the folder, or use “choose a folder”) or a bare command-line Mach-O program. Only developer builds for arm64 can run: App Store and TestFlight binaries are encrypted and are refused. The file never leaves this browser.</small>
+            <strong>Drop an .ipa or .app here</strong><span>or <u>choose a file</u></span><small>Accepts an .ipa, a zipped .app, an .app bundle (drop the .app directly, or choose its enclosing folder with “Choose folder (.app)”) or a bare command-line Mach-O program. Only developer builds for arm64 can run: App Store and TestFlight binaries are encrypted and are refused. The file never leaves this browser.</small>
           </label>
-          <input id="app-file" type="file" accept=".ipa,.zip,application/octet-stream" class="visually-hidden">
+          <input id="app-file" type="file" class="visually-hidden">
           <input id="app-folder" type="file" webkitdirectory class="visually-hidden">
-          <div class="demo-row"><span>An .app folder?</span><button id="folder-button" type="button">Choose a folder</button></div>
+          <div class="demo-row"><span>An .app bundle?</span><button id="folder-button" type="button">Choose folder (.app)</button></div>
           <div class="demo-row" id="demo-row" hidden><span>No app at hand?</span><button id="demo-button" type="button" title="Loads a SwiftUI sample built from source (development engine). It is not an iOS app bundle.">Run source-built sample</button></div>
           </div>
           <div id="unsupported-notice" class="unsupported-notice" role="status" hidden><strong>This app cannot be run</strong><p id="unsupported-lead">The report names what prevents the attempt. A partial inspection does not prove compatibility.</p><ul id="unsupported-list"></ul></div>
@@ -406,6 +406,6 @@
       </form>
     </div>
   </div>
-  <script type="module" src="./app.mjs?b=d2532cd7b754aa7576fd27c555380c1e0333dc83"></script>
+  <script type="module" src="./app.mjs?b=ae6ee2631b7547ee3cd216c62e8ee5c7f8ed1897"></script>
 </body>
 </html>

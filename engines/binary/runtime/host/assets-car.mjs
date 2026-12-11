@@ -25,9 +25,30 @@
 // Group ids are assigned in the order of first request per (appearance, scale, name), as image-assets.mjs does per (appearance, name).
 // A colour stored in another colour space than sRGB, or a rendition the reader cannot decode, is reported through
 // `report` (never converted silently).
-import { openCar } from '../assetscar/reader/car.mjs?b=d2532cd7b754aa7576fd27c555380c1e0333dc83';
-import { parseHeif, describeHeif } from '../assetscar/reader/heif.mjs?b=d2532cd7b754aa7576fd27c555380c1e0333dc83';
-import { decodeHeifImage } from '../assetscar/reader/heif-decode.mjs?b=d2532cd7b754aa7576fd27c555380c1e0333dc83';
+import { openCar } from '../assetscar/reader/car.mjs?b=ae6ee2631b7547ee3cd216c62e8ee5c7f8ed1897';
+import { parseHeif, describeHeif } from '../assetscar/reader/heif.mjs?b=ae6ee2631b7547ee3cd216c62e8ee5c7f8ed1897';
+import { decodeHeifImage } from '../assetscar/reader/heif-decode.mjs?b=ae6ee2631b7547ee3cd216c62e8ee5c7f8ed1897';
+import { rasterizeSvgSync, svgDimensions } from '../assetscar/reader/svg-raster.mjs?b=ae6ee2631b7547ee3cd216c62e8ee5c7f8ed1897';
+
+const pdfBoxSize = (raw) => {
+  const txt = new TextDecoder('latin1').decode(raw.subarray(0, Math.min(raw.length, 65536)));
+  const m = /\/(?:CropBox|MediaBox)\s*\[\s*([+-]?[\d.]+)\s+([+-]?[\d.]+)\s+([+-]?[\d.]+)\s+([+-]?[\d.]+)\s*\]/.exec(txt);
+  if (!m) return null;
+  const w = Math.abs(Number(m[3]) - Number(m[1])), h = Math.abs(Number(m[4]) - Number(m[2]));
+  return (w > 0 && h > 0) ? { width: w, height: h } : null;
+};
+
+const vectorKindOf = (r, car) => {
+  const vf = r.vectorFormat?.toLowerCase();
+  if (vf === 'pdf' || vf === 'svg') return vf;
+  try {
+    const raw = car.rawData(r);
+    if (raw.length >= 5 && raw[0] === 0x25 && raw[1] === 0x50 && raw[2] === 0x44 && raw[3] === 0x46) return 'pdf';
+    const head = new TextDecoder().decode(raw.subarray(0, Math.min(raw.length, 256)));
+    if (/<svg\b/i.test(head)) return 'svg';
+  } catch { /* fall through */ }
+  return null;
+};
 
 // A HEIF image with alpha whose alpha plane the browser's HEVC decoder handed back in limited range: the lab expands it, but on macOS
 // VideoToolbox larger alpha planes come back offset by 16 and clipped instead of scaled, which cannot be told apart from the frame, so the
@@ -110,7 +131,29 @@ export function createCarAssets(bytes, { car: existingCar = null, report = () =>
     heifStats: () => ({ decoded: hs.decoded, alphaApproximate: hs.alphaApproximate, alphaApproximateNote: hs.alphaApproximate ? HEIF_ALPHA_APPROXIMATE : null, failed: hs.failed, ms: Math.round(hs.ms), decoders: [...hs.decoders], last: [...hs.last] }),
     image(name, scale, dark) {
       const r = select(name, scale, dark);
-      if (!r || r.type !== 'image') return null;
+      if (!r || (r.type !== 'image' && r.type !== 'vector')) return null;
+      if (r.type === 'vector') {
+        const vecKind = vectorKindOf(r, car);
+        if (!vecKind) return null;
+        const reqScale = Math.round(scale) || 3;
+        let ptW = r.width && r.scale ? r.width / r.scale : (r.width || 0);
+        let ptH = r.height && r.scale ? r.height / r.scale : (r.height || 0);
+        if (!ptW || !ptH) {
+          try {
+            const raw = car.rawData(r);
+            const dim = vecKind === 'pdf' ? pdfBoxSize(raw) : svgDimensions(raw);
+            if (dim?.width > 0 && dim?.height > 0) { ptW ||= dim.width; ptH ||= dim.height; }
+          } catch { /* fallback below */ }
+        }
+        ptW ||= 24; ptH ||= 24;
+        const key = `${dark ? 1 : 0}:${reqScale}:${name}`;
+        let id = ids.get(key);
+        if (id === undefined) { id = groups.length; groups.push({ name, dark, rendition: r, reqScale, ptW, ptH, vecKind }); ids.set(key, id); }
+        const caps = r.slicing?.capInsets, rs = r.scale || 1;
+        return [id, Math.max(1, Math.round(ptW * reqScale)), Math.max(1, Math.round(ptH * reqScale)), reqScale, TEMPLATE[r.templateRenderingIntent] ?? 0,
+          ...(caps ? [caps.top / rs, caps.left / rs, caps.bottom / rs, caps.right / rs] : [0, 0, 0, 0]),
+          r.slicing ? (r.slicing.center === 'tile' ? 1 : 0) : -1];
+      }
       const src = heifOf(r);
       // decoding: nil (the host waits with pending() first). A HEIF file whose container cannot be read is nil, as CGImageSource answers
       // NULL for it; one whose container reads but whose pixels the embedder cannot decode (no HEVC decoder, or the decoder failed) is an
@@ -155,6 +198,10 @@ export function createCarAssets(bytes, { car: existingCar = null, report = () =>
       if (!r) return `the asset "${name}" has no rendition for this device (idiom phone, scale ${Math.round(scale) || 3}, ${dark ? 'dark' : 'light'} appearance)`;
       if (r.type === 'color') return `"${name}" is a color set, not an image`;
       if (r.type === 'data') return `"${name}" is a data set, not an image`;
+      if (r.type === 'vector') {
+        const k = vectorKindOf(r, car);
+        return k ? null : `"${name}" found, but its vector rendition could not be read (${renditionDetails(car, r)})`;
+      }
       if (r.type !== 'image') return `"${name}" found, but its rendition kind ${r.type} is not an image the lab reads (${renditionDetails(car, r)})`;
       if (r.compression === 'jpeg') return null;   // decoded by the app's side (encoded())
       const src = heifOf(r);
@@ -175,13 +222,19 @@ export function createCarAssets(bytes, { car: existingCar = null, report = () =>
       try { const d = car.decodeImage(r); return { width: d.width, height: d.height, rgba: d.straightRGBA(), from }; }
       catch (e) { return { why: `its icon rendition ${from} could not be decoded (${e.message}; ${renditionDetails(car, r)})` }; }
     },
-    // the encoded file of a JPEG rendition (the lab's ImageIO decodes it on the app's side): { bytes, type } | null
+    // the encoded file of a JPEG or PDF rendition (the lab's ImageIO/CoreGraphics decodes it on the app's side): { bytes, type } | null
     encoded(id) {
-      const g = groups[id]; if (!g || g.rendition.compression !== 'jpeg') return null;
-      return { bytes: car.rawData(g.rendition), type: g.rendition.compression };
+      const g = groups[id]; if (!g) return null;
+      if (g.rendition.compression === 'jpeg') return { bytes: car.rawData(g.rendition), type: 'jpeg' };
+      if (g.vecKind === 'pdf') return { bytes: car.rawData(g.rendition), type: 'pdf' };
+      return null;
     },
     bitmap(id) {
       const g = groups[id]; if (!g) return null;
+      if (g.vecKind === 'svg') {
+        try { return rasterizeSvgSync(car.rawData(g.rendition), { scale: g.reqScale, targetWidth: g.ptW, targetHeight: g.ptH }); }
+        catch (e) { report(`image "${g.name}": ${e.message} (${renditionDetails(car, g.rendition)})`); return null; }
+      }
       const src = heifOf(g.rendition), st = src && heifState.get(src);
       if (st && st.status === 'failed') { report(`image "${g.name}": not drawn: its HEIF (HEVC-coded) rendition could not be decoded: ${st.why} (${renditionDetails(car, g.rendition)})`); return null; }
       try { const d = car.decodeImage(g.rendition); return { width: d.width, height: d.height, rgba: d.straightRGBA() }; }

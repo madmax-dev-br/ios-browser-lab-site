@@ -8,9 +8,9 @@
 //   bundle.paths()     every file path, sorted
 //   bundle.has(path), bundle.size(path), await bundle.read(path) -> Uint8Array
 //   bundle.warnings    notes (a second .app in the archive, ...)
-import { parsePlist, urlSchemesFromPlist } from './plist.mjs?b=d2532cd7b754aa7576fd27c555380c1e0333dc83';
-import { ZipArchive } from '../lib/zip-archive.js?b=d2532cd7b754aa7576fd27c555380c1e0333dc83';
-import { FileZipArchive, rangeReadingAvailable } from '../lib/zip-file.js?b=d2532cd7b754aa7576fd27c555380c1e0333dc83';
+import { parsePlist, urlSchemesFromPlist } from './plist.mjs?b=ae6ee2631b7547ee3cd216c62e8ee5c7f8ed1897';
+import { ZipArchive } from '../lib/zip-archive.js?b=ae6ee2631b7547ee3cd216c62e8ee5c7f8ed1897';
+import { FileZipArchive, rangeReadingAvailable } from '../lib/zip-file.js?b=ae6ee2631b7547ee3cd216c62e8ee5c7f8ed1897';
 
 export class BundleError extends Error { constructor(message, code = 'bad-input') { super(message); this.name = 'BundleError'; this.code = code; } }
 
@@ -167,11 +167,19 @@ export const setRangeThreshold = (n) => { RANGE_THRESHOLD = n; };   // tests for
 export async function openInput(input, { onProgress = null } = {}) {
   if (Array.isArray(input)) return bundleFromFiles(input, { name: input[0]?.path.split('/')[0] ?? 'folder', size: 0 });
   if (input && typeof input.arrayBuffer === 'function') {
-    if (input.size > RANGE_THRESHOLD && rangeReadingAvailable()) { const head = new Uint8Array(await input.slice(0, 4).arrayBuffer()); if (head[0] === 0x50 && head[1] === 0x4b) return bundleFromZipFile(input); }   // a very large archive is read by range, never held whole
-    const bytes = await readFileBytes(input, onProgress);
-    if (isMachO(bytes)) return bundleFromExecutable(bytes, input.name ?? 'program');
-    if (!isZip(bytes)) throw new BundleError(`${input.name ?? 'The file'} is neither a ZIP archive nor a Mach-O executable: the lab opens an .ipa, a zipped .app, an .app folder or a command-line Mach-O program`, 'not-zip');
-    return bundleFromZip(bytes, { name: input.name ?? 'app.ipa', size: bytes.length }, input);
+    try {
+      if (input.size > RANGE_THRESHOLD && rangeReadingAvailable()) { const head = new Uint8Array(await input.slice(0, 4).arrayBuffer()); if (head[0] === 0x50 && head[1] === 0x4b) return bundleFromZipFile(input); }   // a very large archive is read by range, never held whole
+      const bytes = await readFileBytes(input, onProgress);
+      if (isMachO(bytes)) return bundleFromExecutable(bytes, input.name ?? 'program');
+      if (!isZip(bytes)) throw new BundleError(`${input.name ?? 'The file'} is neither a ZIP archive nor a Mach-O executable: the lab opens an .ipa, a zipped .app, an .app folder or a command-line Mach-O program`, 'not-zip');
+      return bundleFromZip(bytes, { name: input.name ?? 'app.ipa', size: bytes.length }, input);
+    } catch (error) {
+      if (error instanceof BundleError) throw error;
+      if (error?.name === 'NotReadableError' || /\.app$/i.test(input.name ?? '')) {
+        throw new BundleError(`${input.name ?? 'This item'} is a bundle directory or package that cannot be read as a single file: drop the .app directly onto the page, or choose its enclosing folder with "Choose folder (.app)".`, 'is-directory');
+      }
+      throw error;
+    }
   }
   throw new BundleError('Nothing to open: drop an .ipa, a zipped .app or an .app folder', 'bad-input');
 }

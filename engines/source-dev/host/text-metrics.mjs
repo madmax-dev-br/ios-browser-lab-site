@@ -142,7 +142,10 @@ export function canvasTextMetrics() {
       if (face.status === 'error') { registerFontAlias(names, null, metrics); return { status: 'error', error: 'the browser refused the font data', family }; }
       fontSet.add(face); ownFaces.add(face); registerFontAlias(names, family, metrics);
       const handle = { family, face, error: null, get status() { return face.status === 'error' ? 'error' : face.status === 'loaded' ? 'loaded' : 'loading'; } };
-      face.loaded.catch((error) => { handle.error = String(error?.message ?? error); fontSet.delete(face); unregisterFontAlias(names); registerFontAlias(names, null, metrics); });
+      face.load().then(
+        () => { widthCache.clear(); metricsCache.clear(); lastSpec = null; },
+        (error) => { handle.error = String(error?.message ?? error); fontSet.delete(face); unregisterFontAlias(names); registerFontAlias(names, null, metrics); }
+      );
       return handle;
     },
     unregisterFont(names) {

@@ -16,16 +16,16 @@
 //   onScreen     ({ width, height, scale, safe, orientation }) => void: a 'screen' event (the screen resized while the app runs) was handed to UIKit
 //   onEvent      (kind, detail) => void: every reported event (pasteboard writes, haptics, symbol placeholders, unsupported
 //                APIs, layout reports); they are also kept in ctx.uikitEvents
-import { fakeTextMetrics } from '../../../source-dev/host/text-metrics.mjs?b=d2532cd7b754aa7576fd27c555380c1e0333dc83';
-import { BLOCKED } from '../engine/cpu.js?b=d2532cd7b754aa7576fd27c555380c1e0333dc83';
-import { symbolGlyph } from './symbol-glyph.mjs?b=d2532cd7b754aa7576fd27c555380c1e0333dc83';
+import { fakeTextMetrics } from '../../../source-dev/host/text-metrics.mjs?b=ae6ee2631b7547ee3cd216c62e8ee5c7f8ed1897';
+import { BLOCKED } from '../engine/cpu.js?b=ae6ee2631b7547ee3cd216c62e8ee5c7f8ed1897';
+import { symbolGlyph } from './symbol-glyph.mjs?b=ae6ee2631b7547ee3cd216c62e8ee5c7f8ed1897';
 
 const dec = new TextDecoder();
 // The compiled asset catalog reader for the catalogs of bundles other than the main one (an embedded framework's
 // Assets.car, read by UIKit from the app's files and handed over once): options.createCarAssets, else the abi front's
 // assets-car.mjs, found next to this file (the page's runtime/host copy) or in the repository's layout.
 let createCarAssetsShared = null;
-for (const rel of ['./assets-car.mjs?b=d2532cd7b754aa7576fd27c555380c1e0333dc83']) {
+for (const rel of ['./assets-car.mjs?b=ae6ee2631b7547ee3cd216c62e8ee5c7f8ed1897']) {
   try { ({ createCarAssets: createCarAssetsShared } = await import(new URL(rel, import.meta.url).href)); break; } catch {}
 }
 
@@ -211,8 +211,8 @@ export function uikitHost(process, ctx, options = {}) {
       cars.set(path, { assets, decoded: new Map() }); return 1;
     } catch (e) { report('unsupported', { api: `asset catalog of the bundle at ${path} (${e.message})` }); return 0; }
   };
-  // A JPEG rendition (stored as its encoded file) answers 2 instead, with out[9] = the file's byte length and the file's
-  // bytes at `pixels` (to be decoded by the lab's ImageIO on the app's side), out[0..1] the rendition's pixel size.
+  // A JPEG (2) or PDF (3) rendition (stored as its encoded file) answers 2/3 instead, with out[9] = the file's byte length and the file's
+  // bytes at `pixels` (to be decoded by the lab's ImageIO/CoreGraphics on the app's side), out[0..1] the rendition's pixel size.
   lib._uikit_host_car_image = (p, c) => {
     const car = carOf(c); if (!car) return 0;
     const name = str(c.x[2], c.x[3]), dark = Number(c.x[4]) !== 0;
@@ -222,7 +222,7 @@ export function uikitHost(process, ctx, options = {}) {
     if (enc) {
       out8(c.x[5], [r[1], r[2], ...r.slice(3), enc.bytes.length]);
       if (Number(c.x[6])) mem().copyIn(Number(c.x[6]), enc.bytes);
-      return 2;
+      return enc.type === 'pdf' ? 3 : 2;
     }
     let bm = car.decoded.get(r[0]);
     if (bm === undefined) { bm = car.assets.bitmap(r[0]); car.decoded.set(r[0], bm); }
