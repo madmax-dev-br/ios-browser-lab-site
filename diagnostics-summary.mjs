@@ -1,10 +1,10 @@
 // The text of Controls › Execution › Diagnostics summary: what the last run did and where it stopped, in one text the visitor copies and sends.
 // It names nothing of the visitor's machine beyond the browser's name and version, and any host path that reaches it is cut (scrubPaths).
 
-import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=ae6ee2631b7547ee3cd216c62e8ee5c7f8ed1897';
-import { stallSentence, stallLines, stallThreadLines } from './engine-api.mjs?b=ae6ee2631b7547ee3cd216c62e8ee5c7f8ed1897';
-import { shortSymbol, shortSwiftNamesIn } from './swift-names.mjs?b=ae6ee2631b7547ee3cd216c62e8ee5c7f8ed1897';
-import { thrownPriorityLine, thrownSectionLines } from './thrown-errors.mjs?b=ae6ee2631b7547ee3cd216c62e8ee5c7f8ed1897';
+import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
+import { stallSentence, stallLines, stallThreadLines } from './engine-api.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
+import { shortSymbol, shortSwiftNamesIn } from './swift-names.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
+import { thrownPriorityLine, thrownSectionLines } from './thrown-errors.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
 
 /** What an end message adds to the stop it repeats (the last line the app wrote to stderr before abort(), as the Worker appends it):
  *  printed after 'as in "stopped at" above', so the reason of an uncaught exception is never hidden. */
@@ -123,6 +123,7 @@ export const SECTIONS = Object.freeze({
   threads: 'Threads',
   crash: 'Detailed crash report',
   browser: 'Browser features',
+  icons: 'Icons',
   log: 'Execution log',
 });
 /** The RESULT section's limit: with the title line it fits the first screen of a screenshot together with the start of Stop details. */
@@ -370,7 +371,7 @@ export function nextStopFullLines({ dg, failure, exit, reports = [] }) {
   if (libs.length > LIBS) L.push(`  … ${libs.length - LIBS} more libraries (${libs.slice(LIBS).reduce((a, [, e]) => a + e.size, 0)} symbols)`);
   return L;
 }
-export function diagnosticsSummary({ rules = null, installed = null, info, report, exit, reports = [], settings, build, network = [], webViews = [], steadyMemory = null, failure = null, traceTail = [], imageFiles = null, swiftcore = null, swiftLoaded = null, sysfwEvents = [], importAnalysis = null, storedNotes = [], thrown = null }) {
+export function diagnosticsSummary({ rules = null, installed = null, info, report, exit, reports = [], settings, build, network = [], webViews = [], steadyMemory = null, failure = null, traceTail = [], imageFiles = null, swiftcore = null, swiftLoaded = null, sysfwEvents = [], importAnalysis = null, storedNotes = [], thrown = null, iconLogs = [] }) {
   const mib = (n) => `${((n ?? 0) / 1048576).toFixed(1)} MiB`, dg = report?.diagnostics ?? null, ran = !!(report || exit);
   const mode = dg?.mode ?? report?.mode ?? (settings?.tolerate === 'report' ? 'tolerant' : 'strict');
   const S = Object.fromEntries(Object.keys(SECTIONS).map((k) => [k, []]));
@@ -530,6 +531,18 @@ export function diagnosticsSummary({ rules = null, installed = null, info, repor
     { const rt = swiftLoaded ?? swiftRuntimeOfImage(swiftcore); if (rt) L.push(swiftRuntimeLine(rt, { fromRun: !!swiftLoaded, choice: swiftcore?.choice })); }
     { const d = report?.deviceIdentity; if (d) { const gib = (n) => `${+(n / 1073741824).toFixed(2)} GiB`; L.push(`device identity (the same for every app): iOS ${d.osVersion} (${d.osBuild}), ${d.machine}, ${d.cpuCount} CPUs, memory ${gib(d.memoryBytes)}, app memory limit (appMemoryLimitBytes) ${gib(d.appMemoryLimitBytes)} (${d.appMemoryLimitBytes} bytes), page size ${d.pageSize}, disk ${gib(d.diskBytes)} (${gib(d.diskFreeBytes)} free)`); } }
     if (report) S.browser.push(`browser features: ${Object.entries(report.features ?? {}).map(([k, v]) => `${k} ${v ? 'yes' : 'no'}`).join(', ')}`);
+  }
+  // 8b. Icons: resolution & draw diagnostics across catalogs, UIKit/SwiftUI bridges, and canvas painter
+  if (iconLogs?.length) {
+    let syms = 0, bitmaps = 0, misses = 0;
+    for (const line of iconLogs) {
+      if (line.includes('symbolPlaceholder') || line.includes('SF Symbol placeholder')) syms++;
+      if (line.includes('app asset bitmap') || line.includes('UIKit/CG decoded bitmap') || line.includes('custom .symbolset')) bitmaps++;
+      if (/\b(?:MISS|NIL|MISSING|ERROR)\b/.test(line)) misses++;
+    }
+    S.icons.push(`summary: ${iconLogs.length} events (${bitmaps} app bitmaps/custom glyphs, ${syms} default SF Symbol fallbacks, ${misses} misses/errors)`);
+    for (const line of iconLogs.slice(0, 120)) S.icons.push(line);
+    if (iconLogs.length > 120) S.icons.push(`… (+${iconLogs.length - 120} more icon events; see Execution log [icon])`);
   }
   // 9. Execution log (tail)
   tail(S.log, traceTail);

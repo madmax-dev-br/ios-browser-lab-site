@@ -5,18 +5,18 @@
 // as `imagebitmap` events before the frame that names them.
 // Waiting for input needs no SharedArrayBuffer: with an empty queue `events` answers `{ kind: 'wait', ms }`, the guest's main thread idles on a timer (a resumable work item), the sliced launcher
 // returns to the Worker's message loop, and the page's messages fill the queue meanwhile. The frame timer the graph asks for (`nextUpdate` seconds) is a `frame` event once it is due.
-import { swiftuiHost } from './runtime/host/swiftui-host.mjs?b=ae6ee2631b7547ee3cd216c62e8ee5c7f8ed1897';
-import { createHostServices } from './runtime/host/host-services.mjs?b=ae6ee2631b7547ee3cd216c62e8ee5c7f8ed1897';
-import { createCarAssets } from './runtime/host/assets-car.mjs?b=ae6ee2631b7547ee3cd216c62e8ee5c7f8ed1897';
-import { installLibSystemAdditions } from './runtime/host/libsystem-additions.mjs?b=ae6ee2631b7547ee3cd216c62e8ee5c7f8ed1897';
-import { installFoundationHost } from './runtime/host/foundation-host.mjs?b=ae6ee2631b7547ee3cd216c62e8ee5c7f8ed1897';
-import { installNetworkHost } from './runtime/host/network-host.mjs?b=ae6ee2631b7547ee3cd216c62e8ee5c7f8ed1897';
-import { installWebSocketHost } from './runtime/libsystem/websocket.js?b=ae6ee2631b7547ee3cd216c62e8ee5c7f8ed1897';
-import { resolveDocument, toPath } from './web-files.mjs?b=ae6ee2631b7547ee3cd216c62e8ee5c7f8ed1897';
-import { takeCoalesced, frameBeforePhase } from './input-coalesce.mjs?b=ae6ee2631b7547ee3cd216c62e8ee5c7f8ed1897';
+import { swiftuiHost } from './runtime/host/swiftui-host.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
+import { createHostServices } from './runtime/host/host-services.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
+import { createCarAssets } from './runtime/host/assets-car.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
+import { installLibSystemAdditions } from './runtime/host/libsystem-additions.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
+import { installFoundationHost } from './runtime/host/foundation-host.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
+import { installNetworkHost } from './runtime/host/network-host.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
+import { installWebSocketHost } from './runtime/libsystem/websocket.js?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
+import { resolveDocument, toPath } from './web-files.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
+import { takeCoalesced, frameBeforePhase } from './input-coalesce.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
 // the UIKit host (../uikit/host-additions/uikit-host.mjs, copied by tools/sync-binary-engine.sh when that front has it): a UIKit-lifecycle app's main loop
 // (UIApplicationMain) asks it for events and presents through it; a SwiftUI-lifecycle app asks swiftui-host. Both read the one queue below.
-let uikitHle = null; try { ({ uikitHle } = await import('./runtime/host/uikit-host.mjs?b=ae6ee2631b7547ee3cd216c62e8ee5c7f8ed1897')); } catch { /* not in this runtime: a UIKit-lifecycle app stops at its first uikit_host_* call, by name */ }
+let uikitHle = null; try { ({ uikitHle } = await import('./runtime/host/uikit-host.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b')); } catch { /* not in this runtime: a UIKit-lifecycle app stops at its first uikit_host_* call, by name */ }
 export const UIKIT_HOST_AVAILABLE = () => !!uikitHle;
 
 const IDLE_WAIT_MS = 16;
@@ -145,18 +145,50 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
   };
   // the screen resized while the app runs ('screen' event): the bridge's surface (the size of the frames sent to the page, the screen the UIKit host reads) takes the new values when the guest is handed the event
   const onScreen = (next) => { Object.assign(surface, next); stats.screenChanges = (stats.screenChanges ?? 0) + 1; trace(`device: the app's screen is now ${next.width} × ${next.height} pt at ${next.scale}x, safe area ${next.safe.join('/')} (resized while it runs: not launched again)`); };
-  let images = null, heifStats = () => null; const sentBitmaps = new Set();
+  let images = null, heifStats = () => null; const sentBitmaps = new Set(), seenIconLogs = new Set();
+  const iconTrace = (key, msg) => {
+    if (!key || seenIconLogs.has(key) || seenIconLogs.size >= 300) return;
+    seenIconLogs.add(key);
+    trace(`[icon] ${msg}`);
+  };
   const noWebCodecs = new URLSearchParams(globalThis.location?.search ?? '').get('webcodecs') === '0';
   if (noWebCodecs) trace('HEVC decoding: off (?engine-query=webcodecs=0: the run behaves as in a browser without a WebCodecs VideoDecoder; HEIF images of asset catalogs fail by name)');
   if (carBytes) {
     // a HEIF rendition is decoded by the browser's HEVC decoder (WebCodecs VideoDecoder in this Worker) when the app first looks it up: the lookup holds the
     // calling thread (images.pending, the host's waitForEmbedder) and the decode's end wakes the run; ?engine-query=webcodecs=0 runs as a browser without one
     let car = null;
-    const getCar = () => (car ??= createCarAssets(carBytes, { report: (m) => trace(`assets: ${m}`), onDecoded: onWake, ...(noWebCodecs ? { heif: false } : {}) }));
+    const getCar = () => {
+      if (!car) {
+        car = createCarAssets(carBytes, { report: (m) => trace(`assets: ${m}`), onDecoded: onWake, ...(noWebCodecs ? { heif: false } : {}) });
+        let img = 0, vec = 0, glyph = 0, col = 0;
+        for (const rd of car.car.renditions) {
+          if (rd.type === 'image') img++; else if (rd.type === 'vector') vec++; else if (rd.type === 'vector-glyph') glyph++; else if (rd.type === 'color') col++;
+        }
+        iconTrace('main-car-open', `main Assets.car opened: ${car.car.facets.size} facets (${img} image, ${vec} vector, ${glyph} vector-glyph/.symbolset, ${col} color)`);
+      }
+      return car;
+    };
     heifStats = () => (car ? car.heifStats() : { decoded: 0, alphaApproximate: 0, alphaApproximateNote: null, failed: 0, ms: 0, decoders: [], last: [] });
     images = {
+      get car() { return getCar().car; },
       pending: (name, scale, dark) => getCar().pending(name, scale, dark),
-      image(name, scale, dark) { const c = getCar(), r = c.image(name, scale, dark); if (r && !sentBitmaps.has(r[0])) { sentBitmaps.add(r[0]); const bm = c.encoded?.(r[0]) ? null : c.bitmap(r[0]); if (bm) { stats.images++; send('imagebitmap', { id: r[0], width: bm.width, height: bm.height, rgba: bm.rgba }, [bm.rgba.buffer]); } } return r; },
+      image(name, scale, dark) {
+        const c = getCar(), r = c.image(name, scale, dark);
+        const enc = r ? c.encoded?.(r[0]) : null;
+        let bm = null, fresh = false;
+        if (r && !sentBitmaps.has(r[0])) {
+          fresh = true; sentBitmaps.add(r[0]);
+          bm = enc ? null : c.bitmap(r[0]);
+          if (bm) { stats.images++; send('imagebitmap', { id: r[0], width: bm.width, height: bm.height, rgba: bm.rgba }, [bm.rgba.buffer]); }
+        }
+        const tag = `${name}|${dark ? 1 : 0}|${Math.round(scale) || 3}|${r ? 'hit' : 'miss'}`;
+        if (r) {
+          if (fresh || enc) iconTrace(`main-hit|${tag}`, `main-car "${name}" (${dark ? 'dark' : 'light'} @${Math.round(scale) || 3}x) -> HIT id=${r[0]} ${r[1]}x${r[2]}@${r[3]}x${enc ? ` encoded=${enc.type}` : bm ? ' bitmap=ok' : ' bitmap=MISSING'}`);
+        } else {
+          iconTrace(`main-miss|${tag}`, `main-car "${name}" (${dark ? 'dark' : 'light'} @${Math.round(scale) || 3}x) -> MISS (${c.why(name, scale, dark) ?? 'not found'})`);
+        }
+        return r;
+      },
       color: (name, dark) => getCar().color(name, dark),
       why: (name, scale, dark) => getCar().why(name, scale, dark),   // the reason of a lookup that answered nothing (UIKit's report of nil lookups)
     };
@@ -324,7 +356,17 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
     share: (id, request) => { trace(`share request #${id}: shown to the user on the page`); send('share', { id, ...request }); return true; },
     // UIApplication openURL: and SFSafariViewController: shown to the user as a request on the page, never opened silently; the app is told it was not opened
     openURL: (url) => { trace(`the app asked to open ${url}: shown to the user on the page as a request, not opened`); send('openurl', { url }); return false; },
-    onEvent: (kind, detail) => { uikitEvents.push({ kind, detail }); trace(`uikit ${kind}: ${typeof detail === 'string' ? detail : JSON.stringify(detail).slice(0, 300)}`); if (kind === 'orientationRequest') send('orientation-request', detail); },   // the app asked to rotate (requestGeometryUpdate): the page rotates its device
+    onEvent: (kind, detail) => {
+      uikitEvents.push({ kind, detail });
+      if (kind === 'icon') {
+        iconTrace(detail?.key ?? detail?.msg, detail?.msg ?? '');
+      } else {
+        trace(`uikit ${kind}: ${typeof detail === 'string' ? detail : JSON.stringify(detail).slice(0, 300)}`);
+        if (kind === 'symbolPlaceholder') iconTrace(`uikit-sym|${detail?.name ?? ''}`, `UIImage(systemName: "${detail?.name ?? ''}") -> SF Symbol placeholder (default fallback)`);
+        else if (kind === 'imageLookupNil') iconTrace(`uikit-nil|${detail?.api ?? ''}|${detail?.name ?? ''}|${detail?.bundle ?? ''}`, `${detail?.api ?? 'image lookup'} "${detail?.name ?? ''}" in ${detail?.bundle ?? '?'} -> NIL (${detail?.reason ?? 'unknown'})`);
+      }
+      if (kind === 'orientationRequest') send('orientation-request', detail);
+    },   // the app asked to rotate (requestGeometryUpdate): the page rotates its device
   }) : [])];
   Object.defineProperty(stats, 'heif', { enumerable: true, get: heifStats });   // the main catalog's HEIF images: decoded, failed, by which decoder (the run's report)
   return { hle, hles, uikitEvents, push, vsync, get networkLog() { return networkCtx?.labNetworkLog ?? []; }, close() { closed = true; wake?.(); onWake(); }, stats, timeMs: () => (process ? process.now() : performance.now()) - t0, setWake(fn) { wake = fn; }, setAppFiles(f) { appFiles = f; } };

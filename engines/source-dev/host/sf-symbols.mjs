@@ -800,6 +800,12 @@ function renderSymbol24(ctx, desc, color) {
   }
 }
 
+/** Describes how `paintSymbol` resolves an SF Symbol name (mapped geometric key vs generic fallback). */
+export function describeSymbol(name) {
+  const d = resolveSymbol(name);
+  return { key: d.key ?? d.text ?? 'square', fallback: !!d.fallback };
+}
+
 /**
  * Paints an SF Symbol equivalent into `c.x, c.y, c.w, c.h` using `c.rgba` and `c.opacity`.
  * Uses an offscreen buffer so filled enclosures, slashes, badges, and translucent alpha

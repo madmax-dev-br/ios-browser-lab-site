@@ -16,16 +16,16 @@
 //   onScreen     ({ width, height, scale, safe, orientation }) => void: a 'screen' event (the screen resized while the app runs) was handed to UIKit
 //   onEvent      (kind, detail) => void: every reported event (pasteboard writes, haptics, symbol placeholders, unsupported
 //                APIs, layout reports); they are also kept in ctx.uikitEvents
-import { fakeTextMetrics } from '../../../source-dev/host/text-metrics.mjs?b=ae6ee2631b7547ee3cd216c62e8ee5c7f8ed1897';
-import { BLOCKED } from '../engine/cpu.js?b=ae6ee2631b7547ee3cd216c62e8ee5c7f8ed1897';
-import { symbolGlyph } from './symbol-glyph.mjs?b=ae6ee2631b7547ee3cd216c62e8ee5c7f8ed1897';
+import { fakeTextMetrics } from '../../../source-dev/host/text-metrics.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
+import { BLOCKED } from '../engine/cpu.js?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
+import { symbolGlyph } from './symbol-glyph.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
 
 const dec = new TextDecoder();
 // The compiled asset catalog reader for the catalogs of bundles other than the main one (an embedded framework's
 // Assets.car, read by UIKit from the app's files and handed over once): options.createCarAssets, else the abi front's
 // assets-car.mjs, found next to this file (the page's runtime/host copy) or in the repository's layout.
 let createCarAssetsShared = null;
-for (const rel of ['./assets-car.mjs?b=ae6ee2631b7547ee3cd216c62e8ee5c7f8ed1897']) {
+for (const rel of ['./assets-car.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b']) {
   try { ({ createCarAssets: createCarAssetsShared } = await import(new URL(rel, import.meta.url).href)); break; } catch {}
 }
 
@@ -201,6 +201,9 @@ export function uikitHost(process, ctx, options = {}) {
   // pixels as premultiplied BGRA rows (width x 4 bytes) at `pixels` when it is not 0; uikit_host_car_color(path, len,
   // name, len, dark, out[4], srgbGamut) answers 1 with extended sRGB components. 0 when the catalog has no such image or color.
   const cars = new Map();
+  const seenIcon = new Set();
+  const reportIcon = (key, msg) => { if (seenIcon.has(key) || seenIcon.size >= 300) return; seenIcon.add(key); report('icon', { key, msg }); };
+  const shortCarPath = (p) => (p ? p.replace(/^.*\/([^/]+\.(?:app|framework|bundle)\/.*)$/, '$1') : 'main');
   const carOf = (c) => cars.get(str(c.x[0], c.x[1])) ?? null;
   lib._uikit_host_car_open = (p, c) => {
     const path = str(c.x[0], c.x[1]); if (cars.has(path)) return 1;
@@ -208,25 +211,40 @@ export function uikitHost(process, ctx, options = {}) {
     if (!make) { report('unsupported', { api: `asset catalog of the bundle at ${path} (no catalog reader in this host)` }); return 0; }
     try {
       const assets = make(mem().bytes(Number(c.x[2]), Number(c.x[3])).slice(), { report: (m) => report('approximation', { api: `assets ${path}: ${m}` }), onDecoded: () => options.wake?.() });
-      cars.set(path, { assets, decoded: new Map() }); return 1;
+      cars.set(path, { assets, decoded: new Map() });
+      if (assets?.car?.renditions) {
+        let img = 0, vec = 0, glyph = 0;
+        for (const rd of assets.car.renditions) { if (rd.type === 'image') img++; else if (rd.type === 'vector') vec++; else if (rd.type === 'vector-glyph') glyph++; }
+        reportIcon(`car-open|${path}`, `bundle Assets.car opened: ${shortCarPath(path)} (${assets.car.facets?.size ?? 0} facets: ${img} image, ${vec} vector, ${glyph} vector-glyph)`);
+      }
+      return 1;
     } catch (e) { report('unsupported', { api: `asset catalog of the bundle at ${path} (${e.message})` }); return 0; }
   };
   // A JPEG (2) or PDF (3) rendition (stored as its encoded file) answers 2/3 instead, with out[9] = the file's byte length and the file's
   // bytes at `pixels` (to be decoded by the lab's ImageIO/CoreGraphics on the app's side), out[0..1] the rendition's pixel size.
   lib._uikit_host_car_image = (p, c) => {
-    const car = carOf(c); if (!car) return 0;
-    const name = str(c.x[2], c.x[3]), dark = Number(c.x[4]) !== 0;
-    if (waitDecoded(p, c, car.assets, name, c.getD(0), dark, 'uikit_host_car_image') === BLOCKED) return BLOCKED;
-    const r = car.assets.image(name, c.getD(0), dark); if (!r) return 0;
+    const path = str(c.x[0], c.x[1]), car = cars.get(path) ?? null; if (!car) return 0;
+    const name = str(c.x[2], c.x[3]), scale = c.getD(0), dark = Number(c.x[4]) !== 0;
+    if (waitDecoded(p, c, car.assets, name, scale, dark, 'uikit_host_car_image') === BLOCKED) return BLOCKED;
+    const r = car.assets.image(name, scale, dark);
+    if (!r) {
+      reportIcon(`car-miss|${path}|${name}|${dark ? 1 : 0}`, `bundle-car "${name}" in ${shortCarPath(path)} -> MISS (${car.assets.why?.(name, scale, dark) ?? 'not found'})`);
+      return 0;
+    }
     const enc = car.assets.encoded?.(r[0]);
     if (enc) {
+      reportIcon(`car-hit|${path}|${name}|${dark ? 1 : 0}`, `bundle-car "${name}" in ${shortCarPath(path)} -> HIT (${enc.type.toUpperCase()} ${r[1]}x${r[2]}@${r[3]}x)`);
       out8(c.x[5], [r[1], r[2], ...r.slice(3), enc.bytes.length]);
       if (Number(c.x[6])) mem().copyIn(Number(c.x[6]), enc.bytes);
       return enc.type === 'pdf' ? 3 : 2;
     }
     let bm = car.decoded.get(r[0]);
     if (bm === undefined) { bm = car.assets.bitmap(r[0]); car.decoded.set(r[0], bm); }
-    if (!bm) return 0;
+    if (!bm) {
+      reportIcon(`car-miss|${path}|${name}|${dark ? 1 : 0}`, `bundle-car "${name}" in ${shortCarPath(path)} -> MISS (bitmap decode returned null)`);
+      return 0;
+    }
+    reportIcon(`car-hit|${path}|${name}|${dark ? 1 : 0}`, `bundle-car "${name}" in ${shortCarPath(path)} -> HIT (bitmap ${bm.width}x${bm.height}@${r[3]}x)`);
     out8(c.x[5], [bm.width, bm.height, ...r.slice(3)]);
     if (Number(c.x[6])) {
       const out = new Uint8Array(bm.width * bm.height * 4), src = bm.rgba;
@@ -249,9 +267,12 @@ export function uikitHost(process, ctx, options = {}) {
   // (reported by name). A path of length 0 is the main bundle's catalog, another one opened with uikit_host_car_open.
   const glyphs = new Map();
   lib._uikit_host_symbol_glyph = (p, c) => {
-    const pathLen = Number(c.x[1]), name = str(c.x[2], c.x[3]), weight = Number(c.x[4]), size = Number(c.x[5]);
-    const carFile = pathLen === 0 ? options.images?.car : carOf(c)?.assets?.car;
-    if (!carFile) return 0;
+    const pathLen = Number(c.x[1]), path = pathLen === 0 ? '' : str(c.x[0], pathLen), name = str(c.x[2], c.x[3]), weight = Number(c.x[4]), size = Number(c.x[5]);
+    const carFile = pathLen === 0 ? options.images?.car : cars.get(path)?.assets?.car;
+    if (!carFile) {
+      reportIcon(`glyph-nocar|${path || 'main'}|${name}`, `symbol-glyph "${name}" in ${path ? shortCarPath(path) : 'main'} -> MISS (no Assets.car loaded)`);
+      return 0;
+    }
     let g = glyphs.get(carFile)?.get(`${name}/${weight}/${size}`);
     if (g === undefined) {
       try { g = symbolGlyph(carFile, name, { weight, size }); } catch (e) { g = { why: `the symbol "${name}" could not be read (${e.message})` }; }
@@ -260,7 +281,11 @@ export function uikitHost(process, ctx, options = {}) {
       if (g?.why) report('unsupported', { api: `custom symbol image: ${g.why}` });
     }
     if (!g) return 0;
-    if (g.why) return -1;
+    if (g.why) {
+      reportIcon(`glyph-err|${path || 'main'}|${name}`, `symbol-glyph "${name}" in ${path ? shortCarPath(path) : 'main'} -> ERROR (${g.why})`);
+      return -1;
+    }
+    reportIcon(`glyph-hit|${path || 'main'}|${name}`, `symbol-glyph "${name}" in ${path ? shortCarPath(path) : 'main'} -> HIT (custom .symbolset w=${g.weight} s=${g.size}, ${g.values.length} vals)`);
     if (Number(c.x[6])) out8(c.x[6], Array.from(g.values.subarray(0, Math.min(g.values.length, Number(c.x[7])))));
     return g.values.length;
   };
