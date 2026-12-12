@@ -20,14 +20,17 @@
 //  - Invalidation: a page's translations and decoded instructions go when the page is written by the interpreter or a lab function (src/arm64/decode-cache.js), when it is
 //    mprotect'ed or unmapped, and translated stores to such a page leave the translated code before storing, so the interpreter's write drops them first. Code written or
 //    unpacked at run time is decoded again before it runs.
-import { decodeBitMasks } from './cpu.js?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { DecodeCache } from './decode-cache.js?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { ATOMIC, Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF, VX, uleb } from './wasm-emit.js?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { buildWasmHost, WASM_HEAP_BYTES, HS, WASM_COUNT_AT, WASM_COUNTED_KINDS } from './wasm-host.js?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { fma as fmaJs, fmaf as fmafJs } from './fma.js?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { APKError } from './apk-error.js?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
+import { decodeBitMasks } from './cpu.js?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { DecodeCache } from './decode-cache.js?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { ATOMIC, Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF, VX, uleb } from './wasm-emit.js?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { buildWasmHost, WASM_HEAP_BYTES, HS, WASM_COUNT_AT, WASM_COUNTED_KINDS } from './wasm-host.js?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { fma as fmaJs, fmaf as fmafJs } from './fma.js?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { APKError } from './apk-error.js?b=b559913a3d72c9738b69d1ff83cff63691205040';
 
 const PAGE = 4096, SLOT = 1024, MAX_SLOTS = 256, HEAT_ENTRIES = 1 << 19;
+// tierTuning.sweepEvict (Arm64Tier.maybeCompact): the sweep is armed at this share of the caps, armed again after this long under them, needs this long between
+// its arming and its run (else up to SWEEP_OVERSHOOT of the caps is let through), and is enough when it leaves the live code under SWEEP_ENOUGH of the caps
+const SWEEP_ARM_AT = 0.6, SWEEP_REARM_MS = 5000, SWEEP_MIN_MS = 250, SWEEP_OVERSHOOT = 1.25, SWEEP_ENOUGH = 0.85;
 // The pair locks (macho adaptation, parallel guest threads): with a memory shared with parallel guest Workers, every 16-byte pair atomic (LDXP / STXP / CASP of
 // two X registers), translated (pairLocked below) or interpreted (engine/memory.js pairLock), holds the lock word of its address in the state memory while it
 // reads, compares and writes the two halves: neither WebAssembly nor JavaScript has a 16-byte atomic. One table of PAIR_LOCKS words, after the heap state.
@@ -168,8 +171,9 @@ export const tierTuning = { chain: true, host: true, resume: true, threshold: 64
   asyncCompile: true,    // compile batches and cache prefetches in parallel on V8's background WebAssembly thread pool (launchSliced only; sync launch stays synchronous)
   warmThreshold: 64,     // runtime hotness threshold (keeps threshold: 64 in cacheKey/systemKey so shipped .tcache blobs stay valid).
   prefetchBatches: 2,    // parallel WebAssembly.compile batches prefetched ahead in fromSystemCache / fromCache
-  maxRegions: 10000,     // soft cap on live compiled Wasm regions: resetting the code cache at a safe slice boundary lets V8 GC cold boot/initializer Wasm modules on huge apps (0 = unbounded)
-  maxCompiledBytes: 12 * 1024 * 1024,   // soft cap on live compiled Wasm bytecode bytes (0 = unbounded)
+  maxRegions: 32000,     // soft cap on live compiled Wasm regions: resetting the code cache at a safe slice boundary lets V8 GC cold boot/initializer Wasm modules on huge apps (0 = unbounded)
+  maxCompiledBytes: 24 * 1024 * 1024,   // soft cap on live compiled Wasm bytecode bytes (0 = unbounded). Were 10000 regions / 12 MiB: with the shipped system cache (about 14 000 regions, launch and
+                         // interaction parts) an app of a few screens passed 10 000 live regions in its first minute, at 7.7 MiB (measured in Chrome: 16-lists-advanced's first scroll, 13-navigation-deep's second push)
   maxKeptBytes: 6 * 1024 * 1024,        // cap on raw function bodies retained in JS heap for persistent translation cache export
   sysReoffer: true,      // after a code-cache reset the shipped system cache's records are offered again (resetCodeCache); off: they were gone for the run
   sysPrefetchBound: true,   // shipped system regions compiled ahead of need only while the live code is under half the caps (prefetchSystemCache)
@@ -190,6 +194,23 @@ export const tierTuning = { chain: true, host: true, resume: true, threshold: 64
                          // comes as soon as the working set is compiled again, and each one re-warms, re-translates and re-compiles it), this tier's caps double, up
                          // to this many times (0: off, the caps are fixed). Measured with maxCompiledBytes 8 MiB on a Codable-heavy launch (lab-ui/tools/make-codable-startup-app.mjs):
                          // off, 202 resets and no first frame in 40 s; 2, 4 resets and the first frame at 16.0 s (13.4 s with the default caps, which it never resets twice in 2 s)
+  idleWarm: 8,           // warm-up in the app's idle time (0: off, as before; ?engine-query=tune=idleWarm:N). Once the app has reached its event loop (Arm64Tier.idleWarmOn, set by the sliced
+                         // launcher at the main thread's first wait for the embedder), code not translated yet that is reached this many times is queued, and
+                         // while every guest thread waits (between two frames of an animation, between two touches) the launcher has the queue translated in
+                         // short turns (Arm64Tier.idleWork): shipped regions of a later part are made live, the rest is translated and compiled in the
+                         // background. Without it such code ran in the interpreter until its 64th arrival (warmThreshold / sysLateWarm), each arrival a
+                         // return from translated code and an entry back: a tap's handlers reach about ten thousand such addresses once each, so the
+                         // first 63 taps each paid for them (lab-ui/NOTES.md, idle warm-up). A region's first run translated costs more than interpreting
+                         // it once (its function is compiled on its first call), so the first use of a screen after the warm-up is slower and the later ones
+                         // faster: Chrome, 3 interleaved runs, 0 / 3 / 8: tab switch 1st 100 / 139 / 114 ms and 3rd-5th 81 / 60 / 64 ms, the heavy frame of a
+                         // push 1st 319 / 342 / 328 ms and 3rd-5th 174 / 132 / 134 ms, a tap's release 4th-8th 34 / 26 / 30 ms. 8 keeps most of the gain
+                         // with the smaller first-use cost. The same code runs either way; not in a key
+  sweepEvict: true,      // when the live code reaches the caps, the modules none of whose regions ran since the sweep was armed (cold start-up and one-time code) are
+                         // dropped, their regions killed and their table slots emptied, and everything that ran stays (Arm64Tier.armSweep / sweep); the whole code
+                         // cache is reset only when that frees too little. A reset drops the working set too: every hot region is warmed up, translated and compiled
+                         // again in the middle of whatever the user is doing (Chrome, 13-navigation-deep, a first visit: the reset fell in the second push and its
+                         // longest frame took 700 ms; 300 ms without the reset). Not with a memory shared with parallel guest Workers (their tables are filled by
+                         // message), nor with keepAcrossReset. The emitted code is the same (not in a key). ?engine-query=tune=sweepEvict:0: the reset alone
   keepAcrossReset: false,   // a reset of the code cache keeps the translated bodies it drops (within maxKeptBytes, counted over the whole run): each is offered again when its
                             // entry is next reached (no warm-up in the interpreter, no translating again), and the app's translation cache saved at the end holds the
                             // run's FIRST regions (the launch path) instead of only those made after the last reset; the emitted code is the same (not in cacheKey)
@@ -2300,10 +2321,12 @@ export class Arm64Tier {
     this.asyncCompile = false; this.readyModules = []; this.inFlightCompiles = 0; this.prefetchInFlight = 0; this.invalidationEpoch = 0;
     this.compilerPool = null; this.onModuleCompiled = null;
     this.liveRegions = 0; this.liveBytes = 0; this.activeCalls = 0;
+    this.sweepEpoch = 0; this.sweepSeq = 0; this.sweepArmedAt = 0; this.moduleGroups = new Set();   // tierTuning.sweepEvict (armSweep / sweep)
     this.bitmapBytes = Math.ceil(memory.maxBytes / PAGE) + 16; this.slotsAt = Math.ceil(this.bitmapBytes / SLOT) * SLOT;
     this.chain = tierTuning.chain !== false && tailCallsSupported(); this.hashAt = this.slotsAt + MAX_SLOTS * SLOT;
     const entries = 2 ** Math.round(Math.log2(Math.max(1024, Number(tierTuning.hashEntries) || 65536))); this.hashWays = tierTuning.hashWays === 2 ? 2 : 1; this.hashSets = entries / this.hashWays;
-    this.heatCounts = tierTuning.heatTable === false ? null : new Uint16Array(HEAT_ENTRIES);   // hotness by address, aliased modulo HEAT_ENTRIES (an alias only reaches the threshold sooner)
+    this.heatCounts = tierTuning.heatTable === false ? null : new Uint16Array(HEAT_ENTRIES);
+    this.idleWarmOn = false; this.idleQueue = []; this.idleMark = null;   // tierTuning.idleWarm: addresses queued for the idle warm-up, and which slots were queued (once each)   // hotness by address, aliased modulo HEAT_ENTRIES (an alias only reaches the threshold sooner)
     this.hostKindAt = this.hashAt + entries * 16;
     this.lockWaitersAt = this.hostKindAt + 65536;
     this.defaultZoneAt = this.lockWaitersAt + 8;
@@ -2409,6 +2432,7 @@ export class Arm64Tier {
     this.pages.clear();
     this.memory.decodeCache?.clear?.();
     if (this.queue) this.queue.length = 0;
+    this.idleQueue.length = 0; this.idleMark?.fill(0);
     for (const item of this.readyModules) { if (item.group) { item.group.done = true; item.group.wasmBytes = null; item.group.units = null; } }
     this.readyModules.length = 0;
     if (this.chain) {
@@ -2419,6 +2443,7 @@ export class Arm64Tier {
       this.imports.m.t = this.table;
       this.enterTable = tierTuning.monoEnter !== false ? buildEnterTrampoline(this.table) : null;
     }
+    this.sweepEpoch = 0; this.moduleGroups.clear();
     this.liveRegions = 0; this.liveBytes = 0; if (!keep) this.keptBytes = 0;   // kept bodies (retired) still count against maxKeptBytes
     if (keep) this.offerRetired();
     // the shipped system regions this run had used went with the reset: their records are offered again (each still checked against the mapped instructions when
@@ -2474,15 +2499,80 @@ export class Arm64Tier {
     const c = this.counters; c.retiredHits = (c.retiredHits ?? 0) + group.length; c.retiredMs = (c.retiredMs ?? 0) + performance.now() - started;
     return this.entries.get(key);
   }
-  /** Checks whether live compiled Wasm regions/bytes have exceeded the soft cap and compacts at a safe slice boundary. */
+  /** Checks whether live compiled Wasm regions/bytes have exceeded the soft cap and compacts at a safe slice boundary: the modules that did not run since the
+   *  sweep was armed go (tierTuning.sweepEvict); the whole code cache only when that is off, cannot be done, or frees too little. */
   maybeCompact() {
     if ((this.activeCalls ?? 0) !== 0 || this.recordRelocs) return false;
     const scale = 2 ** (this.capDoublings ?? 0), maxR = (tierTuning.maxRegions ?? 0) * scale, maxB = (tierTuning.maxCompiledBytes ?? 0) * scale;
-    if (!((maxR > 0 && (this.liveRegions ?? 0) >= maxR) || (maxB > 0 && (this.liveBytes ?? 0) >= maxB))) return false;
+    const fill = () => Math.max(maxR > 0 ? (this.liveRegions ?? 0) / maxR : 0, maxB > 0 ? (this.liveBytes ?? 0) / maxB : 0);
+    const sweeping = tierTuning.sweepEvict !== false && this.shared !== true && tierTuning.keepAcrossReset !== true && (this.parallelActive ?? 0) === 0;
+    let full = fill();
+    if (sweeping && full >= SWEEP_ARM_AT) {
+      const now = performance.now();
+      // armed once the live code passes SWEEP_ARM_AT of the caps, and again while it stays under them (so "ran since" means the last seconds, not the whole run)
+      if (this.sweepEpoch === 0 || (full < 1 && now - this.sweepArmedAt >= SWEEP_REARM_MS)) { this.armSweep(now); return false; }
+      if (full < 1) return false;
+      if (now - this.sweepArmedAt < SWEEP_MIN_MS) { if (full < SWEEP_OVERSHOOT) return false; }   // armed a moment ago: nothing has had the time to run; a little over the caps is let through
+      else {
+        const soon = this.lastSweepAt !== undefined && now - this.lastSweepAt < 2000;
+        if (soon && (this.capDoublings ?? 0) < (tierTuning.resetBackoff ?? 0)) { this.capDoublings = (this.capDoublings ?? 0) + 1; this.counters.capDoublings = this.capDoublings; return false; }   // resetBackoff: the working set is larger than the caps
+        this.sweep(); this.lastSweepAt = now; full = fill();
+        if (full < SWEEP_ENOUGH) return true;
+      }
+    }
+    if (!(full >= 1)) return false;
     const now = performance.now(), soon = this.lastResetAt !== undefined && now - this.lastResetAt < 2000;
     if (soon && (this.capDoublings ?? 0) < (tierTuning.resetBackoff ?? 0)) { this.capDoublings = (this.capDoublings ?? 0) + 1; this.counters.capDoublings = this.capDoublings; return false; }   // resetBackoff: the caps double instead
-    const done = this.resetCodeCache(); if (done) this.lastResetAt = now;
+    const atRegions = this.liveRegions ?? 0, atBytes = this.liveBytes ?? 0;
+    const done = this.resetCodeCache(); if (done) { this.lastResetAt = now; this.counters.resetAtRegions = atRegions; this.counters.resetAtBytes = atBytes; }   // what the last reset dropped (the run's report)
     return done;
+  }
+  /** tierTuning.sweepEvict: from now on every region that runs is marked (markSeen). The chain cache is emptied, so a transfer from translated code to a region
+   *  not marked yet returns to run() once (a miss, as for code not translated yet), where it is marked and its chain-cache entries are published again. */
+  armSweep(now = performance.now()) {
+    this.sweepEpoch = ++this.sweepSeq; this.sweepArmedAt = now;
+    if (this.chain) this.bytes.fill(0, this.hashAt, this.hashAt + this.hashSets * this.hashWays * 16);
+    this.counters.sweepArms = (this.counters.sweepArms ?? 0) + 1;
+  }
+  /** A region entered from run() for the first time since the sweep was armed: it and its module stay; its chain-cache entries are published again (armSweep
+   *  emptied the cache), for the blocks that are still its own entries, as reached() does for a speculative region. */
+  markSeen(region) {
+    const epoch = this.sweepEpoch; region.seen = epoch; if (region.group) region.group.seen = epoch;
+    if (this.chain && region.alive && region.fn && region.spec !== true) region.starts.forEach((pc, index) => { const key = pc - this.baseN; if (this.entries.get(key)?.region === region) this.hashSet(key, region.tableIndex, index); });
+  }
+  /** Drops every module none of whose regions ran since the sweep was armed (a module's code is freed only when all its functions are unreachable, so a module
+   *  goes whole or stays whole). A dropped region of the shipped system cache has its record offered again (evict), reached or not (compiled ahead of need:
+   *  sysSpecLazy), as a reset offers them all. Returns the number of regions dropped. Called at a top-level boundary (maybeCompact): no translated code is running. */
+  sweep() {
+    const epoch = this.sweepEpoch; let regions = 0, modules = 0, bytes = 0;
+    for (const group of [...this.moduleGroups]) {
+      const live = group.regions.filter(r => r.alive && r.fn);
+      if (!live.length) { this.moduleGroups.delete(group); group.regions.length = 0; continue; }   // all killed already (code pages written): nothing holds the module
+      if (group.seen === epoch) continue;
+      for (const r of live) { bytes += r.codeLen ?? 0; this.evict(r); regions++; }
+      this.moduleGroups.delete(group); group.regions.length = 0; modules++;
+    }
+    this.sweepEpoch = 0;   // armed again by maybeCompact while the live code is above SWEEP_ARM_AT
+    const c = this.counters; c.sweeps = (c.sweeps ?? 0) + 1; c.sweptRegions = (c.sweptRegions ?? 0) + regions; c.sweptModules = (c.sweptModules ?? 0) + modules; c.sweptBytes = (c.sweptBytes ?? 0) + bytes;
+    return regions;
+  }
+  /** sweep's drop of one region: as kill() (entries, pages, the chain cache), and its table slot is emptied so that nothing reaches the module's function. The
+   *  guest's code did not change: nothing is invalidated (no epoch, no codeChanged), and the address is translated again from its instructions when it turns hot. */
+  evict(region) {
+    region.alive = false;
+    this.liveRegions = Math.max(0, (this.liveRegions ?? 1) - 1); this.liveBytes = Math.max(0, (this.liveBytes ?? 0) - (region.codeLen ?? 0));
+    if (this.chain) { for (const pc of region.starts) this.hashClear(pc - this.baseN, region.tableIndex); if (region.tableIndex !== undefined) this.table.set(region.tableIndex, null); }
+    for (const pc of region.starts) if (this.entries.get(pc - this.baseN)?.region === region) this.entries.delete(pc - this.baseN);
+    for (const page of region.pages) this.pages.get(page)?.delete(region);
+    this.onRegionKilled?.(region);
+    // a shipped system region: its record is on offer again (sysReoffer, as after a reset), so the address comes back from the shipped body when it is next
+    // reached, not from a warm-up and a translation
+    const rec = region.sysRec;
+    if (rec && this.sysPersisted !== undefined && this.sysOrder && this.fpPrecise !== true && tierTuning.sysReoffer !== false && this.sysOrder[rec.order] == null) {
+      this.sysOrder[rec.order] = rec; for (const [start] of rec.spans) { const k = start - this.baseN; if (!this.sysPersisted.has(k)) this.sysPersisted.set(k, rec); }
+      this.counters.sweptReoffered = (this.counters.sweptReoffered ?? 0) + 1;
+    }
+    region.fn = null; region.bytes = null; region.group = null; region.sysRec = null;
   }
   hashSet(key, table, block) {
     if (this.shared === true) return this.hashSetShared(key, table, block);
@@ -2629,7 +2719,7 @@ export class Arm64Tier {
     const e = this.entries.get(key);
     if (e !== undefined) {
       if (e.region.spec === true) {   // a shipped region compiled ahead of need, reached now (sysSpecLazy)
-        if (e.region.late === true && !this.lateHot(slot, weight, tierTuning.sysLateWarmAhead ?? tierTuning.sysLateWarm)) return undefined;   // a later part's region: interpreted until hot (tierTuning.sysLateWarmAhead, else sysLateWarm)
+        if (e.region.late === true && !this.lateHot(slot, weight, tierTuning.sysLateWarmAhead ?? tierTuning.sysLateWarm, key)) return undefined;   // a later part's region: interpreted until hot (tierTuning.sysLateWarmAhead, else sysLateWarm)
         this.reached(e.region);
       }
       if (e.pending === true) {
@@ -2659,17 +2749,46 @@ export class Arm64Tier {
   }
   /** One more arrival at the entry of a later part's shipped region (importSystemCache `late`): true once it is hot (tierTuning.sysLateWarm arrivals,
    *  counted in the hotness table as for code not translated yet), false while the interpreter is to run it. */
-  lateHot(slot, weight, need = tierTuning.sysLateWarm ?? 0) {
+  lateHot(slot, weight, need = tierTuning.sysLateWarm ?? 0, key = -1) {
     const counts = this.heatCounts; if (!(need > 0) || counts === null) return true;
-    const h = counts[slot] + weight; if (h < need) { counts[slot] = h; this.counters.sysLateCold = (this.counters.sysLateCold ?? 0) + 1; return false; }
+    const h = counts[slot] + weight; if (h < need) { counts[slot] = h; this.counters.sysLateCold = (this.counters.sysLateCold ?? 0) + 1; if (key >= 0 && this.idleWarmOn === true && h >= tierTuning.idleWarm) this.idleNote(key, slot); return false; }
     counts[slot] = 0; this.counters.sysLateHot = (this.counters.sysLateHot ?? 0) + 1; return true;
+  }
+  /** tierTuning.idleWarm: the address of `key` is queued for the idle warm-up (once). */
+  idleArm() { if (this.idleWarmOn === false && (tierTuning.idleWarm ?? 0) > 0 && this.heatCounts !== null && !this.recordRelocs) { this.idleWarmOn = true; this.counters.idleWarm = tierTuning.idleWarm; } return this.idleWarmOn; }
+  idleNote(key, slot) {
+    const mark = this.idleMark ??= new Uint8Array(HEAT_ENTRIES); if (mark[slot] !== 0) return;
+    mark[slot] = 1; if (this.idleQueue.length < 65536) this.idleQueue.push(key);
+  }
+  /**
+   * The idle warm-up (tierTuning.idleWarm): for at most `budgetMs`, the queued addresses are made ready to run translated the next time they are reached. A
+   * shipped region of a later part compiled ahead of need is marked reached (its entry runs translated from now on); one not compiled yet is compiled (alone,
+   * as when it turns hot); any other code is translated as when it turns hot, its module compiled in the background (asyncCompile) or at the end of the
+   * turn. Called by the sliced launcher only while no guest code runs (every thread waits). Returns the addresses handled.
+   */
+  idleWork(budgetMs) {
+    const q = this.idleQueue; if (q.length === 0 || (this.activeCalls ?? 0) !== 0 || (this.parallelActive ?? 0) !== 0) return 0;
+    const t0 = performance.now(), c = this.counters; let n = 0;
+    while (q.length > 0) {
+      const key = q.pop(), pc = key + this.baseN, slot = (key >>> 2) & (HEAT_ENTRIES - 1); n++;
+      try {
+        const e = this.entries.get(key);
+        if (e !== undefined) { if (e.region.spec === true && e.region.alive) { this.reached(e.region); if (this.heatCounts !== null) this.heatCounts[slot] = 0; c.idleReached = (c.idleReached ?? 0) + 1; } }
+        else if (this.sysPersisted !== undefined && this.sysPersisted.has(key)) { if (this.fromSystemCache(key) !== undefined) { if (this.heatCounts !== null) this.heatCounts[slot] = 0; c.idleShipped = (c.idleShipped ?? 0) + 1; } }
+        else if ((this.persisted === undefined || !this.persisted.has?.(key)) && this.memory.contains(pc, 4)) { if (this.heatCounts !== null) this.heatCounts[slot] = 0; this.translate(pc); c.idleTranslated = (c.idleTranslated ?? 0) + 1; }
+      } catch { /* an address that cannot be translated now: the interpreter runs it, as before */ }
+      if ((n & 7) === 0 && performance.now() - t0 >= budgetMs) break;
+    }
+    if (this.queue?.length) { if (this.asyncCompile) this.flushAsync(); else this.flush(); }
+    c.idleWarmMs = (c.idleWarmMs ?? 0) + performance.now() - t0; c.idleTurns = (c.idleTurns ?? 0) + 1;
+    return n;
   }
   /** One more arrival at `pc`, not translated yet: counted toward the threshold, translated when it reaches it. */
   warm(pc, key, slot, effThreshold, weight) {
     const counts = this.heatCounts;
     if (counts !== null) {   // a fixed table of counters (macho adaptation, tierTuning.heatTable): no clearing, so a large app keeps its counts
       const h = counts[slot] + weight;
-      if (h < effThreshold) { counts[slot] = h; return undefined; }
+      if (h < effThreshold) { counts[slot] = h; if (this.idleWarmOn === true && h >= tierTuning.idleWarm) this.idleNote(key, slot); return undefined; }
       counts[slot] = 0;
       return this.translate(pc);
     }
@@ -2714,8 +2833,9 @@ export class Arm64Tier {
     region.writeMask = writeMask; region.spans = spans;
     for (const [start, len] of spans) { region.starts.push(start); for (let pc = start; pc < start + 4 * len; pc += 4) { region.pages.add(pageOf(pc)); cache.track(pc - mem.base); } }
   }
-  installRegion(region, body, fn) {
+  installRegion(region, body, fn, group = null) {
     region.fn = fn;
+    if (group !== null) { region.group = group; if (group.regions.push(region) === 1) this.moduleGroups.add(group); }   // the regions of one module (sweep drops a module whole: only then is its code freed)
     region.codeLen = body.length;
     this.liveRegions = (this.liveRegions ?? 0) + 1;
     this.liveBytes = (this.liveBytes ?? 0) + body.length;
@@ -2753,11 +2873,11 @@ export class Arm64Tier {
     const mod = new WebAssembly.Module(moduleBytesMany(LOCALS, units.map(u => u.body), this.moduleOptions()));
     const exports = new WebAssembly.Instance(mod, this.imports).exports;
     this.counters.modules = (this.counters.modules ?? 0) + 1;
-    const installedMeta = [];
+    const installedMeta = [], moduleGroup = { regions: [], seen: this.sweepEpoch };
     units.forEach(({ region, body }, i) => {
       region.inFlight = false; region.inFlightGroup = null;
       if (!region.alive || region.fn) return;
-      this.installRegion(region, body, exports[`f${i}`]);
+      this.installRegion(region, body, exports[`f${i}`], moduleGroup);
       if (this.onModuleCompiled) installedMeta.push({ fnIndex: i, tableIndex: region.tableIndex, starts: region.starts, writeMask: region.writeMask });
     });
     if (this.onModuleCompiled && installedMeta.length) this.onModuleCompiled(mod, installedMeta);
@@ -2828,11 +2948,11 @@ export class Arm64Tier {
       const mod = new WebAssembly.Module(wasmBytes);
       const exports = new WebAssembly.Instance(mod, this.imports).exports;
       this.counters.modules = (this.counters.modules ?? 0) + 1;
-      const installedMeta = [];
+      const installedMeta = [], moduleGroup = { regions: [], seen: this.sweepEpoch };
       units.forEach(({ region, body }, i) => {
         region.inFlight = false; region.inFlightGroup = null;
         if (!region.alive || region.fn) return;
-        this.installRegion(region, body, exports[`f${i}`]);
+        this.installRegion(region, body, exports[`f${i}`], moduleGroup);
         if (this.onModuleCompiled) installedMeta.push({ fnIndex: i, tableIndex: region.tableIndex, starts: region.starts, writeMask: region.writeMask });
       });
       if (this.onModuleCompiled && installedMeta.length) this.onModuleCompiled(mod, installedMeta);
@@ -2867,11 +2987,11 @@ export class Arm64Tier {
       const exports = new WebAssembly.Instance(mod, this.imports).exports;
       this.counters.modules = (this.counters.modules ?? 0) + 1;
       this.counters.asyncInstalls = (this.counters.asyncInstalls ?? 0) + 1;
-      const installedMeta = [];
+      const installedMeta = [], moduleGroup = { regions: [], seen: this.sweepEpoch };
       units.forEach(({ region, body }, i) => {
         region.inFlight = false; region.inFlightGroup = null;
         if (!region.alive || region.fn) return;
-        this.installRegion(region, body, exports[`f${i}`]);
+        this.installRegion(region, body, exports[`f${i}`], moduleGroup);
         if (this.onModuleCompiled) installedMeta.push({ fnIndex: i, tableIndex: region.tableIndex, starts: region.starts, writeMask: region.writeMask });
         installed++;
       });
@@ -2885,7 +3005,7 @@ export class Arm64Tier {
   // checking that the guest memory holds the same instructions at the same addresses; a mismatch (other code, another layout) is ignored. The region is compiled
   // with the records that follow it in the blob (the order the earlier run translated them in), `batch` to a module. The key the embedder files it under names
   // the engine version, the tuning, the memory base and the lab-function stubs' base, so a blob is only ever offered to a tier that compiles the same way.
-  cacheKey() { const { batch, budgetHold, wasmLibc, asyncCompile, warmThreshold, prefetchBatches, maxRegions, maxCompiledBytes, maxKeptBytes, cacheStubShare, sysReoffer, sysPrefetchBound, sysSpecLazy, keepAcrossReset, resetBackoff, sysLateWarm, sysLateWarmAhead, monoEnter, casp, ...tuning } = tierTuning; void monoEnter; void casp; void sysSpecLazy; void keepAcrossReset; void resetBackoff; void sysLateWarm; void sysLateWarmAhead; void batch; void budgetHold; void wasmLibc; void asyncCompile; void warmThreshold; void prefetchBatches; void maxRegions; void maxCompiledBytes; void maxKeptBytes; void cacheStubShare; void sysReoffer; void sysPrefetchBound; return JSON.stringify({ v: TIER_VERSION, set: APP_CACHE_SET, tuning, base: this.baseN, stubs: this.host?.stubsBase ?? 0, hashAt: this.hashAt, chain: this.chain, host: !!this.host, ...(this.shared ? { shared: 4, pairLocks: this.pairLocksAt - this.hashAt } : {}) }); }
+  cacheKey() { const { batch, budgetHold, wasmLibc, asyncCompile, warmThreshold, prefetchBatches, maxRegions, maxCompiledBytes, maxKeptBytes, cacheStubShare, sysReoffer, sysPrefetchBound, sysSpecLazy, keepAcrossReset, resetBackoff, sysLateWarm, sysLateWarmAhead, monoEnter, casp, sweepEvict, idleWarm, exitHist, ...tuning } = tierTuning; void idleWarm; void exitHist; void sweepEvict; void monoEnter; void casp; void sysSpecLazy; void keepAcrossReset; void resetBackoff; void sysLateWarm; void sysLateWarmAhead; void batch; void budgetHold; void wasmLibc; void asyncCompile; void warmThreshold; void prefetchBatches; void maxRegions; void maxCompiledBytes; void maxKeptBytes; void cacheStubShare; void sysReoffer; void sysPrefetchBound; return JSON.stringify({ v: TIER_VERSION, set: APP_CACHE_SET, tuning, base: this.baseN, stubs: this.host?.stubsBase ?? 0, hashAt: this.hashAt, chain: this.chain, host: !!this.host, ...(this.shared ? { shared: 4, pairLocks: this.pairLocksAt - this.hashAt } : {}) }); }
   spanSum(spans) { let a = 0x811c9dc5, b = 0x9e3779b9; const mem = this.memory; for (const [start, len] of spans) for (let pc = start; pc < start + 4 * len; pc += 4) { if (!mem.contains(pc, 4)) return null; const w = mem.fetch32(pc) ^ (pc - this.baseN); a = Math.imul(a ^ w, 0x01000193) >>> 0; b = (Math.imul(b ^ (w >>> 16 | w << 16), 0x85ebca6b) + a) >>> 0; } return a.toString(16) + b.toString(16); }
   /** Loads a blob made by exportCache (ArrayBuffer or Uint8Array) for this run. */
   // A blob this run cannot use (truncated, not JSON, another version's layout, a region record that is not one) is rejected whole: nothing of it is kept,
@@ -3002,7 +3122,7 @@ export class Arm64Tier {
   // written out, its relocation is checked by compiling it again at another address and another layout and comparing the bytes with the relocated ones
   // (exportSystemCache): a region whose code depends on something the relocations do not name is left out, by reason.
   fnv(str) { let h = 0x811c9dc5; for (let i = 0; i < str.length; i++) h = Math.imul(h ^ str.charCodeAt(i), 0x01000193) >>> 0; return h.toString(36); }
-  systemKey() { const { batch, budgetHold, wasmLibc, asyncCompile, warmThreshold, prefetchBatches, maxRegions, maxCompiledBytes, maxKeptBytes, cacheStubShare, sysReoffer, sysPrefetchBound, sysSpecLazy, keepAcrossReset, resetBackoff, sysLateWarm, sysLateWarmAhead, monoEnter, casp, ...tuning } = tierTuning; void monoEnter; void casp; void sysSpecLazy; void keepAcrossReset; void resetBackoff; void sysLateWarm; void sysLateWarmAhead; void batch; void budgetHold; void wasmLibc; void asyncCompile; void warmThreshold; void prefetchBatches; void maxRegions; void maxCompiledBytes; void maxKeptBytes; void cacheStubShare; void sysReoffer; void sysPrefetchBound; return JSON.stringify({ v: TIER_VERSION, tuning, base: this.baseN, hostBase: this.host?.hostBase ?? 0, host: !!this.host, chain: this.chain, hashWays: this.hashWays, hashSets: this.hashSets, ...(this.shared ? { shared: 4, pairLocks: this.pairLocksAt - this.hashAt } : {}) }); }
+  systemKey() { const { batch, budgetHold, wasmLibc, asyncCompile, warmThreshold, prefetchBatches, maxRegions, maxCompiledBytes, maxKeptBytes, cacheStubShare, sysReoffer, sysPrefetchBound, sysSpecLazy, keepAcrossReset, resetBackoff, sysLateWarm, sysLateWarmAhead, monoEnter, casp, sweepEvict, idleWarm, exitHist, ...tuning } = tierTuning; void idleWarm; void exitHist; void sweepEvict; void monoEnter; void casp; void sysSpecLazy; void keepAcrossReset; void resetBackoff; void sysLateWarm; void sysLateWarmAhead; void batch; void budgetHold; void wasmLibc; void asyncCompile; void warmThreshold; void prefetchBatches; void maxRegions; void maxCompiledBytes; void maxKeptBytes; void cacheStubShare; void sysReoffer; void sysPrefetchBound; return JSON.stringify({ v: TIER_VERSION, tuning, base: this.baseN, hostBase: this.host?.hostBase ?? 0, host: !!this.host, chain: this.chain, hashWays: this.hashWays, hashSets: this.hashSets, ...(this.shared ? { shared: 4, pairLocks: this.pairLocksAt - this.hashAt } : {}) }); }
   /** A position-independent checksum of the instructions of `spans` (absolute) as offsets from `imageBase` (null when one is not mapped). */
   sysSum(spans, imageBase) { let a = 0x811c9dc5, b = 0x9e3779b9; const mem = this.memory; for (const [start, len] of spans) for (let pc = start; pc < start + 4 * len; pc += 4) { if (!mem.contains(pc, 4)) return null; const w = mem.fetch32(pc) ^ (pc - imageBase); a = Math.imul(a ^ w, 0x01000193) >>> 0; b = (Math.imul(b ^ (w >>> 16 | w << 16), 0x85ebca6b) + a) >>> 0; } return a.toString(16) + b.toString(16); }
   /**
@@ -3087,7 +3207,7 @@ export class Arm64Tier {
     const rec = this.sysPersisted.get(key); if (!rec) return undefined;
     // a later part's record (the interaction part): interpreted until hot, then compiled alone (the records after it are compiled ahead, in the background)
     const late = rec.late === true && (tierTuning.sysLateWarm ?? 0) > 0;
-    if (late && slot >= 0 && !this.lateHot(slot, weight)) return null;
+    if (late && slot >= 0 && !this.lateHot(slot, weight, tierTuning.sysLateWarm ?? 0, key)) return null;
     const started = performance.now(), take = r => { for (const [start] of r.spans) if (this.sysPersisted.get(start - this.baseN) === r) this.sysPersisted.delete(start - this.baseN); this.sysOrder[r.order] = null; };
     take(rec);
     // a record is used when none of its blocks is an entry already (a region of this run, or an overlapping shipped one) and its instructions are the mapped
@@ -3105,7 +3225,7 @@ export class Arm64Tier {
       const value = r => (kind, v) => { if (kind === RELOC.I64 || kind === RELOC.F64) return r.imageBase + v; if (kind === RELOC.STUBS) { if (!this.host?.stubsBase) throw new Error('the lab functions\' stubs are not mapped'); return this.host.stubsBase; } return this.hashAt; };
       const bodies = group.map(r => relocateBody(r.record.subarray(0, r.code), decodeRelocs(r.record.subarray(r.code), r.spans[0][0] - r.imageBase), value(r)));
       const lazy = tierTuning.sysSpecLazy !== false;   // the records after the one reached are compiled ahead of need: speculative until reached
-      units = group.map((r, i) => { const region = { alive: true, starts: [], pages: new Set(), fn: null, writeMask: 0, spec: lazy && i > 0, late: r.late === true }; this.prepare(region, r.writeMask, r.spans); this.register(region); return { region, body: bodies[i] }; });
+      units = group.map((r, i) => { const region = { alive: true, starts: [], pages: new Set(), fn: null, writeMask: 0, spec: lazy && i > 0, late: r.late === true, sysRec: r }; this.prepare(region, r.writeMask, r.spans); this.register(region); return { region, body: bodies[i] }; });
       this.activate(units);
     } catch (error) {   // a stored body this engine cannot compile or relocate: the whole system cache goes, and these regions are translated again when hot
       for (const u of units) this.kill(u.region);
@@ -3140,7 +3260,7 @@ export class Arm64Tier {
       try {
         const bodies = group.map(r => relocateBody(r.record.subarray(0, r.code), decodeRelocs(r.record.subarray(r.code), r.spans[0][0] - r.imageBase), value(r)));
         const lazy = tierTuning.sysSpecLazy !== false;   // compiled ahead of need: speculative until reached
-        units = group.map((r, j) => { const region = { alive: true, starts: [], pages: new Set(), fn: null, writeMask: 0, spec: lazy, late: r.late === true }; this.prepare(region, r.writeMask, r.spans); this.register(region); return { region, body: bodies[j] }; });
+        units = group.map((r, j) => { const region = { alive: true, starts: [], pages: new Set(), fn: null, writeMask: 0, spec: lazy, late: r.late === true, sysRec: r }; this.prepare(region, r.writeMask, r.spans); this.register(region); return { region, body: bodies[j] }; });
         c.sysCacheHits = (c.sysCacheHits ?? 0) + group.length;
         c.prefetchBatches = (c.prefetchBatches ?? 0) + 1;
         const batchKey = this.moduleCache ? `sys:${this.fnv(this.systemKey() + ':' + this.hashAt.toString(16) + ':' + (this.host?.stubsBase?.toString(16) ?? 0) + ':' + (lazy ? 1 : 0) + ':' + group.map(r => `${r.imageBase.toString(16)}_${r.spans[0][0].toString(16)}_${r.sum}`).join(','))}` : null;
@@ -3181,6 +3301,7 @@ export class Arm64Tier {
       for (;;) {
         const allowed = Math.min(left - total, 0xfffff - (cpu.steps & 0xfffff), 0x3fffffff);   // never past the instruction where the heartbeat falls
         if (allowed <= 0) break;
+        if (this.sweepEpoch !== 0 && e.region.seen !== this.sweepEpoch) this.markSeen(e.region);   // tierTuning.sweepEvict: this region ran since the sweep was armed
         i32[cntAt] = 0; this.f64[nextAt] = cpu.pc; const npc = this.enterTable && e.region.tableIndex !== undefined ? this.enterTable(S, e.index, allowed, e.region.tableIndex) : e.fn(S, e.index, allowed), n = i32[cntAt];   // nextAt: the pc a refused entry returns (budgetEdges)
         total += n; cpu.steps += n; mask |= e.region.writeMask; cpu.pc = npc;
         const reason = i32[reasonAt];
@@ -3192,15 +3313,15 @@ export class Arm64Tier {
           // boundary); the interpreter now runs what is left of the allowance, at most the block's length, and translated code is entered again after it.
           const r = allowed - n, be = tierTuning.budgetHold ? this.entries.get(npc - this.baseN) : undefined, span = be?.region?.spans?.[be.index];
           if (span !== undefined && span[0] === npc && r < span[1]) { cpu.tierHold = cpu.steps + r; this.counters.budgetStops = (this.counters.budgetStops ?? 0) + 1; break; }
-          this.noteBail(npc); if (tierTuning.resume) cpu.tierResume = npc; break;   // the interpreter runs that instruction, then enters again after it (cpu.js run)
+          this.counters.exitBail = (this.counters.exitBail ?? 0) + 1;           this.noteBail(npc); if (tierTuning.resume) cpu.tierResume = npc; break;   // the interpreter runs that instruction, then enters again after it (cpu.js run)
         }
-        if (npc === stopAt) break;
+        if (npc === stopAt) { this.counters.exitStop = (this.counters.exitStop ?? 0) + 1; break; }
         // tierTuning.exitHeat (not a default key: unset is 1, and the caches' keys stay as they are): how much an arrival from translated code at code not
         // translated yet counts toward the threshold. Each such exit costs a return to JavaScript and the interpreter's block, so a weight above 1 translates
         // those targets sooner; measured (Node, 10-realistic, 4 runs side by side): 2 gave 28% fewer entries and 21% fewer interpreted instructions but 47%
         // more regions, and the first frame came 5% later: translating is still dearer than what it saves at start-up.
         e = this.entryAt(cpu, npc, tierTuning.exitHeat ?? 1);
-        if (e === undefined || e.fn === null) break;
+        if (e === undefined || e.fn === null) { if (npc >= 0x7f0000000000) this.counters.exitHost = (this.counters.exitHost ?? 0) + 1; else if (e === undefined) { this.counters.exitCold = (this.counters.exitCold ?? 0) + 1; if (tierTuning.exitHist === true) { const h = this.exitHist ??= new Map(); h.set(npc, (h.get(npc) ?? 0) + 1); } } else this.counters.exitQueued = (this.counters.exitQueued ?? 0) + 1; break; }   // why translated code returned to the interpreter (the run's report): a lab function not on the fast path, code not translated (not hot yet, refused), a region whose compile is in flight
       }
     } finally { this.activeCalls--; this.syncOut(cpu, S, mask | i32[dirtyAt]); }
     this.counters.executed += total;

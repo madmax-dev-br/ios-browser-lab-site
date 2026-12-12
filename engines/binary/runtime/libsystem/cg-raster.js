@@ -11,8 +11,8 @@
 // off, the arm64 code runs), a block of the guest heap holds its data and stack (a position-independent module), and its
 // allocations are the guest's malloc. With parallel guest threads the memory is shared: the module's memory import is
 // declared shared to match. Host functions run on the engine's thread one at a time, so one instance serves the process.
-import { APKError } from '../engine/apk-error.js?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { fmaExact } from '../engine/fma.js?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
+import { APKError } from '../engine/apk-error.js?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { fmaExact } from '../engine/fma.js?b=b559913a3d72c9738b69d1ff83cff63691205040';
 
 const STACK = 64 * 1024;
 const compiled = new Map();   // bytes -> { unshared, shared }: modules compiled once per page / process

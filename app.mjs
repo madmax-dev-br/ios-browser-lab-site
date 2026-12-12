@@ -1,41 +1,43 @@
 // The iOS Browser Lab page: wires the controls, the device view, the dock panels, input of an .ipa / .app / folder, and the engines (engine-api.mjs).
 // Structure and behaviour follow the Android lab's src/app.js; everything runs in this browser and the page makes no request beyond its own origin.
-import { initCollapsibleSections } from './lib/panel-sections.js?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { initHelpTips } from './lib/help-tips.js?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { initControlPanelUI } from './lib/control-panel-ui.js?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { DEFAULT_RELAY_ORIGIN, loopbackOrigin, probeLocalRelay } from './local-relay.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { createToolDock } from './lib/tool-dock.js?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { createDeviceZoom } from './lib/device-zoom.js?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { createModalHost } from './lib/lab-modal.js?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { DEVICES, deviceById, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { createDeviceView } from './device-view.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { createEngines, EngineUnavailable, PROTOCOL, stallSentence, stallLines } from './engine-api.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { runSimctl } from './simctl.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { createTerminal } from './terminal.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { createAnalysisClient } from './analysis-client.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { describeSymbol } from './engines/source-dev/host/sf-symbols.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { registerFontAlias, unregisterFontAlias, clearFontAliases, perEmMetrics } from './engines/source-dev/host/text-metrics.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { createLayoutPanel } from './layout-panel.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { diagnosticsSummary, diagnosticsSections, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import * as installedApps from './installed-apps.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { createHomeScreen } from './home-screen.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { createNetRulesPanel } from './net-rules-panel.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { createWebViews } from './web-views.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { createShareRequests } from './share-requests.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { createServicesUI } from './services-ui.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { createWebAuthSheet } from './web-auth-sheet.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { createLayoutBoundsOverlay } from './layout-bounds.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { createPluginHost, layoutBoundsFromFrame, matchFrameTargets } from './plugins/plugin-host.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { createPluginsPanel } from './plugins/plugins-panel.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { createExtensionStore } from './plugins/extension-store.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { SETTINGS_KEYS, KEPT, RESET_NOTE_KEY, resetStoredSettings, resetTraceLine } from './lab-settings-reset.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
+import { initCollapsibleSections } from './lib/panel-sections.js?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { initHelpTips } from './lib/help-tips.js?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { initControlPanelUI } from './lib/control-panel-ui.js?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { DEFAULT_RELAY_ORIGIN, loopbackOrigin, probeLocalRelay, localNetworkAccess, watchLocalNetworkAccess } from './local-relay.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { createToolDock } from './lib/tool-dock.js?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { createDeviceZoom } from './lib/device-zoom.js?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { createModalHost } from './lib/lab-modal.js?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { DEVICES, deviceById, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor as deviceConfigOf, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { createDeviceView } from './device-view.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { createEngines, EngineUnavailable, PROTOCOL, stallSentence, stallLines } from './engine-api.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { runSimctl } from './simctl.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { createTerminal } from './terminal.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { createAnalysisClient } from './analysis-client.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { describeSymbol } from './engines/source-dev/host/sf-symbols.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { registerFontAlias, unregisterFontAlias, clearFontAliases, perEmMetrics } from './engines/source-dev/host/text-metrics.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { createLayoutPanel } from './layout-panel.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { diagnosticsSummary, diagnosticsSections, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import * as installedApps from './installed-apps.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { createHomeScreen } from './home-screen.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { createNetRulesPanel } from './net-rules-panel.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { createWebViews } from './web-views.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { createShareRequests } from './share-requests.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { createServicesUI } from './services-ui.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { createWebAuthSheet } from './web-auth-sheet.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { createLayoutBoundsOverlay } from './layout-bounds.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { createPluginHost, layoutBoundsFromFrame, matchFrameTargets } from './plugins/plugin-host.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { createPluginsPanel } from './plugins/plugins-panel.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { createExtensionStore } from './plugins/extension-store.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { createMcpPanel } from './mcp/mcp-panel.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { connectFleet } from './fleet.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { SETTINGS_KEYS, KEPT, RESET_NOTE_KEY, resetStoredSettings, resetTraceLine } from './lab-settings-reset.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = 'iosweb-lab', PERMS_KEY = 'iosweb-permissions';
@@ -44,7 +46,13 @@ const store = {
   set(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* storage unavailable: the choice lasts for this page */ } },
 };
 
-const state = { settings: sanitizeSettings(store.get(SETTINGS_KEY)), bundle: null, info: null, engine: null, running: false, busy: false, reports: [], files: [], perms: {}, devModuleBytes: null, devModuleName: null, example: null, iconLogs: [] };
+// Several devices (fleet.mjs, the Devices tab): this document is the page's first device or, in an iframe the page opened (?fleet-instance), an extra one with its own
+// saved profile. The first device reads and writes what the page always did. An extra device's app container and stored permission choices are not kept (the container
+// store is keyed by bundle id alone, so keeping them would mix them with the first device's): the engine is told keepContainer false, whatever the profile says.
+const fleet = connectFleet(window);
+const saveSettings = (settings) => { if (fleet.instance) fleet.saveSettings(settings); else store.set(SETTINGS_KEY, settings); fleet.report({ settings }); };
+const deviceConfigFor = (settings) => (fleet.instance ? { ...deviceConfigOf(settings), keepContainer: false } : deviceConfigOf(settings));
+const state = { settings: sanitizeSettings(fleet.instance ? fleet.loadSettings() : store.get(SETTINGS_KEY)), bundle: null, info: null, engine: null, running: false, busy: false, reports: [], files: [], perms: {}, devModuleBytes: null, devModuleName: null, example: null, iconLogs: [] };
 const engines = createEngines();
 // keepworker (on by default): the binary engine's Worker is kept between Runs of the same app and lab build instead of being terminated at each Stop (engine-api.mjs stop({ keep }) and
 // beginRun; the Worker releases the ended run: worker.mjs reset). Off with Controls › Execution › Advanced › Keep the engine Worker between Runs (kept in this browser), or
@@ -69,7 +77,7 @@ const DEFAULT_MODULE = new URLSearchParams(location.search).get('module') ?? '..
 
 // ------------------------------------------------------------------------------------------------------------------ theme
 const theme = () => document.documentElement.dataset.theme;
-$('theme-toggle').addEventListener('click', () => { const next = theme() === 'light' ? 'dark' : 'light'; document.documentElement.dataset.theme = next; try { localStorage.setItem('iosweb-theme', next); } catch { /* ignore */ } });
+$('theme-toggle').addEventListener('click', () => { const next = theme() === 'light' ? 'dark' : 'light'; document.documentElement.dataset.theme = next; try { localStorage.setItem('iosweb-theme', next); } catch { /* ignore */ } fleet.setTheme(next); });
 
 // ---------------------------------------------------------------------------------------------------------------- panels
 const modalHost = createModalHost();
@@ -86,11 +94,12 @@ const network = createNetwork({ root: $('netlog'), openModal: (options) => modal
     openNetworkSection();
     netRules.panels.mocks.openPrefilled({ name: `${entry.method} ${entry.host}${entry.path?.split('?')[0] ?? ''}${entry.responseBodyTruncated ? ' (body cut at 48 KB)' : ''}`.slice(0, 120), method: entry.method, url, status: entry.status ?? 200, reason: entry.reason ?? '', headers: headers.length ? headers : [{ name: 'Content-Type', value: entry.contentType ?? 'application/json' }], body: entry.responseBody ?? '' });
   },
+  blockCalls: { has: (scope, entry) => netRules.panels.blocks.has(scope, entry), toggle: (scope, entry) => { openNetworkSection(); return netRules.panels.blocks.toggle(scope, entry); } },
   redirectHost: (entry) => { openNetworkSection(); netRules.panels.hostMap.addRule(`${entry.scheme ? `${entry.scheme}://` : ''}${entry.host}${entry.port && ![80, 443].includes(Number(entry.port)) ? `:${entry.port}` : ''}`); } });
 // Redirect hosts (a device setting), Endpoint mocks and Blocked calls (per app): the Android lab's panels; a change reaches the running app's next request
 const netRules = createNetRulesPanel({ $, onChange: () => pushEnvironment(), trace: (line) => trace.append(line), entries: () => network.entries,
   getHostMap: () => state.settings.network.hostMap,
-  setHostMap: (rules) => { state.settings.network.hostMap = rules; state.settings = sanitizeSettings(state.settings); store.set(SETTINGS_KEY, state.settings); syncControls(); pushEnvironment(); } });
+  setHostMap: (rules) => { state.settings.network.hostMap = rules; state.settings = sanitizeSettings(state.settings); saveSettings(state.settings); syncControls(); pushEnvironment(); } });
 const ruleHitsSeen = new Set(), bitmapIds = new Set();
 const freeBitmaps = () => {
   for (const id of bitmapIds) setBitmapPixels(id, null);
@@ -110,7 +119,7 @@ const servicesUI = createServicesUI({ container: $('ios-content'), panel: $('ser
   answer: (m) => { state.engine?.permissionAnswer?.(m); queueMicrotask(renderDiagSummary); }, respond: (m) => state.engine?.notificationResponse?.(m),
   edit: async ({ service, value }) => {   // a stored choice edited in Controls: the Worker owns it while the app runs, the page writes it otherwise
     if (state.running && state.engine?.setPermission) { state.engine.setPermission({ service, value }); return; }
-    const id = state.info?.bundleId; if (!id) return; const sys = await loadSystem(id); if (value === null) delete sys.permissions[service]; else sys.permissions[service] = value; await saveSystem(id, sys); servicesUI.setStored(sys.permissions);
+    const id = state.info?.bundleId; if (!id || fleet.instance) return; const sys = await loadSystem(id); if (value === null) delete sys.permissions[service]; else sys.permissions[service] = value; await saveSystem(id, sys); servicesUI.setStored(sys.permissions);
   } });
 let svcReports = 0;
 const webAuth = createWebAuthSheet({ container: $('ios-content'), answer: (m) => { state.engine?.webAuthAnswer?.(m); queueMicrotask(renderDiagSummary); }, note: (l) => { trace.append(l); queueMicrotask(renderDiagSummary); } });
@@ -194,7 +203,8 @@ const containerPanel = createContainerPanel({ root: $('container'), onDownload: 
   const snap = state.info?.bundleId ? await loadContainer(state.info.bundleId) : null, entry = snap?.[node.path]; if (!entry?.data) return;
   const url = URL.createObjectURL(new Blob([entry.data])), a = document.createElement('a'); a.href = url; a.download = node.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
 } });
-async function refreshContainer(info = state.info) { const id = info?.bundleId; const snap = id ? await loadContainer(id) : null; const kv = id ? await loadKV(id) : {}; containerPanel.set(snap || Object.keys(kv).length ? [...(snap ? treeOf(snap, HOME) : []), ...kvNode(kv)] : null); }
+async function refreshContainer(info = state.info) { const id = fleet.instance ? null : info?.bundleId;   // an extra device keeps no container (see fleet above): the stored one is the first device's
+  const snap = id ? await loadContainer(id) : null; const kv = id ? await loadKV(id) : {}; containerPanel.set(snap || Object.keys(kv).length ? [...(snap ? treeOf(snap, HOME) : []), ...kvNode(kv)] : null); }
 const codePanel = createCodePanel({
   root: $('code-browser'),
   getBundle: () => state.bundle,
@@ -305,6 +315,7 @@ const binds = [
   ['dev-network', 'value', (s, v) => { s.network.connectivity = v; }, (s) => s.network.connectivity],
   ['dev-hosts-all', 'checked', (s, v) => { s.network.allowAll = v; }, (s) => s.network.allowAll],
   ['dev-hosts', 'value', (s, v) => { s.network.hosts = v; }, (s) => s.network.hosts],
+  ['dev-proxy', 'value', (s, v) => { s.network.proxy = v; }, (s) => s.network.proxy],
   ['vm-engine', 'value', (s, v) => { s.engine = v; }, (s) => s.engine],
   ['vm-memory', 'num', (s, v) => { s.memoryMiB = v; }, (s) => s.memoryMiB],
   ['tolerate-missing', 'value', (s, v) => { s.tolerate = v; }, (s) => s.tolerate],
@@ -352,7 +363,7 @@ function syncLayoutBounds() {
   layoutBoundsOverlay.setEnabled(on, state.lastFrame); if (on) lbGeomKey = lbKey();
 }
 function applySettings({ pushToEngine = true } = {}) {
-  store.set(SETTINGS_KEY, state.settings);
+  saveSettings(state.settings);
   view.apply(state.settings); syncControls(); syncLayoutBounds();
   if (pushToEngine && state.running) {
     // only a changed device configuration is sent: a settings field losing focus must not repaint the app (the development engine answers setDevice with a render)
@@ -456,10 +467,12 @@ function renderPermissions() {
     row.append(label, select); list.append(row);
   }
 }
-const permsKey = () => `${PERMS_KEY}:${state.info?.bundleId ?? ''}`;
+const permsKey = () => `${PERMS_KEY}${fleet.storageSuffix}:${state.info?.bundleId ?? ''}`;   // an extra device keeps its own choices
 const savePerms = () => { if (state.info?.bundleId) store.set(permsKey(), state.perms); };
 $('perms-reset').addEventListener('click', () => { state.perms = {}; savePerms(); renderPermissions(); pushEnvironment(); });
-let relayOrigin = null, relayUserTouched = false;
+const autoRelayOff = new URLSearchParams(location.search).get('relay') === '0' || engineQueryParams.get('relay') === '0';
+let relayOrigin = null, relayUserDisconnected = false, relayProbing = false, lastAutoProbeAt = 0, relayAccess = null;   // relayAccess: the browser's Local Network Access state (local-relay.mjs)
+const configuredRelayOrigin = () => loopbackOrigin($('dev-proxy').value.trim() || DEFAULT_RELAY_ORIGIN);
 async function connectRelay(origin, { automatic = false } = {}) {
   const button = $('dev-proxy-toggle'), input = $('dev-proxy'), note = $('dev-proxy-note');
   if (!automatic) {
@@ -468,24 +481,51 @@ async function connectRelay(origin, { automatic = false } = {}) {
     note.textContent = 'Checking the local relay…';
   }
   try {
-    const version = await probeLocalRelay(origin);
-    if (automatic && relayUserTouched) return;
+    const version = await probeLocalRelay(origin, { timeoutMs: automatic ? 600 : 2000 });
+    if (automatic && (relayUserDisconnected || relayOrigin)) return false;
     relayOrigin = origin;
     input.disabled = true;
     note.dataset.state = 'ok';
     note.textContent = `APK Lab Relay${version ? ` ${version}` : ''} connected${automatic ? ' (automatic)' : ''}. HTTP/HTTPS requests go through the relay without CORS.`;
     button.textContent = 'Disconnect relay';
+    trace.append(`network: APK Lab Relay${version ? ` ${version}` : ''} connected${automatic ? ' automatically' : ''} (${origin})`);
     pushEnvironment();
+    return true;
   } catch (error) {
-    if (automatic) return;
+    if (automatic) return false;
     input.disabled = false;
     note.textContent = `Local relay unavailable: ${error.message}`;
+    return false;
   } finally { if (!automatic) button.disabled = false; }
 }
+async function tryAutoConnectRelay({ force = false } = {}) {
+  if (autoRelayOff || relayOrigin || relayUserDisconnected || relayProbing || document.activeElement === $('dev-proxy')) return false;
+  if (!force && performance.now() - lastAutoProbeAt < 2500) return false;
+  const origin = configuredRelayOrigin();
+  if (!origin) return false;
+  relayProbing = true; lastAutoProbeAt = performance.now();
+  try {
+    relayAccess ??= await localNetworkAccess().catch(() => 'unsupported');
+    if (relayAccess === 'prompt' || relayAccess === 'denied') { showRelayAccessNote(); return false; }   // the browser would ask (or refuses): only the user's "Connect relay" looks
+    return await connectRelay(origin, { automatic: true });
+  } finally { relayProbing = false; }
+}
+function showRelayAccessNote() {
+  const note = $('dev-proxy-note'); if (relayOrigin || note.dataset.access === relayAccess) return;
+  note.dataset.access = relayAccess;
+  note.textContent = relayAccess === 'denied'
+    ? 'This browser blocks the page from reaching this computer (site settings › Local network access): the local relay cannot be reached.'
+    : '"Connect relay" looks for the local relay (the browser asks once to let this page reach your computer); after that it connects by itself whenever the relay is running.';
+}
+watchLocalNetworkAccess((access) => {   // allowed or blocked in the browser: look again at once
+  relayAccess = access; delete $('dev-proxy-note').dataset.access;
+  trace.append(`network: local network access ${access}`);
+  tryAutoConnectRelay({ force: true });
+});
 $('dev-proxy-toggle').addEventListener('click', async () => {
-  relayUserTouched = true;
   const button = $('dev-proxy-toggle'), input = $('dev-proxy'), note = $('dev-proxy-note');
   if (relayOrigin) {
+    relayUserDisconnected = true;
     relayOrigin = null;
     input.disabled = false;
     button.textContent = 'Connect relay';
@@ -494,11 +534,16 @@ $('dev-proxy-toggle').addEventListener('click', async () => {
     pushEnvironment();
     return;
   }
-  const origin = loopbackOrigin(input.value.trim() || DEFAULT_RELAY_ORIGIN);
+  relayUserDisconnected = false;
+  const origin = configuredRelayOrigin();
   if (!origin) { note.textContent = 'Enter a loopback address for the local relay.'; return; }
-  await connectRelay(origin);
+  if (await connectRelay(origin)) relayAccess = null;   // the user's gesture let the browser ask: the next automatic look reads the permission again
 });
-// The relay is probed only when the user presses Connect relay: nothing is requested on page load.
+$('dev-proxy').addEventListener('change', () => {
+  if (relayOrigin) return;
+  relayUserDisconnected = false;
+  tryAutoConnectRelay({ force: true });
+});
 function environment() {
   const c = deviceConfigFor(state.settings);
   return { appearance: c.appearance, dynamicType: c.dynamicType, locale: c.locale, region: c.region, timeZone: c.timeZone, hour24: c.hour24, reduceMotion: c.reduceMotion, battery: c.battery, network: { ...c.network, relayOrigin, mocks: netRules.rules.mocks, blocks: netRules.rules.blocks }, permissions: state.perms, location: state.settings.location.enabled ? state.settings.location : null };
@@ -529,6 +574,7 @@ function updateRunButton() {
   $('device-memory').disabled = !state.running; $('device-link').disabled = $('device-open-link').disabled = !state.running;
   void dev; $('home-button').setAttribute('aria-disabled', String(!state.running && !state.engine && $('ios-stop').hidden));
   $('preview-name').textContent = state.info ? (state.info.displayName ?? state.info.bundleDir) : 'App preview';
+  fleet.report({ status: state.busy ? 'busy' : state.running ? 'running' : state.failure ? 'error' : 'idle', app: state.info ? (state.info.displayName ?? state.info.bundleDir ?? '') : '' });
 }
 /** The app's page section "what this app imports that the lab lacks" (collapsed): the totals per library and the first names, from the Worker's analysis before the run (nothing is shown for an app that was not analysed). */
 function renderImports() {
@@ -563,7 +609,7 @@ function showInfo(info) {
   notice.hidden = !info || !info.refusals?.length; list.replaceChildren(...(info?.refusals ?? []).map((r) => { const li = document.createElement('li'); li.dataset.code = r.code; const b = document.createElement('b'); b.textContent = `${r.title}. `; li.append(b, r.message); return li; }));
   $('unsupported-lead').textContent = info?.refusals?.length ? 'The report names what prevents the attempt. A partial inspection does not prove compatibility.' : '';
   if (info?.bundleId) state.perms = store.get(permsKey()) ?? {}; else state.perms = {};
-  renderPermissions(); (info?.bundleId ? loadSystem(info.bundleId) : Promise.resolve(null)).then((sys) => servicesUI.setStored(sys?.permissions ?? {})); diagnostics.setApp(info); codePanel.setApp(info); layoutPanel.setApp(info);
+  renderPermissions(); (info?.bundleId && !fleet.instance ? loadSystem(info.bundleId) : Promise.resolve(null)).then((sys) => servicesUI.setStored(sys?.permissions ?? {})); diagnostics.setApp(info); codePanel.setApp(info); layoutPanel.setApp(info);
   $('appdata-open').disabled = !info || !!info.notAnApp; $('clear-app-data').disabled = !info || !!info.notAnApp; $('appdata-summary').textContent = info && !info.notAnApp ? info.bundleId ?? '—' : '—';
   $('app-data-usage').textContent = info && !info.notAnApp ? 'App container: empty (the engine reports what the app writes).' : 'App container: open an app to see usage.';
   setHomeText(); updateRunButton(); renderDiagSummary();
@@ -1102,6 +1148,7 @@ async function stopEngine({ keepOpening = false } = {}) {
 /** Run: starts the selected engine. The binary engine says what is missing instead of pretending; the development engine is marked everywhere as not being the app. */
 async function run(launchURL) {
   if (state.running || state.busy) return;
+  if (!relayOrigin && !relayUserDisconnected) await tryAutoConnectRelay({ force: true });
   hideError(); stopRunClock(); state.runClockStartedAt = performance.now(); state.failure = null; state.watchdogFired = false; state.debugPaused = false; freeBitmaps(); freeFonts(); state.reports = []; state.thrown = null; state.sysfwEvents = []; state.importAnalysis = null; renderImports(); webAuth.reset(); state.launchFrames = 0; state.onLaunchScreen = false; state.realFrames = 0; state.swiftLoaded = null; state.steadyMemory = null; servicesUI.clear(); webViews.clear(); shares.reset(); state.sbNoted = false; view.resetStatus(); state.exited = false; state.lastReport = null; state.lastExit = null; trace.append(`Run: engine mode ${state.settings.tolerate === 'report' ? 'tolerant' : 'strict'}`); trace.append(rendererLine(view.renderer)); diagnostics.setApp(state.info); consolePanel.clear(); clearStop(); codePanel.setLoaded(null); codePanel.setRunning(false);
   $('engine-report').textContent = 'Which tier ran, how the stop works and what the browser committed are reported here after Run.';
   const choice = state.settings.engine, engine = engines[choice];
@@ -1640,7 +1687,7 @@ for (const id of ['ext-store-open', 'pl-store']) $(id)?.addEventListener('click'
       if (coiEl.checked) {
         store.set(COI_KEY, true);
         if (coiStatus) coiStatus.textContent = 'Enabling Cross-origin isolation (registering coi-sw.js)…';
-        const swUrl = new URL('./coi-sw.js?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b', import.meta.url);
+        const swUrl = new URL('./coi-sw.js?b=b559913a3d72c9738b69d1ff83cff63691205040', import.meta.url);
         const reg = await navigator.serviceWorker.register(swUrl.href, { scope: './' });
         const worker = reg.installing || reg.waiting || reg.active;
         if (worker && worker.state !== 'activated') {
@@ -1674,7 +1721,7 @@ const sysWarmQuery = new URLSearchParams(new URLSearchParams(location.search).ge
 const sysWarmOn = () => sysWarmQuery !== '0' && state.settings.systemImageWarm !== false && state.settings.engine === 'binary' && navigator.connection?.saveData !== true;
 function startSysWarm() {
   if (sysWarm || !sysWarmOn() || state.running || state.busy) return;
-  import('./engines/binary/sysimage-warm.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b').then(({ createSystemImageWarm }) => {
+  import('./engines/binary/sysimage-warm.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040').then(({ createSystemImageWarm }) => {
     if (sysWarm || !sysWarmOn() || state.running || state.busy) return;
     sysWarm = createSystemImageWarm({ base: new URL('./engines/binary/runtime/system-image/', import.meta.url).href, manifestName: systemImageManifestName(), onEvent: (line) => trace.append(line), paused: () => !!state.opening || state.busy });
     sysWarm.start({ config: state.settings.swiftuiConfig === 'debug' ? 'debug' : 'release', tcache: state.settings.systemTranslationCache !== false });
@@ -1697,5 +1744,15 @@ async function prewarmEngine() {
     engine.prewarm({ systemImageManifest: systemImageManifestName() }); analysis.warm();   // and the analysis helper the open of an app starts with (analysis-client.mjs)
   } catch { /* the Run spawns it as before */ }
 }
-{ const schedule = () => (typeof requestIdleCallback === 'function' ? requestIdleCallback(() => { prewarmEngine().finally(startSysWarm); }, { timeout: 4000 }) : setTimeout(() => { prewarmEngine().finally(startSysWarm); }, 1000)); if (document.readyState === 'complete') schedule(); else addEventListener('load', schedule, { once: true }); }
-window.iosLab = { netRules, openLink, webViews, state, engines, view, imageBitmaps, toolDock, run, stop: stopEngine, openApp, launch, goHome, relaunch, geometryFor, SYSTEM_VERSION, consolePanel, trace, diagnostics, codePanel, network, installedApps, refreshInstalled, launchInstalled, removeInstalled, plugins: pluginHost, pluginsPanel, extensionStore };
+if (!fleet.instance) { const schedule = () => (typeof requestIdleCallback === 'function' ? requestIdleCallback(() => { prewarmEngine().finally(startSysWarm); }, { timeout: 4000 }) : setTimeout(() => { prewarmEngine().finally(startSysWarm); }, 1000)); if (document.readyState === 'complete') schedule(); else addEventListener('load', schedule, { once: true }); }
+tryAutoConnectRelay({ force: true });
+window.addEventListener('focus', () => { tryAutoConnectRelay({ force: true }); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) tryAutoConnectRelay({ force: true }); });
+setInterval(() => { if (!document.hidden && !relayOrigin && !relayUserDisconnected) tryAutoConnectRelay(); }, 5000);
+// Controls › Extensions › MCP (mcp/mcp-panel.mjs): an MCP client on this machine uses this page through the local bridge; a page that is an extra virtual device (?fleet-instance) does not look for the bridge by itself
+const mcpPanel = createMcpPanel({ $, autoWatch: !new URLSearchParams(location.search).has('fleet-instance'), lab: { state, view, trace, consolePanel, network, netRules, pluginHost, pluginsPanel, installedApps, goHome, relaunch, applySettings, renderPermissions, pushEnvironment, simctlDevice: simctlContext, diagnosticsText: () => { renderDiagSummary(); return state.diagText; } } });
+// The Devices tab and the stage's device switchers (lib/device-fleet-ui.js), the same in every instance's document
+const fleetUI = fleet.init({ $, modalHost, view, screenPresets: DEVICES.map((d) => [d.id, `${d.name} · ${d.width} × ${d.height} pt`]) });
+fleet.report({ settings: state.settings });
+if (fleet.instance) { const keep = $('keep-app-data'); keep.disabled = true; keep.closest('label').title = 'An extra device keeps no app container between runs: its data never mixes with the Default device\'s'; trace.append(`device: ${fleet.label}, an extra virtual device of this page (its own engine, screen, logs and settings; app container and stored permission choices not kept)`); }
+window.iosLab = { fleet, fleetUI, netRules, openLink, webViews, state, engines, view, imageBitmaps, toolDock, run, stop: stopEngine, openApp, launch, goHome, relaunch, geometryFor, SYSTEM_VERSION, consolePanel, trace, diagnostics, codePanel, network, installedApps, refreshInstalled, launchInstalled, removeInstalled, plugins: pluginHost, pluginsPanel, extensionStore, mcp: mcpPanel };

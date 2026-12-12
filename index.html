@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en">
-<head><meta name="lab-build" content="fea3f42efc3b7fb229faab5b5cfcea3f33ed213b">
+<head><meta name="lab-build" content="b559913a3d72c9738b69d1ff83cff63691205040">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="dark light">
@@ -20,6 +20,12 @@
   <main>
     <div class="workspace">
       <aside class="controls-column">
+        <div class="rail-tabs" role="tablist" aria-label="Sidebar view">
+          <button id="rail-tab-controls" class="rail-tab is-active" type="button" role="tab" aria-selected="true" aria-controls="rail-pane-controls">Controls</button>
+          <button id="rail-tab-devices" class="rail-tab" type="button" role="tab" aria-selected="false" aria-controls="rail-pane-devices">Devices <span id="rail-devices-count" class="rail-tab-count">1</span></button>
+        </div>
+        <div id="rail-pane-controls" class="rail-pane" role="tabpanel" aria-labelledby="rail-tab-controls">
+        <div id="focused-device-banner" class="focused-device-banner" hidden><span id="focused-device-label">Focused: Default</span><button id="focused-device-manage" type="button" class="cp-button">Devices</button></div>
         <section id="apk-panel" class="controls apk-panel">
           <div class="apk-open">
           <h2 class="rail-title">Open app</h2>
@@ -94,7 +100,7 @@
                 <p id="dev-hosts-note" class="cp-note">With "Allow all hosts" on (default) any name can be reached, still subject to CORS on the server (or to a proxy of your own). Off, only the hosts in the list are reachable and, with no hosts in the list, every name fails as on a phone in airplane mode.</p>
               </section>
               <section class="cp-sub" id="cp-sub-proxy" aria-labelledby="cp-sub-proxy-title"><h4 class="cp-subtitle" id="cp-sub-proxy-title">Proxy and relay</h4>
-                <div class="cp-item cp-stack" data-keywords="relay cors http"><label for="dev-proxy">Local relay address</label><input id="dev-proxy" type="text" spellcheck="false" autocomplete="off" placeholder="http://127.0.0.1:8787" aria-describedby="dev-proxy-note"><button id="dev-proxy-toggle" type="button">Connect relay</button><p id="dev-proxy-note" class="cp-note" role="status">Optional. Routes HTTP/HTTPS requests through APK Lab Relay without CORS. Nothing is probed until you press Connect relay (default 127.0.0.1:8787).</p></div>
+                <div class="cp-item cp-stack" data-keywords="relay cors http"><label for="dev-proxy">Local relay address</label><input id="dev-proxy" type="text" spellcheck="false" autocomplete="off" placeholder="http://127.0.0.1:8787" aria-describedby="dev-proxy-note"><button id="dev-proxy-toggle" type="button">Connect relay</button><p id="dev-proxy-note" class="cp-note" role="status">Optional. Routes HTTP/HTTPS requests through APK Lab Relay without CORS. Connects automatically when the local relay is available (default 127.0.0.1:8787).</p></div>
               </section>
               <section class="cp-sub" id="cp-sub-hostmap" aria-labelledby="cp-hostmap-title" data-keywords="redirect hosts etc hosts rewrite port localhost"><h4 class="cp-subtitle" id="cp-hostmap-title">Redirect hosts<span id="hm-summary" class="cp-badge">0 active</span></h4>
                 <p class="cp-note">Each rule sends the app's requests for one host to another destination, like an /etc/hosts entry that can also change the port and scheme. The app still sees the original URL; only the request the browser makes goes to the destination, and it does not need to be in “Allowed network hosts” (offline mode still applies). Source: <code>https://api.example.com</code>, <code>api.example.com</code>, <code>host:port</code> or <code>*.domain</code>. Destination: <code>host</code>, <code>host:port</code> or <code>http(s)://host:port</code>; without a scheme, <code>localhost</code> and <code>127.0.0.1</code> use http. A local server must answer CORS for the lab page. Applies to URLSession, the app's sockets and WebSockets and the web views; applies immediately, counts the responses of each rule and marks the requests in the Network panel.</p>
@@ -109,7 +115,7 @@
                 <div class="lr-foot"><button id="em-add" class="cp-button lr-add" type="button">Add mock</button></div>
               </section>
               <section class="cp-sub" id="cp-sub-blocked" aria-labelledby="cp-blocked-title" data-keywords="blocked calls ignore endpoint host block fail network save resources"><h4 class="cp-subtitle" id="cp-blocked-title">Blocked calls<span id="bc-summary" class="cp-badge">0 active</span></h4>
-                <p class="cp-note ov-warning">Debugging tool: an app call that matches a rule here <b>is not made</b>. The lab does not fetch it and does not wait: the app gets at once the failure of a connection that cannot be made (NSURLErrorCannotConnectToHost, or NSURLErrorCannotFindHost for a host rule). A rule is an endpoint (method and URL pattern, as in the endpoint mocks) or a whole host, and it comes before the mocks, the allowed hosts list and Redirect hosts. Applies to URLSession, the app's sockets and WebSockets and the web views. Each call is counted, marked "blocked by you" in the Network panel, written to the trace and cited in the diagnostics summary. Nothing is blocked until you add a rule.</p>
+                <p class="cp-note ov-warning">Debugging tool: an app call that matches a rule here <b>is not made</b>. The lab does not fetch it and does not wait: the app gets at once the failure of a connection that cannot be made (NSURLErrorCannotConnectToHost, or NSURLErrorCannotFindHost for a host rule). A rule is an endpoint (method and URL pattern, as in the endpoint mocks) or a whole host, and it comes before the mocks, the allowed hosts list and Redirect hosts. Applies to URLSession, the app's sockets and WebSockets and the web views. Each call is counted, marked "blocked by you" in the Network panel, written to the trace and cited in the diagnostics summary. Nothing is blocked until you add a rule; you can also right-click a request in the Network panel.</p>
                 <ul id="bc-list" class="lr-list bc-list" aria-label="Blocked call rules"></ul>
                 <p id="bc-status" class="cp-note lr-status" role="status" aria-live="polite">No rules.</p>
                 <div class="lr-foot"><button id="bc-add-endpoint" class="cp-button lr-add" type="button">Block an endpoint</button><button id="bc-add-host" class="cp-button lr-add" type="button">Block a host</button></div>
@@ -254,15 +260,63 @@
                   <p id="pl-power-stats" class="cp-note" aria-live="off"></p>
                 </details>
               </section>
-              <section class="cp-sub" id="cp-sub-mcp" aria-labelledby="cp-mcp-title" data-keywords="mcp agent bridge"><h4 class="cp-subtitle" id="cp-mcp-title">MCP<span id="mcp-summary" class="cp-badge">off</span></h4>
-                <p class="cp-note">The agent bridge is not built for the iOS lab yet.</p>
+              <section class="cp-sub" id="cp-sub-mcp" aria-labelledby="cp-mcp-title" data-keywords="mcp agent claude codex cursor bridge automation simctl"><h4 class="cp-subtitle" id="cp-mcp-title">MCP<span id="mcp-summary" class="cp-badge">off</span></h4>
+                <p class="cp-note">Connects this page to an agent (Claude Code, Claude Desktop or another MCP client): it can take a screenshot of the screen or of an element, tap, swipe, type and read the output of the extensions, the elements on screen, the view hierarchy, the ViewModels, the Console and the network of the app open here, install an .ipa from your computer, open and close the apps on the home screen, and run here the <code>simctl</code> commands of the Terminal. A small bridge (<a id="mcp-script-link" href="tools/lab-mcp.mjs" download>lab-mcp.mjs</a>, Node.js) keeps running on your computer and the agent connects to it through an address; this page finds the bridge and connects by itself, with no token (see <a href="plugins.html#mcp">how it works</a>).</p>
+                <p id="mcp-status" class="cp-note" role="status" aria-live="polite">Looking for the bridge…</p>
+                <details class="cp-advanced cp-mcp-setup" id="cp-mcp-setup"><summary>Connect an agent</summary>
+                  <div class="mcp-config"><div class="mcp-config-head"><span id="mcp-config-title">1. Run in a terminal and leave it open</span><button id="mcp-copy" type="button" class="cp-button">Copy</button></div><pre class="mcp-config-json" aria-labelledby="mcp-config-title"><code id="mcp-config-json"></code></pre></div>
+                  <label class="cp-check" for="mcp-lan"><input id="mcp-lan" type="checkbox" role="switch"><span>Accept agents from other machines on the network<small>Off by default. The bridge also listens on this computer's local IP and shows the addresses on start. With it on, any machine on the network can drive the lab, without a token or password, and the traffic is unencrypted. Use only on networks you trust.</small></span></label>
+                  <div class="mcp-config"><div class="mcp-config-head"><span id="mcp-agent-title">2. Connect the agent to this address</span><button id="mcp-copy-agent" type="button" class="cp-button">Copy</button></div><div id="mcp-agent-pick" class="mcp-agent-pick" role="group" aria-label="Agent"><button type="button" class="cp-button" data-agent="claude" aria-pressed="true">Claude</button><button type="button" class="cp-button" data-agent="codex" aria-pressed="false">Codex</button><button type="button" class="cp-button" data-agent="cursor" aria-pressed="false">Cursor</button></div><p id="mcp-agent-where" class="cp-note mcp-agent-where">Run in the project's terminal (Claude Code)</p><pre class="mcp-config-json" aria-labelledby="mcp-agent-title"><code id="mcp-agent-command"></code></pre><a id="mcp-agent-link" class="mcp-agent-link" hidden>Add to Cursor with one click</a></div>
+                  <label class="cp-field" for="mcp-url"><span>Bridge address on this machine<small>the page looks for the bridge here and connects by itself while it runs; default port 8791 (another port goes in the command)</small></span><input id="mcp-url" type="url" value="http://127.0.0.1:8791" autocomplete="off" spellcheck="false"></label>
+                  <div class="em-actions"><button id="mcp-connect" type="button" class="cp-button">Connect</button></div>
+                </details>
               </section>
             </div></details>
+            <p id="cp-filter-empty" class="cp-filter-empty" hidden>No control matches. Try another word, or clear the search.</p>
           </details>
         </section>
+        </div>
+        <div id="rail-pane-devices" class="rail-pane" role="tabpanel" aria-labelledby="rail-tab-devices" hidden>
+          <section id="devices-panel" class="controls devices-panel" aria-label="Devices">
+            <div class="fleet-head">
+              <h2 class="rail-title">Devices</h2>
+              <button id="fleet-new-btn" class="cp-button primary" type="button">+ New device</button>
+            </div>
+            <div class="fleet-view-row" role="group" aria-label="Stage layout">
+              <span>Stage view</span>
+              <div class="stage-view-switch">
+                <button id="fleet-view-single" type="button" aria-pressed="true">Single</button>
+                <button id="fleet-view-grid" type="button" aria-pressed="false">All side-by-side</button>
+              </div>
+            </div>
+            <form id="fleet-new-form" class="fleet-new-form" hidden>
+              <h3 class="fleet-sub-title">New saved device</h3>
+              <label class="cp-field" for="fleet-new-name"><span>Name</span><input id="fleet-new-name" type="text" maxlength="48" spellcheck="false" autocomplete="off" placeholder="e.g. Compact phone, Landscape QA" required></label>
+              <label class="cp-field" for="fleet-new-screen"><span>Screen</span><select id="fleet-new-screen"></select></label>
+              <label class="cp-field" for="fleet-new-orientation"><span>Orientation</span><select id="fleet-new-orientation"><option value="portrait">Portrait</option><option value="landscape">Landscape</option></select></label>
+              <label class="cp-field" for="fleet-new-memory"><span>Memory budget</span><select id="fleet-new-memory"><option value="compact">Compact · 512 MiB address space (recommended for multiple devices)</option><option value="dynamic">Dynamic · grows as the app needs (same as Default)</option></select></label>
+              <label class="cp-check" for="fleet-new-dark"><input id="fleet-new-dark" type="checkbox" role="switch"><span>Start in dark appearance</span></label>
+              <p id="fleet-new-error" class="cp-note" data-state="error" hidden></p>
+              <div class="fleet-form-actions">
+                <button id="fleet-new-spawn" type="submit" class="cp-button primary">Save &amp; spawn</button>
+                <button id="fleet-new-save" type="button" class="cp-button">Save only</button>
+                <button id="fleet-new-cancel" type="button" class="cp-button">Cancel</button>
+              </div>
+            </form>
+            <section class="fleet-section" aria-labelledby="fleet-active-title">
+              <h3 id="fleet-active-title" class="fleet-sub-title">Active instances <span id="fleet-active-count" class="cp-badge">1</span></h3>
+              <ul id="fleet-active-list" class="fleet-list"></ul>
+            </section>
+            <section class="fleet-section" aria-labelledby="fleet-saved-title">
+              <h3 id="fleet-saved-title" class="fleet-sub-title">Saved profiles</h3>
+              <ul id="fleet-saved-list" class="fleet-list"></ul>
+            </section>
+            <p class="cp-note fleet-ram-note">Default always opens on startup. Extra spawned devices stay idle (no engine is started) until you open an app on them. Each device has its own engine, screen, logs and settings (kept in its saved profile); installed apps are shared. An extra device's app container and stored permission choices are its own and last until the device is closed: they are not kept between runs and never mix with Default's.</p>
+          </section>
+        </div>
       </aside>
       <section class="preview" aria-label="Running app">
-        <div class="preview-bar"><div class="preview-title"><span id="preview-name">App preview</span><span id="relaunch-note" class="relaunch-note" hidden><span id="relaunch-text"></span><button id="relaunch-button" class="cp-button" type="button">Relaunch</button></span><span id="mode-badge" class="mode-badge" hidden title="Tolerant mode: missing functions answer zero/nil, each counted in the diagnostics summary">tolerant</span></div><button id="home-button" class="back-button dm-button" type="button" title="Home: leaves the app and returns to the home screen (the app is stopped; its data stays). Also: click or swipe up the home indicator at the bottom of the phone, or Alt+H"><span class="dm-glyph" aria-hidden="true">⌂</span><span class="dm-label">Home</span></button><button id="device-photo" class="back-button dm-button" type="button" title="Take a photo of the screen (saved as a PNG)"><span class="dm-glyph" aria-hidden="true">◉</span><span class="dm-label">Photo</span></button><button id="device-record" class="back-button dm-button dm-record" type="button" aria-pressed="false" title="Record the screen (saved as a WebM video)"><span class="dm-dot" aria-hidden="true"></span><span class="dm-label">Record</span></button><button id="fullscreen-button" class="back-button fullscreen-button" type="button" aria-pressed="false" title="Show the device full screen (Esc exits)">Full screen</button><span id="plugin-toolbar" class="pb-toolbar" role="group" aria-label="Extension buttons" hidden></span></div>
+        <div class="preview-bar"><div class="preview-title"><span id="preview-name">App preview</span><span id="relaunch-note" class="relaunch-note" hidden><span id="relaunch-text"></span><button id="relaunch-button" class="cp-button" type="button">Relaunch</button></span><span id="mode-badge" class="mode-badge" hidden title="Tolerant mode: missing functions answer zero/nil, each counted in the diagnostics summary">tolerant</span></div><div id="stage-device-controls" class="stage-device-controls" hidden><select id="stage-focus-select" class="stage-focus-select" aria-label="Focused device"></select><div class="stage-view-switch" role="group" aria-label="Device layout"><button id="stage-view-single" type="button" aria-pressed="true">Single</button><button id="stage-view-grid" type="button" aria-pressed="false">All</button></div></div><button id="stage-add-device" class="back-button stage-add-device" type="button" title="Manage or spawn additional virtual devices">+ Device</button><button id="home-button" class="back-button dm-button" type="button" title="Home: leaves the app and returns to the home screen (the app is stopped; its data stays). Also: click or swipe up the home indicator at the bottom of the phone, or Alt+H"><span class="dm-glyph" aria-hidden="true">⌂</span><span class="dm-label">Home</span></button><button id="device-photo" class="back-button dm-button" type="button" title="Take a photo of the screen (saved as a PNG)"><span class="dm-glyph" aria-hidden="true">◉</span><span class="dm-label">Photo</span></button><button id="device-record" class="back-button dm-button dm-record" type="button" aria-pressed="false" title="Record the screen (saved as a WebM video)"><span class="dm-dot" aria-hidden="true"></span><span class="dm-label">Record</span></button><button id="fullscreen-button" class="back-button fullscreen-button" type="button" aria-pressed="false" title="Show the device full screen (Esc exits)">Full screen</button><span id="plugin-toolbar" class="pb-toolbar" role="group" aria-label="Extension buttons" hidden></span></div>
         <div class="preview-stage" id="preview-stage">
           <button id="fullscreen-close" class="fullscreen-close" type="button" hidden title="Exit full screen (Esc)" aria-label="Exit full screen">✕</button>
           <aside id="ios-ref" class="ios-ref" hidden aria-label="iOS reference"><img id="ios-ref-img" alt="iOS Simulator reference screenshot" width="120"><p>iOS reference<br><small>Apple's SwiftUI in the iOS Simulator</small></p></aside>
@@ -284,6 +338,7 @@
           <div id="stop-panel" class="error-panel stop-panel" role="alert" hidden><span id="stop-icon" class="error-icon" aria-hidden="true">!</span><h2 id="stop-title">Could not run</h2><p id="stop-message"></p><details id="stop-details"><summary>Technical details of the run</summary><pre id="ios-stop" class="ios-stop" hidden></pre></details><div id="ios-stop-actions" class="ios-stop-actions" hidden><button id="stop-reload" type="button" hidden>Reload the page</button><button id="stop-reopen" type="button" title="Starts the same app again from zero, with the current settings">Open again</button><button id="stop-home" type="button" title="Closes this window; the app stays on the device home screen to open again (Esc)">Close</button><button id="stop-copy" type="button" hidden>Copy diagnostics</button><button id="stop-copy-anon" type="button" hidden title="The same text with the app's name, bundle id and executable name replaced by &lt;app&gt;">Copy without the app's identity</button><button id="stop-diagnostics" type="button" hidden title="Shows the whole diagnostics summary, with Copy and Download">Show summary</button></div></div>
           <div id="error-panel" class="error-panel" role="alert" hidden><span class="error-icon">!</span><h2 id="error-title">Could not run</h2><p id="error-message"></p><details id="error-diagnostics" hidden><summary>Technical details of the run</summary><pre id="error-detail" hidden></pre></details><button id="error-retry" type="button" hidden>Retry</button><button id="error-close" type="button" title="Closes this window">Close</button></div>
         </div>
+        <div id="fleet-grid" class="preview-stage fleet-grid" aria-label="Devices side by side" hidden></div>
         <div class="status-bar"><span class="status-message"><i id="status-dot"></i><span id="status-text" role="status" aria-live="polite">Waiting for an app</span></span><button id="app-info" class="app-info" type="button" aria-describedby="app-info-detail" aria-expanded="false" hidden><span class="app-info-text"></span></button><div id="app-info-detail" class="memory-detail app-info-detail" role="tooltip" hidden></div><div id="operation-panel" class="operation-panel" hidden><span class="spinner" aria-hidden="true"></span><strong id="operation-message">Opening the app…</strong><progress id="operation-progress" max="1" aria-label="Loading progress"></progress><small id="operation-detail" title="Runs in a Web Worker: the page keeps responding; Cancel stops the launch"></small><button id="cancel-operation" type="button">Cancel</button></div><span id="screen-size" class="status-size">402 × 874 pt · @3x</span></div>
       </section>
     </div>
@@ -329,7 +384,7 @@
           <div class="po-cards" aria-live="off"></div></details>
       </div>
     </div>
-    <div class="tool-dock-bar" role="toolbar" aria-label="Diagnostic tools"></div>
+    <div class="tool-dock-bar" role="toolbar" aria-label="Diagnostic tools"><span id="dock-device-badge" class="dock-device-badge" hidden></span></div>
   </div>
   <div id="diag-park" hidden><div id="diag-box" class="diag-box">
     <p class="cp-note">What the last run did and where it stopped, in one text to copy and send, in sections by importance: the result, the stop's details, the next likely stops, what was tolerated, the app, the run, the lab, then the long lists (imports, libraries, threads, the execution log). Copy takes every section, open or closed. It holds nothing of this computer beyond the browser's name and version.</p>
@@ -406,6 +461,6 @@
       </form>
     </div>
   </div>
-  <script type="module" src="./app.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b"></script>
+  <script type="module" src="./app.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040"></script>
 </body>
 </html>

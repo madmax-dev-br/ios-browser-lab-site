@@ -1,12 +1,12 @@
 // The device view: the iPhone frame on the preview stage, its system bars, the canvas the engine's frames are painted on, and input.
 // It is the iOS counterpart of the Android page's src/device-view.js: the whole device is scaled to the stage with a CSS transform (fitDevice), the screen is in points,
 // pointer and wheel events are converted to points and given to the engine, and the page (not the app) draws the status bar and the home indicator.
-import { paint, clearBitmaps, clearLayerPool } from './engines/source-dev/host/canvas-painter.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { clearTintedCache } from './engines/source-dev/host/image-painter.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { geometryFor } from './devices.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { layoutStatusBar, drawStatusBar, clockText } from './ios/status-bar.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { createGpuRenderer } from './gpu-renderer.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
+import { paint, clearBitmaps, clearLayerPool } from './engines/source-dev/host/canvas-painter.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { clearTintedCache } from './engines/source-dev/host/image-painter.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { geometryFor } from './devices.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { layoutStatusBar, drawStatusBar, clockText } from './ios/status-bar.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { createGpuRenderer } from './gpu-renderer.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
 
 export function createDeviceView({ $, deviceState, input, onRenderer = () => {}, onPaintSkipped = () => {} }) {
   const device = $('ios-device'), screen = $('ios-screen'), canvas = $('ios-canvas'), home = $('ios-home'), stage = $('preview-stage');
@@ -20,7 +20,8 @@ export function createDeviceView({ $, deviceState, input, onRenderer = () => {},
     const pad = deviceState.stagePadding ?? 24;
     const available = { w: Math.max(120, stage.clientWidth - pad), h: Math.max(160, stage.clientHeight - (deviceState.stagePadding ? deviceState.stagePadding / 2 : 16)) };
     const fitted = Math.min(deviceState.maxScale ?? 0.7, available.w / (g.width + 12), available.h / (g.height + 12));
-    const zoom = deviceState.zoom, scale = Number.isFinite(zoom) && zoom > 0 && !stage.classList.contains('device-fullscreen') ? zoom : fitted;
+    const zoom = deviceState.zoom, fits = stage.classList.contains('device-fullscreen') || stage.ownerDocument.documentElement.dataset.fleetMode === 'grid';   // full screen and the side-by-side stage (fleet.mjs) always fit
+    const scale = Number.isFinite(zoom) && zoom > 0 && !fits ? zoom : fitted;
     device.style.setProperty('--scale', scale.toFixed(4));
   }
 

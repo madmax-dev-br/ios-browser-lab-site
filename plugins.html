@@ -249,6 +249,7 @@ main{display:block;flex:none;min-height:0}
         <ol>
           <li><a href="#console-api">Console &amp; JSON outputs</a></li>
           <li><a href="#examples">Ready-made examples</a></li>
+          <li><a href="#mcp">MCP: an agent using this page</a></li>
         </ol>
       </div>
     </nav>
@@ -931,6 +932,121 @@ async function openInspectorModal() {
 }
 
 await lab.button({ id: 'open-ui', label: 'Extension UI', icon: '⧉', placement: 'toolbar' }, openInspectorModal);</code></pre></div>
+      </section>
+
+      <section id="mcp" aria-labelledby="h-mcp">
+        <h2 id="h-mcp">MCP: an agent using this page</h2>
+        <p>An MCP client (Claude Code, Claude Desktop, Codex, Cursor) can use the lab page open in your browser: take a screenshot of the screen or of one element, tap, swipe and type, read the extensions' output, the elements on screen, the view hierarchy, ViewModels and static state, the Console and the network, install an <code>.ipa</code> from your computer, open and close the installed apps, and run the <code>simctl</code> commands of the Terminal. A web page does not accept connections, so a small bridge runs on your computer between the two:</p>
+        <div class="code" data-name="connection path"><pre><code>MCP client  --HTTP (address) or stdio--&gt;  lab-mcp.mjs (127.0.0.1:8791)  &lt;--  this page (connects by itself)</code></pre></div>
+
+        <h3 id="mcp-address">Connect by address (the simple way)</h3>
+        <p>The bridge stays running and the agent connects to it by an HTTP address. There is no token to copy: the page finds the bridge on its address and connects by itself while it runs. <b>Controls › Extensions › MCP</b> shows the two ready-made texts, with the right port and origin for the page you have open:</p>
+        <ol>
+          <li><b>Run in the terminal and leave it open</b> (Node.js 22 or newer, no dependencies). Download <a href="tools/lab-mcp.mjs" download>lab-mcp.mjs</a> (the page's command does it with <code>curl</code>) and start it; it shows the addresses it serves on.
+            <div class="code" data-name="start the bridge"><pre><code>node lab-mcp.mjs serve</code></pre></div>
+            A page served from an address the bridge does not know needs <code>--origin &lt;that address&gt;</code>; the command the page shows already carries it.</li>
+          <li><b>Connect the agent to the address.</b> In Claude Code:
+            <div class="code" data-name="add to the agent"><pre><code>claude mcp add --transport http ios-lab http://127.0.0.1:8791/mcp</code></pre></div>
+            In Codex, in <code>~/.codex/config.toml</code>:
+            <div class="code" data-name="Codex"><pre><code>[mcp_servers.ios-lab]
+url = "http://127.0.0.1:8791/mcp"</code></pre></div>
+            In Cursor, in <code>.cursor/mcp.json</code> (the page also offers a link that adds it with one click):
+            <div class="code" data-name="Cursor"><pre><code>{ "mcpServers": { "ios-lab": { "url": "http://127.0.0.1:8791/mcp" } } }</code></pre></div>
+            In <b>Controls › Extensions › MCP</b>, the <b>Claude</b>, <b>Codex</b> and <b>Cursor</b> buttons each show one of these texts. Other MCP clients accept the same address as an HTTP server (Streamable HTTP).</li>
+          <li><b>Nothing to click:</b> the page connects to the bridge as soon as it answers, and <b>Controls › Extensions › MCP</b> shows the state (waiting for bridge, connecting, connected, in another tab). While no bridge runs it looks again quietly, with a longer pause each time (2, 4, 8, 15, 30, then every 60 seconds), and not at all while the tab is hidden. On the public site the browser may first ask whether this page may reach your computer (Local Network Access): the page asks only once you open <b>Connect an agent</b>. With two lab tabs open, the first keeps the bridge; <b>Connect</b> takes it to the tab you are in. <b>Disconnect</b> stops looking until you press <b>Connect</b>. A page opened as an extra virtual device does not look for the bridge by itself.</li>
+        </ol>
+        <p><b>Agent on another machine on the network:</b> check <b>Accept agents from other machines on the network</b> (off by default; the command gains <code>--host 0.0.0.0</code>) and use in the agent the address with the local IP that the bridge shows when it starts. The page keeps talking to the bridge through <code>127.0.0.1</code>, so the bridge and the browser stay on the same computer. With it on, <b>any machine on the network can drive the lab, without a token or password</b>, and the traffic goes unencrypted; use it only on networks you trust.</p>
+        <p>The Android lab's bridge uses port 8790 and this one 8791, so both can run on one computer.</p>
+
+        <h3 id="mcp-config">Connect through the client's configuration (the client starts the bridge)</h3>
+        <ol>
+          <li><b>Download the bridge</b> (<a href="tools/lab-mcp.mjs" download>lab-mcp.mjs</a>; Node.js 22 or newer, no dependencies) and replace <code>/path/to/lab-mcp.mjs</code> with the place where you saved it.</li>
+          <li><b>Add it to the configuration.</b> Paste the JSON below into your project's <code>.mcp.json</code> (Claude Code) or into <code>claude_desktop_config.json</code> (Claude Desktop); if the file already has <code>mcpServers</code>, merge the <code>ios-lab</code> entry with the others. Restart the client: it starts the bridge by itself.
+            <div class="code" data-name="MCP client configuration"><pre><code>{
+  "mcpServers": {
+    "ios-lab": {
+      "command": "node",
+      "args": ["/path/to/lab-mcp.mjs"]
+    }
+  }
+}</code></pre></div>
+            With another port, add <code>"--port", "8792"</code> to <code>args</code>; for a page at an origin the bridge does not know, <code>"--origin", "&lt;its origin&gt;"</code>.</li>
+          <li><b>Nothing to click:</b> the page connects by itself once the client has started the bridge (the browser may ask once whether the page may reach your computer: allow it).</li>
+          <li><b>Ask the agent:</b> “install the .ipa I just built, open it and show me the first screen”, “take a screenshot of the Save button”, “tap Increment three times and tell me what the counter says”, “what is extension X showing?”, “which requests failed?”, “make /v1/profile return a premium user and relaunch”, “watch the Console for errors while I navigate”, “switch the device to dark mode and landscape”.</li>
+        </ol>
+
+        <h3 id="mcp-tools">Tools</h3>
+        <p>What the MCP client sees. The reads are the same as the extensions'; the actions use the lab's own controls and the engine's own input events. Coordinates are points of the device screen (origin top-left), as <code>layout_bounds</code> gives them. A tool that needs something that is not there fails by name: errors start with their code, for example <code>[no-app]</code> (no app is running), <code>[no-frame]</code> (the app has not drawn yet), <code>[not-found]</code> (no such element), <code>[no-focus]</code> (no text field has the keyboard), <code>[unsupported]</code>. Nothing is made up to fill a gap.</p>
+
+        <div class="api" id="mcp-lab-status">
+          <h4 class="api-sig names"><code>lab_status</code><code>wait_frame</code></h4>
+          <p><code>lab_status</code>: the open app (name, bundle id, what was refused), whether it is running or opening, how many frames it has drawn, why a run ended, the engine and mode (strict or tolerant), the device and the extensions. <code>wait_frame</code> waits for the app's first frame, or with <code>after</code> for a frame newer than a frame count (the screen changed); when none came it says what it was waiting for or why the run ended. The lab has no “screen is idle” detector: a frame count that stops growing is the sign.</p>
+        </div>
+
+        <div class="api" id="mcp-screenshot">
+          <h4 class="api-sig names"><code>screenshot</code></h4>
+          <p>A PNG of the app's screen as the page draws it, or of one element by visible <code>text</code>, by the <code>layout_bounds</code> key (<code>element_key</code>) or by a rectangle (<code>bounds</code>, in points); <code>max_width</code>, optional <code>wait_frame</code>. The home screen is the page's own and is not an app frame.</p>
+        </div>
+
+        <div class="api" id="mcp-layout-bounds">
+          <h4 class="api-sig names"><code>layout_bounds</code><code>view_tree</code><code>view_controllers</code></h4>
+          <p><code>layout_bounds</code>: the elements of the frame on screen with key, kind, bounds in points, texts, accessibility labels and identifier. <code>view_tree</code>: the UIKit view hierarchy read from the app's memory (the Layout tab) and <code>rendered</code>, the hierarchy of the frame on screen; an app with the SwiftUI lifecycle has no UIKit views and the answer says so. <code>view_controllers</code>: the top view controller and the tree.</p>
+        </div>
+
+        <div class="api" id="mcp-reads">
+          <h4 class="api-sig names"><code>view_models</code><code>inspect</code><code>field</code><code>statics</code><code>static_field</code><code>methods</code><code>classes</code><code>instances</code><code>referrers</code></h4>
+          <p>The extensions' reads of the running app, read-only: ViewModels and observable stores, the fields of an object by handle, a value by path, the static state of a class, the methods in the Objective-C and Swift metadata, classes by name, the live objects of a class and who holds an object. Nothing is called in the app: there is no tool that invokes a method.</p>
+        </div>
+
+        <div class="api" id="mcp-plugins">
+          <h4 class="api-sig names"><code>plugins</code><code>get_plugin</code><code>save_plugin</code><code>click_plugin_button</code></h4>
+          <p>The page's extensions: the list with each one's output blocks (and <code>outputs</code>, the blocks written with an id as JSON), one extension with its code, creating or editing one (whole <code>code</code> or exact-match <code>edits</code>, all or nothing), and clicking one of its buttons like the user (the answer comes when its code has finished, with what it wrote).</p>
+        </div>
+
+        <div class="api" id="mcp-console">
+          <h4 class="api-sig names"><code>console</code><code>network</code><code>execution_log</code><code>diagnostics</code></h4>
+          <p>The Console tab (stdout, stderr and os_log lines; <code>level</code>, <code>stream</code>, <code>contains</code>), the Network log (method, URL, status, time, whether a mock answered, you blocked it or a redirect sent it elsewhere; <code>include_body</code>), the execution log and the diagnostics summary as text.</p>
+          <dl class="facts">
+            <div><dt>Following</dt><dd><code>console</code> and <code>network</code> return <code>next</code>: pass it back as <code>since</code> to get only what is new, with <code>wait_ms</code> to wait until something arrives (at most 30 seconds). <code>start: "now"</code> returns only the cursor; <code>last_seconds</code> and <code>from_time</code> give a time window.</dd></div>
+          </dl>
+        </div>
+
+        <div class="api" id="mcp-input">
+          <h4 class="api-sig names"><code>tap</code><code>type</code><code>swipe</code><code>scroll</code></h4>
+          <p>Real input, sent to the engine as the device view sends it. <code>tap</code>: an element (by <code>text</code> or <code>element_key</code>) or a point, finger down and up (<code>hold_ms</code> for a long press). <code>swipe</code>: a finger dragged from a point or an element to a point or by a distance (to scroll down a list, swipe up). <code>scroll</code>: the mouse wheel over a point. <code>type</code>: text into the field that has the keyboard focus, through the page's own text input (it replaces the whole text; give a target to tap the field first; <code>submit</code> sends Return). Each one waits for the screen to stop changing (<code>wait_ms</code>), says how many frames the input produced (<code>framesAfter</code>: 0 means nothing was redrawn) and can return the screenshot afterwards.</p>
+        </div>
+
+        <div class="api" id="mcp-set-mock">
+          <h4 class="api-sig names"><code>set_mock</code><code>remove_mock</code><code>list_mocks</code><code>set_block</code><code>remove_block</code><code>list_blocks</code><code>host_redirects</code></h4>
+          <p>The Network controls of the open app, as you would set them in Controls: endpoint mocks (the matching requests get your response without going to the network), blocked calls (an endpoint or a whole host; the call fails at once in the app and is shown as stopped by you) and the Redirect hosts rules. Mocks and blocked calls are kept per app, so an app must be open. Use <code>relaunch</code> afterwards so the app fetches again.</p>
+        </div>
+
+        <div class="api" id="mcp-device">
+          <h4 class="api-sig names"><code>device</code><code>export_config</code><code>import_config</code></h4>
+          <p><code>device</code> without arguments returns the settings object, the screen it gives and the options; <code>set</code> merges a part of it and applies it like the panel (<code>{ "dark": true }</code>, <code>{ "orientation": "landscape" }</code>, <code>{ "network": { "connectivity": "offline" } }</code>). An unknown key or a value the page does not take refuses the whole change; settings the app reads when it starts are listed as <code>applyAtLaunch</code>. The device identity itself (iOS version, model identifiers) is one fixed value for every app and is not a setting. <code>export_config</code> returns the document the page's Export button saves; <code>import_config</code> applies one through the page's own Import (a document that carries extensions is refused unless <code>allowPlugins</code> is true).</p>
+        </div>
+
+        <div class="api" id="mcp-apps">
+          <h4 class="api-sig names"><code>apps</code><code>install_app</code><code>relaunch</code></h4>
+          <p><code>apps</code>: the apps on the home screen (<code>list</code>), starting one by bundle id (<code>open</code>; one app runs at a time), <code>close</code> (Home) and <code>remove</code>. <code>install_app</code>: an <code>.ipa</code>, or a <code>.zip</code> of the <code>.app</code>, at a <code>path</code> on the machine where the bridge runs, handed to the page as if dropped on it; it must be an unencrypted developer build (an App Store binary is encrypted and is refused by name). <code>relaunch</code> starts the open app again from zero.</p>
+        </div>
+
+        <div class="api" id="mcp-simctl">
+          <h4 class="api-sig names"><code>simctl</code></h4>
+          <p>A <code>simctl</code> command line run by the interpreter of the page's Terminal, to reuse the commands of a simulator: <code>list devices</code>, <code>listapps booted</code>, <code>install booted &lt;file&gt;</code> (a file on the bridge's machine), <code>launch</code>, <code>terminate</code>, <code>uninstall</code>, <code>openurl</code>, <code>io booted screenshot [file.png]</code> (the image comes back; with a file name it is also written on the bridge's machine), <code>ui booted appearance</code>, <code>spawn booted log show</code>. It is not simctl: any other command fails with its name and status 127.</p>
+        </div>
+
+        <h3 id="mcp-not-here">What the Android lab's MCP has and this one does not</h3>
+        <p>The tool list holds only what this page really does. The Compose tools (there is no Compose here), invoking a method of the app (the iOS extensions only read), the screen recorder, the editors of an app's preferences and databases, the Code and debugger tools, and <code>adb</code> (here it is <code>simctl</code>) and <code>logcat</code> (here it is <code>console</code>) are not listed.</p>
+
+        <h3 id="mcp-security">Bridge security</h3>
+        <ul>
+          <li><b>Who can reach it:</b> the bridge listens only on 127.0.0.1 by default, so other machines cannot reach it, and it accepts only the lab's origins (a local copy of the page by default; others with <code>--origin</code>, which the page's command carries): another site open in the browser is refused by its Origin, on the page's side and on <code>/mcp</code>. There is no token: a program on this computer can use the bridge. It stores nothing.</li>
+          <li><b>Files:</b> the bridge reads only the file an <code>install_app</code> call or a <code>simctl install booted &lt;file&gt;</code> line names (up to 1 GiB), handed to this page while the call lasts, with the same origin check, under a random id of that call; the page receives the file's name and size, not the path. It writes only the file a <code>simctl io booted screenshot &lt;file&gt;</code> line names (it overwrites, like a shell). No other path is read or written. With <code>--host 0.0.0.0</code>, any agent on another machine of the network can ask for these reads and writes at any path you can reach on this machine (there is no token).</li>
+          <li><b>What changes in the app:</b> the MCP does not change the app from the inside: besides the reads, it taps and types like you and uses the lab's controls (mocks, blocked calls, settings, installing, opening and closing apps), which appear in Controls, on the home screen and in the execution log.</li>
+          <li><b>Visible tab:</b> keep the lab's tab visible while you use it (background tabs get slow, and the page does not look for the bridge while hidden).</li>
+          <li><b>Options:</b> <code>--port</code>, <code>--origin</code>, <code>--host</code>, <code>--timeout-ms</code>.</li>
+        </ul>
       </section>
 
       <nav class="see-also" aria-label="Keep reading">

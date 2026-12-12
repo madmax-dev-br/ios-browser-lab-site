@@ -1,0 +1,383 @@
+// The MCP tools as the iOS lab page answers them (tools/lab-mcp.mjs lists them for the MCP client and forwards each call here; tests/lab-mcp.test.mjs checks that the
+// two lists agree). Every tool goes through what the page already has, given by mcp-panel.mjs: the plugin host's read-only queries (plugins/plugin-host.mjs query: the
+// same ones the extensions use, same limits), the engine's view hierarchy reader (layout-panel.mjs), the extensions' output, the Console, Network and Execution log
+// stores (panels.mjs), the Controls' own panels and settings, the simctl interpreter of the Terminal (simctl.mjs), and the engine's pointer / wheel / text input as the
+// device view sends them. A tool the page cannot serve is not in the list; one that needs something missing at the time of the call (no app running, no frame yet, no
+// text field focused, a query the engine in use does not have) fails with that reason. Nothing is synthesized. Results are MCP content: text (JSON, compact) and images
+// (base64). DOM-free except Blob reading; no process.*.
+import { blockValue, outputsOf } from '../plugins/plugin-host.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
+
+export const MAX_TEXT_CHARS = 400_000;
+/** The names the bridge must list, in the same order (tools/lab-mcp.mjs TOOLS). */
+export const MCP_TOOL_NAMES = Object.freeze(['lab_status', 'wait_frame', 'screenshot', 'layout_bounds', 'view_tree', 'view_controllers', 'view_models', 'inspect', 'field', 'statics', 'static_field',
+  'methods', 'classes', 'instances', 'referrers', 'plugins', 'get_plugin', 'save_plugin', 'click_plugin_button', 'console', 'network', 'execution_log', 'diagnostics', 'set_mock', 'remove_mock',
+  'list_mocks', 'set_block', 'remove_block', 'list_blocks', 'host_redirects', 'export_config', 'import_config', 'device', 'tap', 'type', 'swipe', 'scroll', 'apps', 'install_app', 'relaunch', 'simctl']);
+export const CONFIG_PARTS = Object.freeze(['settings', 'permissions', 'mocks', 'blockedCalls', 'plugins']);
+const CONSOLE_LEVELS = ['stdout', 'debug', 'info', 'default', 'error', 'fault'];   // the Console panel's order (panels.mjs): stdout lowest, stderr counts as error
+
+const text = (value) => {
+  const body = typeof value === 'string' ? value : JSON.stringify(value);
+  return { type: 'text', text: body.length > MAX_TEXT_CHARS ? `${body.slice(0, MAX_TEXT_CHARS)}\n… (truncated: ${body.length - MAX_TEXT_CHARS} more characters; ask for less, for example max_nodes or limit)` : body };
+};
+/** A Blob -> base64 (chunked, so a large image does not overflow the call stack). */
+export async function blobToBase64(blob) {
+  const bytes = new Uint8Array(await blob.arrayBuffer()); let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return globalThis.btoa(binary);
+}
+const image = async (shot) => ({ type: 'image', data: await blobToBase64(shot.blob), mimeType: shot.type ?? shot.blob?.type ?? 'image/png' });
+const bounded = (value, fallback, min, max) => { const n = Number(value); return Number.isFinite(n) ? Math.max(min, Math.min(max, Math.floor(n))) : fallback; };
+const fail = (message, code = 'bad-args') => Object.assign(new Error(message), { code });
+/** Without what says nothing: null, undefined, false and empty lists. */
+const compact = (value) => JSON.parse(JSON.stringify(value, (key, item) => (item === null || item === false || (Array.isArray(item) && !item.length) ? undefined : item)));
+const NO_APP = 'No app is running: open one first (apps with action "open", install_app, or simctl launch booted <bundle id>).';
+
+/** The level of a Console entry on the CONSOLE_LEVELS scale. */
+export const consoleLevel = (entry) => (entry.stream === 'stdout' ? 'stdout' : entry.stream === 'stderr' ? 'error' : CONSOLE_LEVELS.includes(entry.level) ? entry.level : 'default');
+
+/**
+ * What the page gives (mcp-panel.mjs builds it from the page's own objects; a missing part makes its tools fail by name):
+ *   status() -> what the page knows now (app, engine, run, device);   run() -> { running, busy, frame (the frame on screen or null), frames (count of this run), ended (why the run ended, or null) }
+ *   query(method, args): the plugin host's page-level query;   viewTree(): the engine's UIKit view hierarchy ({ windows, scan, truncated });   rendered(maxNodes): the hierarchy of the frame on screen
+ *   plugins(), pluginStore { list, save }, clickButton(id, button);   console() / network() / trace(): the stores' entries;   diagnostics(): the summary text
+ *   mocks { upsert, remove, list }, blocks { add, remove, list }, hostRedirects(rules | null), config { export(parts), import(document, { allowPlugins }) }, device(set | null)
+ *   input { tap(x, y), swipe(from, to, ms), wheel(x, y, dx, dy), type({ value, submit }) -> what was sent }
+ *   apps { list(), open(id), close(), remove(id), install(file, { open }) }, relaunch(), simctl(line, { choose }) -> { code, stdout, stderr, download }
+ */
+export function createMcpTools({ status = () => ({}), run = () => ({ running: false, busy: false, frame: null, frames: 0, ended: null }), query, viewTree = null, rendered = null, plugins = () => [], pluginStore = null, clickButton = null,
+  console: consoleEntries = () => [], network = () => [], trace = () => [], diagnostics = null, mocks = null, blocks = null, hostRedirects = null, config = null, device = null, input = null, apps = null, relaunch = null, simctl = null,
+  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), now = () => Date.now() }) {
+  const needApp = () => { const r = run(); if (!r.running) throw fail(r.busy ? 'An app is still opening: wait_frame waits for its first frame.' : NO_APP, 'no-app'); return r; };
+  const needFrame = () => { const r = run(); if (!r.frame) throw fail(r.running ? 'The running app has not drawn a frame yet: wait_frame waits for one.' : r.busy ? 'An app is still opening: wait_frame waits for its first frame.' : `${NO_APP} The home screen is the page's own and is not an app frame.`, r.running || r.busy ? 'no-frame' : 'no-app'); return r; };
+  /** The entries of a store with a cursor: each entry gets a number the first time it is seen (the stores keep none); a network entry that is updated keeps its number. */
+  const numbered = (() => {
+    const seen = new WeakMap(), keyed = new Map(); let seq = 0;
+    return (entries, keyOf = null) => entries.map((entry) => {
+      const key = keyOf?.(entry) ?? null; let n = key !== null ? keyed.get(key) : seen.get(entry);
+      if (n === undefined) { n = ++seq; if (key !== null) { keyed.set(key, n); if (keyed.size > 4000) keyed.delete(keyed.keys().next().value); } else seen.set(entry, n); }
+      return { seq: n, entry };
+    });
+  })();
+  const wallOf = (entry) => (Number.isFinite(entry.epoch) ? entry.epoch : Number.isFinite(entry.wall) ? entry.wall : Number.isFinite(entry.time) && typeof performance !== 'undefined' ? performance.timeOrigin + entry.time : null);
+  /** The window of entries a call wants: after a cursor (since), from a moment (from_time: ISO or epoch ms) or the last N seconds. */
+  function windowOf(args) {
+    const since = Number.isFinite(Number(args.since)) ? Number(args.since) : null;
+    const fromTime = args.from_time !== undefined ? (Number.isFinite(Number(args.from_time)) ? Number(args.from_time) : Date.parse(String(args.from_time))) : Number.isFinite(Number(args.last_seconds)) ? Date.now() - Number(args.last_seconds) * 1000 : null;
+    if (args.from_time !== undefined && !Number.isFinite(fromTime)) throw fail(`invalid from_time: ${args.from_time} (use ISO 8601 or milliseconds since 1970).`);
+    return ({ seq, entry }) => (since === null || seq > since) && (fromTime === null || wallOf(entry) === null || wallOf(entry) >= fromTime);
+  }
+  const elementsNow = async () => { needFrame(); return query('layoutBounds', {}); };
+  /** The element a call names: by layout_bounds key, or the first whose text (or accessibility label) contains `text`. */
+  async function findElement(args) {
+    const elements = await elementsNow();
+    if (args.element_key) { const hit = elements.find((item) => item.key === String(args.element_key)); if (!hit) throw fail(`No element with key "${args.element_key}" on screen (layout_bounds lists them; keys change when the screen does).`, 'not-found'); return hit; }
+    const wanted = String(args.text).toLowerCase(), has = (item, test) => [...(item.texts ?? []), ...(item.contentDescriptions ?? [])].some((value) => test(String(value).toLowerCase()));
+    const hit = elements.find((item) => has(item, (value) => value === wanted)) ?? elements.find((item) => has(item, (value) => value.includes(wanted)));
+    if (!hit) throw fail(`No element on screen with the text "${args.text}" (layout_bounds lists the texts on screen).`, 'not-found');
+    return hit;
+  }
+  /** The point a tap / swipe / scroll names: x and y in points of the screen, or the centre of an element. */
+  async function pointOf(args, { required = true } = {}) {
+    if (Number.isFinite(args.x) && Number.isFinite(args.y)) return { x: args.x, y: args.y };
+    if (args.element_key || args.text) { const element = await findElement(args), b = element.bounds; return { x: (b.left + b.right) / 2, y: (b.top + b.bottom) / 2, element: { key: element.key, texts: element.texts, bounds: b } }; }
+    if (required) throw fail('Give a target: text (a visible text), element_key (from layout_bounds) or x and y (points of the screen).');
+    return null;
+  }
+  /** After an input: waits until no new frame came for 300 ms (at most wait_ms), then says how many frames the input produced and, when asked, shows the screen. */
+  async function afterInput(result, before, args) {
+    const wait = bounded(args.wait_ms, 1500, 0, 20000), until = now() + wait; let last = run().frames, lastAt = now();
+    while (now() < until) { await sleep(50); const r = run(); if (r.frames !== last) { last = r.frames; lastAt = now(); } else if (now() - lastAt >= 300) break; }
+    const after = run(), content = [text(compact({ ...result, framesAfter: Math.max(0, after.frames - before), running: after.running, ...(after.running ? {} : { ended: after.ended ?? 'the app is not running any more' }) }))];
+    if (args.screenshot && after.frame) { const shot = await query('screenshot', { maxWidth: bounded(args.max_width, 1080, 16, 4096) }); content.unshift(await image(shot)); }
+    return content;
+  }
+  /** instances / referrers: the engine's short pages, walked until `limit` items or the end (as lab.instances does). */
+  async function paged(method, args, limit) {
+    const items = []; let after = 0, scanned = 0, done = false;
+    for (let page = 0; page < 100 && items.length < limit && !done; page++) {
+      const result = await query(method, { ...args, limit: limit - items.length, after });
+      items.push(...(result?.items ?? [])); scanned += result?.scanned ?? 0;
+      if (result?.next === null || result?.next === undefined) done = true; else after = result.next;
+    }
+    return { items, scanned, done };
+  }
+  const vm = async (method, args) => { needApp(); return [text(await query(method, args))]; };
+
+  const tools = {
+    async lab_status() {
+      const now = status();   // app and running are always said, also when there is none
+      return [text({ app: null, running: false, ...compact({ ...now, screen: await query('screen', {}), plugins: plugins().map((plugin) => ({ id: plugin.id, name: plugin.name, status: plugin.status, reason: plugin.reason || undefined, errors: plugin.errorCount || undefined })) }) })];
+    },
+    /** Waits for a frame of the running app: the first one, or one newer than `after` (the frame count of an earlier answer). Says why when none came. */
+    async wait_frame(args) {
+      const timeout = bounded(args.timeout_ms, 15000, 0, 300000), after = Number.isFinite(Number(args.after)) ? Number(args.after) : null, until = now() + timeout;
+      const got = (r) => !!r.frame && (after === null || r.frames > after);
+      let r = run(); while (!got(r) && now() < until && (r.running || r.busy)) { await sleep(100); r = run(); }
+      const ready = got(r), frame = r.frame;
+      return [text(compact({ ready, frames: r.frames, running: r.running, ...(frame ? { width: frame.width, height: frame.height } : {}),
+        ...(ready ? {} : { waitingFor: r.running ? (after === null ? 'the first frame of the app' : `a frame newer than ${after} (the screen did not change)`) : r.busy ? 'the app to finish opening' : null, ended: !r.running && !r.busy ? (r.ended ?? 'no app is running') : undefined }) }))];
+    },
+    async screenshot(args) {
+      if (args.wait_frame) { const until = now() + bounded(args.timeout_ms, 15000, 0, 300000); for (let r = run(); !r.frame && (r.running || r.busy) && now() < until; r = run()) await sleep(100); }
+      const r = needFrame();
+      const target = args.bounds ? { bounds: args.bounds } : args.element_key || args.text ? { key: (await findElement(args)).key } : {};
+      const shot = await query('screenshot', { ...target, maxWidth: bounded(args.max_width, 1080, 16, 4096) });
+      return [await image(shot), text(compact({ width: shot.width, height: shot.height, screen: { width: r.frame.width, height: r.frame.height, unit: 'points' }, frames: r.frames, ...(shot.element ? { element: { key: shot.element.key, bounds: shot.element.bounds, texts: shot.element.texts } } : {}) }))];
+    },
+    async layout_bounds() {
+      const elements = await elementsNow(), r = run();
+      return [text({ screen: { width: r.frame.width, height: r.frame.height, unit: 'points' }, frames: r.frames, elements: elements.map((item) => compact({ key: item.key, kind: item.kind, name: item.name, bounds: item.bounds, texts: item.texts, testTag: item.testTag, contentDescriptions: item.contentDescriptions, type: item.type })) })];
+    },
+    /** The UIKit view hierarchy the engine reads from the app's memory, and the hierarchy of the frame on screen (what a SwiftUI-lifecycle app has instead of UIKit views). */
+    async view_tree(args) {
+      const r = needApp(); if (typeof viewTree !== 'function') throw fail('The view hierarchy is not available on this page.', 'unsupported');
+      let tree; try { tree = await viewTree(); } catch (error) { throw fail(`The view hierarchy could not be read: ${error?.message ?? error}`, error?.code ?? 'failed'); }
+      const drawn = r.frame && typeof rendered === 'function' ? rendered(bounded(args.max_nodes, 800, 1, 4000)) : null;
+      return [text({ windows: tree.windows ?? [], scan: tree.scan, truncated: !!tree.truncated,
+        ...((tree.windows ?? []).length ? {} : { note: 'No UIWindow in the app\'s memory: an app with the SwiftUI lifecycle is drawn by the lab\'s SwiftUI host and has no UIKit views. "rendered" is the hierarchy of the frame on screen.' }),
+        rendered: drawn ?? [], ...(drawn ? {} : { renderedNote: 'The app has not drawn a frame yet.' }) })];
+    },
+    async view_controllers() { needApp(); return [text({ top: await query('activity', {}), controllers: await query('fragments', {}) })]; },
+    async view_models() { return vm('viewModels', {}); },
+    async inspect(args) { if (!args.handle) throw fail('handle is required (from view_models, view_controllers, instances or field).'); return vm('inspect', { handle: String(args.handle), options: { depth: bounded(args.depth, 2, 0, 6) } }); },
+    async field(args) { if (!args.handle) throw fail('handle is required (from view_models, view_controllers, instances or field).'); return vm('field', { handle: String(args.handle), path: Array.isArray(args.path) ? args.path.map(String) : String(args.path ?? ''), options: { depth: bounded(args.depth, 1, 0, 6) } }); },
+    async statics(args) { return vm('statics', { className: String(args.class_name ?? '') }); },
+    async static_field(args) { return vm('staticField', { className: String(args.class_name ?? ''), path: Array.isArray(args.path) ? args.path.map(String) : String(args.path ?? '') }); },
+    async methods(args) { return vm('methods', { ...(args.class_name ? { className: String(args.class_name) } : { handle: String(args.handle ?? '') }), match: args.match === undefined ? undefined : String(args.match) }); },
+    async classes(args) { return vm('classes', { match: String(args.match ?? ''), limit: bounded(args.limit, 100, 1, 500) }); },
+    async instances(args) { needApp(); return [text(await paged('instances', { className: String(args.class_name ?? ''), subclasses: true }, bounded(args.limit, 20, 1, 500)))]; },
+    async referrers(args) { needApp(); return [text(await paged('referrers', { handle: String(args.handle ?? '') }, 50))]; },
+
+    // ---- extensions (the code keeps "plugin", as the page does) ----
+    async plugins(args) {
+      const wanted = args.id ? String(args.id) : null, withImages = args.include_images !== false, out = [], images = [];
+      for (const plugin of plugins()) {
+        if (wanted && plugin.id !== wanted && plugin.name !== wanted) continue;
+        const list = [];
+        for (const block of plugin.output?.blocks ?? []) {
+          if (block.kind === 'image') { list.push({ id: block.id, kind: 'image', caption: block.caption || undefined }); if (withImages && block.blob) images.push({ plugin: plugin.name, block }); continue; }
+          const value = blockValue(block);   // the same conversion as the click answer's outputs and window.iosLabPlugins.outputs
+          if (block.kind === 'kv') list.push({ id: block.id, kind: 'kv', entries: value });
+          else if (block.kind === 'table') list.push({ id: block.id, kind: 'table', rows: value });
+          else if (block.kind === 'json') list.push({ id: block.id, kind: 'json', value });
+          else list.push({ id: block.id, kind: block.kind, text: value });
+        }
+        out.push({ id: plugin.id, name: plugin.name, status: plugin.status, reason: plugin.reason || undefined, badge: plugin.output?.badge || undefined, outputs: outputsOf(plugin.output), blocks: list,
+          ...(plugin.buttons?.length ? { buttons: plugin.buttons.map((button) => ({ id: button.id, label: button.label, icon: button.icon || undefined, title: button.title || undefined, placement: button.placement, disabled: button.disabled || undefined, busy: button.busy || undefined })) } : {}),
+          errors: (plugin.errors ?? []).slice(-5).map((error) => `${error.phase}: ${error.message}`), console: (plugin.console ?? []).slice(-20).map((line) => `${line.level}: ${line.text}`) });
+      }
+      if (wanted && !out.length) throw fail(`Extension "${wanted}" not found (lab_status lists the extensions).`, 'not-found');
+      const content = [text(out)];
+      for (const { plugin, block } of images.slice(0, 8)) { content.push(await image({ blob: block.blob, type: block.blob.type })); content.push(text(`↑ image from extension ${plugin}${block.caption ? `: ${block.caption}` : ''}`)); }
+      return content;
+    },
+    /** One extension with its code (the `plugins` tool lists them without it), by id or name. */
+    async get_plugin(args) {
+      if (!pluginStore?.list) throw fail('Extensions cannot be read on this page.', 'unsupported');
+      const wanted = String(args.plugin ?? ''), stored = pluginStore.list(), plugin = stored.find((item) => item.id === wanted) ?? stored.find((item) => item.name === wanted);
+      if (!plugin) throw fail(`Extension "${wanted}" not found (plugins lists them: ${stored.map((item) => item.name).join(', ') || 'none'}).`, 'not-found');
+      const live = plugins().find((item) => item.id === plugin.id);
+      return [text({ id: plugin.id, name: plugin.name, enabled: plugin.enabled, bundleFilter: plugin.packageFilter, status: live?.status ?? null, reason: live?.reason || undefined,
+        errors: (live?.errors ?? []).slice(-5).map((error) => `${error.phase}: ${error.message}`), codeChars: plugin.code.length, code: plugin.code })];
+    },
+    /**
+     * Creates an extension (no `plugin`) or edits one (`plugin`: id or name). `code` replaces the whole code; `edits` ([{ old_text, new_text }]) changes parts of it, each old_text
+     * found exactly once, applied in order (all or nothing). The extension then runs like one saved in the dialog; the answer waits up to wait_ms for it to start or fail.
+     */
+    async save_plugin(args) {
+      if (!pluginStore?.save) throw fail('Extensions cannot be changed on this page.', 'unsupported');
+      const stored = pluginStore.list(), wanted = args.plugin === undefined || args.plugin === null || args.plugin === '' ? null : String(args.plugin);
+      const current = wanted === null ? null : stored.find((item) => item.id === wanted) ?? stored.find((item) => item.name === wanted);
+      if (wanted !== null && !current) throw fail(`Extension "${wanted}" not found: leave "plugin" out to create one (plugins lists them: ${stored.map((item) => item.name).join(', ') || 'none'}).`, 'not-found');
+      if (args.code !== undefined && args.edits !== undefined) throw fail('Pass code (the whole code) or edits (parts of it), not both.');
+      let code = args.code === undefined ? undefined : String(args.code);
+      if (args.edits !== undefined) {
+        if (!current) throw fail('edits change an existing extension: pass "plugin", or pass "code" to create one.');
+        if (!Array.isArray(args.edits) || !args.edits.length || args.edits.length > 50) throw fail('edits is a list of 1 to 50 { old_text, new_text }.');
+        code = current.code;
+        args.edits.forEach((edit, index) => {
+          const from = String(edit?.old_text ?? ''), to = String(edit?.new_text ?? ''); if (!from) throw fail(`edits[${index}]: old_text is empty.`);
+          const first = code.indexOf(from); if (first < 0) throw fail(`edits[${index}]: old_text was not found in the code (get_plugin returns the current code). Nothing was changed.`);
+          if (code.indexOf(from, first + 1) >= 0) throw fail(`edits[${index}]: old_text appears more than once: include more of the surrounding code. Nothing was changed.`);
+          code = code.slice(0, first) + to + code.slice(first + from.length);
+        });
+      }
+      if (!current && code === undefined) throw fail('A new extension needs "code".');
+      if (!current && !String(args.name ?? '').trim()) throw fail('A new extension needs "name".');
+      const spec = { ...(current ? { id: current.id } : {}), ...(args.name !== undefined ? { name: String(args.name) } : {}), ...(code !== undefined ? { code } : {}),
+        ...(args.enabled !== undefined ? { enabled: args.enabled === true } : {}), ...(args.bundle_filter !== undefined ? { packageFilter: String(args.bundle_filter) } : {}) };
+      let saved; try { saved = pluginStore.save(spec); } catch (error) { throw fail(error?.message ?? String(error)); }
+      const id = saved.plugin.id, wait = bounded(args.wait_ms, 2000, 0, 30000), live = () => plugins().find((item) => item.id === id);
+      if (saved.plugin.enabled) for (const until = now() + wait; now() < until && !['rodando', 'erro'].includes(live()?.status);) await sleep(50);
+      if (saved.plugin.enabled && live()?.status === 'rodando') await sleep(Math.min(150, wait));   // the top-level code of an extension that throws at once reports right after it starts
+      const after = live();
+      return [text({ id, name: saved.plugin.name, created: saved.created, enabled: saved.plugin.enabled, bundleFilter: saved.plugin.packageFilter, codeChars: saved.plugin.code.length,
+        status: after?.status ?? null, reason: after?.reason || undefined, errors: (after?.errors ?? []).slice(-5).map((error) => `${error.phase}: ${error.message}`),
+        buttons: (after?.buttons ?? []).map((button) => button.id) })];
+    },
+    /** A click on an extension's button (lab.button), as the user's: the extension's handler runs; the answer comes when it finished, with what it wrote (blocks, errors). */
+    async click_plugin_button(args) {
+      if (typeof clickButton !== 'function') throw fail('Extension buttons are not available on this page.', 'unsupported');
+      const wanted = String(args.plugin ?? ''), plugin = plugins().find((item) => item.id === wanted) ?? plugins().find((item) => item.name === wanted);
+      if (!plugin) throw fail(`Extension "${wanted}" not found (lab_status lists the extensions).`, 'not-found');
+      const key = String(args.button ?? ''), button = (plugin.buttons ?? []).find((item) => item.id === key) ?? (plugin.buttons ?? []).find((item) => item.label === key);
+      if (!button) throw fail(`Extension ${plugin.name} has no button "${key}" (plugins lists the buttons: ${(plugin.buttons ?? []).map((item) => item.id).join(', ') || 'none'}).`, 'not-found');
+      const errorsBefore = plugin.errorCount ?? 0, wait = bounded(args.wait_ms, 10000, 0, 60000);
+      const result = await Promise.race([clickButton(plugin.id, button.id), sleep(wait).then(() => ({ ok: null, reason: 'still-running' }))]);
+      const after = plugins().find((item) => item.id === plugin.id) ?? plugin, fresh = Math.min(5, Math.max(0, (after.errorCount ?? 0) - errorsBefore));
+      return [text({ plugin: plugin.name, button: button.id, ...result, newErrors: fresh ? (after.errors ?? []).slice(-fresh).map((error) => `${error.phase}: ${error.message}`) : [] })];
+    },
+
+    // ---- the Console, the Network log, the Execution log and the diagnostics summary ----
+    async console(args) {
+      const min = args.level === undefined ? 0 : CONSOLE_LEVELS.indexOf(String(args.level).toLowerCase()); if (min < 0) throw fail(`level is one of ${CONSOLE_LEVELS.join(', ')} (the lowest level to return).`);
+      const stream = args.stream === undefined ? null : String(args.stream); if (stream !== null && !['stdout', 'stderr', 'oslog'].includes(stream)) throw fail('stream is stdout, stderr or oslog.');
+      const needle = args.contains ? String(args.contains).toLowerCase() : null, limit = bounded(args.limit, 200, 1, 5000), wait = bounded(args.wait_ms, 0, 0, 30000), inWindow = windowOf(args);
+      const all = () => numbered(consoleEntries());
+      if (args.start === 'now') { const rows = all(); return [text('Following from now on: pass since with the next below in the following calls.'), text({ next: rows.length ? rows.at(-1).seq : 0, count: 0 })]; }
+      const pick = () => all().filter((row) => inWindow(row) && CONSOLE_LEVELS.indexOf(consoleLevel(row.entry)) >= min && (!stream || row.entry.stream === stream) && (!needle || `${row.entry.subsystem ?? ''} ${row.entry.category ?? ''} ${row.entry.message}`.toLowerCase().includes(needle)));
+      let rows = pick(); for (const until = now() + wait; !rows.length && now() < until;) { await sleep(200); rows = pick(); }
+      rows = rows.slice(-limit);
+      const every = all(), next = every.length ? every.at(-1).seq : Number.isFinite(Number(args.since)) ? Number(args.since) : 0;
+      const lines = rows.map(({ entry }) => { const wall = wallOf(entry); return `${wall === null ? '' : `${new Date(wall).toISOString().slice(11, 23)} `}${entry.stream === 'oslog' ? `[${entry.subsystem ?? 'app'}${entry.category ? `:${entry.category}` : ''}] ${consoleLevel(entry)}` : entry.stream}: ${entry.message}`; });
+      return [text(lines.length ? lines.join('\n') : `No ${Number.isFinite(Number(args.since)) ? 'new ' : ''}lines${needle || min > 0 || stream ? ' with that filter' : ''}. The Console holds what the app wrote to stdout, stderr and os_log since the page opened.`), text({ next, count: rows.length })];
+    },
+    async network(args) {
+      const needle = args.contains ? String(args.contains).toLowerCase() : null, limit = bounded(args.limit, 50, 1, 500), withBody = args.include_body === true, wait = bounded(args.wait_ms, 0, 0, 30000), inWindow = windowOf(args);
+      const all = () => numbered(network(), (entry) => (entry.id !== undefined ? `${entry.run ?? 0}:${entry.id}` : null));
+      if (args.start === 'now') { const rows = all(); return [text({ requests: [], next: rows.length ? rows.at(-1).seq : 0, note: 'Following from now on: pass since with this next in the following calls.' })]; }
+      const pick = () => all().filter((row) => inWindow(row) && (!needle || `${row.entry.method} ${row.entry.url}`.toLowerCase().includes(needle)));
+      let rows = pick(); for (const until = now() + wait; !rows.length && now() < until;) { await sleep(200); rows = pick(); }
+      const every = all(), next = every.length ? every.at(-1).seq : Number.isFinite(Number(args.since)) ? Number(args.since) : 0, clip = (value) => (value.length > 20000 ? `${value.slice(0, 20000)}…` : value);
+      const out = rows.slice(-limit).map(({ seq, entry }) => compact({ seq, run: entry.run, method: entry.method, url: entry.url, status: entry.status, complete: !!entry.done, durationMs: entry.ms, contentType: entry.contentType, responseBytes: entry.responseBytes ?? entry.size,
+        mock: entry.mockedBy, blockedByUser: entry.blockedBy, redirectedTo: entry.mappedUrl ?? entry.via, followedTo: entry.finalUrl, outcome: entry.outcome, error: entry.error, note: entry.note,
+        transport: entry.ws ? 'WebSocket' : entry.socket ? 'BSD socket' : entry.method === 'SERVICE' ? 'service report' : undefined,
+        ...(withBody ? { requestHeaders: entry.requestHeaders, requestBody: typeof entry.requestBody === 'string' ? clip(entry.requestBody) : undefined, responseHeaders: entry.responseHeaders, responseBody: typeof entry.responseBody === 'string' ? clip(entry.responseBody) : undefined } : {}) }));
+      return [text({ requests: out, next })];
+    },
+    async execution_log(args) {
+      const needle = args.contains ? String(args.contains).toLowerCase() : null, limit = bounded(args.limit, 200, 1, 4000);
+      const lines = trace().filter((line) => !needle || line.toLowerCase().includes(needle)).slice(-limit);
+      return [text(lines.length ? lines.join('\n') : `No line${needle ? ' with that text' : ''} in the execution log.`), text({ count: lines.length, total: trace().length })];
+    },
+    async diagnostics() { if (typeof diagnostics !== 'function') throw fail('The diagnostics summary is not available on this page.', 'unsupported'); return [text(String(diagnostics() ?? ''))]; },
+
+    // ---- acting on the lab: the page's own controls (they show in Controls like the user's) ----
+    async set_mock(args) {
+      if (!mocks?.upsert) throw fail('Endpoint mocks are not available on this page.', 'unsupported');
+      if (!args.url) throw fail('url is required (https://api.example.com/v1/profile, or a pattern such as *.example.com/v1/*).');
+      const headers = args.headers && typeof args.headers === 'object' ? args.headers : undefined, body = args.body === undefined ? '' : typeof args.body === 'string' ? args.body : JSON.stringify(args.body);
+      const result = await mocks.upsert({ id: args.id, name: args.name ?? `MCP ${args.method ?? 'ANY'} ${args.url ?? ''}`.slice(0, 120), enabled: args.enabled !== false, method: args.method ?? 'ANY', url: args.url, status: args.status ?? 200, headers: headers ?? (typeof args.body === 'object' && args.body !== null ? { 'Content-Type': 'application/json' } : undefined), body, delayMs: args.delay_ms ?? 0, query: args.query });
+      return [text({ id: result.id, note: 'Listed in Controls › Network › Endpoint mocks of the open app: its next request that matches gets this response without going to the network. Use relaunch so the app fetches again.' })];
+    },
+    async remove_mock(args) { if (!mocks?.remove) throw fail('Endpoint mocks are not available on this page.', 'unsupported'); return [text(await mocks.remove(String(args.id ?? '')))]; },
+    async list_mocks() { if (!mocks?.list) throw fail('Endpoint mocks are not available on this page.', 'unsupported'); return [text(await mocks.list())]; },
+    async set_block(args) {
+      if (!blocks?.add) throw fail('Blocked calls are not available on this page.', 'unsupported');
+      const scope = args.scope === undefined ? (args.host !== undefined && args.url === undefined ? 'host' : 'endpoint') : String(args.scope);
+      if (scope === 'host' ? !args.host : !args.url) throw fail(scope === 'host' ? 'host is required for scope "host" (api.example.com, *.example.com, host:port).' : 'url is required for scope "endpoint" (https://api.example.com/v1/profile or /v1/*).');
+      const result = await blocks.add({ id: args.id, scope, name: args.name, method: args.method ?? 'ANY', url: args.url, query: args.query, host: args.host, enabled: args.enabled !== false });
+      return [text({ id: result.id, note: 'Listed in Controls › Network › Blocked calls of the open app: its next call that matches is not sent and fails at once with a URLSession error. Use relaunch so the app calls again.' })];
+    },
+    async remove_block(args) { if (!blocks?.remove) throw fail('Blocked calls are not available on this page.', 'unsupported'); return [text(await blocks.remove(String(args.id ?? '')))]; },
+    async list_blocks() { if (!blocks?.list) throw fail('Blocked calls are not available on this page.', 'unsupported'); return [text(await blocks.list())]; },
+    async host_redirects(args) { if (typeof hostRedirects !== 'function') throw fail('Redirect hosts is not available on this page.', 'unsupported'); return [text(await hostRedirects(Array.isArray(args.rules) ? args.rules : null))]; },
+    async export_config(args) {
+      if (!config?.export) throw fail('The configuration export is not available on this page.', 'unsupported');
+      const parts = Array.isArray(args.parts) && args.parts.length ? args.parts.map(String) : null;
+      if (parts) { const bad = parts.filter((part) => !CONFIG_PARTS.includes(part)); if (bad.length) throw fail(`Unknown parts: ${bad.join(', ')} (available: ${CONFIG_PARTS.join(', ')}).`); }
+      const result = await config.export(parts), size = JSON.stringify(result).length;
+      if (size > MAX_TEXT_CHARS - 2000) throw fail(`The configuration is ${size} characters, more than one answer carries: ask for fewer parts (parts), or use Export in the Controls panel.`);
+      return [text(result)];
+    },
+    async import_config(args) {
+      if (!config?.import) throw fail('The configuration import is not available on this page.', 'unsupported');
+      let document = args.document; if (typeof document === 'string') { try { document = JSON.parse(document); } catch (error) { throw fail(`document is not valid JSON: ${String(error?.message ?? error).slice(0, 120)}`); } }
+      if (document === undefined || document === null || typeof document !== 'object') throw fail('document is required (the object export_config returns as "document", or the text of a file saved with Export).');
+      return [text(await config.import(document, { allowPlugins: args.allowPlugins === true }))];
+    },
+    async device(args) { if (typeof device !== 'function') throw fail('Device settings are not available on this page.', 'unsupported'); return [text(await device(args.set && typeof args.set === 'object' ? args.set : null))]; },
+
+    // ---- input: real pointer, wheel and text input events to the engine, as the device view sends them ----
+    async tap(args) {
+      if (!input?.tap) throw fail('Input is not available on this page.', 'unsupported');
+      const before = needApp().frames, point = await pointOf(args);
+      await input.tap(point.x, point.y, { holdMs: bounded(args.hold_ms, 60, 10, 5000) });
+      return afterInput({ tapped: { x: Math.round(point.x * 100) / 100, y: Math.round(point.y * 100) / 100 }, element: point.element }, before, args);
+    },
+    async swipe(args) {
+      if (!input?.swipe) throw fail('Input is not available on this page.', 'unsupported');
+      const before = needApp().frames, from = await pointOf({ x: args.from_x, y: args.from_y, text: args.text, element_key: args.element_key });
+      const to = Number.isFinite(args.to_x) && Number.isFinite(args.to_y) ? { x: args.to_x, y: args.to_y } : Number.isFinite(args.dx) || Number.isFinite(args.dy) ? { x: from.x + (Number(args.dx) || 0), y: from.y + (Number(args.dy) || 0) } : null;
+      if (!to) throw fail('Give where the finger goes: to_x and to_y (points of the screen), or dx / dy (how far it moves).');
+      const ms = bounded(args.duration_ms, 300, 16, 10000);
+      await input.swipe({ x: from.x, y: from.y }, to, ms);
+      return afterInput({ swiped: { from: { x: from.x, y: from.y }, to, durationMs: ms }, element: from.element }, before, args);
+    },
+    async scroll(args) {
+      if (!input?.wheel) throw fail('Input is not available on this page.', 'unsupported');
+      const r = needApp(), before = r.frames, point = (await pointOf(args, { required: false })) ?? (r.frame ? { x: r.frame.width / 2, y: r.frame.height / 2 } : null);
+      if (!point) throw fail('The running app has not drawn a frame yet: give x and y, or wait_frame first.', 'no-frame');
+      const dx = Number.isFinite(args.dx) ? args.dx : 0, dy = Number.isFinite(args.dy) ? args.dy : dx ? 0 : 300;
+      await input.wheel(point.x, point.y, dx, dy);
+      return afterInput({ scrolled: { x: point.x, y: point.y, dx, dy }, element: point.element, note: 'Sent as a mouse wheel over that point, as scrolling with a mouse over the device does; swipe drags a finger instead.' }, before, args);
+    },
+    async type(args) {
+      if (!input?.type) throw fail('Input is not available on this page.', 'unsupported');
+      if (typeof args.value !== 'string') throw fail('value is required (the text; it replaces what the field holds).');
+      const before = needApp().frames, point = await pointOf(args, { required: false });
+      if (point) { await input.tap(point.x, point.y, { holdMs: 60 }); }
+      const sent = await input.type({ value: args.value, submit: args.submit === true, focusWaitMs: point ? 3000 : 0 });
+      return afterInput({ ...sent, ...(point ? { tappedFirst: { x: point.x, y: point.y } } : {}) }, before, args);
+    },
+
+    // ---- the apps of the device: the home screen's own paths (install as a dropped file, launch as a tap on the icon, Home) ----
+    async apps(args) {
+      if (!apps?.list) throw fail('Installed apps are not available on this page.', 'unsupported');
+      const action = String(args.action ?? 'list');
+      if (action === 'list') return [text(await apps.list())];
+      if (action === 'open') { if (!args.id) throw fail('id is required (a bundle id from apps with action "list").'); return [text(await apps.open(String(args.id)))]; }
+      if (action === 'close') return [text(await apps.close())];
+      if (action === 'remove') { if (!args.id) throw fail('id is required (a bundle id from apps with action "list").'); return [text(await apps.remove(String(args.id)))]; }
+      throw fail('action is list, open, close or remove.');
+    },
+    /** An .ipa (or a zipped .app) on the machine where the bridge runs: `args.bridge`, put there by the bridge, is { file: { id, name, size } } or { missing: reason }. */
+    async install_app(args, context) {
+      if (!apps?.install) throw fail('Installing apps is not available on this page.', 'unsupported');
+      const offered = args.bridge?.file;
+      if (!offered || typeof context?.fetchFile !== 'function') throw fail(args.bridge?.missing ? `install_app: ${args.path ?? ''}: ${args.bridge.missing}` : 'The bridge did not offer the file (use the current lab-mcp.mjs bridge and pass path).', 'no-file');
+      const file = await context.fetchFile(offered);
+      return [text(await apps.install(file, { open: args.open !== false }))];
+    },
+    async relaunch() { if (typeof relaunch !== 'function') throw fail('Relaunch is not available on this page.', 'unsupported'); return [text(await relaunch())]; },
+    /** A simctl command line run by the page's interpreter (simctl.mjs, the Terminal's). `args.bridge`, put there by the bridge: { files: { path: { id, name, size } }, missing: { path: reason }, outputs: { path: { id } } }. */
+    async simctl(args, context) {
+      if (typeof simctl !== 'function') throw fail('The simctl command interpreter is not available on this page.', 'unsupported');
+      const command = typeof args.command === 'string' && args.command.trim() ? args.command.trim() : null;
+      if (!command) throw fail('Pass command (the line, e.g. "xcrun simctl listapps booted"). "simctl help" lists what there is.');
+      const local = args.bridge ?? {};
+      const choose = async (path) => { const file = local.files?.[path]; if (file && typeof context?.fetchFile === 'function') return context.fetchFile(file); throw new Error(`${path}: ${local.missing?.[path] ?? 'the bridge did not offer this file (a .app folder cannot be sent: use an .ipa or a .zip, and the current lab-mcp.mjs bridge)'}`); };
+      const result = await simctl(command, { choose }), content = [], notes = [];
+      if (result?.download?.blob) {
+        content.push(await image({ blob: result.download.blob, type: result.download.blob.type || 'image/png' }));
+        const slot = Object.values(local.outputs ?? {})[0], missing = Object.values(local.missing ?? {})[0];
+        if (slot?.id && typeof context?.sendFile === 'function') await context.sendFile(slot, result.download.blob);
+        else notes.push(missing ? `the file was not written on the bridge's machine: ${missing}` : 'no file was written: the image is in this answer (name a file after "screenshot" to have the bridge write it on its machine)');
+      }
+      const output = `${result?.download?.blob ? '' : result?.stdout ?? ''}${result?.stderr ?? ''}`;
+      content.push(text(output || (result?.download?.blob ? '(image)' : '(no output)')));
+      if ((result?.code ?? 0) !== 0 || notes.length) content.push(text({ exit: result?.code ?? 0, ...(notes.length ? { lab: notes } : {}) }));
+      return Object.assign(content, { isError: (result?.code ?? 0) !== 0 });
+    },
+  };
+  return {
+    names: [...MCP_TOOL_NAMES.filter((name) => name in tools), ...Object.keys(tools).filter((name) => !MCP_TOOL_NAMES.includes(name))],   // in the listed order; a tool missing from either side shows in tests/lab-mcp.test.mjs
+    /** execute(name, args, context) -> { content: [...], isError }; context: { fetchFile(file), sendFile(slot, blob) } of the link (mcp-link.mjs). */
+    async execute(name, args = {}, context = {}) {
+      const tool = Object.hasOwn(tools, name) ? tools[name] : null;
+      if (!tool) return { isError: true, content: [text(`Unknown tool: ${name}`)] };
+      try { const content = await tool(args && typeof args === 'object' ? args : {}, context); return { content, isError: content.isError === true }; }
+      catch (error) { return { isError: true, content: [text(`${error?.code ? `[${error.code}] ` : ''}${error?.message ?? error}`)] }; }
+    },
+  };
+}

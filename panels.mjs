@@ -1,10 +1,10 @@
 // The dock panels and the App summary: the iOS counterparts of the Android page's Execution log, Logcat, Network, Code and Examples tools.
-import { readContainer, parseMachO, readSymbols, libraryShortName } from './ios/macho.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { readClassMetadata, classRows } from './ios/objc-classes.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { formatBytes } from './ios/analyze.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { scrubPaths } from './diagnostics-summary.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { renderRequestDetails } from './lib/netlog-details.js?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { REASONS } from './lib/http-reasons.js?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
+import { readContainer, parseMachO, readSymbols, libraryShortName } from './ios/macho.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { readClassMetadata, classRows } from './ios/objc-classes.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { formatBytes } from './ios/analyze.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { scrubPaths } from './diagnostics-summary.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { renderRequestDetails } from './lib/netlog-details.js?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { REASONS } from './lib/http-reasons.js?b=b559913a3d72c9738b69d1ff83cff63691205040';
 
 const el = (tag, className, text) => { const n = document.createElement(tag); if (className) n.className = className; if (text !== undefined) n.textContent = text; return n; };
 const pad = (n, w = 2) => String(n).padStart(w, '0');
@@ -79,7 +79,7 @@ export function detailEntryOf(e) {
 const detailCategory = (d) => (d.outcome === 'blocked-by-user' ? 'blocked' : d.outcome === 'pending' ? 'pending' : d.outcome === 'offline' ? 'refused' : d.outcome === 'response' ? (d.status >= 400 ? 'fail' : d.status >= 300 ? 'redirect' : 'ok') : 'error');
 
 /** `openModal(options)` is the page's modal host (lib/lab-modal.js): a click or Enter on a request opens its window, as on the Android page. createMock(entry) and redirectHost(entry) are the window's buttons. */
-export function createNetwork({ root, openModal = null, createMock = null, redirectHost = null }) {
+export function createNetwork({ root, openModal = null, createMock = null, redirectHost = null, blockCalls = null }) {
   const q = (s) => root.querySelector(s), rows = q('.netlog-rows'), count = q('.netlog-count'), filter = q('.netlog-filter'), category = q('.netlog-category');
   let entries = [];
   const cat = (e) => (e.ws && !e.error ? 'ok' : e.socket && !e.error && !e.status && e.done ? 'ok' : e.error ? 'error' : e.status >= 500 || e.status >= 400 ? 'fail' : e.status >= 300 ? 'redirect' : e.status >= 200 ? 'ok' : 'error');
@@ -125,6 +125,38 @@ export function createNetwork({ root, openModal = null, createMock = null, redir
     const d = detailEntryOf(e), modal = openModal({ title: `${d.method} ${d.host}${d.path}`.slice(0, 200), size: 'large', content: box, label: 'Network', onClose: () => { if (details?.modal === modal) { lastTab = details.view.tab; details = null; } } });
     details = { key: keyOf(e), modal, box, view: { tab: lastTab, raw: false } }; renderDetails();
   };
+  // ---- the menu of a request (right click, the Menu key or Shift+F10), as on the Android page: create a mock of it, redirect its host, ignore its endpoint or host, copy the URL
+  let menu = null;
+  function closeMenu(restore = true) { if (!menu) return; const { node, opener, cleanup } = menu; menu = null; node.remove(); cleanup(); if (restore && opener?.isConnected) opener.focus?.(); }
+  function openMenu(e, x, y, opener) {
+    closeMenu(false);
+    const entry = detailEntryOf(e); if (entry.scheme === undefined) { try { entry.scheme = new URL(entry.url).protocol.replace(':', ''); } catch { /* no URL: a socket */ } }
+    const doc = root.ownerDocument ?? document, node = doc.createElement('div'); node.className = 'netlog-menu'; node.setAttribute('role', 'menu'); node.setAttribute('aria-label', `Actions for ${entry.method} ${entry.host}${entry.path}`);
+    const items = [];
+    const item = (label, run, enabled = true) => { const button = doc.createElement('button'); button.type = 'button'; button.className = 'netlog-menu-item'; button.setAttribute('role', 'menuitem'); button.textContent = label; button.disabled = !enabled; button.addEventListener('click', () => { closeMenu(false); run(); }); node.append(button); items.push(button); };
+    const http = /^https?$/.test(entry.scheme ?? '') && !!entry.host && !entry.ws && !entry.socket && entry.method !== 'SERVICE';
+    if (createMock) item('Create a mock of this request…', () => createMock(entry), http);
+    if (redirectHost) item(`Redirect ${entry.host}…`, () => redirectHost(entry), !!entry.host);
+    if (blockCalls) {
+      const on = (scope) => blockCalls.has(scope, entry);
+      item(on('endpoint') ? 'Stop ignoring this endpoint' : 'Ignore this endpoint', () => blockCalls.toggle('endpoint', entry), http);
+      item(on('host') ? 'Stop ignoring this host' : 'Ignore this host', () => blockCalls.toggle('host', entry), !!entry.host);
+    }
+    item('Copy URL', () => { globalThis.navigator?.clipboard?.writeText?.(entry.url)?.catch?.(() => {}); }, !!entry.url);
+    doc.body.append(node);
+    const width = node.offsetWidth || 240, height = node.offsetHeight || 120, view = doc.defaultView ?? globalThis;
+    node.style.left = `${Math.max(4, Math.min(x, (view.innerWidth ?? 1024) - width - 4))}px`; node.style.top = `${Math.max(4, Math.min(y, (view.innerHeight ?? 768) - height - 4))}px`;
+    const onDown = (event) => { if (!node.contains(event.target)) closeMenu(false); };
+    const onKey = (event) => {
+      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeMenu(); return; }   // Escape closes the menu only, not the tools panel under it
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); const enabled = items.filter((b) => !b.disabled), at = enabled.indexOf(doc.activeElement); enabled[(at + (event.key === 'ArrowDown' ? 1 : -1) + enabled.length) % enabled.length]?.focus(); }
+      if (event.key === 'Tab') closeMenu(false);
+    };
+    const onScroll = () => closeMenu(false);
+    doc.addEventListener('mousedown', onDown, true); doc.addEventListener('keydown', onKey, true); view.addEventListener?.('resize', onScroll); rows.addEventListener('scroll', onScroll);
+    menu = { node, opener, cleanup: () => { doc.removeEventListener('mousedown', onDown, true); doc.removeEventListener('keydown', onKey, true); view.removeEventListener?.('resize', onScroll); rows.removeEventListener('scroll', onScroll); } };
+    items.find((b) => !b.disabled)?.focus();
+  }
   let dirty = false, raf = 0;
   const updateCount = () => { count.textContent = `${entries.length} request${entries.length === 1 ? '' : 's'}`; };
   const renderNow = () => {
@@ -138,6 +170,11 @@ export function createNetwork({ root, openModal = null, createMock = null, redir
       line.append(el('span', '', e.method), el('span', 'netlog-url', route), el('span', 'netlog-status', String(status)));
       d.append(line);
       if (openModal) { line.tabIndex = 0; line.setAttribute('role', 'button'); line.setAttribute('aria-haspopup', 'dialog'); line.title = 'Show the request'; line.addEventListener('click', () => openDetails(e)); line.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); openDetails(e); } }); }
+      if (createMock || redirectHost || blockCalls) {
+        line.tabIndex = 0;
+        line.addEventListener('contextmenu', (ev) => { ev.preventDefault(); openMenu(e, ev.clientX, ev.clientY, line); });
+        line.addEventListener('keydown', (ev) => { if (ev.key === 'ContextMenu' || (ev.shiftKey && ev.key === 'F10')) { ev.preventDefault(); const r = line.getBoundingClientRect(); openMenu(e, r.left + 24, r.bottom, line); } });
+      }
       if (e.ws) d.classList.add('ws');
       return d;
     });

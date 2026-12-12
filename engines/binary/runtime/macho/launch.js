@@ -5,24 +5,24 @@
 //   launchSliced(options)    async: main runs in slices of instructions with the embedder's turn between them (a browser Worker handles messages there); the
 //                            main thread is suspendable, so its waits (dispatch_main, a mutex, a join) return to the embedder, which runs the other threads
 //                            and sleeps (a timer, not a spin) until the wait can end. Same start-up code, same result record.
-import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
+import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=b559913a3d72c9738b69d1ff83cff63691205040';
 export { formatInstructionScan };
-import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { APKError } from '../engine/apk-error.js?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { RETURN_SENTINEL } from '../engine/cpu.js?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { schedRuns, schedWoken } from '../engine/threads.js?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { MachProcess } from './process.js?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { VirtualClock } from '../engine/clock.js?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { Dyld, asBytes } from './dyld.js?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { parseMachO } from './macho.js?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { ProcessExit } from '../libsystem/libc.js?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { provenance, decode, threadsReport, threadsLines, weakSymbolicReference } from './provenance.js?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { sampleProgress, recentRate, stallReport } from './stall.js?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { Profiler, profileReport, profileLines } from './profile.js?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { ApiAccounts, apiAccountsReport, apiAccountsLines } from './api-accounts.js?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { cgRasterOption, cgRasterReport, cgRasterLines } from '../libsystem/cg-raster.js?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { ThrownErrors } from './thrown-errors.js?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
+import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { APKError } from '../engine/apk-error.js?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { RETURN_SENTINEL } from '../engine/cpu.js?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { schedRuns, schedWoken } from '../engine/threads.js?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { MachProcess } from './process.js?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { VirtualClock } from '../engine/clock.js?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { Dyld, asBytes } from './dyld.js?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { parseMachO } from './macho.js?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { ProcessExit } from '../libsystem/libc.js?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { provenance, decode, threadsReport, threadsLines, weakSymbolicReference } from './provenance.js?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { sampleProgress, recentRate, stallReport } from './stall.js?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { Profiler, profileReport, profileLines } from './profile.js?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { ApiAccounts, apiAccountsReport, apiAccountsLines } from './api-accounts.js?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { cgRasterOption, cgRasterReport, cgRasterLines } from '../libsystem/cg-raster.js?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { ThrownErrors } from './thrown-errors.js?b=b559913a3d72c9738b69d1ff83cff63691205040';
 export { threadsLines, profileLines };
 
 /** The persistent translation cache provider for runs that do not pass one: { load(executable) -> Uint8Array | null, save(executable, Uint8Array) }. */
@@ -599,10 +599,18 @@ async function launchSlicedInner(options) {
       }
     };
     let budget = 100000, lastProgress = performance.now(), lastYield = performance.now();
-    const prof = process.profiler?.time ? process.profiler : null, idle = async (promise) => { prof?.setBase('idle'); try { return await promise; } finally { prof?.setBase('engine'); } };   // the time profile's outside buckets (macho/profile.js)
+    // where the wall time of the run goes, between any two readings (the embedder's frame timeline reads process.sched at each frame): the main thread's
+    // slices, the other threads' turns, the host time slept while every thread waited, the turns given to the embedder's message loop, the tier's work between slices
+    const acct = process.sched = { runMs: 0, othersMs: 0, idleMs: 0, yieldMs: 0, tierMs: 0, warmMs: 0, slices: 0, idles: 0, yields: 0 };
+    // the idle warm-up (engine/translate.js tierTuning.idleWarm): while every thread waits and the app is in its event loop, a short turn of translating the code the
+    // interaction keeps reaching, in place of that much of the sleep. The host time it takes passes for the guest as the sleep would (hybrid clock: idle), and the
+    // embedder's messages are served after each turn (an input waits at most one turn longer).
+    const idleWarm = (ms) => { const w0 = performance.now(); tier.idleWork(ms); const dt = performance.now() - w0; acct.warmMs += dt; result.idleMs += dt; if (process.clock?.hybrid) process.clock.idle(dt); };
+    const runOthers = (...a) => { const t = performance.now(); try { return threads.runOthers(...a); } finally { acct.othersMs += performance.now() - t; } };
+    const prof = process.profiler?.time ? process.profiler : null, idle = async (promise) => { const t = performance.now(); prof?.setBase('idle'); try { return await promise; } finally { prof?.setBase('engine'); acct.idleMs += performance.now() - t; acct.idles++; } };   // the time profile's outside buckets (macho/profile.js)
     const turn = async () => {
-      tier?.flushBgQueue?.();
-      prof?.setBase('events'); try { await yieldNow(); } finally { prof?.setBase('engine'); } tier?.drainReady?.(); tier?.maybeCompact?.(); lastYield = performance.now(); if (shouldStop()) throw new StopRequested('message');
+      const ty0 = performance.now(); tier?.flushBgQueue?.(); const ty1 = performance.now();
+      prof?.setBase('events'); try { await yieldNow(); } finally { prof?.setBase('engine'); } const ty2 = performance.now(); tier?.drainReady?.(); tier?.maybeCompact?.(); lastYield = performance.now(); acct.yieldMs += ty2 - ty1; acct.yields++; acct.tierMs += ty1 - ty0 + lastYield - ty2; if (shouldStop()) throw new StopRequested('message');
       if (lastYield - lastProgress >= progressMs) { lastProgress = lastYield; onProgress({ steps: stepsOf(process), wallMs: lastYield - result.t0 }); }
     };
     const pace = process.clock?.paced === true ? () => process.clock.calibrate(performance.now()) : () => {};   // clock 'paced' (engine/clock.js calibrate)
@@ -615,7 +623,8 @@ async function launchSlicedInner(options) {
       const sliceBudget = process.inputActive?.() ? Math.min(budget, 500000) : budget;
       try {
         outcome = cpu.run(RETURN_SENTINEL, sliceBudget);
-        dt = performance.now() - s0;
+        dt = performance.now() - s0; acct.runMs += dt; acct.slices++;
+        if (process.schedTrace && dt > 3) process.schedTrace(`main slice ${dt.toFixed(1)} ms, ${outcome}, ${stepsOf(process)} steps so far`);
       } catch (err) {
         if (err?.details?.kind === 'arm64-brk' && (process.fatalTrapMode === 'pause' || process.fatalTrapMode === 'park') && dbg?.onPause) {
           cpu.pc = err.details.pc;
@@ -635,7 +644,7 @@ async function launchSlicedInner(options) {
         const due = () => threads.now() >= Math.min(mainRecord.deadline ?? Infinity, mainRecord.wakeAt?.() ?? Infinity) || mainRecord.ready?.() === true || threads.signalFor(mainRecord);
         for (let first = true; first || !due(); first = false) {   // the others get a turn at least once: a timer already due (wakeAt in the past) is served by another thread
           sampleProgress(process, stepsOf(process)); pace();
-          const ran = adaptive ? threads.runOthers(mainRecord, first ? { rotate: true } : { until: due }) : threads.runOthers(mainRecord);   // the first pass is whole and rotates cursor (see above)
+          const ran = adaptive ? runOthers(mainRecord, first ? { rotate: true } : { until: due }) : runOthers(mainRecord);   // the first pass is whole and rotates cursor (see above)
           if (ran === 'debug') { await drainBgDebug(); continue; }
           if (due()) break;
           // the only progress was on parallel Workers (every thread that can run is on one, the rest wait): the engine waits for a Worker to finish, at most
@@ -653,7 +662,9 @@ async function launchSlicedInner(options) {
             // the main thread sleeps until the embedder's poll timer (libsystem/dispatch.js dispatchEmbedderWait: a host event loop told "nothing yet"): an event the
             // embedder posts meanwhile brings that timer forward (dispatchEmbedderWake), so the sleep below also ends when the embedder posts something
             const wakeable = embedder || process.ctx?.dispatchEmbedderPollArmed?.() === true;
+            if (wakeable && tier?.idleArm !== undefined && tier.idleWarmOn === false) tier.idleArm();
             if (timer === Infinity && embedder) {
+              if (tier?.idleQueue?.length > 0 && tier.idleWarmOn === true) { idleWarm(4); await turn(); continue; }
               const t2 = performance.now(); await idle(options.waitForEmbedder ? options.waitForEmbedder() : new Promise(r => setTimeout(r, sliceMs))); result.idleMs += performance.now() - t2;
               if (process.clock?.hybrid) process.clock.idle(performance.now() - t2);   // idle: host time passes for the guest too
               if (shouldStop()) throw new StopRequested('message'); continue;
@@ -673,7 +684,10 @@ async function launchSlicedInner(options) {
               throw new APKError(`ARM64 native code waits (${what}) and no other native thread can make progress (deadlock: every wait is one only another guest thread could end)`, { kind: 'arm64-threads', wait: what });
             }
             if (process.clock?.hybrid) {   // hybrid: every thread waits for a time, so the host's time passes for the guest until the timer (or an embedder event)
-              const ms = Math.max(0, Math.min(timer - process.clock.peek(), sliceMs)), t2 = performance.now(), sleep = new Promise(r => setTimeout(r, ms));
+              const ms = Math.max(0, Math.min(timer - process.clock.peek(), sliceMs));
+              if (ms >= 6 && tier?.idleQueue?.length > 0 && tier.idleWarmOn === true) { idleWarm(Math.min(4, ms / 3)); await turn(); continue; }
+              const t2 = performance.now(), sleep = new Promise(r => setTimeout(r, ms));
+              if (process.schedTrace) process.schedTrace(`idle ${ms.toFixed(1)} ms: ${[...threads.threads.values()].filter(t => t.state === 'waiting').map(t => `${t.main ? 'main' : `thread ${t.tid}`}: ${typeof t.what === 'function' ? t.what() : t.what}`).join('; ').slice(0, 300)} (wakeable ${wakeable})`);   // a debugging embedder's timeline (lab-ui bridge.mjs ?engine-query=frametl=1)
               await idle(wakeable && options.waitForEmbedder ? Promise.race([sleep, options.waitForEmbedder()]) : sleep); const dt = performance.now() - t2; result.idleMs += dt;
               // the whole host time slept passes for the guest, also past the timer: a browser's timer comes late (4 ms at least once nested, more in a busy page),
               // and cutting the idle time at the timer lost that lateness at every wait. With threads that wait a millisecond or two at a time (a runtime's
@@ -695,7 +709,7 @@ async function launchSlicedInner(options) {
       if (!process.clock || process.clock.hybrid) { const sl = sliceNow(); budget = dt < sl * 0.6 ? Math.min(Math.floor(budget * 1.5), 4e6) : dt > sl * 1.4 ? Math.max(Math.floor(budget * 0.65), 20000) : budget; }   // a virtual clock keeps the slice fixed: how the threads interleave then does not depend on the host's speed
       mainRecord.readySince = performance.now();   // preempted at the end of its slice: runnable until its next one
       await turn();
-      if ((adaptive ? threads.runOthers(mainRecord, { engineMs: sliceNow() * OTHERS_SHARE }) : threads.runOthers(mainRecord)) === 'debug') await drainBgDebug();   // the other threads get a turn between the main thread's slices too (a worker an embedder event just woke runs while main computes)
+      if ((adaptive ? runOthers(mainRecord, { engineMs: sliceNow() * OTHERS_SHARE }) : runOthers(mainRecord)) === 'debug') await drainBgDebug();   // the other threads get a turn between the main thread's slices too (a worker an embedder event just woke runs while main computes)
     }
     const status = Number(BigInt.asIntN(32, cpu.endCall(saved)));
     result.ctx.runExitHandlers(process);

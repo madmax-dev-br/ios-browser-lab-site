@@ -200,3 +200,31 @@
 .ci-view{display:inline}.ci-class{font-weight:600;color:#252a35}.ci-vc{color:#6159e8}.ci-frame{color:#7a8191}.ci-flag{color:#a8740c}.ci-text{color:#2d8a4b}.ci-note{color:#a8740c}
 :root[data-theme=dark] .ci-class{color:#e2e4ea}:root[data-theme=dark] .ci-vc{color:#a9a4ff}:root[data-theme=dark] .ci-text{color:#5fc283}
 .ios-layout-bounds{position:absolute;left:0;top:0;width:100%;height:100%;z-index:50;pointer-events:none;overflow:hidden}
+
+/* ---- Several devices (fleet.mjs): an extra device is this page in an iframe; the focused instance shows its chrome, the others only their device ---------------- */
+/* the side-by-side stage: a grid of slots in the place of the stage (lib/device-fleet-ui.js); each instance's device is laid over its slot's box */
+#fleet-grid{display:grid;grid-template-columns:repeat(var(--fleet-columns,2),minmax(0,1fr));grid-template-rows:repeat(var(--fleet-rows,1),minmax(0,1fr));gap:12px;padding:12px;box-sizing:border-box;align-items:stretch;justify-content:stretch;overflow:hidden}
+#fleet-grid[hidden]{display:none}
+#fleet-grid .device-slot{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;min-width:0;min-height:0;padding:8px;border:1px solid var(--line);background-color:color-mix(in srgb,var(--surface) 78%,transparent)}
+#fleet-grid .device-slot.is-focused{border-color:var(--accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 32%,transparent)}
+#fleet-grid .device-slot-bar{display:flex;max-width:none;flex:none}
+#fleet-grid .device-slot-box{flex:1 1 auto;min-height:0;min-width:0}
+/* a device over its box: the stage leaves the flow (as full screen does) and takes the box the focused document measured */
+html[data-fleet-stage=box] #preview-stage:not(.device-fullscreen){position:fixed;left:var(--fleet-x);top:var(--fleet-y);width:var(--fleet-w);height:var(--fleet-h);min-height:0;background:none;z-index:2;clip-path:inset(0 0 var(--fleet-clip,0px) 0)}
+html[data-fleet-mode=grid] .stage-zoom,html[data-fleet-stage=box] #ios-ref,html[data-fleet-role=satellite] #ios-ref{display:none}
+/* this page while another instance is focused: its chrome is out of sight; side by side, its device stays over its box */
+html[data-fleet-role=hidden]:not([data-fleet-instance]) :is(main,#tool-dock),html[data-fleet-role=satellite]:not([data-fleet-instance]) :is(main,#tool-dock){visibility:hidden}
+html[data-fleet-role=satellite][data-fleet-stage=box]:not([data-fleet-instance]) #preview-stage{visibility:visible;z-index:50}
+html[data-fleet-role=hidden]:not([data-fleet-instance]),html[data-fleet-role=satellite]:not([data-fleet-instance]){overflow:hidden}
+/* an instance's own document: no top bar (the page's is above it); as a satellite only its stage, filling the iframe */
+html[data-fleet-instance] .topbar{display:none}
+html[data-fleet-instance] body{--bar-h:0px}
+html[data-fleet-instance][data-fleet-role=satellite],html[data-fleet-instance][data-fleet-role=satellite] body{padding:0;background:transparent}
+html[data-fleet-instance][data-fleet-role=satellite] :is(.controls-column,.preview-bar,.status-bar,#tool-dock,#fleet-grid){display:none}
+html[data-fleet-instance][data-fleet-role=satellite] #preview-stage:not(.device-fullscreen){position:fixed;inset:0;width:auto;height:auto;min-height:0;background:none}
+.fleet-frame{position:fixed;left:0;top:var(--bar-h);width:100%;height:calc(100% - var(--bar-h));border:0;background:var(--bg)}
+.fleet-frame[data-role=focused]{z-index:45}
+.fleet-frame[data-role=hidden]{visibility:hidden;pointer-events:none;z-index:0}
+.fleet-frame[data-role=satellite]{background:transparent;z-index:20}
+.fleet-frame[data-role=satellite][data-over=frame]{z-index:50}
+.tool-dock-bar .dock-device-badge{align-self:center;margin-right:10px;flex:none}

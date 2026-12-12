@@ -5,18 +5,18 @@
 // as `imagebitmap` events before the frame that names them.
 // Waiting for input needs no SharedArrayBuffer: with an empty queue `events` answers `{ kind: 'wait', ms }`, the guest's main thread idles on a timer (a resumable work item), the sliced launcher
 // returns to the Worker's message loop, and the page's messages fill the queue meanwhile. The frame timer the graph asks for (`nextUpdate` seconds) is a `frame` event once it is due.
-import { swiftuiHost } from './runtime/host/swiftui-host.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { createHostServices } from './runtime/host/host-services.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { createCarAssets } from './runtime/host/assets-car.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { installLibSystemAdditions } from './runtime/host/libsystem-additions.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { installFoundationHost } from './runtime/host/foundation-host.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { installNetworkHost } from './runtime/host/network-host.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { installWebSocketHost } from './runtime/libsystem/websocket.js?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { resolveDocument, toPath } from './web-files.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
-import { takeCoalesced, frameBeforePhase } from './input-coalesce.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b';
+import { swiftuiHost } from './runtime/host/swiftui-host.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { createHostServices } from './runtime/host/host-services.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { createCarAssets } from './runtime/host/assets-car.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { installLibSystemAdditions } from './runtime/host/libsystem-additions.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { installFoundationHost } from './runtime/host/foundation-host.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { installNetworkHost } from './runtime/host/network-host.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { installWebSocketHost } from './runtime/libsystem/websocket.js?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { resolveDocument, toPath } from './web-files.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { takeCoalesced, frameBeforePhase } from './input-coalesce.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
 // the UIKit host (../uikit/host-additions/uikit-host.mjs, copied by tools/sync-binary-engine.sh when that front has it): a UIKit-lifecycle app's main loop
 // (UIApplicationMain) asks it for events and presents through it; a SwiftUI-lifecycle app asks swiftui-host. Both read the one queue below.
-let uikitHle = null; try { ({ uikitHle } = await import('./runtime/host/uikit-host.mjs?b=fea3f42efc3b7fb229faab5b5cfcea3f33ed213b')); } catch { /* not in this runtime: a UIKit-lifecycle app stops at its first uikit_host_* call, by name */ }
+let uikitHle = null; try { ({ uikitHle } = await import('./runtime/host/uikit-host.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040')); } catch { /* not in this runtime: a UIKit-lifecycle app stops at its first uikit_host_* call, by name */ }
 export const UIKIT_HOST_AVAILABLE = () => !!uikitHle;
 
 const IDLE_WAIT_MS = 16;
@@ -126,6 +126,7 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
   };
   const push = (event) => { if (!closed) { if (event.kind === 'environment' && event.scheme && surface) { if (surface.scheme !== event.scheme) trace(`device: appearance ${event.scheme} sent to the app`); surface.scheme = event.scheme; }   // the UIKit host reads the screen's scheme from this object when it handles the event
     noteInput(event);
+    if (tlOn && event.kind !== 'frame') tlNote(`pushed ${event.kind}${event.phase ? ` ${event.phase}` : ''} (page time ${event.timeMs !== undefined ? (performance.now() - t0 - event.timeMs).toFixed(1) + ' ago' : '?'})`);
     if (event.kind === 'frame' && queue.length && queue[queue.length - 1].kind === 'frame') { queue[queue.length - 1] = event; onWake(); return; }
     queue.push(event); stats.events[event.kind] = (stats.events[event.kind] ?? 0) + 1; if ((stats.lifecycle?.startsWith('UIKit') || event.kind === 'screen') && event.kind !== 'frame' && event.kind !== 'wait') queue.push({ kind: 'frame', timeMs: performance.now() - t0 }); wakeGuest('input'); onWake(); } };   // a resized screen is drawn at once (both lifecycles)
   // a display refresh of the page (its requestAnimationFrame time, in this Worker's performance.now() ms): the refresh interval is measured from them (a refresh the
@@ -139,6 +140,7 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
       else { const one = d / Math.max(1, Math.round(d / vs.interval)); if (one >= 4 && one <= 50) { vs.interval = vs.interval * 0.9 + one * 0.1; vs.samples++; } }
     }
     if (t > vs.at) vs.at = t; vs.heardAt = performance.now();
+    if (tlOn) tlNote(`vsync msg (refresh ${(performance.now() - t).toFixed(1)} ago, deadline in ${deadline === undefined ? '-' : (deadline - performance.now()).toFixed(1)})`);
     if (!vs.said && vsyncLive()) { vs.said = true; trace(`frame pacing: by the page's display refreshes (requestAnimationFrame, ${vs.interval.toFixed(2)} ms measured); without them (a hidden tab) by the engine's frame timer`); }
     stats.vsync = { interval: +vs.interval.toFixed(2), samples: vs.samples };
     if (deadline !== undefined && deadline <= performance.now() + 1 && wakeGuest('vsync')) onWake();
@@ -209,7 +211,8 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
   const pullEvent = ({ nextUpdate } = {}) => {
     const hold = phaseFrameOn && frameBeforePhase(queue[0], nextUpdate, touchSinceFrame);
     const head = queue[0], e = hold ? undefined : coalesced(); if (e && INPUT_KINDS[e.kind]) { const t = Math.min(head && INPUT_KINDS[head.kind] ? head.timeMs ?? Infinity : Infinity, e.timeMs ?? Infinity); if (t < pendingInputAt) pendingInputAt = t; }
-    if (e) { deadline = undefined; if (e.kind === 'frame') { const now = performance.now(); lastFrameAt = now; frameStartAt = now; touchSinceFrame = false; } else if (e.kind === 'pointer') touchSinceFrame = true; return e; }
+    if (tlOn) tlNote(e ? `${e.kind}${e.phase ? ` ${e.phase}` : ''}${e.kind === 'wheel' ? ` dy=${e.dy}` : ''} (asked nextUpdate ${nextUpdate})` : `none (nextUpdate ${nextUpdate}, queue ${queue.length}, hold ${hold})`);
+    if (e) { deadline = undefined; if (e.kind === 'frame') { const now = performance.now(); lastFrameAt = now; frameStartAt = now; frameBeganAt = now; touchSinceFrame = false; } else if (e.kind === 'pointer') touchSinceFrame = true; return e; }
     if (closed) return { kind: 'quit' };
     const now = performance.now();
     if (frameStartAt > 0) { lastFrameDurMs *= 0.5; frameStartAt = 0; }
@@ -228,18 +231,26 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
       }
       if (now >= deadline) {
         if (hold) { if (!stats.phaseFrames) trace(`touch phases: the frame the app asks for after a touch event is drawn before the touch's next phase is delivered (?engine-query=phaseframe=0: queued phases first)`); stats.phaseFrames = (stats.phaseFrames ?? 0) + 1; }
-        touchSinceFrame = false; deadline = undefined; lastFrameAt = now; frameStartAt = now; stats.events.frame++; return { kind: 'frame', timeMs: now - t0 }; }
+        if (tlOn) tlNote('frame due');
+        touchSinceFrame = false; deadline = undefined; lastFrameAt = now; frameStartAt = now; frameBeganAt = now; stats.events.frame++; return { kind: 'frame', timeMs: now - t0 }; }
     }
     stats.events.wait++;
     // while input arrives the poll is short (INPUT_WAIT_MS) unless an event ends the guest's wait anyway (wakeable: the event wake runs and the host's loop polls on a
     // timer it recognizes), when a short poll only costs guest work and begins frames on its own time instead of the refresh's
     const idle = (down.size > 0 || now - lastInputAt < INPUT_HOLD_MS) && !wakeable() ? INPUT_WAIT_MS : IDLE_WAIT_MS;
     const ms = Math.max(1, Math.min(idle, nextUpdate >= 0 && deadline !== undefined ? deadline + deadlineSlack - now : idle));
+    if (tlOn) tlNote(`wait ${ms.toFixed(1)} (deadline in ${deadline === undefined ? '-' : (deadline - now).toFixed(1)}, slack ${deadlineSlack.toFixed(1)}, vsync ${vsyncLive() ? (now - vs.at).toFixed(1) + ' ago' : 'off'})`);
     if (inputWakeOn) networkCtx?.dispatchEmbedderWait?.(process, ms);   // the pump's next poll is a timer an event may bring forward (wakeGuest)
     return { kind: 'wait', ms };
   };
   const form = frameFormat(frames), formSaid = new Set();
   const sayForm = (f, what) => { if (formSaid.has(f)) return; formSaid.add(f); if (f === 'binary' || form === 'binary' || frames) trace(`frames: ${f === 'binary' ? 'the binary draw list (written by the guest into a buffer, transferred to the page as bytes, decoded there; no JSON)' : 'JSON text'} from ${what}${f !== form ? ` (this page asked for ${form === 'binary' ? 'the binary draw list: the app\'s UI libraries do not offer it' : 'text'})` : ''}`); };
+  // when this frame's work began (the guest was handed its `frame` event) and when it is posted, on the epoch clock (performance.timeOrigin + now), and the
+  // guest's waits since the previous frame: the page's frame timeline (tools/measure-ui.mjs --timeline) reads them; three numbers a frame
+  let frameBeganAt = 0, waitsAtLastFrame = 0;
+  const tlOn = engineQuery.get('frametl') === '1', tl = [];   // ?engine-query=frametl=1: every answer to the guest's event poll since the previous frame, with its time (ms on this Worker's clock), sent with the frame (tools/frame-timeline.mjs --polls)
+  const tlNote = (what) => { if (tl.length < 400) tl.push([+performance.now().toFixed(1), what]); };
+  const frameTimes = () => { const o = performance.timeOrigin, w = stats.events.wait - waitsAtLastFrame; waitsAtLastFrame = stats.events.wait; return { beganAt: frameBeganAt ? o + frameBeganAt : null, postedAt: o + performance.now(), waits: w, ...(tlOn ? { polls: tl.splice(0), ...(process?.sched ? { sched: { ...process.sched } } : {}) } : {}) }; };
   const recordFrameDuration = () => { if (frameStartAt > 0) { lastFrameDurMs = Math.max(0, performance.now() - frameStartAt); frameStartAt = 0; } };
   const presentFrame = (json, timeMs, p, what) => {
     let frame; try { frame = JSON.parse(json); } catch (error) { throw new Error(`${what}: the op stream is not JSON (${error.message}): ${json.slice(0, 80)}`); }
@@ -248,7 +259,7 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
     if (!stats.frames) { stats.firstFrameMs = performance.now() - t0; stats.firstFrameSteps = steps(p); onPhase('first frame', p); }
     sayForm('text', what); stats.frameFormat = 'text';
     stats.frames++; stats.lastFrameBytes = json.length;
-    send('frame', { unsupported: [], nextUpdate: null, ...frame, width: surface.width, height: surface.height, frameNumber: stats.frames, renderMs: 0, timeMs, inputAt: recordLatency() });
+    send('frame', { unsupported: [], nextUpdate: null, ...frame, width: surface.width, height: surface.height, frameNumber: stats.frames, renderMs: 0, timeMs, steps: steps(p), inputAt: recordLatency() });
     return false;
   };
   // the binary draw list: the bytes (a copy the host made) are transferred as they are; the page decodes them into the frame above
@@ -258,7 +269,7 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
     sayForm('binary', what); stats.frameFormat = 'binary';
     stats.frames++; stats.lastFrameBytes = bytes.byteLength;
     const buffer = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength ? bytes.buffer : bytes.slice().buffer;
-    send('frame', { binary: buffer, width: surface.width, height: surface.height, frameNumber: stats.frames, renderMs: 0, timeMs, inputAt: recordLatency() }, [buffer]);
+    send('frame', { binary: buffer, width: surface.width, height: surface.height, frameNumber: stats.frames, renderMs: 0, timeMs, steps: steps(p), inputAt: recordLatency(), ...frameTimes() }, [buffer]);
     return false;
   };
   const binaryFrames = form === 'binary';
@@ -266,7 +277,7 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
   const hle = {
     name: '/lab/swiftui-host',
     create(p, ctx, libSystem) {
-      process = p; p.inputActive = inputActive;
+      process = p; p.inputActive = inputActive; if (tlOn) p.schedTrace = tlNote;
       // what abi/host/roots.mjs hostAdditions() installs before the bridge: libSystem functions the open CoreFoundation / SwiftUI call (where libSystem lacks them), the foundation front's
       // NSURLSession's transport (foundation/host-additions/network-host.mjs) over the Worker's fetch transport (net-transport.mjs); installed before installFoundationHost, which
       // then keeps it. Each event of a request wakes the sliced launcher (a dispatch worker of the app waits for it in lab_net_next).
