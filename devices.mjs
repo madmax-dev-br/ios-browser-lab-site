@@ -5,7 +5,7 @@
 // Every other entry is marked `measured: false`: the size and scale are Apple's published logical resolutions, the insets and corner radius are estimates
 // until they are measured the same way. The page shows that mark next to the name.
 
-import { sanitizeHostMap, redirectsTextToHostMap } from './net-rules.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { sanitizeHostMap, redirectsTextToHostMap } from './net-rules.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
 /** The enabled Redirect hosts rules as "from = to" lines (the engine's trace names them). */
 export const hostMapText = (rules) => (rules ?? []).filter((r) => r.enabled !== false && r.from && r.to).map((r) => `${r.from} = ${r.to}`).join('\n');
 
@@ -60,7 +60,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   keepContainer: true, frameGraph: false, safeArea: false, layoutBounds: false, camera: 'pattern',
   location: { enabled: false, latitude: '', longitude: '', accuracy: '' },
   devModule: '', devSample: 0,
-  swiftuiConfig: 'release', launchArgs: '', translationCache: true, systemTranslationCache: true, systemImageWarm: true, clock: 'hybrid', renderer: 'cpu',   // systemImageWarm: the page fetches the libraries every app maps while it is idle (engines/binary/sysimage-warm.mjs; off via Controls or ?engine-query=syswarm=0)
+  swiftuiConfig: 'release', launchArgs: '', translationCache: true, systemTranslationCache: true, systemImageWarm: true, clock: 'hybrid', renderer: 'cpu', headlessRender: false,   // systemImageWarm: the page fetches the libraries every app maps while it is idle (engines/binary/sysimage-warm.mjs; off via Controls or ?engine-query=syswarm=0)
     // systemTranslationCache: the shipped cache of the system libraries (on by default; opt out via Controls or ?engine-query=systcache=0)   // the optimized SwiftUI image by default; launch arguments (the guest's argv after the executable); the persistent translation cache
 });
 

@@ -104,12 +104,12 @@ function reader(u8, dv, start, end) {
   };
 }
 
-/** Decodes the frame a page event carries in place: { binary: ArrayBuffer, ...host fields } becomes the frame the text path
- *  sends ({ unsupported: [], nextUpdate: null, ...decoded, ...host fields }); a frame without `binary` is returned as it is. */
+/** Decodes the frame a page event carries in place: { binary: ArrayBuffer, ...host fields } or { rawJson: string, ...host fields } becomes the frame the text path
+ *  sends ({ unsupported: [], nextUpdate: null, ...decoded, ...host fields }); a frame without `binary` or `rawJson` is returned as it is. */
 export function decodeFrameInPlace(frame) {
-  if (!frame || !frame.binary) return frame;
-  const decoded = decodeFrame(frame.binary);
-  const host = { ...frame }; delete host.binary;
+  if (!frame || (!frame.binary && !frame.rawJson)) return frame;
+  const decoded = frame.binary ? decodeFrame(frame.binary) : JSON.parse(frame.rawJson);
+  const host = { ...frame }; delete host.binary; delete host.rawJson;
   for (const k of Object.keys(frame)) delete frame[k];
   Object.assign(frame, { unsupported: [], nextUpdate: null }, Array.isArray(decoded) ? { commands: decoded } : decoded, host);
   return frame;

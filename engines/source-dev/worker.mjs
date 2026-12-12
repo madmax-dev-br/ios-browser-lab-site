@@ -3,13 +3,13 @@
 // everything it reports is labelled "source-built module".
 //
 // Speaks the Worker protocol of ../../engine-api.mjs. The host files in ./host are copies of ios-swiftui/web/*.mjs (tools/sync-source-dev.sh).
-import { loadSwiftUI } from './host/swiftui-runtime.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
-import { canvasTextMetrics } from './host/text-metrics.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { loadSwiftUI } from './host/swiftui-runtime.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { canvasTextMetrics } from './host/text-metrics.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
 
 const emit = (event, data) => self.postMessage({ event, data });
 const log = (stream) => (message) => emit('log', { stream, level: stream === 'stderr' ? 'error' : 'default', message: String(message), time: performance.now(), subsystem: 'source-built module' });
 
-let swiftui = null, device = null, started = false, scheduled = null, frames = 0, loaded = null;
+let swiftui = null, device = null, started = false, scheduled = null, frames = 0, loaded = null, headlessRender = false;
 const notApplied = new Set();   // what the module cannot take, reported once each
 const reportNotApplied = (what) => {
   if (notApplied.has(what)) return; notApplied.add(what);
@@ -18,14 +18,14 @@ const reportNotApplied = (what) => {
 
 const clock = (page) => (page && page.origin !== undefined ? page.origin + page.timeStamp - performance.timeOrigin : performance.now());
 
-function renderFrame() {
+function renderFrame({ force = false } = {}) {
   scheduled = null;
   if (!swiftui || !started) return;
   try {
     const t0 = performance.now();
     const frame = swiftui.render(device.widthPt, device.heightPt, t0);
     frames++;
-    emit('frame', { ...frame, width: device.widthPt, height: device.heightPt, renderMs: performance.now() - t0, frameNumber: frames });
+    emit('frame', { ...frame, ...(headlessRender && !force ? { headless: true } : {}), width: device.widthPt, height: device.heightPt, renderMs: performance.now() - t0, frameNumber: frames });
     if (frame.nextUpdate !== null && frame.nextUpdate !== undefined) requestRender(frame.nextUpdate);
     else emit('state', { state: 'idle', text: 'Idle: the view graph asks for no further update' });
   } catch (error) {
@@ -35,7 +35,8 @@ function renderFrame() {
 }
 function requestRender(delaySeconds = 0) {
   if (scheduled !== null || !started) return;
-  scheduled = setTimeout(renderFrame, Math.max(0, delaySeconds * 1000));
+  const ms = headlessRender && frames > 0 && delaySeconds * 1000 < 150 ? Math.max(150, delaySeconds * 1000) : Math.max(0, delaySeconds * 1000);
+  scheduled = setTimeout(renderFrame, ms);
 }
 const afterInput = () => { if (swiftui) { const next = swiftui.nextUpdate(); if (next !== null) requestRender(next); } };
 
@@ -60,6 +61,7 @@ const handlers = {
   async start(config) {
     if (!swiftui) throw new Error('source-built module: no module loaded');
     device = config;
+    headlessRender = config?.headlessRender === true;
     swiftui.setEnvironment({ colorScheme: config.appearance, displayScale: config.scale });
     swiftui.setSafeArea(config.safeArea);
     emit('state', { state: 'starting', text: 'Starting the source-built module…' });
@@ -87,7 +89,17 @@ const handlers = {
     swiftui.pointer(kind, x, y, clock({ origin, timeStamp })); afterInput(); },
   wheel({ x, y, dx, dy, timeStamp, origin }) { if (!swiftui || !started) return; swiftui.wheel(x, y, dx, dy, clock({ origin, timeStamp })); afterInput(); },
   key() { reportNotApplied('keyboard input (the module has no key entry point)'); },
-  async stop() { started = false; if (scheduled !== null) clearTimeout(scheduled); scheduled = null; emit('exit', { reason: 'stopped' }); },
+  setHeadless({ enabled }) {
+    headlessRender = enabled === true;
+    if (!headlessRender && started && swiftui) renderFrame({ force: true });
+    return { headlessRender, loaded: !!swiftui };
+  },
+  renderFrame() {
+    if (!swiftui || !started) return null;
+    renderFrame({ force: true });
+    return { frameNumber: frames, headless: false };
+  },
+  async stop() { started = false; headlessRender = false; if (scheduled !== null) clearTimeout(scheduled); scheduled = null; emit('exit', { reason: 'stopped' }); },
 };
 
 self.onmessage = async ({ data }) => {

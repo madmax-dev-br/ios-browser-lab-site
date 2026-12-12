@@ -4,8 +4,8 @@
 // A thread at the top of its own run is suspended (its pc stays on the waiting call, retried later); code called synchronously from Java (a native method, a
 // JNI_OnLoad) cannot suspend the Java thread, so its wait runs the other native threads itself until the condition holds. When every thread waits and nothing
 // can wake one, the run fails naming the wait (a deadlock or a missing waker), never silently.
-import { APKError } from './apk-error.js?b=b559913a3d72c9738b69d1ff83cff63691205040';
-import { Arm64Cpu, BLOCKED, RETURN_SENTINEL } from './cpu.js?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { APKError } from './apk-error.js?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { Arm64Cpu, BLOCKED, RETURN_SENTINEL } from './cpu.js?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
 const ART_BLOCKED = 0;   // macho adaptation: Darwin threads start with no signal blocked (the Android lab's ART mask does not apply); a 32-bit mask (libsystem/signals.js)
 
 // macho adaptation: a synchronous wait with nothing else to run sleeps until its time (Atomics.wait where the engine allows it, a Node main thread or a Worker; a clock

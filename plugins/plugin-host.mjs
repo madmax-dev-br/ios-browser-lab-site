@@ -2,10 +2,10 @@
 // Manages one dedicated module Web Worker per enabled plugin, per-frame VM query cache, bounded output/console/error
 // models, layoutBounds & target matching from the drawn frame, plugin buttons, screenshots, highlights, and actions.
 
-import { frameElements } from '../layout-bounds.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
-import { pluginWorkerSource } from './plugin-runtime.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
-import { BUTTON_LIMITS, buttonId, buttonOut, sanitizeButtonConfig } from './plugin-buttons.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
-import { sanitizePower, powerParams, BATCH_QUERIES, BATCH_MAX } from './plugin-power.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { frameElements } from '../layout-bounds.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { pluginWorkerSource } from './plugin-runtime.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { BUTTON_LIMITS, buttonId, buttonOut, sanitizeButtonConfig } from './plugin-buttons.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { sanitizePower, powerParams, BATCH_QUERIES, BATCH_MAX } from './plugin-power.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
 
 export const EVENT_MS = 250;
 export const RENDER_MS = 100;
@@ -361,10 +361,12 @@ export function createPluginHost({
     }
     if (method === 'screenshot') {
       if (typeof captureImage !== 'function') throw Object.assign(new Error('Image capture is not available on this page.'), { code: 'unsupported' });
-      const wait = (plugin.lastShotAt ?? -Infinity) + SCREENSHOT_MS - now();
-      if (wait > 0) await new Promise((r) => setTimer(r, wait));
-      if (!plugin.worker) throw Object.assign(new Error('Plugin stopped.'), { code: 'stopped' });
-      plugin.lastShotAt = now();
+      if (plugin !== pageCaller) {
+        const wait = (plugin.lastShotAt ?? -Infinity) + SCREENSHOT_MS - now();
+        if (wait > 0) await new Promise((r) => setTimer(r, wait));
+        if (!plugin.worker) throw Object.assign(new Error('Plugin stopped.'), { code: 'stopped' });
+        plugin.lastShotAt = now();
+      }
       let region = null, matchedEl = null, matchCount = 0;
       if (args?.target !== undefined && args?.target !== null) {
         const matches = matchFrameTargets(layoutBoundsFromFrame(lastFrame), args.target);
@@ -382,7 +384,7 @@ export function createPluginHost({
         }
         region = { left: b.left, top: b.top, right: b.right, bottom: b.bottom };
       }
-      const shot = await captureImage({ region, padding: matchedEl ? Number(args?.padding) || 0 : 0, maxWidth: args?.maxWidth, type: args?.type });
+      const shot = await captureImage({ region, padding: matchedEl ? Number(args?.padding) || 0 : 0, maxWidth: args?.maxWidth, type: args?.type, quality: args?.quality, preferDataUrl: plugin === pageCaller && args?.preferDataUrl === true });
       return matchedEl ? { ...shot, element: matchedEl, matches: matchCount } : shot;
     }
     if (method === 'batch') {

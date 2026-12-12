@@ -5,18 +5,18 @@
 // as `imagebitmap` events before the frame that names them.
 // Waiting for input needs no SharedArrayBuffer: with an empty queue `events` answers `{ kind: 'wait', ms }`, the guest's main thread idles on a timer (a resumable work item), the sliced launcher
 // returns to the Worker's message loop, and the page's messages fill the queue meanwhile. The frame timer the graph asks for (`nextUpdate` seconds) is a `frame` event once it is due.
-import { swiftuiHost } from './runtime/host/swiftui-host.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
-import { createHostServices } from './runtime/host/host-services.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
-import { createCarAssets } from './runtime/host/assets-car.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
-import { installLibSystemAdditions } from './runtime/host/libsystem-additions.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
-import { installFoundationHost } from './runtime/host/foundation-host.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
-import { installNetworkHost } from './runtime/host/network-host.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
-import { installWebSocketHost } from './runtime/libsystem/websocket.js?b=b559913a3d72c9738b69d1ff83cff63691205040';
-import { resolveDocument, toPath } from './web-files.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
-import { takeCoalesced, frameBeforePhase } from './input-coalesce.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { swiftuiHost } from './runtime/host/swiftui-host.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { createHostServices } from './runtime/host/host-services.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { createCarAssets } from './runtime/host/assets-car.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { installLibSystemAdditions } from './runtime/host/libsystem-additions.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { installFoundationHost } from './runtime/host/foundation-host.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { installNetworkHost } from './runtime/host/network-host.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { installWebSocketHost } from './runtime/libsystem/websocket.js?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { resolveDocument, toPath } from './web-files.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { takeCoalesced, frameBeforePhase } from './input-coalesce.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
 // the UIKit host (../uikit/host-additions/uikit-host.mjs, copied by tools/sync-binary-engine.sh when that front has it): a UIKit-lifecycle app's main loop
 // (UIApplicationMain) asks it for events and presents through it; a SwiftUI-lifecycle app asks swiftui-host. Both read the one queue below.
-let uikitHle = null; try { ({ uikitHle } = await import('./runtime/host/uikit-host.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040')); } catch { /* not in this runtime: a UIKit-lifecycle app stops at its first uikit_host_* call, by name */ }
+let uikitHle = null; try { ({ uikitHle } = await import('./runtime/host/uikit-host.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56')); } catch { /* not in this runtime: a UIKit-lifecycle app stops at its first uikit_host_* call, by name */ }
 export const UIKIT_HOST_AVAILABLE = () => !!uikitHle;
 
 const IDLE_WAIT_MS = 16;
@@ -26,6 +26,7 @@ const IDLE_WAIT_MS = 16;
 // Used only where the event wake (wakeGuest below) cannot end that wait: with it, an event ends the wait at once and the poll is the idle one.
 const INPUT_WAIT_MS = 2;
 const FRAME_INTERVAL_MS = 16;
+const HEADLESS_FRAME_INTERVAL_MS = 150;
 
 /**
  * options: surface { width, height, scale, scheme, safe:[top,leading,bottom,trailing] }, textMetrics, send(event, data, transfer?), trace(line), languages, carBytes (the app's Assets.car or null),
@@ -67,7 +68,7 @@ export function vsyncDeadline(now, nextUpdate, framesPresented, lastFrameAt, min
   return Math.max(want, vsyncAt + (slot + gap) * vsyncInterval);
 }
 
-export function createBridge({ surface, textMetrics, send, trace, languages = ['en'], carBytes = null, storage: storage0 = undefined, onPhase = () => {}, steps = () => 0, transport = null, wsTransport = null, onWake = () => {}, frames = undefined, launchURL = null, onSwiftUILaunchURL = () => {} }) {
+export function createBridge({ surface, textMetrics, send, trace, languages = ['en'], carBytes = null, storage: storage0 = undefined, onPhase = () => {}, steps = () => 0, transport = null, wsTransport = null, onWake = () => {}, frames = undefined, launchURL = null, onSwiftUILaunchURL = () => {}, headlessRender: initialHeadless = false }) {
   textMetrics?.resetFonts?.();   // a new run starts with no font registered (the Worker's text metrics outlive a run)
   const queue = [], stats = { fonts: { loaded: 0, refused: 0, notLoaded: 0 }, frames: 0, events: { pointer: 0, wheel: 0, environment: 0, safeArea: 0, frame: 0, textInput: 0, wait: 0 }, surfaceAsked: false, measureCalls: 0, lastFrameBytes: 0, firstFrameMs: null, kvGets: 0, kvSets: 0, kvRemoves: 0, images: 0, assets: carBytes ? 'Assets.car' : 'none' };
   // the host key-value store (@AppStorage): counted, so the report says whether the app used it
@@ -147,7 +148,27 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
   };
   // the screen resized while the app runs ('screen' event): the bridge's surface (the size of the frames sent to the page, the screen the UIKit host reads) takes the new values when the guest is handed the event
   const onScreen = (next) => { Object.assign(surface, next); stats.screenChanges = (stats.screenChanges ?? 0) + 1; trace(`device: the app's screen is now ${next.width} × ${next.height} pt at ${next.scale}x, safe area ${next.safe.join('/')} (resized while it runs: not launched again)`); };
+  let headlessRender = initialHeadless === true;
+  const pendingCarBitmaps = new Map();
+  const pendingRuntimeBitmaps = new Map();
+  const hasDeferredBitmaps = () => pendingCarBitmaps.size > 0 || pendingRuntimeBitmaps.size > 0;
   let images = null, heifStats = () => null; const sentBitmaps = new Set(), seenIconLogs = new Set();
+  function flushBitmaps() {
+    let flushed = 0;
+    for (const [id, decode] of pendingCarBitmaps) {
+      pendingCarBitmaps.delete(id);
+      if (sentBitmaps.has(id)) continue;
+      sentBitmaps.add(id);
+      const bm = decode();
+      if (bm) { stats.images++; flushed++; send('imagebitmap', { id, width: bm.width, height: bm.height, rgba: bm.rgba }, [bm.rgba.buffer]); }
+    }
+    for (const [id, entry] of pendingRuntimeBitmaps) {
+      pendingRuntimeBitmaps.delete(id);
+      flushed++;
+      send('bitmap', { id, width: entry.width, height: entry.height, bytesPerRow: entry.bytesPerRow, data: entry.copy.buffer }, [entry.copy.buffer]);
+    }
+    return flushed;
+  }
   const iconTrace = (key, msg) => {
     if (!key || seenIconLogs.has(key) || seenIconLogs.size >= 300) return;
     seenIconLogs.add(key);
@@ -177,15 +198,20 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
       image(name, scale, dark) {
         const c = getCar(), r = c.image(name, scale, dark);
         const enc = r ? c.encoded?.(r[0]) : null;
-        let bm = null, fresh = false;
+        let bm = null, fresh = false, deferred = false;
         if (r && !sentBitmaps.has(r[0])) {
-          fresh = true; sentBitmaps.add(r[0]);
-          bm = enc ? null : c.bitmap(r[0]);
-          if (bm) { stats.images++; send('imagebitmap', { id: r[0], width: bm.width, height: bm.height, rgba: bm.rgba }, [bm.rgba.buffer]); }
+          fresh = true;
+          if (headlessRender) {
+            if (!enc && !pendingCarBitmaps.has(r[0])) { pendingCarBitmaps.set(r[0], () => c.bitmap(r[0])); deferred = true; }
+          } else {
+            sentBitmaps.add(r[0]);
+            bm = enc ? null : c.bitmap(r[0]);
+            if (bm) { stats.images++; send('imagebitmap', { id: r[0], width: bm.width, height: bm.height, rgba: bm.rgba }, [bm.rgba.buffer]); }
+          }
         }
         const tag = `${name}|${dark ? 1 : 0}|${Math.round(scale) || 3}|${r ? 'hit' : 'miss'}`;
         if (r) {
-          if (fresh || enc) iconTrace(`main-hit|${tag}`, `main-car "${name}" (${dark ? 'dark' : 'light'} @${Math.round(scale) || 3}x) -> HIT id=${r[0]} ${r[1]}x${r[2]}@${r[3]}x${enc ? ` encoded=${enc.type}` : bm ? ' bitmap=ok' : ' bitmap=MISSING'}`);
+          if (fresh || enc) iconTrace(`main-hit|${tag}`, `main-car "${name}" (${dark ? 'dark' : 'light'} @${Math.round(scale) || 3}x) -> HIT id=${r[0]} ${r[1]}x${r[2]}@${r[3]}x${enc ? ` encoded=${enc.type}` : deferred ? ' bitmap=deferred (headless)' : bm ? ' bitmap=ok' : ' bitmap=MISSING'}`);
         } else {
           iconTrace(`main-miss|${tag}`, `main-car "${name}" (${dark ? 'dark' : 'light'} @${Math.round(scale) || 3}x) -> MISS (${c.why(name, scale, dark) ?? 'not found'})`);
         }
@@ -220,9 +246,9 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
     if (nextUpdate >= 0) {
       // Adaptive frame pacing for continuous passive animations (an update asked for sooner than one interval after the first frame: frameDeadline): stays at ~60 Hz when frames are fast (<= 35 ms),
       // and adds breathing room up to 80 ms when frames are heavy so pointer/scroll input is not starved behind back-to-back redraws.
-      const adaptiveInterval = userInteracting() ? FRAME_INTERVAL_MS : Math.min(80, Math.max(FRAME_INTERVAL_MS, lastFrameDurMs * 0.45));   // interactive input: one frame per display refresh (~60 Hz), no throttling
+      const adaptiveInterval = headlessRender ? (userInteracting() ? FRAME_INTERVAL_MS : HEADLESS_FRAME_INTERVAL_MS) : (userInteracting() ? FRAME_INTERVAL_MS : Math.min(80, Math.max(FRAME_INTERVAL_MS, lastFrameDurMs * 0.45)));   // interactive input: one frame per display refresh (~60 Hz), no throttling
       if (deadline === undefined) {
-        const paced = vsyncLive();
+        const paced = !headlessRender && vsyncLive();
         deadline = paced ? vsyncDeadline(now, nextUpdate, stats.frames, lastFrameAt, adaptiveInterval, vs.at, vs.interval) : frameDeadline(now, nextUpdate, stats.frames, lastFrameAt, adaptiveInterval);
         // a frame waiting for a refresh is begun by that refresh's message (vsync(), posted after the page's animation-frame callbacks, so input they send comes
         // first); the guest's own timer is a fallback half a refresh later (a late or missing message). Only when an event can end the guest's wait (wakeable).
@@ -253,12 +279,16 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
   const frameTimes = () => { const o = performance.timeOrigin, w = stats.events.wait - waitsAtLastFrame; waitsAtLastFrame = stats.events.wait; return { beganAt: frameBeganAt ? o + frameBeganAt : null, postedAt: o + performance.now(), waits: w, ...(tlOn ? { polls: tl.splice(0), ...(process?.sched ? { sched: { ...process.sched } } : {}) } : {}) }; };
   const recordFrameDuration = () => { if (frameStartAt > 0) { lastFrameDurMs = Math.max(0, performance.now() - frameStartAt); frameStartAt = 0; } };
   const presentFrame = (json, timeMs, p, what) => {
-    let frame; try { frame = JSON.parse(json); } catch (error) { throw new Error(`${what}: the op stream is not JSON (${error.message}): ${json.slice(0, 80)}`); }
-    if (Array.isArray(frame)) frame = { commands: frame };
     recordFrameDuration();
     if (!stats.frames) { stats.firstFrameMs = performance.now() - t0; stats.firstFrameSteps = steps(p); onPhase('first frame', p); }
     sayForm('text', what); stats.frameFormat = 'text';
     stats.frames++; stats.lastFrameBytes = json.length;
+    if (headlessRender) {
+      send('frame', { rawJson: json, headless: true, deferredBitmaps: hasDeferredBitmaps(), unsupported: [], nextUpdate: null, width: surface.width, height: surface.height, frameNumber: stats.frames, renderMs: 0, timeMs, steps: steps(p), inputAt: recordLatency() });
+      return false;
+    }
+    let frame; try { frame = JSON.parse(json); } catch (error) { throw new Error(`${what}: the op stream is not JSON (${error.message}): ${json.slice(0, 80)}`); }
+    if (Array.isArray(frame)) frame = { commands: frame };
     send('frame', { unsupported: [], nextUpdate: null, ...frame, width: surface.width, height: surface.height, frameNumber: stats.frames, renderMs: 0, timeMs, steps: steps(p), inputAt: recordLatency() });
     return false;
   };
@@ -269,7 +299,7 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
     sayForm('binary', what); stats.frameFormat = 'binary';
     stats.frames++; stats.lastFrameBytes = bytes.byteLength;
     const buffer = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength ? bytes.buffer : bytes.slice().buffer;
-    send('frame', { binary: buffer, width: surface.width, height: surface.height, frameNumber: stats.frames, renderMs: 0, timeMs, steps: steps(p), inputAt: recordLatency(), ...frameTimes() }, [buffer]);
+    send('frame', { binary: buffer, ...(headlessRender ? { headless: true, deferredBitmaps: hasDeferredBitmaps() } : {}), width: surface.width, height: surface.height, frameNumber: stats.frames, renderMs: 0, timeMs, steps: steps(p), inputAt: recordLatency(), ...frameTimes() }, [buffer]);
     return false;
   };
   const binaryFrames = form === 'binary';
@@ -335,7 +365,7 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
     ...(binaryFrames ? { onBinaryFrame: (bytes, timeMs, p) => presentBinary(bytes, timeMs, p, 'uikit_host_present_binary') } : {}),
     // the app's own launch screen (Info.plist's launch storyboard or UILaunchScreen), laid out by UIKit before the application delegate exists and handed over on its own channel: shown in place of the page's splash
     // until the app's first frame; it is not one of the app's frames (not counted, no first-frame timing)
-    onLaunchScreen: (json) => { let frame; try { frame = JSON.parse(json); } catch (error) { throw new Error(`uikit_host_launch_screen: the op stream is not JSON (${error.message}): ${json.slice(0, 80)}`); } if (Array.isArray(frame)) frame = { commands: frame }; stats.launchScreens = (stats.launchScreens ?? 0) + 1; send('frame', { unsupported: [], nextUpdate: null, ...frame, launchScreen: true, width: surface.width, height: surface.height, frameNumber: 0, renderMs: 0, timeMs: performance.now() - t0 }); },
+    onLaunchScreen: (json) => { stats.launchScreens = (stats.launchScreens ?? 0) + 1; if (headlessRender) { send('frame', { rawJson: json, headless: true, unsupported: [], nextUpdate: null, launchScreen: true, width: surface.width, height: surface.height, frameNumber: 0, renderMs: 0, timeMs: performance.now() - t0 }); return; } let frame; try { frame = JSON.parse(json); } catch (error) { throw new Error(`uikit_host_launch_screen: the op stream is not JSON (${error.message}): ${json.slice(0, 80)}`); } if (Array.isArray(frame)) frame = { commands: frame }; send('frame', { unsupported: [], nextUpdate: null, ...frame, launchScreen: true, width: surface.width, height: surface.height, frameNumber: 0, renderMs: 0, timeMs: performance.now() - t0 }); },
     // WKWebView: the page's own browser in a sandboxed iframe (page/web-views.mjs); every op is a message to the page, which reports navigation back as `web` events
     webViews: {
       ...Object.fromEntries(['create', 'load', 'frame', 'back', 'forward', 'reload', 'stop', 'close'].map((op) => [op, (id, a, b) => {
@@ -360,8 +390,16 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
     // run-time pixels for the painter's `bitmap` op (generic path; the contract with the UIKit host is still to be written): bitmaps.present(id, { width, height, bytesPerRow?, data }) copies the
     // bytes ONCE (they may be a view of the guest memory) into a buffer that is TRANSFERRED to the page before the frame that uses it; bitmaps.release(id) frees them there.
     bitmaps: {
-      present: (id, { width, height, bytesPerRow = width * 4, data }) => { const copy = new Uint8Array(data.length ?? data.byteLength); copy.set(data); send('bitmap', { id, width, height, bytesPerRow, data: copy.buffer }, [copy.buffer]); },
-      release: (id) => send('bitmap', { id, release: true }),
+      present: (id, { width, height, bytesPerRow = width * 4, data }) => {
+        const copy = new Uint8Array(data.length ?? data.byteLength); copy.set(data);
+        if (headlessRender) { pendingRuntimeBitmaps.set(id, { width, height, bytesPerRow, copy }); return; }
+        send('bitmap', { id, width, height, bytesPerRow, data: copy.buffer }, [copy.buffer]);
+      },
+      release: (id) => {
+        const hadPending = pendingRuntimeBitmaps.delete(id);
+        if (headlessRender && hadPending) return;
+        send('bitmap', { id, release: true });
+      },
     },
     // UIActivityViewController: a share request shown to the user on the page (page/share-requests.mjs); the user's answer comes back as a `share` event
     share: (id, request) => { trace(`share request #${id}: shown to the user on the page`); send('share', { id, ...request }); return true; },
@@ -380,5 +418,5 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
     },   // the app asked to rotate (requestGeometryUpdate): the page rotates its device
   }) : [])];
   Object.defineProperty(stats, 'heif', { enumerable: true, get: heifStats });   // the main catalog's HEIF images: decoded, failed, by which decoder (the run's report)
-  return { hle, hles, uikitEvents, push, vsync, get networkLog() { return networkCtx?.labNetworkLog ?? []; }, close() { closed = true; wake?.(); onWake(); }, stats, timeMs: () => (process ? process.now() : performance.now()) - t0, setWake(fn) { wake = fn; }, setAppFiles(f) { appFiles = f; } };
+  return { hle, hles, uikitEvents, push, vsync, get networkLog() { return networkCtx?.labNetworkLog ?? []; }, close() { closed = true; pendingCarBitmaps.clear(); pendingRuntimeBitmaps.clear(); wake?.(); onWake(); }, stats, timeMs: () => (process ? process.now() : performance.now()) - t0, setWake(fn) { wake = fn; }, setAppFiles(f) { appFiles = f; }, flushBitmaps, get headless() { return headlessRender; }, setHeadless(enabled) { headlessRender = enabled === true; const flushedBitmaps = headlessRender ? 0 : flushBitmaps(); return { headlessRender, flushedBitmaps }; } };
 }

@@ -35,9 +35,9 @@
 //   worker -> page   { event, data }    the events above; the worker also answers { id } requests
 //   A Worker engine is a module Worker (type: 'module'); it may import anything under its own directory. It receives files as ArrayBuffers (transferred).
 
-import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
 
-export const PROTOCOL = 4;   // the page <-> Worker messages; the Worker answers `hello` with its own (worker.mjs PROTOCOL): a difference is a tab with an older copy of one of them
+export const PROTOCOL = 5;   // the page <-> Worker messages; the Worker answers `hello` with its own (worker.mjs PROTOCOL): a difference is a tab with an older copy of one of them
 export class EngineUnavailable extends Error {
   constructor(engineLabel, missing, unreachable = null) {
     super(unreachable ? `could not reach ${unreachable.url}: ${unreachable.reason}` : `${engineLabel} not available yet: ${missing.join('; ')}`);
@@ -59,7 +59,7 @@ export class Emitter {
 export class WorkerEngine extends Emitter {
   constructor({ id, label, url, kind, missingWhenAbsent = [] }) {
     super(); this.id = id; this.label = label; this.url = url; this.baseUrl = url; this.kind = kind; this.missingWhenAbsent = missingWhenAbsent;
-    this.worker = null; this.pending = new Map(); this.nextId = 1;
+    this.worker = null; this.pending = new Map(); this.nextId = 1; this.headless = false;
   }
   /**
    * Reads engines/manifest.json: { "<id>": { "worker": "<path under engines/>" | null, "missing": [...] } }. An engine front sets its "worker" path when its Worker
@@ -115,8 +115,8 @@ export class WorkerEngine extends Emitter {
         this.emit('heartbeat', data.data);
       }   // an Int32Array on a SharedArrayBuffer (the Worker is cross-origin isolated): stop() sets it
       else if (data?.event) {
-        if (data.event === 'frame' && data.data?.binary) decodeFrameInPlace(data.data);
-        if (data.event === 'frame' && this.kind === 'binary') this.#vsyncLoop();
+        if (data.event === 'frame' && (data.data?.binary || data.data?.rawJson) && !data.data?.headless) decodeFrameInPlace(data.data);
+        if (data.event === 'frame' && this.kind === 'binary' && !data.data?.headless) this.#vsyncLoop();
         if (data.event === 'frame' && data.data?.inputAt) { const ms = performance.timeOrigin + performance.now() - data.data.inputAt; if (ms >= 0 && ms < 5000) { (this.inputLatencies ??= []).push(ms); if (this.inputLatencies.length > 2000) this.inputLatencies.shift(); } }   // page input -> the frame answering it reaches the page (delivered to the painter in this task)
         // keepworker: a run that ended with a crash or an error (the engine's, the app's, the Worker's own) leaves a Worker the next Run does not reuse
         if (data.event === 'exit' && (data.data?.reason === 'crash' || data.data?.reason === 'error')) this.unfit ??= `the previous run ended with ${data.data.reason === 'crash' ? 'a crash' : 'an error'}`;
@@ -137,11 +137,11 @@ export class WorkerEngine extends Emitter {
   // the callbacks decided it: measured, half the runs answered a wheel step one refresh later). A hidden tab runs no animation frames: the Worker then paces by its
   // own timer. Ends with the Worker.
   #vsyncLoop() {
-    if (this.vsyncWorker === this.worker || typeof requestAnimationFrame !== 'function') return;
+    if (this.headless || this.vsyncWorker === this.worker || typeof requestAnimationFrame !== 'function') return;
     const w = this.vsyncWorker = this.worker, after = typeof MessageChannel === 'function' ? new MessageChannel() : null; let at = 0;
-    const post = () => { if (this.worker === w) w.postMessage({ op: 'vsync', args: { t: at, origin: performance.timeOrigin } }); };
+    const post = () => { if (this.worker === w && !this.headless) w.postMessage({ op: 'vsync', args: { t: at, origin: performance.timeOrigin } }); };
     if (after) after.port1.onmessage = post;
-    const tick = (t) => { if (this.worker !== w) { if (this.vsyncWorker === w) this.vsyncWorker = null; after?.port1.close(); return; } at = t; if (after) after.port2.postMessage(0); else post(); requestAnimationFrame(tick); };
+    const tick = (t) => { if (this.worker !== w || this.headless) { if (this.vsyncWorker === w) this.vsyncWorker = null; after?.port1.close(); return; } at = t; if (after) after.port2.postMessage(0); else post(); requestAnimationFrame(tick); };
     requestAnimationFrame(tick);
   }
   call(op, args = {}, transfer = []) {
@@ -150,7 +150,17 @@ export class WorkerEngine extends Emitter {
   }
   post(op, args = {}) { this.#spawn(); this.worker.postMessage({ op, args }); }
   loadApp(input, transfer = []) { return this.call('loadApp', input, transfer); }
-  start(deviceConfig) { return this.call('start', deviceConfig); }
+  start(deviceConfig) { this.headless = deviceConfig?.headlessRender === true; return this.call('start', deviceConfig); }
+  setHeadless(enabled) {
+    this.headless = enabled === true;
+    if (!this.headless && this.kind === 'binary' && this.worker) this.#vsyncLoop();
+    if (!this.worker) return Promise.resolve({ headlessRender: this.headless, loaded: false, flushedBitmaps: 0 });
+    return this.call('setHeadless', { enabled: this.headless });
+  }
+  renderFrame() {
+    if (!this.worker) return Promise.resolve(null);
+    return this.call('renderFrame');
+  }
   setDevice(deviceConfig) { this.post('setDevice', deviceConfig); }
   setEnvironment(env) { this.post('setEnvironment', env); }
   pointer(kind, x, y, timeStamp, extra = {}) { this.post('pointer', { kind, x, y, timeStamp, origin: performance.timeOrigin, ...extra }); }   // timeStamp on the page's clock; origin lets the Worker convert it

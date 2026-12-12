@@ -1,43 +1,44 @@
 // The iOS Browser Lab page: wires the controls, the device view, the dock panels, input of an .ipa / .app / folder, and the engines (engine-api.mjs).
 // Structure and behaviour follow the Android lab's src/app.js; everything runs in this browser and the page makes no request beyond its own origin.
-import { initCollapsibleSections } from './lib/panel-sections.js?b=b559913a3d72c9738b69d1ff83cff63691205040';
-import { initHelpTips } from './lib/help-tips.js?b=b559913a3d72c9738b69d1ff83cff63691205040';
-import { initControlPanelUI } from './lib/control-panel-ui.js?b=b559913a3d72c9738b69d1ff83cff63691205040';
-import { DEFAULT_RELAY_ORIGIN, loopbackOrigin, probeLocalRelay, localNetworkAccess, watchLocalNetworkAccess } from './local-relay.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
-import { createToolDock } from './lib/tool-dock.js?b=b559913a3d72c9738b69d1ff83cff63691205040';
-import { createDeviceZoom } from './lib/device-zoom.js?b=b559913a3d72c9738b69d1ff83cff63691205040';
-import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=b559913a3d72c9738b69d1ff83cff63691205040';
-import { createModalHost } from './lib/lab-modal.js?b=b559913a3d72c9738b69d1ff83cff63691205040';
-import { DEVICES, deviceById, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor as deviceConfigOf, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
-import { createDeviceView } from './device-view.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
-import { createEngines, EngineUnavailable, PROTOCOL, stallSentence, stallLines } from './engine-api.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
-import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
-import { runSimctl } from './simctl.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
-import { createTerminal } from './terminal.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
-import { createAnalysisClient } from './analysis-client.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
-import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
-import { describeSymbol } from './engines/source-dev/host/sf-symbols.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
-import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
-import { registerFontAlias, unregisterFontAlias, clearFontAliases, perEmMetrics } from './engines/source-dev/host/text-metrics.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
-import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
-import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
-import { createLayoutPanel } from './layout-panel.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
-import { diagnosticsSummary, diagnosticsSections, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
-import * as installedApps from './installed-apps.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
-import { createHomeScreen } from './home-screen.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
-import { createNetRulesPanel } from './net-rules-panel.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
-import { createWebViews } from './web-views.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
-import { createShareRequests } from './share-requests.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
-import { createServicesUI } from './services-ui.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
-import { createWebAuthSheet } from './web-auth-sheet.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
-import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
-import { createLayoutBoundsOverlay } from './layout-bounds.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
-import { createPluginHost, layoutBoundsFromFrame, matchFrameTargets } from './plugins/plugin-host.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
-import { createPluginsPanel } from './plugins/plugins-panel.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
-import { createExtensionStore } from './plugins/extension-store.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
-import { createMcpPanel } from './mcp/mcp-panel.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
-import { connectFleet } from './fleet.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
-import { SETTINGS_KEYS, KEPT, RESET_NOTE_KEY, resetStoredSettings, resetTraceLine } from './lab-settings-reset.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { initCollapsibleSections } from './lib/panel-sections.js?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { initHelpTips } from './lib/help-tips.js?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { initControlPanelUI } from './lib/control-panel-ui.js?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { DEFAULT_RELAY_ORIGIN, loopbackOrigin, probeLocalRelay, localNetworkAccess, watchLocalNetworkAccess } from './local-relay.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { createToolDock } from './lib/tool-dock.js?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { createDeviceZoom } from './lib/device-zoom.js?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { createModalHost } from './lib/lab-modal.js?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { DEVICES, deviceById, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor as deviceConfigOf, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { createDeviceView } from './device-view.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { createEngines, EngineUnavailable, PROTOCOL, stallSentence, stallLines } from './engine-api.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { runSimctl } from './simctl.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { createTerminal } from './terminal.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { createAnalysisClient } from './analysis-client.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { describeSymbol } from './engines/source-dev/host/sf-symbols.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { registerFontAlias, unregisterFontAlias, clearFontAliases, perEmMetrics } from './engines/source-dev/host/text-metrics.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { createLayoutPanel } from './layout-panel.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { diagnosticsSummary, diagnosticsSections, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import * as installedApps from './installed-apps.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { createHomeScreen } from './home-screen.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { createNetRulesPanel } from './net-rules-panel.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { createWebViews } from './web-views.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { createShareRequests } from './share-requests.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { createServicesUI } from './services-ui.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { createWebAuthSheet } from './web-auth-sheet.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { createLayoutBoundsOverlay } from './layout-bounds.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { createPluginHost, layoutBoundsFromFrame, matchFrameTargets } from './plugins/plugin-host.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { createPluginsPanel } from './plugins/plugins-panel.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { createExtensionStore } from './plugins/extension-store.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { createMcpPanel } from './mcp/mcp-panel.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { connectFleet } from './fleet.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { SETTINGS_KEYS, KEPT, RESET_NOTE_KEY, resetStoredSettings, resetTraceLine } from './lab-settings-reset.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = 'iosweb-lab', PERMS_KEY = 'iosweb-permissions';
@@ -63,6 +64,10 @@ const keepWorkerParam = new URLSearchParams(new URLSearchParams(location.search)
 // Translate on compiler Workers and the native CoreGraphics rasterizer: settings sent to the Worker (deviceConfigFor); ?engine-query=tcompile=… and cgwasm=… win there,
 // so the switches show what the URL makes the run do
 const engineQueryParams = new URLSearchParams(new URLSearchParams(location.search).get('engine-query') ?? ''), tcompileParam = engineQueryParams.get('tcompile'), cgwasmParam = engineQueryParams.get('cgwasm');
+const pageParams = new URLSearchParams(location.search);
+const URL_HEADLESS = ['1', 'true', 'on'].includes(pageParams.get('headless')) ? true : ['0', 'false', 'off'].includes(pageParams.get('headless')) ? false : null;
+function headlessForLoad(settings = state.settings) { return URL_HEADLESS !== null ? URL_HEADLESS : settings?.headlessRender === true; }
+let lastHeadlessApplied = headlessForLoad();
 const keepWorkerOn = () => state.settings.engine === 'binary' && keepWorkerParam !== '0' && (state.keepWorker === true || keepWorkerQuery);
 /** The app a kept Worker may run again: the same opened file (name, size, date) and bundle id; a folder or another input by its identity. */
 const appKeys = new WeakMap(); let appKeySeq = 0;
@@ -260,7 +265,7 @@ function rendererLine(r) {
 /** The renderer's counts for the trace at the end of a run: frames per path, what the GPU path left to the 2D code, the main thread's paint time. */
 function rendererStatsLine(r) {
   const med = (a) => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y); return s[s.length >> 1]; }, ms = (a) => (med(a) === null ? '' : ` (median ${med(a).toFixed(1)} ms on the main thread)`);
-  const g = r.gpuStats, parts = [`${r.frames.gpu} frame${r.frames.gpu === 1 ? '' : 's'} on the GPU${ms(r.paintMs.gpu)}`, `${r.frames.cpu} on the CPU${ms(r.paintMs.cpu)}`];
+  const g = r.gpuStats, parts = [`${r.frames.gpu} frame${r.frames.gpu === 1 ? '' : 's'} on the GPU${ms(r.paintMs.gpu)}`, `${r.frames.cpu} on the CPU${ms(r.paintMs.cpu)}`, ...(r.frames.headless ? [`${r.frames.headless} skipped (headless)`] : [])];
   const why = Object.entries(r.cpuFrameReasons).map(([k, n]) => `${n} because of ${k}`); if (why.length) parts.push(`of those on the CPU: ${why.join(', ')}`);
   if (g) { parts.push(`${g.layersGpu} layers composited on the GPU, ${g.layersFlattened} drawn by the 2D path${Object.keys(g.flattenReasons).length ? ` (${Object.entries(g.flattenReasons).map(([k, n]) => `${n} with ${k}`).join(', ')})` : ''}`); parts.push(`${g.rasterized} runs rasterized, ${g.cacheHits} reused from the previous frame`); }
   return `rendering stats: ${parts.join('; ')}`;
@@ -299,6 +304,7 @@ const binds = [
   ['vm-args', 'value', (s, v) => { s.launchArgs = v; }, (s) => s.launchArgs],
   ['vm-clock', 'value', (s, v) => { s.clock = v; }, (s) => s.clock],
   ['vm-renderer', 'value', (s, v) => { s.renderer = v; }, (s) => s.renderer],
+  ['vm-headless-render', 'checked', (s, v) => { if (URL_HEADLESS === null) s.headlessRender = v; }, (s) => headlessForLoad(s)],
   ['vm-tcache', 'checked', (s, v) => { s.translationCache = v; }, (s) => s.translationCache],
   ['vm-systcache', 'checked', (s, v) => { s.systemTranslationCache = v; }, (s) => s.systemTranslationCache === true],   // the shipped translation cache of the system libraries (off by default; also ?engine-query=systcache=1)
   ['vm-syswarm', 'checked', (s, v) => { s.systemImageWarm = v; if (!v) sysWarm?.stop(); }, (s) => s.systemImageWarm !== false],   // the page's idle warm-up of the system image (engines/binary/sysimage-warm.mjs)
@@ -344,6 +350,7 @@ const readControl = (el, kind) => (kind === 'checked' ? el.checked : kind === 'n
 function syncControls() {
   const s = state.settings;
   for (const [id, kind, , get] of binds) { const el = $(id); if (!el) continue; const v = get(s); if (kind === 'checked') el.checked = !!v; else el.value = String(v); }
+  if ($('vm-headless-render')) $('vm-headless-render').disabled = URL_HEADLESS !== null;
   $('dev-custom-screen').hidden = s.device !== 'custom';
   $('dev-font-out').textContent = DYNAMIC_TYPE[s.dynamicType].label; $('dev-battery-out').textContent = `${s.battery}%`;
   const g = geometryFor(s);
@@ -364,7 +371,21 @@ function syncLayoutBounds() {
 }
 function applySettings({ pushToEngine = true } = {}) {
   saveSettings(state.settings);
-  view.apply(state.settings); syncControls(); syncLayoutBounds();
+  view.apply(state.settings, { headlessRender: headlessForLoad() }); syncControls(); syncLayoutBounds();
+  const nextHeadless = headlessForLoad();
+  const headlessChanged = nextHeadless !== lastHeadlessApplied;
+  lastHeadlessApplied = nextHeadless;
+  if (headlessChanged) {
+    if (state.running) view.setHeadlessBadge(nextHeadless);
+    if (pushToEngine && state.running && state.engine?.setHeadless) {
+      trace.append(`Headless rendering (on-demand) ${nextHeadless ? 'enabled' : 'disabled'}`);
+      state.engine.setHeadless(nextHeadless).then(() => {
+        if (!nextHeadless && state.running && state.lastFrame && (state.lastFrame.headless || !view.hasPainted)) {
+          paintMaterializedFrame(state.lastFrame, { keepHeadlessBadge: false });
+        }
+      }).catch(() => {});
+    }
+  }
   if (pushToEngine && state.running) {
     // only a changed device configuration is sent: a settings field losing focus must not repaint the app (the development engine answers setDevice with a render)
     { const config = deviceConfigFor(state.settings), key = JSON.stringify(config); if (key !== state.lastDeviceSent) { state.lastDeviceSent = key; state.engine.setDevice(config); } }
@@ -866,12 +887,42 @@ for (const target of [$('drop-zone'), $('preview-stage')]) {
 // ---------------------------------------------------------------------------------------------------------------- engines
 let offEvents = []; const imageBitmaps = new Map();
 setImageAssets({ variantFor: (id) => (imageBitmaps.has(id) ? { file: id } : null), bitmap: (file) => imageBitmaps.get(file) ?? null });   // the binary engine's decoded Assets.car bitmaps
+function recordFrameIcons(frame) {
+  for (const c of frame.commands ?? []) {
+    if (!c) continue;
+    if (c.kind === 'symbolPlaceholder') {
+      const info = describeSymbol(c.name);
+      recordIconLog(`draw-sym|${c.name}`, `draw symbolPlaceholder "${c.name ?? ''}" (${Math.round(c.w)}x${Math.round(c.h)} pt) -> default Swift/UIKit symbol fallback (${info.fallback ? `generic "${info.key}"` : `mapped "${info.key}"`})`);
+    } else if (c.kind === 'image') {
+      const has = imageBitmaps.has(c.id);
+      recordIconLog(`draw-img|${c.id}|${has ? 1 : 0}`, `draw image "${c.name || `#${c.id}`}" (id=${c.id}, ${Math.round(c.w)}x${Math.round(c.h)} pt, template=${!!c.template}) -> ${has ? 'app asset bitmap' : 'MISSING bitmap (not decoded)'}`);
+    } else if (c.kind === 'bitmap') {
+      recordIconLog(`draw-bmp|${c.id}`, `draw bitmap "${c.id}" (${Math.round(c.w)}x${Math.round(c.h)} pt) -> UIKit/CG decoded bitmap`);
+    }
+  }
+  for (const u of frame.unsupported ?? []) {
+    if (typeof u === 'string' && /^Image\(/.test(u)) recordIconLog(`swui|${u}`, `SwiftUI: ${u}`);
+  }
+}
+function paintMaterializedFrame(frame, { keepHeadlessBadge = false, recount = false } = {}) {
+  if (!frame) return;
+  decodeFrameInPlace(frame);
+  if (!view.setStatusFromFrame(frame) && !state.sbNoted) { state.sbNoted = true; const d = { unsupported: [{ kind: 'ui', name: 'status bar visibility (statusBarHidden) and style (statusBarStyle) are not reported by this engine: the bar is always shown and follows the device appearance' }], tolerated: [] }; state.reports.push(d); diagnostics.report(d); }
+  view.paintFrame(frame, { keepHeadlessBadge, recount });
+  recordFrameIcons(frame);
+  frame.headless = false;
+  if (!keepHeadlessBadge) { labHighlights?.sync?.(); layoutBoundsOverlay.sync(frame); lbGeomKey = lbKey(); }
+}
+const frameWaiters = new Set();
+function notifyFrameWaiters() { for (const fn of [...frameWaiters]) { try { fn(); } catch {} } }
+function onFrameSignal(fn) { frameWaiters.add(fn); return () => frameWaiters.delete(fn); }
+
 function bindEngine(engine) {
   for (const off of offEvents) off(); offEvents = [];
   state.iconLogs = []; seenIcons.clear();
   const on = (name, fn) => offEvents.push(engine.on(name, fn));
   on('frame', (frame) => {
-    if (!view.setStatusFromFrame(frame) && !state.sbNoted) { state.sbNoted = true; const d = { unsupported: [{ kind: 'ui', name: 'status bar visibility (statusBarHidden) and style (statusBarStyle) are not reported by this engine: the bar is always shown and follows the device appearance' }], tolerated: [] }; state.reports.push(d); diagnostics.report(d); } if (!view.hasFrame) { view.showApp(true); hideLaunchScreen({ immediate: !!frame.launchScreen }); }
+    if (!view.hasFrame) { view.showApp(true); hideLaunchScreen({ immediate: !!frame.launchScreen }); }
     // a frame marked "launchScreen": the app's own launch storyboard / UILaunchScreen laid out by UIKit before the application delegate exists: shown in place of the page's splash until the first real frame (the splash stays for apps without one)
     if (frame.launchScreen) { if (!state.launchFrames) { state.launchFrames = 0; trace.append('launch screen: the app\'s own (UIKit laid out its launch storyboard / UILaunchScreen), shown until its first frame'); } state.launchFrames++; state.onLaunchScreen = true; }
     else {
@@ -879,25 +930,19 @@ function bindEngine(engine) {
       if (!state.realFrames) { endOpening(); startRunClock(); }
       state.realFrames = (state.realFrames ?? 0) + 1; layoutPanel.frameArrived();
     }
-    view.paintFrame(frame);
-    for (const c of frame.commands ?? []) {
-      if (!c) continue;
-      if (c.kind === 'symbolPlaceholder') {
-        const info = describeSymbol(c.name);
-        recordIconLog(`draw-sym|${c.name}`, `draw symbolPlaceholder "${c.name ?? ''}" (${Math.round(c.w)}x${Math.round(c.h)} pt) -> default Swift/UIKit symbol fallback (${info.fallback ? `generic "${info.key}"` : `mapped "${info.key}"`})`);
-      } else if (c.kind === 'image') {
-        const has = imageBitmaps.has(c.id);
-        recordIconLog(`draw-img|${c.id}|${has ? 1 : 0}`, `draw image "${c.name || `#${c.id}`}" (id=${c.id}, ${Math.round(c.w)}x${Math.round(c.h)} pt, template=${!!c.template}) -> ${has ? 'app asset bitmap' : 'MISSING bitmap (not decoded)'}`);
-      } else if (c.kind === 'bitmap') {
-        recordIconLog(`draw-bmp|${c.id}`, `draw bitmap "${c.id}" (${Math.round(c.w)}x${Math.round(c.h)} pt) -> UIKit/CG decoded bitmap`);
-      }
+    if (frame.headless) {
+      view.noteHeadlessFrame(frame);
+      state.lastFrame = frame;
+      pluginHost?.snapshot?.(frame);
+      if (layoutBoundsOverlay.enabled) { layoutBoundsOverlay.sync(frame); lbGeomKey = lbKey(); }
+      if (!frame.launchScreen) notifyFrameWaiters();
+      return;
     }
-    for (const u of frame.unsupported ?? []) {
-      if (typeof u === 'string' && /^Image\(/.test(u)) recordIconLog(`swui|${u}`, `SwiftUI: ${u}`);
-    }
+    paintMaterializedFrame(frame, { keepHeadlessBadge: headlessForLoad() && !recordingRestoresHeadless, recount: true });
     state.lastFrame = frame;
     pluginHost?.snapshot?.(frame);
     labHighlights?.sync?.(); layoutBoundsOverlay.sync(frame); lbGeomKey = lbKey();
+    if (!frame.launchScreen) notifyFrameWaiters();
   });
   on('inflated', (file) => { keptInflated()?.add(file); });   // a file this Run inflated from the app's archive: kept for the next Run of the same app
   on('log', (entry) => { consolePanel.push(entry); pluginHost?.consoleLog?.(entry); });
@@ -934,7 +979,7 @@ function bindEngine(engine) {
       if (face.status === 'error') throw new Error('the browser refused the font data');
       document.fonts.add(face); pageFonts.set(f.names[0], [face]); registerFontAlias(f.names, f.family, perEmMetrics(f.desc));
       face.load().then(
-        () => { view.resourcesChanged(); if (state.lastFrame && view.hasFrame) view.paintFrame(state.lastFrame); },
+        () => { view.resourcesChanged(); if (state.lastFrame && !state.lastFrame.headless && view.hasPainted) view.paintFrame(state.lastFrame, { recount: false }); },
         (e) => { trace.append(`font ${f.names[0]}: the page could not load it for drawing (${e?.message ?? e}): its text is drawn with the system text style, measured with the font`); unregisterFontAlias(f.names); registerFontAlias(f.names, null, perEmMetrics(f.desc)); }
       );
     } catch (e) { trace.append(`font ${f.names[0]}: the page could not load it for drawing (${e?.message ?? e}): its text is drawn with the system text style, measured with the font`); registerFontAlias(f.names, null, perEmMetrics(f.desc)); }
@@ -992,7 +1037,8 @@ function bindEngine(engine) {
     clearInterval(state.stallWatch); state.stallWatch = null;
     if (e.terminated) for (const line of stallLines(e.stall)) trace.append(line);   // the Worker was terminated: what its last heartbeat said
     state.lastExit = e; scheduleDiagSummary({ immediate: true }); if (e.reason !== 'stopped') trace.append(`diagnostics summary updated (Execution log › Summary)`);
-    state.running = false; state.exited = true; state.debugPaused = false; state.lastFrame = null; codePanel.setRunning(false); layoutPanel.setRunning(false); updateRunButton(); endOpening(); stopRunClock(); dropLaunchScreen();
+    state.running = false; state.exited = true; state.debugPaused = false; state.lastFrame = null; view.setHeadlessBadge(false); restoreHeadlessAfterRecording({ skipWorker: true }); codePanel.setRunning(false); layoutPanel.setRunning(false); updateRunButton(); endOpening(); stopRunClock(); dropLaunchScreen();
+    notifyFrameWaiters();
     pluginHost?.vmChanged?.(); labHighlights?.sync?.();
     const bad = e.reason === 'crash' || e.reason === 'error';
     const stats = e.steps !== undefined ? ` · ${e.steps.toLocaleString('en-US')} instructions · ${Math.round(e.wallMs)} ms` : '';
@@ -1141,7 +1187,8 @@ async function stopEngine({ keepOpening = false } = {}) {
   const engine = state.engine; state.running = false; state.debugPaused = false; codePanel.setRunning(false); layoutPanel.setRunning(false);
   try { await engine.stop({ keep: engine === engines.binary && keepWorkerOn() }); } catch { /* already gone */ }   // events of the final report arrive before the answer: handlers stay bound until then
   state.engine = null; state.lastFrame = null; for (const off of offEvents) off(); offEvents = []; textEl?.remove(); textEl = null; webViews.clear(); shares.clear(); servicesUI.clear(); freeBitmaps(); for (const b of document.querySelectorAll('.open-url-request')) b.remove();
-  $('ios-devmark')?.remove(); view.clearCanvas(); view.showApp(false); updateRunButton();
+  renderFrameInFlight = null; restoreHeadlessAfterRecording({ skipWorker: true });
+  $('ios-devmark')?.remove(); view.clearCanvas(); view.showApp(false); updateRunButton(); notifyFrameWaiters();
   pluginHost?.vmChanged?.(); labHighlights?.sync?.();
 }
 
@@ -1149,7 +1196,7 @@ async function stopEngine({ keepOpening = false } = {}) {
 async function run(launchURL) {
   if (state.running || state.busy) return;
   if (!relayOrigin && !relayUserDisconnected) await tryAutoConnectRelay({ force: true });
-  hideError(); stopRunClock(); state.runClockStartedAt = performance.now(); state.failure = null; state.watchdogFired = false; state.debugPaused = false; freeBitmaps(); freeFonts(); state.reports = []; state.thrown = null; state.sysfwEvents = []; state.importAnalysis = null; renderImports(); webAuth.reset(); state.launchFrames = 0; state.onLaunchScreen = false; state.realFrames = 0; state.swiftLoaded = null; state.steadyMemory = null; servicesUI.clear(); webViews.clear(); shares.reset(); state.sbNoted = false; view.resetStatus(); state.exited = false; state.lastReport = null; state.lastExit = null; trace.append(`Run: engine mode ${state.settings.tolerate === 'report' ? 'tolerant' : 'strict'}`); trace.append(rendererLine(view.renderer)); diagnostics.setApp(state.info); consolePanel.clear(); clearStop(); codePanel.setLoaded(null); codePanel.setRunning(false);
+  hideError(); stopRunClock(); state.runSeq = (state.runSeq ?? 0) + 1; lastHeadlessApplied = headlessForLoad(); state.runClockStartedAt = performance.now(); state.failure = null; state.watchdogFired = false; state.debugPaused = false; freeBitmaps(); freeFonts(); state.reports = []; state.thrown = null; state.sysfwEvents = []; state.importAnalysis = null; renderImports(); webAuth.reset(); state.launchFrames = 0; state.onLaunchScreen = false; state.realFrames = 0; state.swiftLoaded = null; state.steadyMemory = null; servicesUI.clear(); webViews.clear(); shares.reset(); state.sbNoted = false; view.resetStatus(); state.exited = false; state.lastReport = null; state.lastExit = null; trace.append(`Run: engine mode ${state.settings.tolerate === 'report' ? 'tolerant' : 'strict'}`); trace.append(rendererLine(view.renderer)); if (lastHeadlessApplied) trace.append('Headless rendering (on-demand) enabled'); diagnostics.setApp(state.info); consolePanel.clear(); clearStop(); codePanel.setLoaded(null); codePanel.setRunning(false);
   $('engine-report').textContent = 'Which tier ran, how the stop works and what the browser committed are reported here after Run.';
   const choice = state.settings.engine, engine = engines[choice];
   diagnostics.setEngine(engine.label);
@@ -1180,7 +1227,7 @@ async function run(launchURL) {
     if (unavailable && error.unreachable) { showError('Could not reach the engine', `${message}. Nothing is missing that the page knows of: the request got no answer. Check the connection and retry.`, undefined, () => run()); return; }
     diagnostics.report({ unsupported: (error.missing ?? []).map((name) => ({ kind: 'engine', name })), tolerated: [], summary: message });
     fail({ kind: error?.kind, step: error?.step, message: unavailable ? `${message}${error.missing?.length ? `\nMissing:\n- ${error.missing.join('\n- ')}` : ''}` : (error?.message ?? String(error)), stack: error?.workerStack ?? error?.stack, phase: state.watchdogFired ? 'engine' : error?.phase, sentence: unavailable ? 'The binary engine is not available in this build of the page, so no app can run.' : state.watchdogFired ? 'The engine stopped answering, so the app could not run.' : undefined });
-  } finally { clearTimeout(state.watchdog); state.busy = false; updateRunButton(); }
+  } finally { clearTimeout(state.watchdog); state.busy = false; updateRunButton(); notifyFrameWaiters(); }
 }
 /** The core part of the system image's manifest the site serves (engines/manifest.json binary.systemImageManifest, tools/split-sysimage-manifest.mjs: the
  *  on-demand entries apart), or 'manifest.json' (the whole one); ?engine-query=manifestsplit=0 reads the whole one. */
@@ -1230,7 +1277,7 @@ async function runBinary(engine, launchURL) {
     const rel0 = state.bundle.paths()[0], first = state.openInput.find((f) => f.path === rel0 || f.path.endsWith(`/${rel0}`)), prefix = first ? first.path.slice(0, first.path.length - rel0.length) : '', byPath = new Map(state.openInput.map((f) => [f.path, f.file]));
     await engine.loadApp({ info: state.info, blobs: state.bundle.paths().map((path) => ({ path, blob: byPath.get(`${prefix}${path}`) })).filter((b) => b.blob) });
   } else { const files = []; for (const path of state.bundle.paths()) files.push({ path, bytes: await state.bundle.read(path) }); await engine.loadApp({ info: state.info, files }, files.map((f) => f.bytes.buffer)); }   // a bare program: one small file   // read() hands a fresh copy: transferred
-  showLaunchScreen(); state.lastDeviceSent = JSON.stringify(deviceConfigFor(state.settings)); await engine.start({ ...deviceConfigFor(state.settings), breakpoints: codePanel.getBreakpoints(), launchURL, network: environment().network, systemImageWarm, systemImageManifest: systemImageManifestName(), ...(state.engineWorker ? { engineWorker: state.engineWorker } : {}) }); engine.setEnvironment(environment());
+  showLaunchScreen(); state.lastDeviceSent = JSON.stringify(deviceConfigFor(state.settings)); await engine.start({ ...deviceConfigFor(state.settings), headlessRender: headlessForLoad(), breakpoints: codePanel.getBreakpoints(), launchURL, network: environment().network, systemImageWarm, systemImageManifest: systemImageManifestName(), ...(state.engineWorker ? { engineWorker: state.engineWorker } : {}) }); engine.setEnvironment(environment());
   engine.setPluginPower?.(pluginsPanel?.power ?? 'normal');
   pluginHost?.vmChanged?.();
 }
@@ -1241,23 +1288,72 @@ async function runSourceDev(engine) {
   if (!state.info) showInfo(info);
   trace.append(`Source-built module loaded: ${info.name}`);
   const mark = document.createElement('div'); mark.id = 'ios-devmark'; mark.className = 'ios-devmark'; mark.textContent = 'source-built module · not the dropped app'; $('ios-screen').append(mark);
-  await engine.start(deviceConfigFor(s)); engine.setEnvironment(environment());
+  await engine.start({ ...deviceConfigFor(s), headlessRender: headlessForLoad() }); engine.setEnvironment(environment());
 }
 $('demo-button').addEventListener('click', async () => { state.settings.engine = 'source-dev'; applySettings({ pushToEngine: false }); await run(); });
 $('dev-module-file').addEventListener('change', async () => { const f = $('dev-module-file').files[0]; if (!f) return; state.devModuleBytes = new Uint8Array(await f.arrayBuffer()); state.devModuleName = f.name; $('dev-module-note').textContent = `Using ${f.name} from this computer.`; });
 $('trace').addEventListener('toggle', () => {});
 
 // ----------------------------------------------------------------------------------------------------------- photo, record
-$('device-photo').addEventListener('click', () => view.compositeCanvas().toBlob((blob) => { if (!blob) return; const url = URL.createObjectURL(blob), a = document.createElement('a'); a.href = url; a.download = `ios-screen-${Date.now()}.png`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }, 'image/png'));
-let recorder = null;
-$('device-record').addEventListener('click', () => {
+let renderFrameInFlight = null;
+async function ensureRenderedFrame() {
+  if (!state.running || !state.engine) return state.lastFrame;
+  const needsPaint = !view.hasPainted || !!state.lastFrame?.headless;
+  if (!needsPaint) return state.lastFrame;
+  if (renderFrameInFlight) return renderFrameInFlight;
+  const engine = state.engine, runSeq = state.runSeq;
+  renderFrameInFlight = (async () => {
+    const f = state.lastFrame;
+    const needsWorker = !f || f.deferredBitmaps === true || (!f.commands && !f.binary && !f.rawJson);
+    if (needsWorker && typeof engine.renderFrame === 'function') await engine.renderFrame();
+    if (state.settings.renderer === 'gpu') await view.rendererReady().catch(() => {});
+    if (state.engine !== engine || !state.running || state.runSeq !== runSeq) return state.lastFrame;
+    if (state.lastFrame && (state.lastFrame.headless || !view.hasPainted)) {
+      paintMaterializedFrame(state.lastFrame, { keepHeadlessBadge: headlessForLoad() && !recordingRestoresHeadless, recount: true });
+    }
+    return state.lastFrame;
+  })().finally(() => { renderFrameInFlight = null; });
+  return renderFrameInFlight;
+}
+let recorder = null, recordingStarting = false, recordingRestoresHeadless = false;
+function restoreHeadlessAfterRecording({ skipWorker = false } = {}) {
+  if (!recordingRestoresHeadless) return;
+  recordingRestoresHeadless = false;
+  if (!skipWorker && headlessForLoad() && state.running && state.engine?.setHeadless) {
+    state.engine.setHeadless(true).catch(() => {});
+    view.setHeadlessBadge(true);
+  }
+}
+$('device-photo').addEventListener('click', async () => {
+  const button = $('device-photo'); button.disabled = true;
+  try {
+    await ensureRenderedFrame();
+    await new Promise((resolve) => view.compositeCanvas().toBlob((blob) => { if (blob) { const url = URL.createObjectURL(blob), a = document.createElement('a'); a.href = url; a.download = `ios-screen-${Date.now()}.png`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); } resolve(); }, 'image/png'));
+  } finally { button.disabled = false; }
+});
+$('device-record').addEventListener('click', async () => {
   const button = $('device-record');
+  if (recordingStarting) return;
   if (recorder) { recorder.stop(); return; }
   if (typeof MediaRecorder !== 'function' || !view.canvas.captureStream) { setStatus('This browser cannot record the screen', 'error'); return; }
+  if (headlessForLoad() && state.running && state.engine?.setHeadless) {
+    recordingStarting = true; recordingRestoresHeadless = true; button.disabled = true;
+    try {
+      await state.engine.setHeadless(false);
+      await ensureRenderedFrame();
+    } catch (error) {
+      restoreHeadlessAfterRecording();
+      setStatus(`The screen could not be recorded: ${error?.message ?? error}`, 'error');
+      return;
+    } finally {
+      recordingStarting = false; button.disabled = false;
+    }
+    if (!state.running) { restoreHeadlessAfterRecording({ skipWorker: true }); return; }
+  }
   const chunks = []; const composite = view.compositeCanvas(), redraw = setInterval(() => view.compositeCanvas(), 33); recorder = new MediaRecorder(composite.captureStream(30), { mimeType: 'video/webm' });   // the app's canvas with the status bar over it
   recorder.addEventListener('stop', () => clearInterval(redraw));
   recorder.ondataavailable = (e) => chunks.push(e.data);
-  recorder.onstop = () => { const url = URL.createObjectURL(new Blob(chunks, { type: 'video/webm' })), a = document.createElement('a'); a.href = url; a.download = `ios-screen-${Date.now()}.webm`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); recorder = null; button.setAttribute('aria-pressed', 'false'); button.querySelector('.dm-label').textContent = 'Record'; };
+  recorder.onstop = () => { const url = URL.createObjectURL(new Blob(chunks, { type: 'video/webm' })), a = document.createElement('a'); a.href = url; a.download = `ios-screen-${Date.now()}.webm`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); recorder = null; button.setAttribute('aria-pressed', 'false'); button.querySelector('.dm-label').textContent = 'Record'; restoreHeadlessAfterRecording(); };
   recorder.start(); button.setAttribute('aria-pressed', 'true'); button.querySelector('.dm-label').textContent = 'Stop recording';
 });
 
@@ -1380,10 +1476,13 @@ const simctlContext = (choose = null) => ({
     await removeInstalled(id, false);
     return `Uninstalled ${id}; container data kept`;
   },
-  screenshot: () => new Promise((resolve, reject) => view.compositeCanvas().toBlob((blob) => {
-    if (blob) resolve(blob);
-    else reject(new Error('the device screen could not be captured'));
-  }, 'image/png')),
+  async screenshot() {
+    await ensureRenderedFrame();
+    return new Promise((resolve, reject) => view.compositeCanvas().toBlob((blob) => {
+      if (blob) resolve(blob);
+      else reject(new Error('the device screen could not be captured'));
+    }, 'image/png'));
+  },
   appearance(value) {
     if (value) { state.settings.dark = value === 'dark'; applySettings(); }
     return state.settings.dark ? 'dark' : 'light';
@@ -1503,7 +1602,8 @@ labHighlights = (() => {
   return { action, sync, closeOwner };
 })();
 
-async function capturePluginImage({ region = null, padding = 0, maxWidth = null, type = 'image/png' } = {}) {
+async function capturePluginImage({ region = null, padding = 0, maxWidth = null, type = 'image/png', quality = undefined, preferDataUrl = false } = {}) {
+  await ensureRenderedFrame();
   const src = view.compositeCanvas();
   if (!src || !src.width || !src.height) throw Object.assign(new Error('No frame on screen yet.'), { code: 'no-frame' });
   const geom = geometryFor(state.settings);
@@ -1524,12 +1624,22 @@ async function capturePluginImage({ region = null, padding = 0, maxWidth = null,
     dw = Math.max(1, Math.round(dw * ratio));
     dh = Math.max(1, Math.round(dh * ratio));
   }
-  const out = document.createElement('canvas');
-  out.width = dw; out.height = dh;
-  out.getContext('2d').drawImage(src, sx, sy, sw, sh, 0, 0, dw, dh);
+  let out = src;
+  if (sx !== 0 || sy !== 0 || sw !== src.width || sh !== src.height || dw !== src.width || dh !== src.height) {
+    out = document.createElement('canvas');
+    out.width = dw; out.height = dh;
+    out.getContext('2d').drawImage(src, sx, sy, sw, sh, 0, 0, dw, dh);
+  }
   const mime = type === 'image/jpeg' || type === 'image/webp' ? type : 'image/png';
-  const blob = await new Promise((resolve, reject) => out.toBlob((b) => (b ? resolve(b) : reject(new Error('Could not encode image'))), mime));
-  return { blob, width: dw, height: dh };
+  const rawQ = Number(quality);
+  const q = Number.isFinite(rawQ) ? Math.max(0.1, Math.min(1, rawQ > 1 ? rawQ / 100 : rawQ)) : (mime === 'image/png' ? undefined : 0.85);
+  if (preferDataUrl && typeof out.toDataURL === 'function') {
+    const dataUrl = out.toDataURL(mime, q);
+    const comma = dataUrl.indexOf(',');
+    if (comma >= 0) return { base64: dataUrl.slice(comma + 1), type: mime, width: dw, height: dh };
+  }
+  const blob = await new Promise((resolve, reject) => out.toBlob((b) => (b ? resolve(b) : reject(new Error('Could not encode image'))), mime, q));
+  return { blob, type: mime, width: dw, height: dh };
 }
 
 const pluginActions = {
@@ -1687,7 +1797,7 @@ for (const id of ['ext-store-open', 'pl-store']) $(id)?.addEventListener('click'
       if (coiEl.checked) {
         store.set(COI_KEY, true);
         if (coiStatus) coiStatus.textContent = 'Enabling Cross-origin isolation (registering coi-sw.js)…';
-        const swUrl = new URL('./coi-sw.js?b=b559913a3d72c9738b69d1ff83cff63691205040', import.meta.url);
+        const swUrl = new URL('./coi-sw.js?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56', import.meta.url);
         const reg = await navigator.serviceWorker.register(swUrl.href, { scope: './' });
         const worker = reg.installing || reg.waiting || reg.active;
         if (worker && worker.state !== 'activated') {
@@ -1721,7 +1831,7 @@ const sysWarmQuery = new URLSearchParams(new URLSearchParams(location.search).ge
 const sysWarmOn = () => sysWarmQuery !== '0' && state.settings.systemImageWarm !== false && state.settings.engine === 'binary' && navigator.connection?.saveData !== true;
 function startSysWarm() {
   if (sysWarm || !sysWarmOn() || state.running || state.busy) return;
-  import('./engines/binary/sysimage-warm.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040').then(({ createSystemImageWarm }) => {
+  import('./engines/binary/sysimage-warm.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56').then(({ createSystemImageWarm }) => {
     if (sysWarm || !sysWarmOn() || state.running || state.busy) return;
     sysWarm = createSystemImageWarm({ base: new URL('./engines/binary/runtime/system-image/', import.meta.url).href, manifestName: systemImageManifestName(), onEvent: (line) => trace.append(line), paused: () => !!state.opening || state.busy });
     sysWarm.start({ config: state.settings.swiftuiConfig === 'debug' ? 'debug' : 'release', tcache: state.settings.systemTranslationCache !== false });
@@ -1744,15 +1854,19 @@ async function prewarmEngine() {
     engine.prewarm({ systemImageManifest: systemImageManifestName() }); analysis.warm();   // and the analysis helper the open of an app starts with (analysis-client.mjs)
   } catch { /* the Run spawns it as before */ }
 }
-if (!fleet.instance) { const schedule = () => (typeof requestIdleCallback === 'function' ? requestIdleCallback(() => { prewarmEngine().finally(startSysWarm); }, { timeout: 4000 }) : setTimeout(() => { prewarmEngine().finally(startSysWarm); }, 1000)); if (document.readyState === 'complete') schedule(); else addEventListener('load', schedule, { once: true }); }
+if (!fleet.instance) {
+  const scheduleSysWarm = () => (typeof requestIdleCallback === 'function' ? requestIdleCallback(startSysWarm, { timeout: 4000 }) : setTimeout(startSysWarm, 1000));
+  const schedule = () => setTimeout(() => { prewarmEngine().finally(scheduleSysWarm); }, 0);
+  if (document.readyState === 'complete') schedule(); else addEventListener('load', schedule, { once: true });
+}
 tryAutoConnectRelay({ force: true });
 window.addEventListener('focus', () => { tryAutoConnectRelay({ force: true }); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) tryAutoConnectRelay({ force: true }); });
 setInterval(() => { if (!document.hidden && !relayOrigin && !relayUserDisconnected) tryAutoConnectRelay(); }, 5000);
 // Controls › Extensions › MCP (mcp/mcp-panel.mjs): an MCP client on this machine uses this page through the local bridge; a page that is an extra virtual device (?fleet-instance) does not look for the bridge by itself
-const mcpPanel = createMcpPanel({ $, autoWatch: !new URLSearchParams(location.search).has('fleet-instance'), lab: { state, view, trace, consolePanel, network, netRules, pluginHost, pluginsPanel, installedApps, goHome, relaunch, applySettings, renderPermissions, pushEnvironment, simctlDevice: simctlContext, diagnosticsText: () => { renderDiagSummary(); return state.diagText; } } });
+const mcpPanel = createMcpPanel({ $, autoWatch: !new URLSearchParams(location.search).has('fleet-instance'), lab: { state, view, trace, consolePanel, network, netRules, pluginHost, pluginsPanel, installedApps, openApp, goHome, relaunch, applySettings, renderPermissions, pushEnvironment, simctlDevice: simctlContext, diagnosticsText: () => { renderDiagSummary(); return state.diagText; }, ensureRenderedFrame, onFrameSignal, headlessActive: () => headlessForLoad() } });
 // The Devices tab and the stage's device switchers (lib/device-fleet-ui.js), the same in every instance's document
 const fleetUI = fleet.init({ $, modalHost, view, screenPresets: DEVICES.map((d) => [d.id, `${d.name} · ${d.width} × ${d.height} pt`]) });
 fleet.report({ settings: state.settings });
 if (fleet.instance) { const keep = $('keep-app-data'); keep.disabled = true; keep.closest('label').title = 'An extra device keeps no app container between runs: its data never mixes with the Default device\'s'; trace.append(`device: ${fleet.label}, an extra virtual device of this page (its own engine, screen, logs and settings; app container and stored permission choices not kept)`); }
-window.iosLab = { fleet, fleetUI, netRules, openLink, webViews, state, engines, view, imageBitmaps, toolDock, run, stop: stopEngine, openApp, launch, goHome, relaunch, geometryFor, SYSTEM_VERSION, consolePanel, trace, diagnostics, codePanel, network, installedApps, refreshInstalled, launchInstalled, removeInstalled, plugins: pluginHost, pluginsPanel, extensionStore, mcp: mcpPanel };
+window.iosLab = { fleet, fleetUI, netRules, openLink, webViews, state, engines, view, imageBitmaps, toolDock, run, stop: stopEngine, openApp, launch, goHome, relaunch, geometryFor, SYSTEM_VERSION, consolePanel, trace, diagnostics, codePanel, network, installedApps, refreshInstalled, launchInstalled, removeInstalled, plugins: pluginHost, pluginsPanel, extensionStore, mcp: mcpPanel, ensureRenderedFrame, headlessActive: () => headlessForLoad() };

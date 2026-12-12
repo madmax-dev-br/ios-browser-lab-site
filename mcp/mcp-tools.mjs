@@ -5,7 +5,7 @@
 // device view sends them. A tool the page cannot serve is not in the list; one that needs something missing at the time of the call (no app running, no frame yet, no
 // text field focused, a query the engine in use does not have) fails with that reason. Nothing is synthesized. Results are MCP content: text (JSON, compact) and images
 // (base64). DOM-free except Blob reading; no process.*.
-import { blockValue, outputsOf } from '../plugins/plugin-host.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { blockValue, outputsOf } from '../plugins/plugin-host.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
 
 export const MAX_TEXT_CHARS = 400_000;
 /** The names the bridge must list, in the same order (tools/lab-mcp.mjs TOOLS). */
@@ -25,7 +25,8 @@ export async function blobToBase64(blob) {
   for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
   return globalThis.btoa(binary);
 }
-const image = async (shot) => ({ type: 'image', data: await blobToBase64(shot.blob), mimeType: shot.type ?? shot.blob?.type ?? 'image/png' });
+const image = async (shot) => ({ type: 'image', data: typeof shot?.base64 === 'string' ? shot.base64 : await blobToBase64(shot.blob), mimeType: shot.type ?? shot.blob?.type ?? 'image/png' });
+const IMAGE_FORMATS = { png: 'image/png', jpeg: 'image/jpeg', jpg: 'image/jpeg', webp: 'image/webp' };
 const bounded = (value, fallback, min, max) => { const n = Number(value); return Number.isFinite(n) ? Math.max(min, Math.min(max, Math.floor(n))) : fallback; };
 const fail = (message, code = 'bad-args') => Object.assign(new Error(message), { code });
 /** Without what says nothing: null, undefined, false and empty lists. */
@@ -46,7 +47,7 @@ export const consoleLevel = (entry) => (entry.stream === 'stdout' ? 'stdout' : e
  */
 export function createMcpTools({ status = () => ({}), run = () => ({ running: false, busy: false, frame: null, frames: 0, ended: null }), query, viewTree = null, rendered = null, plugins = () => [], pluginStore = null, clickButton = null,
   console: consoleEntries = () => [], network = () => [], trace = () => [], diagnostics = null, mocks = null, blocks = null, hostRedirects = null, config = null, device = null, input = null, apps = null, relaunch = null, simctl = null,
-  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), now = () => Date.now() }) {
+  onFrame = null, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), now = () => Date.now() }) {
   const needApp = () => { const r = run(); if (!r.running) throw fail(r.busy ? 'An app is still opening: wait_frame waits for its first frame.' : NO_APP, 'no-app'); return r; };
   const needFrame = () => { const r = run(); if (!r.frame) throw fail(r.running ? 'The running app has not drawn a frame yet: wait_frame waits for one.' : r.busy ? 'An app is still opening: wait_frame waits for its first frame.' : `${NO_APP} The home screen is the page's own and is not an app frame.`, r.running || r.busy ? 'no-frame' : 'no-app'); return r; };
   /** The entries of a store with a cursor: each entry gets a number the first time it is seen (the stores keep none); a network entry that is updated keeps its number. */
@@ -83,12 +84,83 @@ export function createMcpTools({ status = () => ({}), run = () => ({ running: fa
     if (required) throw fail('Give a target: text (a visible text), element_key (from layout_bounds) or x and y (points of the screen).');
     return null;
   }
-  /** After an input: waits until no new frame came for 300 ms (at most wait_ms), then says how many frames the input produced and, when asked, shows the screen. */
+  const shotQueryArgs = (args, target = {}) => {
+    const out = { ...target, maxWidth: bounded(args.max_width, 1080, 16, 4096) };
+    if (args.format !== undefined) {
+      const mime = IMAGE_FORMATS[String(args.format).toLowerCase()];
+      if (!mime) throw fail(`Unknown screenshot format: ${args.format} (use png, jpeg or webp).`);
+      out.type = mime;
+    }
+    if (args.quality !== undefined) {
+      const q = Number(args.quality);
+      if (!Number.isFinite(q) || q <= 0) throw fail('quality must be a positive number (0.1-1.0 or 10-100).');
+      out.quality = q;
+    }
+    return out;
+  };
+  const waitSignal = (ms) => (typeof onFrame === 'function'
+    ? new Promise((resolve) => {
+      let done = false;
+      const finish = () => { if (done) return; done = true; clearTimeout(timer); off(); resolve(); };
+      const off = onFrame(finish);
+      const timer = setTimeout(finish, Math.max(1, ms));
+    })
+    : sleep(ms));
+  async function waitUntilFrame({ after = null, timeoutMs = 15000, settleMs = 0 } = {}) {
+    const until = now() + timeoutMs;
+    const got = (r) => !!r.frame && (after === null || r.frames > after);
+    let r = run();
+    while (!got(r) && now() < until && (r.running || r.busy)) {
+      await waitSignal(onFrame ? until - now() : 100);
+      r = run();
+    }
+    if (got(r) && settleMs > 0) {
+      let last = r.frames, lastAt = now();
+      while (now() < until && (r.running || r.busy)) {
+        const remainQuiet = settleMs - (now() - lastAt);
+        if (remainQuiet <= 0) break;
+        await waitSignal(onFrame ? Math.min(remainQuiet, until - now()) : 50);
+        r = run();
+        if (r.frames !== last) { last = r.frames; lastAt = now(); }
+      }
+    }
+    return r;
+  }
+  async function afterLaunch(payload, args, defaultTimeoutMs = 30000) {
+    if (!args.wait_frame && !args.screenshot) return [text(payload)];
+    const timeoutMs = bounded(args.timeout_ms, defaultTimeoutMs, 0, 300000);
+    const settleMs = bounded(args.settle_ms, 0, 0, 10000);
+    const r = await waitUntilFrame({ after: null, timeoutMs, settleMs });
+    const ready = !!r.frame, frame = r.frame;
+    const merged = compact({
+      ...payload,
+      ready,
+      frames: r.frames,
+      running: r.running,
+      ...(frame ? { width: frame.width, height: frame.height } : {}),
+      ...(ready ? {} : { waitingFor: r.running ? 'the first frame of the app' : r.busy ? 'the app to finish opening' : null, ended: !r.running && !r.busy ? (r.ended ?? 'no app is running') : undefined }),
+    });
+    const content = [text(merged)];
+    if (args.screenshot && frame) {
+      const shot = await query('screenshot', shotQueryArgs(args));
+      content.unshift(await image(shot));
+    }
+    return content;
+  }
+  /** After an input: waits until no new frame came for settle_ms (default 120 ms, at most wait_ms), then says how many frames the input produced and, when asked, shows the screen. */
   async function afterInput(result, before, args) {
-    const wait = bounded(args.wait_ms, 1500, 0, 20000), until = now() + wait; let last = run().frames, lastAt = now();
-    while (now() < until) { await sleep(50); const r = run(); if (r.frames !== last) { last = r.frames; lastAt = now(); } else if (now() - lastAt >= 300) break; }
+    const wait = bounded(args.wait_ms, 1500, 0, 20000), settle = bounded(args.settle_ms, 120, 0, 10000), until = now() + wait;
+    let last = run().frames, lastAt = now();
+    while (now() < until) {
+      const remainQuiet = settle - (now() - lastAt);
+      if (remainQuiet <= 0) break;
+      await waitSignal(onFrame ? Math.min(remainQuiet, until - now()) : 50);
+      const r = run();
+      if (!r.running) break;
+      if (r.frames !== last) { last = r.frames; lastAt = now(); }
+    }
     const after = run(), content = [text(compact({ ...result, framesAfter: Math.max(0, after.frames - before), running: after.running, ...(after.running ? {} : { ended: after.ended ?? 'the app is not running any more' }) }))];
-    if (args.screenshot && after.frame) { const shot = await query('screenshot', { maxWidth: bounded(args.max_width, 1080, 16, 4096) }); content.unshift(await image(shot)); }
+    if (args.screenshot && after.frame) { const shot = await query('screenshot', shotQueryArgs(args)); content.unshift(await image(shot)); }
     return content;
   }
   /** instances / referrers: the engine's short pages, walked until `limit` items or the end (as lab.instances does). */
@@ -110,18 +182,22 @@ export function createMcpTools({ status = () => ({}), run = () => ({ running: fa
     },
     /** Waits for a frame of the running app: the first one, or one newer than `after` (the frame count of an earlier answer). Says why when none came. */
     async wait_frame(args) {
-      const timeout = bounded(args.timeout_ms, 15000, 0, 300000), after = Number.isFinite(Number(args.after)) ? Number(args.after) : null, until = now() + timeout;
-      const got = (r) => !!r.frame && (after === null || r.frames > after);
-      let r = run(); while (!got(r) && now() < until && (r.running || r.busy)) { await sleep(100); r = run(); }
-      const ready = got(r), frame = r.frame;
-      return [text(compact({ ready, frames: r.frames, running: r.running, ...(frame ? { width: frame.width, height: frame.height } : {}),
+      const timeoutMs = bounded(args.timeout_ms, 15000, 0, 300000), after = Number.isFinite(Number(args.after)) ? Number(args.after) : null, settleMs = bounded(args.settle_ms, 0, 0, 10000);
+      const r = await waitUntilFrame({ after, timeoutMs, settleMs });
+      const ready = !!r.frame && (after === null || r.frames > after), frame = r.frame;
+      const content = [text(compact({ ready, frames: r.frames, running: r.running, ...(frame ? { width: frame.width, height: frame.height } : {}),
         ...(ready ? {} : { waitingFor: r.running ? (after === null ? 'the first frame of the app' : `a frame newer than ${after} (the screen did not change)`) : r.busy ? 'the app to finish opening' : null, ended: !r.running && !r.busy ? (r.ended ?? 'no app is running') : undefined }) }))];
+      if (ready && args.screenshot && frame) {
+        const shot = await query('screenshot', shotQueryArgs(args));
+        content.unshift(await image(shot));
+      }
+      return content;
     },
     async screenshot(args) {
-      if (args.wait_frame) { const until = now() + bounded(args.timeout_ms, 15000, 0, 300000); for (let r = run(); !r.frame && (r.running || r.busy) && now() < until; r = run()) await sleep(100); }
+      if (args.wait_frame) await waitUntilFrame({ after: null, timeoutMs: bounded(args.timeout_ms, 15000, 0, 300000), settleMs: bounded(args.settle_ms, 0, 0, 10000) });
       const r = needFrame();
       const target = args.bounds ? { bounds: args.bounds } : args.element_key || args.text ? { key: (await findElement(args)).key } : {};
-      const shot = await query('screenshot', { ...target, maxWidth: bounded(args.max_width, 1080, 16, 4096) });
+      const shot = await query('screenshot', shotQueryArgs(args, target));
       return [await image(shot), text(compact({ width: shot.width, height: shot.height, screen: { width: r.frame.width, height: r.frame.height, unit: 'points' }, frames: r.frames, ...(shot.element ? { element: { key: shot.element.key, bounds: shot.element.bounds, texts: shot.element.texts } } : {}) }))];
     },
     async layout_bounds() {
@@ -336,7 +412,7 @@ export function createMcpTools({ status = () => ({}), run = () => ({ running: fa
       if (!apps?.list) throw fail('Installed apps are not available on this page.', 'unsupported');
       const action = String(args.action ?? 'list');
       if (action === 'list') return [text(await apps.list())];
-      if (action === 'open') { if (!args.id) throw fail('id is required (a bundle id from apps with action "list").'); return [text(await apps.open(String(args.id)))]; }
+      if (action === 'open') { if (!args.id) throw fail('id is required (a bundle id from apps with action "list").'); return afterLaunch(await apps.open(String(args.id)), args); }
       if (action === 'close') return [text(await apps.close())];
       if (action === 'remove') { if (!args.id) throw fail('id is required (a bundle id from apps with action "list").'); return [text(await apps.remove(String(args.id)))]; }
       throw fail('action is list, open, close or remove.');
@@ -347,9 +423,10 @@ export function createMcpTools({ status = () => ({}), run = () => ({ running: fa
       const offered = args.bridge?.file;
       if (!offered || typeof context?.fetchFile !== 'function') throw fail(args.bridge?.missing ? `install_app: ${args.path ?? ''}: ${args.bridge.missing}` : 'The bridge did not offer the file (use the current lab-mcp.mjs bridge and pass path).', 'no-file');
       const file = await context.fetchFile(offered);
-      return [text(await apps.install(file, { open: args.open !== false }))];
+      const installed = await apps.install(file, { open: args.open !== false });
+      return args.open === false ? [text(installed)] : afterLaunch(installed, args);
     },
-    async relaunch() { if (typeof relaunch !== 'function') throw fail('Relaunch is not available on this page.', 'unsupported'); return [text(await relaunch())]; },
+    async relaunch(args) { if (typeof relaunch !== 'function') throw fail('Relaunch is not available on this page.', 'unsupported'); return afterLaunch(await relaunch(), args); },
     /** A simctl command line run by the page's interpreter (simctl.mjs, the Terminal's). `args.bridge`, put there by the bridge: { files: { path: { id, name, size } }, missing: { path: reason }, outputs: { path: { id } } }. */
     async simctl(args, context) {
       if (typeof simctl !== 'function') throw fail('The simctl command interpreter is not available on this page.', 'unsupported');

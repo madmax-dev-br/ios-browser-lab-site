@@ -5,13 +5,13 @@
 // computer, or a browser without that permission); where it would ask (a public page, Local Network Access), only once the user opens "Connect an agent" or presses
 // Connect, so a visitor who never uses MCP is never asked. A hidden tab looks again when it is shown. `autoWatch: false` (the page as an extra virtual device inside
 // another lab page): the link never looks or connects by itself, only the user's Connect does.
-import { createMcpTools, CONFIG_PARTS } from './mcp-tools.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
-import { createMcpLink, readMcpSettings, mcpServeCommand, mcpAgentSetup, MCP_AGENTS, MCP_DEFAULT_ORIGINS, MCP_DEFAULT_PORT, mcpBridgePort, localNetworkAccess } from './mcp-link.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
-import { runSimctl } from '../simctl.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
-import { DEVICES, DEFAULT_SETTINGS, DYNAMIC_TYPE, sanitizeSettings, geometryFor, SYSTEM_VERSION } from '../devices.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
-import { fetchViewTree, renderedHierarchyOf } from '../layout-panel.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
-import { sanitizeHostMap } from '../lib/host-map.js?b=b559913a3d72c9738b69d1ff83cff63691205040';
-import { installKey } from '../installed-apps.mjs?b=b559913a3d72c9738b69d1ff83cff63691205040';
+import { createMcpTools, CONFIG_PARTS } from './mcp-tools.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { createMcpLink, readMcpSettings, mcpServeCommand, mcpAgentSetup, MCP_AGENTS, MCP_DEFAULT_ORIGINS, MCP_DEFAULT_PORT, mcpBridgePort, localNetworkAccess } from './mcp-link.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { runSimctl } from '../simctl.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { DEVICES, DEFAULT_SETTINGS, DYNAMIC_TYPE, sanitizeSettings, geometryFor, SYSTEM_VERSION } from '../devices.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { fetchViewTree, renderedHierarchyOf } from '../layout-panel.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { sanitizeHostMap } from '../lib/host-map.js?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { installKey } from '../installed-apps.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
 
 export const MCP_KEY = 'iosweb-mcp-v1';
 /** Device settings the app reads when it starts (app.mjs LAUNCH_SETTINGS, by setting name): changed while it runs, they apply at the next launch. */
@@ -39,7 +39,7 @@ export function createPageAdapter({ $, lab, doc = globalThis.document }) {
     return {
       app: info ? { name: info.displayName ?? info.name ?? null, bundleId: info.bundleId ?? null, executable: info.executableName ?? null, canRun: !!info.canRun, refused: (info.refusals ?? []).map((r) => `${r.code}: ${r.title ?? r.message}`) } : null,
       running: !!state.running, opening: !!state.busy || !!state.opening, frames: state.realFrames ?? 0, ended: state.running ? null : ended(),
-      engine: s.engine, mode: s.tolerate === 'report' ? 'tolerant' : 'strict', renderer: lab.view.renderer?.path ?? s.renderer,
+      engine: s.engine, mode: s.tolerate === 'report' ? 'tolerant' : 'strict', renderer: lab.view.renderer?.path ?? s.renderer, headlessRender: lab.headlessActive ? lab.headlessActive() : s.headlessRender === true,
       device: { name: g.name, width: g.width, height: g.height, scale: g.scale, unit: 'points', orientation: s.orientation, appearance: s.dark ? 'dark' : 'light', locale: `${s.locale}_${s.region}`, timeZone: s.timeZone, system: `iOS ${SYSTEM_VERSION}`, connectivity: s.network.connectivity },
       build: state.pageBuild ?? state.build?.revision ?? null,
     };
@@ -85,6 +85,16 @@ export function createPageAdapter({ $, lab, doc = globalThis.document }) {
     async remove(id) { return { message: await device().uninstall(id) }; },
     async install(file, { open = true } = {}) {
       if (!/\.(ipa|zip)$/i.test(file.name)) throw fail(`${file.name}: give an .ipa, or a .zip of the .app (a .app folder cannot be sent by the bridge).`);
+      if (open !== false && typeof lab.openApp === 'function') {
+        let info; try { info = await lab.openApp(file, { autoRun: true }); }
+        catch (error) { const refused = (state.info?.refusals ?? []).map((r) => `${r.code}: ${r.message}`); throw fail(`${error?.message ?? error}${refused.length ? ` Refused: ${refused.join('; ')}` : ''}`, 'install-failed'); }
+        if (!info?.canRun || info.notAnApp) {
+          const refused = (info?.refusals ?? state.info?.refusals ?? []).map((r) => `${r.code}: ${r.message}`);
+          throw fail(`${info?.displayName ?? file.name} cannot be run.${refused.length ? ` Refused: ${refused.join('; ')}` : ''}`, 'install-failed');
+        }
+        const id = state.installed?.bundleId ?? info.bundleId ?? (state.info ? installKey(state.info) : null);
+        return { installed: true, bundleId: id, sizeBytes: file.size, message: `Installed and started ${info.displayName ?? file.name}`, ...appState(), note: 'wait_frame waits for its first frame (or pass wait_frame: true / screenshot: true).' };
+      }
       let message; try { message = await device(async () => file).install(file.name); }
       catch (error) { const refused = (state.info?.refusals ?? []).map((r) => `${r.code}: ${r.message}`); throw fail(`${error?.message ?? error}${refused.length ? ` Refused: ${refused.join('; ')}` : ''}`, 'install-failed'); }
       const id = state.installed?.bundleId ?? (state.info ? installKey(state.info) : null);
@@ -118,7 +128,7 @@ export function createPageAdapter({ $, lab, doc = globalThis.document }) {
   /** The device settings: the page's one settings object (devices.mjs DEFAULT_SETTINGS). `set`: a part of it, merged in; a key or value the page does not take refuses the whole change. */
   function deviceSettings(set) {
     const describe = () => ({ settings: structuredClone(state.settings), screen: geometryFor(state.settings), system: `iOS ${SYSTEM_VERSION}`,
-      options: { device: [...DEVICES.map((d) => d.id), 'custom'], orientation: ['portrait', 'landscape'], dynamicType: DYNAMIC_TYPE.map((d, index) => `${index}: ${d.label}`), renderer: ['cpu', 'gpu'], clock: ['hybrid', 'host', 'paced'], 'network.connectivity': [...doc.querySelectorAll('#dev-network option')].map((o) => o.value) } });
+      options: { device: [...DEVICES.map((d) => d.id), 'custom'], orientation: ['portrait', 'landscape'], dynamicType: DYNAMIC_TYPE.map((d, index) => `${index}: ${d.label}`), renderer: ['cpu', 'gpu'], headlessRender: [false, true], clock: ['hybrid', 'host', 'paced'], 'network.connectivity': [...doc.querySelectorAll('#dev-network option')].map((o) => o.value) } });
     if (!set) return describe();
     const wanted = [], next = structuredClone(state.settings);
     const merge = (target, source, shape, path) => {
@@ -172,8 +182,8 @@ export function createPageAdapter({ $, lab, doc = globalThis.document }) {
   };
 
   return {
-    status, run,
-    query: (method, args) => lab.pluginHost.query(method, args),
+    status, run, onFrame: lab.onFrameSignal ?? null,
+    query: (method, args) => lab.pluginHost.query(method, method === 'screenshot' ? { preferDataUrl: true, ...args } : args),
     async viewTree() {
       const engine = engineNow();
       if (typeof engine.pluginQuery !== 'function') throw fail('The engine in use has no view hierarchy reader: the tree is read by the binary engine.', 'unsupported');

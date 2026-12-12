@@ -2,11 +2,13 @@
    copied as is (lab-theme.css with the device ids renamed, see ORIGIN.md). The frame follows how the Android page frames its device: a dark bezel, the whole device
    scaled with a CSS transform to fit the stage (--scale), the screen in CSS points. */
 .ios-device{--screen-w:402;--screen-h:874;--scale:.7;--bezel:6;--radius:55;--sb-fg:#000;--status-h:54;
+  position:relative;
   width:calc(var(--screen-w)*1px + var(--bezel)*2px);height:calc(var(--screen-h)*1px + var(--bezel)*2px);display:block;padding:calc(var(--bezel)*1px);box-sizing:border-box;
   transform:scale(var(--scale));transform-origin:center center;
   margin:calc((var(--screen-h)*1px + var(--bezel)*2px)*(var(--scale) - 1)/2) calc((var(--screen-w)*1px + var(--bezel)*2px)*(var(--scale) - 1)/2);
   flex-shrink:0;background:#262934;border-radius:calc((var(--radius) + var(--bezel))*1px);box-shadow:0 0 0 1px #4a4f5e inset,0 18px 50px #0007}
 .ios-device[hidden]{display:none}
+.ios-device[data-headless="true"]::after{content:"Headless (on-demand)";position:absolute;top:64px;right:14px;z-index:55;padding:3px 8px;border-radius:999px;background:rgba(15,23,42,.82);color:#e2e8f0;font:600 11px/16px var(--sans,-apple-system,BlinkMacSystemFont,sans-serif);pointer-events:none;border:1px solid rgba(148,163,184,.35)}
 .ios-screen{position:relative;width:calc(var(--screen-w)*1px);height:calc(var(--screen-h)*1px);overflow:hidden;background:#fff;border-radius:calc(var(--radius)*1px);cursor:default;touch-action:none;-webkit-user-select:none;user-select:none}
 .ios-screen[data-appearance=dark]{background:#000}
 .ios-content{position:absolute;inset:0;overflow:hidden}

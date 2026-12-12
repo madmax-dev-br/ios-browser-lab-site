@@ -2,6 +2,7 @@
 // current frame. The geometry is the frame's own draw list (frameElements below: the bounds of each text, shape, path and image command, its transform applied), in points;
 // the overlay is one SVG in the screen's own coordinate space (viewBox = the screen in points), so it scales with the device at any zoom and device and the strokes
 // stay one screen pixel thick. It reads the frame, never writes it: the app's canvas and the pixels the engine sent are untouched. Off: nothing is built or read.
+import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
 
 const NS = 'http://www.w3.org/2000/svg';
 const COLORS = { text: '#2f7bff', image: '#ff8a00', view: '#e0245e', container: '#2bb673' };
@@ -44,6 +45,7 @@ const mapBox = (box, t) => {
  *   is a group (command 'layer'). A layer without geometry has none to outline: the frame does not say where a group is.
  */
 export function frameElements(frame) {
+  decodeFrameInPlace(frame);
   const cmds = frame?.commands, out = [];
   if (!Array.isArray(cmds)) return out;
   let clip = null; const saved = [], layers = [];   // clip: the intersection in effect, or null (none)
@@ -90,6 +92,7 @@ export function frameElements(frame) {
 
 /** What a frame can give: { ok, elements, note } — `note` says by name why there is nothing to outline. */
 export function layoutBoundsOf(frame) {
+  decodeFrameInPlace(frame);
   if (!frame) return { ok: false, elements: [], note: 'No frame yet: the outlines appear with the app\'s first frame.' };
   if (!Array.isArray(frame.commands)) return { ok: false, elements: [], note: 'This frame carries no draw list (no element geometry), so there is nothing to outline.' };
   const elements = frameElements(frame);
