@@ -3,10 +3,10 @@
 // archive's bytes (handed to the engine Worker by transfer, no copy) when it needs them.
 //   page -> helper  { id, op: 'open', input } | { id, op: 'read', path } | { id, op: 'head', path, n } | { id, op: 'handOver' }
 //   helper -> page  { id, ok, value } | { event: 'progress', ... }
-import { openInput, BundleError, setRangeThreshold, readBundleURLSchemes } from './ios/bundle.mjs?b=699d1507eb3614314b73bad438a3f83a4ca8d19a';
-import { analyzeBundle } from './ios/analyze.mjs?b=699d1507eb3614314b73bad438a3f83a4ca8d19a';
-import { readAppIcon } from './ios/app-icon.mjs?b=699d1507eb3614314b73bad438a3f83a4ca8d19a';
-import { launchStyles } from './ios/launch-style.mjs?b=699d1507eb3614314b73bad438a3f83a4ca8d19a';
+import { openInput, BundleError, setRangeThreshold, readBundleURLSchemes } from './ios/bundle.mjs?b=c36b5cef23d9ddff786d44f8fe6d1a4d6bec083c';
+import { analyzeBundle } from './ios/analyze.mjs?b=c36b5cef23d9ddff786d44f8fe6d1a4d6bec083c';
+import { readAppIcon } from './ios/app-icon.mjs?b=c36b5cef23d9ddff786d44f8fe6d1a4d6bec083c';
+import { launchStyles } from './ios/launch-style.mjs?b=c36b5cef23d9ddff786d44f8fe6d1a4d6bec083c';
 
 let bundle = null; const staged = []; { const t = new URLSearchParams(self.location.search).get('rt'); if (t !== null) setRangeThreshold(Number(t)); }
 const progress = (p) => postMessage({ event: 'progress', ...p });
@@ -21,7 +21,7 @@ const ops = {
     progress({ phase: 'analyse', files: b.entries.size });
     // the analysis, the launch colours and the icon each read Info.plist and Assets.car: within this open each is read (and expanded) once, and Assets.car is parsed at most once
     const memo = new Map(), view = Object.create(b); view.read = (path) => { if (path !== 'Assets.car' && path !== 'Info.plist') return b.read(path); if (!memo.has(path)) memo.set(path, b.read(path)); return memo.get(path); };
-    let carPromise = null; view.openCar = async () => (carPromise ??= (async () => { const { openCar } = await import('./engines/binary/runtime/assetscar/reader/car.mjs?b=699d1507eb3614314b73bad438a3f83a4ca8d19a'); return openCar(await view.read('Assets.car')); })());
+    let carPromise = null; view.openCar = async () => (carPromise ??= (async () => { const { openCar } = await import('./engines/binary/runtime/assetscar/reader/car.mjs?b=c36b5cef23d9ddff786d44f8fe6d1a4d6bec083c'); return openCar(await view.read('Assets.car')); })());
     const info = await analyzeBundle(view);
     const styles = skipVisuals ? null : await launchStyles(view).catch(() => null);
     const icon = skipVisuals ? { blob: null, why: [] } : await readAppIcon(view).catch((e) => ({ blob: null, why: [`the icon cannot be read (${e.message})`] })); memo.clear();

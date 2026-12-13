@@ -4,7 +4,7 @@
 // ?engine-query=tcompile=worker&tprewarm=1 (off by default): before posting the module, this Worker calls each region once with an allowance of 0, on an instance
 // of its own over empty memories (the region refuses the entry, engine/translate.js budgetEdges, or bails at its first block: nothing of the run's is touched),
 // so that the browser's lazy compilation of each function (Liftoff, on its first call) happens here; a module posted to another Worker shares its compiled code.
-import { compileBlocksBatch } from './runtime/engine/translate.js?b=699d1507eb3614314b73bad438a3f83a4ca8d19a';
+import { compileBlocksBatch } from './runtime/engine/translate.js?b=c36b5cef23d9ddff786d44f8fe6d1a4d6bec083c';
 
 let canTransferModule = true;
 const prewarm = new URLSearchParams(self.location.search).get('tprewarm') === '1';

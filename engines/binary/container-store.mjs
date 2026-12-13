@@ -1,7 +1,7 @@
 // The app's data container, persisted per bundle id in IndexedDB (same origin, used by the Worker and by the page's Container panel). A snapshot is what the engine's libsystem/container.js
 // gives and takes: { "<absolute path>": { dir, mode, mtime, data: Uint8Array } } for everything under the app's HOME (UserDefaults plist, Documents, Library, tmp is cleared: /tmp is not kept).
 // treeOf() turns a snapshot into the tree the Container panel shows (plists parsed to values).
-import { parsePlist } from '../../ios/plist.mjs?b=699d1507eb3614314b73bad438a3f83a4ca8d19a';
+import { parsePlist } from '../../ios/plist.mjs?b=c36b5cef23d9ddff786d44f8fe6d1a4d6bec083c';
 
 const DB = 'ios-lab-containers', STORE = 'containers';
 /** The stored format of the containers, the key-value stores and the per-app system stores (permissions, notification state, keychain). Records without a `fmt:<id>` entry are format 1 (the first builds): repaired on load,
