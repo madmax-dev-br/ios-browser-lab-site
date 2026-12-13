@@ -33,14 +33,23 @@ export function loopbackOrigin(value) {
   } catch { return null; }
 }
 
-export async function probeLocalRelay(origin, { timeoutMs = 2000 } = {}) {
+export async function probeLocalRelayInfo(origin, { timeoutMs = 2000 } = {}) {
   const response = await fetch(`${origin}/hello`, {
     signal: AbortSignal.timeout(timeoutMs), cache: 'no-store', credentials: 'omit', redirect: 'error',
   });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const info = await response.json();
   if (info?.relay !== 'apk-lab-relay') throw new Error('Unexpected response from local relay.');
-  return typeof info.version === 'string' ? info.version.slice(0, 32) : '';
+  return {
+    version: typeof info.version === 'string' ? info.version.slice(0, 32) : '',
+    features: Array.isArray(info.features) ? info.features.map(String) : [],
+    platforms: Array.isArray(info.platforms) ? info.platforms.map(String) : [],
+    simctl: info.simctl && typeof info.simctl === 'object' ? info.simctl : null,
+  };
+}
+
+export async function probeLocalRelay(origin, options) {
+  return (await probeLocalRelayInfo(origin, options)).version;
 }
 
 export function localRelayUrl(origin, target) {

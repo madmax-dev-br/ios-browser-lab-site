@@ -34,10 +34,16 @@ function words(line) {
 }
 
 export async function runSimctl(line, device) {
-  const ok = (stdout = '') => ({ code: 0, stdout });
   const error = (message, code = 1) => ({ code, stderr: `simctl: ${message}` });
   let args;
   try { args = words(line); } catch (e) { return error(e.message, 64); }
+  return runSimctlArgs(args, device);
+}
+
+export async function runSimctlArgs(rawArgs, device) {
+  const ok = (stdout = '') => ({ code: 0, stdout });
+  const error = (message, code = 1) => ({ code, stderr: `simctl: ${message}` });
+  const args = Array.isArray(rawArgs) ? rawArgs.map(String) : [];
   if (args[0] === 'xcrun' && args[1] === 'simctl') args.splice(0, 2);
   else if (args[0] === 'simctl') args.shift();
   const [command, target, ...rest] = args;
@@ -45,17 +51,22 @@ export async function runSimctl(line, device) {
   if (command === 'list') {
     const flags = args.slice(1).filter((arg) => arg !== '-j' && arg !== '--json');
     if (['', 'devices', 'devices booted'].includes(flags.join(' '))) {
-      const { name, runtime } = device.identity;
+      const { name, runtime, udid } = device.identity;
+      const entry = { name, ...(udid ? { udid } : {}), state: 'Booted', isAvailable: true };
       return ok(args.includes('-j') || args.includes('--json')
-        ? JSON.stringify({ devices: { [runtime]: [{ name, state: 'Booted', isAvailable: true }] } }, null, 2)
-        : `== Devices ==\n-- ${runtime} --\n    ${name} (Booted)`);
+        ? JSON.stringify({ devices: { [runtime]: [entry] } }, null, 2)
+        : `== Devices ==\n-- ${runtime} --\n    ${name}${udid ? ` (${udid})` : ''} (Booted)`);
     }
     return error('supported list query: list devices [booted] [-j]', 64);
   }
   if (!['listapps', 'install', 'launch', 'terminate', 'uninstall', 'openurl', 'io', 'ui', 'spawn'].includes(command)) {
     return error(`${command} is unavailable in iOS Browser Lab. See simctl help.`, 127);
   }
-  if (target !== 'booted') return error(`${command} requires the browser device selector booted`, 64);
+  const { name: deviceName, udid: deviceUdid } = device.identity ?? {};
+  const targetMatches = target === 'booted'
+    || (deviceUdid && String(target).toLowerCase() === String(deviceUdid).toLowerCase())
+    || (deviceName && target === deviceName);
+  if (!targetMatches) return error(`${command} requires the browser device selector booted`, 64);
   const [value, option] = rest;
   if (['install', 'launch', 'terminate', 'uninstall', 'openurl'].includes(command) && (rest.length !== 1 || !value)) {
     return error(`expected one argument after ${command} booted`, 64);

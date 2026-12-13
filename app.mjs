@@ -1,44 +1,45 @@
 // The iOS Browser Lab page: wires the controls, the device view, the dock panels, input of an .ipa / .app / folder, and the engines (engine-api.mjs).
 // Structure and behaviour follow the Android lab's src/app.js; everything runs in this browser and the page makes no request beyond its own origin.
-import { initCollapsibleSections } from './lib/panel-sections.js?b=9fc93b640592d33cac703937f20a4c8820e01310';
-import { initHelpTips } from './lib/help-tips.js?b=9fc93b640592d33cac703937f20a4c8820e01310';
-import { initControlPanelUI } from './lib/control-panel-ui.js?b=9fc93b640592d33cac703937f20a4c8820e01310';
-import { DEFAULT_RELAY_ORIGIN, loopbackOrigin, probeLocalRelay, localNetworkAccess, watchLocalNetworkAccess } from './local-relay.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
-import { createToolDock } from './lib/tool-dock.js?b=9fc93b640592d33cac703937f20a4c8820e01310';
-import { createDeviceZoom } from './lib/device-zoom.js?b=9fc93b640592d33cac703937f20a4c8820e01310';
-import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=9fc93b640592d33cac703937f20a4c8820e01310';
-import { createModalHost } from './lib/lab-modal.js?b=9fc93b640592d33cac703937f20a4c8820e01310';
-import { DEVICES, deviceById, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor as deviceConfigOf, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
-import { createDeviceView } from './device-view.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
-import { createEngines, EngineUnavailable, PROTOCOL, stallSentence, stallLines } from './engine-api.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
-import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
-import { runSimctl } from './simctl.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
-import { createTerminal } from './terminal.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
-import { createAnalysisClient } from './analysis-client.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
-import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
-import { describeSymbol } from './engines/source-dev/host/sf-symbols.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
-import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
-import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
-import { registerFontAlias, unregisterFontAlias, clearFontAliases, perEmMetrics } from './engines/source-dev/host/text-metrics.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
-import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
-import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
-import { createLayoutPanel } from './layout-panel.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
-import { diagnosticsSummary, diagnosticsSections, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
-import * as installedApps from './installed-apps.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
-import { createHomeScreen } from './home-screen.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
-import { createNetRulesPanel } from './net-rules-panel.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
-import { createWebViews } from './web-views.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
-import { createShareRequests } from './share-requests.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
-import { createServicesUI } from './services-ui.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
-import { createWebAuthSheet } from './web-auth-sheet.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
-import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
-import { createLayoutBoundsOverlay } from './layout-bounds.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
-import { createPluginHost, layoutBoundsFromFrame, matchFrameTargets } from './plugins/plugin-host.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
-import { createPluginsPanel } from './plugins/plugins-panel.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
-import { createExtensionStore } from './plugins/extension-store.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
-import { createMcpPanel } from './mcp/mcp-panel.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
-import { connectFleet } from './fleet.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
-import { SETTINGS_KEYS, KEPT, RESET_NOTE_KEY, resetStoredSettings, resetTraceLine } from './lab-settings-reset.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { initCollapsibleSections } from './lib/panel-sections.js?b=d0c3ac6a';
+import { initHelpTips } from './lib/help-tips.js?b=d0c3ac6a';
+import { initControlPanelUI } from './lib/control-panel-ui.js?b=d0c3ac6a';
+import { DEFAULT_RELAY_ORIGIN, loopbackOrigin, probeLocalRelayInfo, localNetworkAccess, watchLocalNetworkAccess } from './local-relay.mjs?b=d0c3ac6a';
+import { createRelaySimctl } from './relay-simctl.mjs?b=d0c3ac6a';
+import { createToolDock } from './lib/tool-dock.js?b=d0c3ac6a';
+import { createDeviceZoom } from './lib/device-zoom.js?b=d0c3ac6a';
+import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=d0c3ac6a';
+import { createModalHost } from './lib/lab-modal.js?b=d0c3ac6a';
+import { DEVICES, deviceById, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor as deviceConfigOf, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=d0c3ac6a';
+import { createDeviceView } from './device-view.mjs?b=d0c3ac6a';
+import { createEngines, EngineUnavailable, PROTOCOL, stallSentence, stallLines } from './engine-api.mjs?b=d0c3ac6a';
+import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=d0c3ac6a';
+import { runSimctl, runSimctlArgs } from './simctl.mjs?b=d0c3ac6a';
+import { createTerminal } from './terminal.mjs?b=d0c3ac6a';
+import { createAnalysisClient } from './analysis-client.mjs?b=d0c3ac6a';
+import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=d0c3ac6a';
+import { describeSymbol } from './engines/source-dev/host/sf-symbols.mjs?b=d0c3ac6a';
+import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=d0c3ac6a';
+import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=d0c3ac6a';
+import { registerFontAlias, unregisterFontAlias, clearFontAliases, perEmMetrics } from './engines/source-dev/host/text-metrics.mjs?b=d0c3ac6a';
+import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=d0c3ac6a';
+import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=d0c3ac6a';
+import { createLayoutPanel } from './layout-panel.mjs?b=d0c3ac6a';
+import { diagnosticsSummary, diagnosticsSections, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=d0c3ac6a';
+import * as installedApps from './installed-apps.mjs?b=d0c3ac6a';
+import { createHomeScreen } from './home-screen.mjs?b=d0c3ac6a';
+import { createNetRulesPanel } from './net-rules-panel.mjs?b=d0c3ac6a';
+import { createWebViews } from './web-views.mjs?b=d0c3ac6a';
+import { createShareRequests } from './share-requests.mjs?b=d0c3ac6a';
+import { createServicesUI } from './services-ui.mjs?b=d0c3ac6a';
+import { createWebAuthSheet } from './web-auth-sheet.mjs?b=d0c3ac6a';
+import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=d0c3ac6a';
+import { createLayoutBoundsOverlay } from './layout-bounds.mjs?b=d0c3ac6a';
+import { createPluginHost, layoutBoundsFromFrame, matchFrameTargets } from './plugins/plugin-host.mjs?b=d0c3ac6a';
+import { createPluginsPanel } from './plugins/plugins-panel.mjs?b=d0c3ac6a';
+import { createExtensionStore } from './plugins/extension-store.mjs?b=d0c3ac6a';
+import { createMcpPanel } from './mcp/mcp-panel.mjs?b=d0c3ac6a';
+import { connectFleet } from './fleet.mjs?b=d0c3ac6a';
+import { SETTINGS_KEYS, KEPT, RESET_NOTE_KEY, resetStoredSettings, resetTraceLine } from './lab-settings-reset.mjs?b=d0c3ac6a';
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = 'iosweb-lab', PERMS_KEY = 'iosweb-permissions';
@@ -492,8 +493,40 @@ const permsKey = () => `${PERMS_KEY}${fleet.storageSuffix}:${state.info?.bundleI
 const savePerms = () => { if (state.info?.bundleId) store.set(permsKey(), state.perms); };
 $('perms-reset').addEventListener('click', () => { state.perms = {}; savePerms(); renderPermissions(); pushEnvironment(); });
 const autoRelayOff = new URLSearchParams(location.search).get('relay') === '0' || engineQueryParams.get('relay') === '0';
-let relayOrigin = null, relayUserDisconnected = false, relayProbing = false, lastAutoProbeAt = 0, relayAccess = null;   // relayAccess: the browser's Local Network Access state (local-relay.mjs)
+const isFleetInstance = new URLSearchParams(location.search).has('fleet-instance');
+let relayOrigin = null, relayVersion = '', relayAutomatic = false, relayUserDisconnected = false, relayProbing = false, lastAutoProbeAt = 0, relayAccess = null;   // relayAccess: the browser's Local Network Access state (local-relay.mjs)
+let simctlBridgeState = { state: 'disconnected', udid: null, name: null };
 const configuredRelayOrigin = () => loopbackOrigin($('dev-proxy').value.trim() || DEFAULT_RELAY_ORIGIN);
+function renderRelayNote() {
+  if (!relayOrigin) return;
+  const note = $('dev-proxy-note');
+  const base = `APK Lab Relay${relayVersion ? ` ${relayVersion}` : ''} connected${relayAutomatic ? ' (automatic)' : ''}. HTTP/HTTPS requests go through the relay without CORS.`;
+  const sim = simctlBridgeState.state === 'connected'
+    ? ` xcrun simctl: ${simctlBridgeState.name || 'IOS-LAB'} (${simctlBridgeState.udid}) active.`
+    : simctlBridgeState.state === 'replaced'
+      ? ' xcrun simctl: another tab took over the simulator.'
+      : '';
+  note.dataset.state = 'ok';
+  note.textContent = base + sim;
+}
+const relaySimctl = createRelaySimctl({
+  getDeviceInfo: () => ({
+    name: state.settings.device === 'custom' ? 'Custom device' : deviceById(state.settings.device).name,
+    runtime: `iOS ${SYSTEM_VERSION}`,
+    systemVersion: SYSTEM_VERSION,
+  }),
+  runCommand: async (args, uploadedFile) => {
+    trace.append(`simctl (relay): ${args.join(' ')}`);
+    return runSimctlArgs(args, simctlContext(uploadedFile ? () => uploadedFile : null));
+  },
+  onState: (next) => {
+    const prev = simctlBridgeState.state;
+    simctlBridgeState = next;
+    renderRelayNote();
+    if (next.state === 'connected' && prev !== 'connected') trace.append(`simctl: connected as ${next.name || 'IOS-LAB'} (${next.udid})`);
+    else if (next.state === 'replaced' && prev !== 'replaced') trace.append('simctl: another tab took over the simulator');
+  },
+});
 async function connectRelay(origin, { automatic = false } = {}) {
   const button = $('dev-proxy-toggle'), input = $('dev-proxy'), note = $('dev-proxy-note');
   if (!automatic) {
@@ -502,14 +535,16 @@ async function connectRelay(origin, { automatic = false } = {}) {
     note.textContent = 'Checking the local relay…';
   }
   try {
-    const version = await probeLocalRelay(origin, { timeoutMs: automatic ? 600 : 2000 });
+    const info = await probeLocalRelayInfo(origin, { timeoutMs: automatic ? 600 : 2000 });
     if (automatic && (relayUserDisconnected || relayOrigin)) return false;
     relayOrigin = origin;
+    relayVersion = info.version;
+    relayAutomatic = automatic;
     input.disabled = true;
-    note.dataset.state = 'ok';
-    note.textContent = `APK Lab Relay${version ? ` ${version}` : ''} connected${automatic ? ' (automatic)' : ''}. HTTP/HTTPS requests go through the relay without CORS.`;
+    renderRelayNote();
     button.textContent = 'Disconnect relay';
-    trace.append(`network: APK Lab Relay${version ? ` ${version}` : ''} connected${automatic ? ' automatically' : ''} (${origin})`);
+    trace.append(`network: APK Lab Relay${info.version ? ` ${info.version}` : ''} connected${automatic ? ' automatically' : ''} (${origin})`);
+    if (!isFleetInstance && info.features.includes('simctl')) relaySimctl.connect(origin);
     pushEnvironment();
     return true;
   } catch (error) {
@@ -548,6 +583,7 @@ $('dev-proxy-toggle').addEventListener('click', async () => {
   if (relayOrigin) {
     relayUserDisconnected = true;
     relayOrigin = null;
+    relaySimctl.disconnect();
     input.disabled = false;
     button.textContent = 'Connect relay';
     delete note.dataset.state;
@@ -1462,7 +1498,11 @@ async function openSimctlURL(value) {
 }
 
 const simctlContext = (choose = null) => ({
-  identity: { name: state.settings.device === 'custom' ? 'Custom device' : deviceById(state.settings.device).name, runtime: `iOS ${SYSTEM_VERSION}` },
+  identity: {
+    name: state.settings.device === 'custom' ? 'Custom device' : deviceById(state.settings.device).name,
+    runtime: `iOS ${SYSTEM_VERSION}`,
+    ...(simctlBridgeState.udid ? { udid: simctlBridgeState.udid } : {}),
+  },
   apps: installedApps.list,
   async openURL(url) {
     if (state.busy) throw new Error('the device is busy opening an app');
@@ -1819,7 +1859,7 @@ for (const id of ['ext-store-open', 'pl-store']) $(id)?.addEventListener('click'
       if (coiEl.checked) {
         store.set(COI_KEY, true);
         if (coiStatus) coiStatus.textContent = 'Enabling Cross-origin isolation (registering coi-sw.js)…';
-        const swUrl = new URL('./coi-sw.js?b=9fc93b640592d33cac703937f20a4c8820e01310', import.meta.url);
+        const swUrl = new URL('./coi-sw.js?b=d0c3ac6a', import.meta.url);
         const reg = await navigator.serviceWorker.register(swUrl.href, { scope: './' });
         const worker = reg.installing || reg.waiting || reg.active;
         if (worker && worker.state !== 'activated') {
@@ -1853,7 +1893,7 @@ const sysWarmQuery = new URLSearchParams(new URLSearchParams(location.search).ge
 const sysWarmOn = () => sysWarmQuery !== '0' && state.settings.systemImageWarm !== false && state.settings.engine === 'binary' && navigator.connection?.saveData !== true;
 function startSysWarm() {
   if (sysWarm || !sysWarmOn() || state.running || state.busy) return;
-  import('./engines/binary/sysimage-warm.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310').then(({ createSystemImageWarm }) => {
+  import('./engines/binary/sysimage-warm.mjs?b=d0c3ac6a').then(({ createSystemImageWarm }) => {
     if (sysWarm || !sysWarmOn() || state.running || state.busy) return;
     sysWarm = createSystemImageWarm({ base: new URL('./engines/binary/runtime/system-image/', import.meta.url).href, manifestName: systemImageManifestName(), onEvent: (line) => trace.append(line), paused: () => !!state.opening || state.busy });
     sysWarm.start({ config: state.settings.swiftuiConfig === 'debug' ? 'debug' : 'release', tcache: state.settings.systemTranslationCache !== false });
