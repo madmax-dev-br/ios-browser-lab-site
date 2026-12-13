@@ -13,8 +13,9 @@ import {
   getClassIndex,
   createReader,
   liveAddress,
-} from './plugin-queries.js?b=c36b5cef23d9ddff786d44f8fe6d1a4d6bec083c';
-import { RETURN_SENTINEL } from '../engine/cpu.js?b=c36b5cef23d9ddff786d44f8fe6d1a4d6bec083c';
+} from './plugin-queries.js?b=69abfd5898a4c06fc6743a1a3726994b5657158a';
+import { RETURN_SENTINEL } from '../engine/cpu.js?b=69abfd5898a4c06fc6743a1a3726994b5657158a';
+import { utf8 } from '../engine/text.js?b=69abfd5898a4c06fc6743a1a3726994b5657158a';
 
 export const INVOKE_LIMITS = Object.freeze({ methods: 200, maxMethods: 2000, args: 32, string: 100_000 });
 const fail = (code, message) => new PluginQueryError(code, message);
@@ -481,7 +482,6 @@ function getSwiftMethodIndex(process) {
     return process._pluginSwiftMethodIndex;
   }
   const byContext = new Map(); // contextName -> method[]
-  const utf8 = new TextDecoder('utf-8', { fatal: false });
   for (const img of dyld?.images ?? []) {
     if (isSystemImage(img)) continue;
     const symtab = img.m?.symtab;

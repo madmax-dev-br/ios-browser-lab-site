@@ -78,8 +78,11 @@ const safeUInt64 = (big) => {
 };
 const jsonNum = (n) => (Number.isFinite(n) ? n : String(n));
 const clip = (text, max) => (text.length > max ? `${text.slice(0, max)}… (+${text.length - max})` : text);
-const utf8Dec = new TextDecoder('utf-8', { fatal: false });
-const utf16Dec = new TextDecoder('utf-16le', { fatal: false });
+const rawUtf8Dec = new TextDecoder('utf-8', { fatal: false });
+const rawUtf16Dec = new TextDecoder('utf-16le', { fatal: false });
+const nonSharedBytes = (b) => (b?.buffer?.resizable === true || (typeof SharedArrayBuffer !== 'undefined' && b?.buffer instanceof SharedArrayBuffer) ? b.slice() : b);
+const utf8Dec = { decode: (b) => rawUtf8Dec.decode(nonSharedBytes(b)) };
+const utf16Dec = { decode: (b) => rawUtf16Dec.decode(nonSharedBytes(b)) };
 
 /** Simplifies Swift mangled ObjC class names (_TtC6MyApp14HomeViewModel -> MyApp.HomeViewModel). */
 export function demangleClassName(raw) {

@@ -2,10 +2,10 @@
 // Manages one dedicated module Web Worker per enabled plugin, per-frame VM query cache, bounded output/console/error
 // models, layoutBounds & target matching from the drawn frame, plugin buttons, screenshots, highlights, and actions.
 
-import { frameElements } from '../layout-bounds.mjs?b=c36b5cef23d9ddff786d44f8fe6d1a4d6bec083c';
-import { pluginWorkerSource } from './plugin-runtime.mjs?b=c36b5cef23d9ddff786d44f8fe6d1a4d6bec083c';
-import { BUTTON_LIMITS, buttonId, buttonOut, sanitizeButtonConfig } from './plugin-buttons.mjs?b=c36b5cef23d9ddff786d44f8fe6d1a4d6bec083c';
-import { sanitizePower, powerParams, BATCH_QUERIES, BATCH_MAX } from './plugin-power.mjs?b=c36b5cef23d9ddff786d44f8fe6d1a4d6bec083c';
+import { frameElements } from '../layout-bounds.mjs?b=69abfd5898a4c06fc6743a1a3726994b5657158a';
+import { pluginWorkerSource } from './plugin-runtime.mjs?b=69abfd5898a4c06fc6743a1a3726994b5657158a';
+import { BUTTON_LIMITS, buttonId, buttonOut, sanitizeButtonConfig } from './plugin-buttons.mjs?b=69abfd5898a4c06fc6743a1a3726994b5657158a';
+import { sanitizePower, powerParams, BATCH_QUERIES, BATCH_MAX } from './plugin-power.mjs?b=69abfd5898a4c06fc6743a1a3726994b5657158a';
 
 export const EVENT_MS = 250;
 export const RENDER_MS = 100;
@@ -310,7 +310,11 @@ export function createPluginHost({
       if (job.method === 'hooks') return engine.methodHook({ op: 'list', ...(job.args ?? {}) }).then((r) => r?.hooks ?? []);
       if (job.method === 'methods') {
         if (typeof engine.codeService === 'function') {
-          return engine.codeService('methods', job.args).catch(() => engine.pluginQuery('methods', job.args, powerLevel));
+          return engine.codeService('methods', job.args).catch((err) => (
+            err === undefined || /Unknown code service|not supported/i.test(err?.message ?? '')
+              ? engine.pluginQuery('methods', job.args, powerLevel)
+              : Promise.reject(err)
+          ));
         }
         return engine.pluginQuery('methods', job.args, powerLevel);
       }

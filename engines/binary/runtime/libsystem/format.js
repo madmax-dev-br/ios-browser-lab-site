@@ -1,7 +1,7 @@
 // printf formatting for the lab's libSystem, with Apple's arm64 variadic convention: every argument after the last named one is in its own 8-byte stack slot
 // (integers of any size, pointers, doubles; float is promoted to double), starting at the caller's SP; a va_list is a plain pointer to the next slot.
 // Floating-point conversions are exact (BigInt arithmetic over the double's bits, round-half-even as Apple's libc does in the default rounding mode).
-import { APKError } from '../engine/apk-error.js?b=c36b5cef23d9ddff786d44f8fe6d1a4d6bec083c';
+import { APKError } from '../engine/apk-error.js?b=69abfd5898a4c06fc6743a1a3726994b5657158a';
 
 /** Argument reader over consecutive 8-byte slots at `address`. */
 export function slots(mem, address) {

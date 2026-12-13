@@ -374,14 +374,27 @@ export function pluginWorkerMain(scope) {
     },
 
     async hook(targetOrOpts, methodOrFn, maybeOptsOrFn) {
+      const targetFields = (t) => {
+        if (t && typeof t === 'object') {
+          const h = t.$handle ?? t.handle;
+          if (h) return { handle: String(h) };
+          if (t.static) return { className: String(t.static) };
+        }
+        const s = String(t ?? '');
+        return /^h[0-9a-f]+\./i.test(s) ? { handle: s } : { className: s };
+      };
       let opts;
       let fn = null;
       if (targetOrOpts && typeof targetOrOpts === 'object' && typeof targetOrOpts.method === 'string') {
         opts = { ...targetOrOpts };
+        if (opts.handle === undefined && opts.className === undefined && opts.target !== undefined) {
+          Object.assign(opts, targetFields(opts.target));
+        }
         if (typeof methodOrFn === 'function') fn = methodOrFn;
       } else {
-        if (typeof maybeOptsOrFn === 'function') { fn = maybeOptsOrFn; opts = { className: String(targetOrOpts ?? ''), method: String(methodOrFn ?? ''), observe: true }; }
-        else { opts = { className: String(targetOrOpts ?? ''), method: String(methodOrFn ?? ''), ...(maybeOptsOrFn ?? {}) }; }
+        const tgt = targetFields(targetOrOpts);
+        if (typeof maybeOptsOrFn === 'function') { fn = maybeOptsOrFn; opts = { ...tgt, method: String(methodOrFn ?? ''), observe: true }; }
+        else { opts = { ...tgt, method: String(methodOrFn ?? ''), ...(maybeOptsOrFn ?? {}) }; }
       }
       const hasReturns = Object.prototype.hasOwnProperty.call(opts, 'returns');
       if (fn && !hasReturns && opts.throws === undefined && opts.asm === undefined) opts.observe = true;

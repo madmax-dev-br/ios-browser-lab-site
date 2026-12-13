@@ -9,10 +9,12 @@ import {
   getClassIndex,
   createReader,
   runPluginQuery,
-} from './plugin-queries.js?b=c36b5cef23d9ddff786d44f8fe6d1a4d6bec083c';
-import { listAppMethods, resolveInvokableMethod, lookupSym } from './app-invoke.js?b=c36b5cef23d9ddff786d44f8fe6d1a4d6bec083c';
-import { applyMethodHook } from './method-hooks.js?b=c36b5cef23d9ddff786d44f8fe6d1a4d6bec083c';
-import { decode } from './provenance.js?b=c36b5cef23d9ddff786d44f8fe6d1a4d6bec083c';
+} from './plugin-queries.js?b=69abfd5898a4c06fc6743a1a3726994b5657158a';
+import { listAppMethods, resolveInvokableMethod, lookupSym } from './app-invoke.js?b=69abfd5898a4c06fc6743a1a3726994b5657158a';
+import { applyMethodHook } from './method-hooks.js?b=69abfd5898a4c06fc6743a1a3726994b5657158a';
+import { decode } from './provenance.js?b=69abfd5898a4c06fc6743a1a3726994b5657158a';
+import { utf8 } from '../engine/text.js?b=69abfd5898a4c06fc6743a1a3726994b5657158a';
+import { readSymbols } from './macho.js?b=69abfd5898a4c06fc6743a1a3726994b5657158a';
 
 const fail = (code, message) => new PluginQueryError(code, message);
 
@@ -88,7 +90,6 @@ function searchCstrings(process, matchFn, includeLibraries, limit) {
   const dyld = process.dyld;
   const mem = process.memory;
   if (!dyld?.images?.length) return results;
-  const dec = new TextDecoder('utf-8');
   for (const img of dyld.images) {
     if (results.length >= limit) break;
     const isLib = !img.main && /^\/(System|usr|Library)\//.test(img.path ?? '');
@@ -112,7 +113,7 @@ function searchCstrings(process, matchFn, includeLibraries, limit) {
             if (b < 0x20 || b >= 0x7f) { printable = false; break; }
           }
           if (printable) {
-            const str = dec.decode(bytes.subarray(start, i));
+            const str = utf8.decode(bytes.subarray(start, i));
             if (matchFn(str)) {
               results.push({
                 kind: 'string',
@@ -218,12 +219,20 @@ export function runCodeService(process, op, args = {}, vfsCtx = null) {
           if (hits.length >= limit) break;
           const isLib = !img.main && /^\/(System|usr|Library)\//.test(img.path ?? '');
           if (!includeLibraries && isLib) continue;
-          const syms = img.m?.symtab ?? img.m?.symbols ?? [];
+          const syms = Array.isArray(img.m?.symbols)
+            ? img.m.symbols
+            : Array.isArray(img.m?.symtab)
+              ? img.m.symtab
+              : (img.m?.symtab && img.m?.bytes && img.m.symtab.symoff + 16 * img.m.symtab.nsyms <= img.m.bytes.length && img.m.symtab.stroff + img.m.symtab.strsize <= img.m.bytes.length
+                ? readSymbols(img.m)
+                : []);
           for (const s of syms) {
             if (hits.length >= limit) break;
+            if (typeof s?.type === 'number' && (s.type & 0xe0) !== 0) continue; // skip STAB debug entries
             const sname = typeof s === 'string' ? s : s?.name;
             if (sname && matchFn(sname)) {
-              const addr = s.value !== undefined ? (img.slide ?? 0) + s.value : null;
+              const defined = typeof s?.type !== 'number' || (s.type & 0x0e) !== 0;
+              const addr = defined && typeof s?.value === 'number' && s.value > 0 ? (img.slide ?? 0) + s.value : null;
               hits.push({ kind: 'symbol', image: img.shortName, symbol: sname, ...(addr ? { address: `0x${addr.toString(16)}` } : {}) });
             }
           }
@@ -235,6 +244,10 @@ export function runCodeService(process, op, args = {}, vfsCtx = null) {
       }
 
       return { query: q, count: hits.length, results: hits.slice(0, limit) };
+    }
+
+    case 'methods': {
+      return listAppMethods(process, args);
     }
 
     case 'disassemble': {

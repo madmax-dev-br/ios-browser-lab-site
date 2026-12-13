@@ -6,7 +6,7 @@
 //   - drainHookCalls(process, max)
 //   - setHookCallBudget(process, owner, callsPerSecond)
 //   - methodHookSummaryLines(process)
-import { IMAGE_BASE, PAGE, ADDRESS_LIMIT } from './process.js?b=c36b5cef23d9ddff786d44f8fe6d1a4d6bec083c';
+import { IMAGE_BASE, PAGE, ADDRESS_LIMIT } from './process.js?b=69abfd5898a4c06fc6743a1a3726994b5657158a';
 import {
   resolveInvokableMethod,
   decodeReturnValue,
@@ -15,7 +15,7 @@ import {
   lookupSym,
   registerSelector,
   makeObjcString,
-} from './app-invoke.js?b=c36b5cef23d9ddff786d44f8fe6d1a4d6bec083c';
+} from './app-invoke.js?b=69abfd5898a4c06fc6743a1a3726994b5657158a';
 
 export const HOOK_LIMITS = Object.freeze({
   perOwner: 64,
@@ -256,8 +256,14 @@ export function applyMethodHook(process, args = {}) {
 
   let resolved;
   try {
+    const rawTarget = args.handle ?? args.target;
+    const handleArg = typeof rawTarget === 'object' && rawTarget !== null
+      ? (rawTarget.$handle ?? rawTarget.handle)
+      : (typeof rawTarget === 'string' && /^h[0-9a-f]+\./i.test(rawTarget) ? rawTarget : undefined);
+    const classArg = args.className ?? (typeof rawTarget === 'object' && rawTarget?.static ? rawTarget.static : (!handleArg && typeof rawTarget === 'string' ? rawTarget : undefined));
     resolved = resolveInvokableMethod(process, {
-      className: args.className,
+      ...(handleArg ? { handle: String(handleArg) } : {}),
+      ...(classArg ? { className: String(classArg) } : {}),
       method: args.method,
       signature: args.signature,
       forHook: true,
