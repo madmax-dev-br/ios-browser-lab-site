@@ -232,6 +232,10 @@ main{display:block;flex:none;min-height:0}
               <li><a href="#api-components">Components, highlight &amp; capture</a></li>
               <li><a href="#api-objects">ViewModels &amp; app objects</a></li>
               <li><a href="#api-heap">Classes, heap &amp; statics</a></li>
+              <li><a href="#api-invoke">Invoke &amp; method hooks</a></li>
+              <li><a href="#api-routes">Routes, input &amp; scroll</a></li>
+              <li><a href="#api-workspace">Tabs, overlays &amp; variants</a></li>
+              <li><a href="#api-code">Code &amp; ARM64 debugger</a></li>
               <li><a href="#api-buttons">Extension buttons</a></li>
               <li><a href="#api-actions">Acting on the lab</a></li>
               <li><a href="#api-output">Output &amp; utilities</a></li>
@@ -243,7 +247,7 @@ main{display:block;flex:none;min-height:0}
         <ol>
           <li><a href="#how-ios-works">How Swift/ObjC reading works</a></li>
           <li><a href="#power">Extension power &amp; limits</a></li>
-          <li><a href="#security">Security &amp; read-only rules</a></li>
+          <li><a href="#security">Security, isolation &amp; app modifications</a></li>
         </ol>
         <p class="toc-group">Guides</p>
         <ol>
@@ -257,8 +261,8 @@ main{display:block;flex:none;min-height:0}
     <article class="doc">
       <header class="intro">
         <a class="back" href="./">‹ Back to the lab</a>
-        <h1>Extensions: inspect live ViewModels, Swift stores, and UI</h1>
-        <p class="lead">An extension is a JavaScript script you run inside iOS Browser Lab. It inspects live Swift <code>@Observable</code> stores, Objective-C objects, ViewModels, screen elements, Console logs and Network requests, highlights components on the iPhone screen, and renders its output in the <b>Extensions</b> dock below the device — using the same <code>lab</code> API contracts as APK Browser Lab.</p>
+        <h1>Extensions: inspect, invoke, hook, debug &amp; automate iOS apps</h1>
+        <p class="lead">An extension is a JavaScript script you run inside iOS Browser Lab. Beyond read-only inspection of live Swift <code>@Observable</code> stores, Objective-C objects, ViewModels, screen elements, Console logs and Network requests, extensions can invoke Swift/Objective-C methods (<code>lab.invoke</code>), hook and patch calls live (<code>lab.hook</code>), dynamically route HTTP(S) traffic (<code>lab.route</code>), scroll &amp; automate UI input, open side tabs &amp; screen overlays, disassemble/edit files &amp; code (<code>lab.code.*</code>), and drive the ARM64 debugger (<code>lab.debug.*</code>) — matching APK Browser Lab's <code>lab</code> API.</p>
         <ul class="jump">
           <li><a href="#adding"><b>First extension</b><span>Where to click, templates, and how scripts run.</span></a></li>
           <li><a href="#api"><b>API reference</b><span>Every <code>lab.*</code> call organized by topic.</span></a></li>
@@ -293,8 +297,8 @@ main{display:block;flex:none;min-height:0}
                 <text class="t-small" x="26" y="230">cards, buttons, highlights (max 10/s)</text>
                 <rect class="glow" x="323" y="117" width="278" height="52" rx="11" style="--d:3s;--cycle:6s"/>
                 <rect class="node vm" x="326" y="120" width="272" height="46" rx="8"/>
-                <text x="338" y="139" font-weight="600">Read-Only Query Queue</text>
-                <text class="t-small" x="338" y="156">between ARM64 slices · ObjC/Swift heap</text>
+                <text x="338" y="139" font-weight="600">Engine Query, Invoke &amp; Hook Queue</text>
+                <text class="t-small" x="338" y="156">between ARM64 slices · heap, invoke, hooks, debug</text>
                 <path class="edge" d="M120 90 V118" marker-end="url(#ah-plugins)"/>
                 <path class="packet page" pathLength="200" d="M120 90 V118" style="--d:0s;--dur:0.8s"/>
                 <path class="edge" d="M180 118 V90" marker-end="url(#ah-plugins)"/>
@@ -313,7 +317,7 @@ main{display:block;flex:none;min-height:0}
           <ol class="steps">
             <li>Your script runs inside its own Web Worker and calls methods on the global <code>lab</code> object.</li>
             <li>The Extension Host answers screen, layout bounds, highlight, screenshot, console, and network calls directly on the page — zero work on the engine.</li>
-            <li>Object inspection calls (<code>viewModels</code>, <code>inspect</code>, <code>field</code>, <code>instances</code>, <code>batch</code>) use a per-frame cache; misses go into the engine Worker's paced read-only queue between ARM64 execution slices.</li>
+            <li>State &amp; code operations (<code>viewModels</code>, <code>inspect</code>, <code>field</code>, <code>batch</code>, <code>invoke</code>, <code>hook</code>, <code>code.*</code>, <code>debug.*</code>) run paced queries, main-thread calls or debugger actions between ARM64 execution slices (with per-frame caching for reads).</li>
             <li>Results return to your script; whatever you emit with <code>lab.ui.*</code> or <code>lab.highlight()</code> renders in the bottom <b>Extensions</b> dock and over the iPhone preview.</li>
           </ol>
         </figure>
@@ -345,7 +349,7 @@ main{display:block;flex:none;min-height:0}
         <h2 id="h-managing">Managing extensions &amp; output cards</h2>
         <h3>In Controls › Extensions</h3>
         <ul>
-          <li><b>Switch:</b> toggles the extension on or off (turning it off terminates its Worker and cleans up its modals and highlights).</li>
+          <li><b>Switch:</b> toggles the extension on or off (turning it off terminates its Worker and cleans up its modals, side tabs, overlays, highlights, method hooks, dynamic network routes, debugger breakpoints, and temporary VFS file edits).</li>
           <li><b>Row menu (<code>⋯</code>):</b> <i>Edit…</i>, <i>Duplicate</i>, <i>Move up</i>, <i>Move down</i>, and <i>Remove</i>.</li>
           <li><b>Expand row:</b> shows status, bundle filter, code line count, output settings, last error, and any extension buttons.</li>
         </ul>
@@ -393,7 +397,7 @@ main{display:block;flex:none;min-height:0}
           <div>
             <a class="api-index-group" href="#api-events">Events</a>
             <ul>
-              <li><a href="#api-on"><code>on(event, fn)</code></a></li>
+              <li><a href="#api-on"><code>on(event, fn)</code> / <code>once(event, fn)</code></a></li>
               <li><a href="#api-off"><code>off(event, fn?)</code></a></li>
             </ul>
           </div>
@@ -436,6 +440,37 @@ main{display:block;flex:none;min-height:0}
             </ul>
           </div>
           <div>
+            <a class="api-index-group" href="#api-invoke">Invoke &amp; hooks</a>
+            <ul>
+              <li><a href="#api-invoke-fn"><code>invoke(...)</code></a></li>
+              <li><a href="#api-hook-fn"><code>hook()</code> / <code>unhook()</code> / <code>hooks()</code></a></li>
+            </ul>
+          </div>
+          <div>
+            <a class="api-index-group" href="#api-routes">Routes, input &amp; scroll</a>
+            <ul>
+              <li><a href="#api-route-fn"><code>route()</code> / <code>unroute()</code> / <code>routes()</code></a></li>
+              <li><a href="#api-input-fn"><code>tap()</code> / <code>swipe()</code> / <code>type()</code> / <code>waitFor()</code></a></li>
+              <li><a href="#api-scroll-fn"><code>scrollInfo()</code> / <code>scrollTo()</code> / <code>scrollToPercent()</code></a></li>
+              <li><a href="#api-trees-fn"><code>viewTree()</code> / <code>composeTree()</code></a></li>
+            </ul>
+          </div>
+          <div>
+            <a class="api-index-group" href="#api-workspace">Tabs, overlays &amp; variants</a>
+            <ul>
+              <li><a href="#api-tab-fn"><code>tab.open()</code> / <code>list()</code></a></li>
+              <li><a href="#api-overlay-fn"><code>overlay.open()</code> / <code>list()</code></a></li>
+              <li><a href="#api-track-fn"><code>track()</code> / <code>renderVariant()</code></a></li>
+            </ul>
+          </div>
+          <div>
+            <a class="api-index-group" href="#api-code">Code &amp; debugger</a>
+            <ul>
+              <li><a href="#api-code-fn"><code>lab.code.*</code></a></li>
+              <li><a href="#api-debug-fn"><code>lab.debug.*</code></a></li>
+            </ul>
+          </div>
+          <div>
             <a class="api-index-group" href="#api-buttons">Buttons</a>
             <ul>
               <li><a href="#api-button"><code>button(opts, onClick)</code></a></li>
@@ -462,15 +497,17 @@ main{display:block;flex:none;min-height:0}
 
         <h3 id="api-events">Events</h3>
         <div class="api" id="api-on">
-          <h4 class="api-sig"><code>const off = lab.on(event, fn)</code></h4>
-          <p>Subscribes to live events from the page and returns an unsubscribe function.</p>
+          <h4 class="api-sig"><code>const off = lab.on(event, fn)</code><code>const off = lab.once(event, fn)</code></h4>
+          <p>Subscribes to live events from the page and returns an unsubscribe function (<code>once</code> unsubscribes after the first delivery).</p>
           <dl class="facts">
-            <div><dt><code>'screen'</code></dt><dd>Fired when the active screen or frame changes. Receives the screen snapshot object (see <code>lab.screen()</code>).</dd></div>
+            <div><dt><code>'screen'</code></dt><dd>Fired when the active screen identity (<code>activity</code>, bundle id, closed/ready state) changes. Receives the screen snapshot object (see <code>lab.screen()</code>).</dd></div>
             <div><dt><code>'ready'</code></dt><dd>Fired when the app paints its first real frame past the launch screen.</dd></div>
+            <div><dt><code>'frame'</code></dt><dd>Fired whenever a frame is painted (<code>{ frame, width, height, activity, elementCount }</code>).</dd></div>
             <div><dt><code>'log'</code></dt><dd>Batched array of Console lines (every 250 ms): <code>{ seq, level, stream, tag, subsystem, category, message, time, wall }</code>.</dd></div>
             <div><dt><code>'network'</code></dt><dd>Batched array of new or updated Network requests (every 250 ms).</dd></div>
+            <div><dt><code>'call'</code></dt><dd>Method hook events fired by <code>lab.hook(..., { observe: true })</code> or replacement hooks: <code>{ id, className, method, signature, target, args, result, ms }</code>.</dd></div>
+            <div><dt><code>'debug'</code></dt><dd>ARM64 debugger events (<code>paused</code>, <code>resumed</code>) while attached with <code>lab.debug.attach()</code>.</dd></div>
             <div><dt><code>'refresh'</code></dt><dd>Fired when the user clicks <b>Refresh</b> on this extension's card.</dd></div>
-            <div><dt><code>'frame'</code></dt><dd>Fired when the device frame rectangle changes.</dd></div>
             <div><dt><code>'modal'</code></dt><dd>Low-level messages/close events for open extension modals.</dd></div>
           </dl>
         </div>
@@ -514,8 +551,8 @@ main{display:block;flex:none;min-height:0}
           </ul>
         </div>
         <div class="api" id="api-highlight">
-          <h4 class="api-sig"><code>const hl = await lab.highlight(target, { color, label, fill, width, style, id, required })</code><code>await lab.highlights.list()</code><code>await lab.highlights.clear()</code></h4>
-          <p>Draws a live highlight box over the iPhone screen (<code>#lab-highlight-layer</code>) that automatically re-matches on every painted frame as the user scrolls or navigates.</p>
+          <h4 class="api-sig"><code>const hl = await lab.highlight(target, { color, label, fill, width, style, padding, all, durationMs, id, required })</code><code>await lab.highlights.list()</code><code>await lab.highlights.clear()</code></h4>
+          <p>Draws live highlight boxes over the iPhone screen (<code>#lab-highlight-layer</code>, up to 32 per extension) that automatically re-match on every painted frame. Pass <code>all: true</code> to outline every match, <code>padding</code> (in points), <code>label: true</code> to label from element text, and <code>durationMs</code> for auto-expiry.</p>
           <dl class="facts">
             <div><dt>Handle</dt><dd><code>{ id, state, update(changes), remove() }</code>. Pass <code>required: false</code> to keep the highlight armed while the target is off-screen. Highlights disappear automatically when the extension stops.</dd></div>
           </dl>
@@ -557,7 +594,7 @@ main{display:block;flex:none;min-height:0}
         </div>
         <div class="api" id="api-batch">
           <h4 class="api-sig"><code>await lab.batch([[queryName, ...args], ...])</code></h4>
-          <p>Executes up to 50 read-only queries in one engine round-trip. Batchable queries: <code>activity</code>, <code>viewModels</code>, <code>fragments</code>, <code>inspect</code>, <code>field</code>, <code>statics</code>, <code>staticField</code>, <code>classes</code>, <code>methods</code>.</p>
+          <p>Executes up to 50 read-only queries in one engine round-trip. Batchable queries: <code>activity</code>, <code>viewModels</code>, <code>fragments</code>, <code>viewTree</code>, <code>scrollState</code>, <code>inspect</code>, <code>field</code>, <code>statics</code>, <code>staticField</code>, <code>classes</code>, <code>instances</code>, <code>referrers</code>, <code>methods</code>.</p>
           <dl class="facts">
             <div><dt>Returns</dt><dd>Array in the same order: <code>{ ok: true, value }</code> or <code>{ ok: false, error: { code, message } }</code>. A failed item never aborts the rest of the batch.</dd></div>
           </dl>
@@ -581,8 +618,70 @@ main{display:block;flex:none;min-height:0}
           <p>Reads static / global fields discovered for <code>className</code> without running any class initializers.</p>
         </div>
         <div class="api" id="api-methods">
-          <h4 class="api-sig"><code>await lab.methods(handle | className, { match, inherited = true, limit })</code></h4>
-          <p>Lists Objective-C selectors and Swift methods declared on the object's class (and optionally its superclass chain).</p>
+          <h4 class="api-sig"><code>await lab.methods(handle | className, { match, inherited = true, synthetic = true, limit })</code></h4>
+          <p>Lists Objective-C selectors (including <code>class_rw_ext_t</code> and metaclass <code>+</code> methods) and Swift 5 methods/accessors declared on the object's class, with signatures and parameter/return types.</p>
+        </div>
+
+        <h3 id="api-invoke">Invoke &amp; method hooks</h3>
+        <div class="api" id="api-invoke-fn">
+          <h4 class="api-sig"><code>await lab.invoke(handle | className, method, args?, options?)</code><code>await lab.invoke({ handle?, className?, method, signature?, args?, options? })</code></h4>
+          <p>Invokes an Objective-C method (<code>objc_msgSend</code>) or Swift method/getter/setter (<code>swiftcc</code>, including <code>@Observable</code> properties) on the app's main thread and refreshes the UI on completion.</p>
+          <dl class="facts">
+            <div><dt>Returns</dt><dd><code class="shape">{ value, returns, method, static, ms, handle? }</code>. ObjC object returns include a retained handle valid for follow-up queries.</dd></div>
+            <div><dt>Errors</dt><dd>Caught Swift errors, uncaught <code>NSException</code>s and traps reject with <code>code: 'exception'</code> and <code>error.exception</code> (<code>{ type, message, stack }</code>). Pass <code>options: { throwOnException: false }</code> to return <code>{ exception }</code> instead of throwing.</dd></div>
+          </dl>
+        </div>
+        <div class="api" id="api-hook-fn">
+          <h4 class="api-sig"><code>const h = await lab.hook(className, method, opts | fn)</code><code>await lab.unhook(id)</code><code>await lab.hooks()</code></h4>
+          <p>Installs a live Objective-C (<code>method_setImplementation</code>) or Swift ARM64 branch-relay hook. Automatically marks the app as <b>App modified</b> and reverts when stopped or unhooked.</p>
+          <dl class="facts">
+            <div><dt>Modes</dt><dd><code>{ observe: true }</code> (emits <code>lab.on('call')</code> events with args, return value and elapsed ms; shorthand when passing a callback <code>fn</code>), <code>{ returns: value }</code>, <code>{ throws: message | true }</code>, or <code>{ asm: [words...] }</code> for raw ARM64 instruction words (rejects Android <code>{ smali }</code> by name). Optional <code>count</code> auto-expires after <i>N</i> hits.</dd></div>
+          </dl>
+        </div>
+
+        <h3 id="api-routes">Routes, input &amp; scroll</h3>
+        <div class="api" id="api-route-fn">
+          <h4 class="api-sig"><code>const r = await lab.route(pattern | { pattern, method? }, async (req, route) =&gt; ...)</code><code>await lab.unroute(id)</code><code>await lab.routes()</code></h4>
+          <p>Dynamically intercepts matching <code>URLSession</code> and BSD socket HTTP(S) requests in the extension worker (glob <code>*/v1/*</code> or <code>/regex/</code>).</p>
+          <dl class="facts">
+            <div><dt>Actions</dt><dd><code>route.continue({ url?, method?, headers?, body? })</code>, <code>route.fulfill({ status, headers?, json? | body? })</code>, or <code>route.abort(message?, code?)</code>. Timed-out or unhandled routes automatically continue.</dd></div>
+          </dl>
+        </div>
+        <div class="api" id="api-input-fn">
+          <h4 class="api-sig"><code>await lab.tap(target)</code><code>await lab.doubleTap(target)</code><code>await lab.longPress(target)</code><code>await lab.swipe(from, to, opts?)</code><code>await lab.type(text, opts?)</code><code>await lab.key(key, opts?)</code><code>await lab.home()</code><code>await lab.waitFor(predOrTarget, opts?)</code></h4>
+          <p>Sends real touch, drag, keyboard and Home events into the running app, or waits until a predicate returns truthy or a screen component appears.</p>
+        </div>
+        <div class="api" id="api-scroll-fn">
+          <h4 class="api-sig"><code>await lab.scrollInfo(opts?)</code><code>await lab.scrollTo(targetOrCoords, opts?)</code><code>await lab.scrollToPercent(pct, opts?)</code></h4>
+          <p>Reads live <code>UIScrollView</code> and SwiftUI <code>ScrollViewModel</code> scroll state (viewport, content size, maxX/maxY, offsets) and drives wheel scrolling to a coordinate or percentage.</p>
+        </div>
+        <div class="api" id="api-trees-fn">
+          <h4 class="api-sig"><code>await lab.viewTree()</code><code>await lab.composeTree()</code><code>await lab.compositionLocals()</code><code>await lab.findCompositionLocal(name)</code></h4>
+          <p>Reads the live UIKit view hierarchy and SwiftUI/ViewModel environment state (<code>composeTree</code> aliases <code>viewTree</code> for cross-lab script portability).</p>
+        </div>
+
+        <h3 id="api-workspace">Tabs, overlays &amp; variants</h3>
+        <div class="api" id="api-tab-fn">
+          <h4 class="api-sig"><code>const tab = await lab.tab.open({ title, html, focus = true })</code><code>await lab.tab.list()</code></h4>
+          <p>Opens a sandboxed custom tab in the bottom tool dock. Returns <code>{ id, postMessage(data), setTitle(title), close(), onMessage(fn), onClose(fn) }</code>.</p>
+        </div>
+        <div class="api" id="api-overlay-fn">
+          <h4 class="api-sig"><code>const ov = await lab.overlay.open({ title, html, x, y, width, height, unit = 'percent', interactive = false })</code><code>await lab.overlay.list()</code></h4>
+          <p>Renders a floating HUD or interactive sandboxed overlay directly over the iPhone screen, with bidirectional <code>postMessage</code> / <code>onMessage</code>.</p>
+        </div>
+        <div class="api" id="api-track-fn">
+          <h4 class="api-sig"><code>const t = await lab.track(target, opts?)</code><code>await lab.renderVariant(variant, opts?)</code></h4>
+          <p><code>track()</code> follows a target across frames until <code>t.stop()</code>. <code>renderVariant({ appearance, widthPt, heightPt, scale, orientation, dynamicType, locale })</code> temporarily applies device/environment overrides, captures a screenshot, and restores the prior configuration.</p>
+        </div>
+
+        <h3 id="api-code">Code &amp; ARM64 debugger</h3>
+        <div class="api" id="api-code-fn">
+          <h4 class="api-sig"><code>await lab.code.search(query, opts?)</code><code>await lab.code.classInfo(className)</code><code>await lab.code.disassemble(opts)</code><code>await lab.code.decompile(className, method?)</code><code>await lab.code.files()</code><code>await lab.code.readFile(path)</code><code>await lab.code.editFile(path, content)</code><code>await lab.code.revertFile(path?)</code><code>await lab.code.editMethod(opts)</code></h4>
+          <p>Searches loaded classes, methods, ivars, Mach-O symbols and <code>__cstring</code> literals; disassembles ARM64 functions; produces annotated disassembly with breakpoint addresses; and manages reversible bundle VFS edits or method patches.</p>
+        </div>
+        <div class="api" id="api-debug-fn">
+          <h4 class="api-sig"><code>await lab.debug.attach()</code><code>await lab.debug.setBreakpoint(spec)</code><code>await lab.debug.pause()</code><code>await lab.debug.continue()</code><code>await lab.debug.stepInto()</code><code>await lab.debug.stepOver()</code><code>await lab.debug.stepOut()</code><code>await lab.debug.runTo(addr)</code><code>await lab.debug.threads()</code><code>await lab.debug.stack()</code><code>await lab.debug.locals()</code><code>await lab.debug.evaluate(expr)</code><code>await lab.debug.setLocal(name, val)</code></h4>
+          <p>Controls the ARM64 debugger: sets breakpoints by class/method, symbol or address, steps instructions/frames, reads &amp; edits registers and <code>self</code> fields while paused, and subscribes via <code>lab.debug.on(fn)</code>.</p>
         </div>
 
         <h3 id="api-buttons">Extension buttons</h3>
@@ -671,6 +770,10 @@ main{display:block;flex:none;min-height:0}
               <tr><td><code>no-frame</code></td><td>No painted frame available yet for screenshot/capture.</td></tr>
               <tr><td><code>busy</code></td><td>Query queue is full or extension exceeded 16 concurrent pending calls.</td></tr>
               <tr><td><code>timeout</code></td><td><code>lab.waitReady()</code> timed out before the first real frame.</td></tr>
+              <tr><td><code>no-method</code> / <code>ambiguous</code></td><td>Method or overload was not found or needs <code>{ signature }</code>.</td></tr>
+              <tr><td><code>exception</code></td><td><code>lab.invoke()</code> caught an exception or Swift error (<code>error.exception</code>).</td></tr>
+              <tr><td><code>conflict</code></td><td>Target method already has an active hook.</td></tr>
+              <tr><td><code>not-paused</code></td><td>Debugger register write or <code>runTo</code> attempted while app is running.</td></tr>
               <tr><td><code>limit</code> / <code>stopped</code> / <code>unsupported</code></td><td>Resource cap reached, extension stopped mid-call, or action unavailable.</td></tr>
             </tbody>
           </table>
@@ -692,11 +795,11 @@ main{display:block;flex:none;min-height:0}
         <p>Adjust <b>Controls › Extensions › Advanced › Extension power</b> at any time (takes effect immediately without restarting the app). Live serving metrics appear directly below the selector while an extension runs.</p>
         <div class="table-scroll">
           <table>
-            <thead><tr><th>Level</th><th>Engine budget</th><th>Tap quiet window</th><th>Page VM gap</th><th>Min <code>watch</code></th><th>Heap scan page</th><th>Queue max</th></tr></thead>
+            <thead><tr><th>Level</th><th>Engine budget</th><th>Tap quiet window</th><th>Page VM gap</th><th>Min <code>watch</code></th><th>Max hook calls/s</th><th>Heap scan page</th><th>Queue max</th></tr></thead>
             <tbody>
-              <tr><td><b>Normal</b> (default)</td><td>40 ms / s (~4%)</td><td>120 ms</td><td>25 ms</td><td>250 ms</td><td>40 ms / 50 items</td><td>64</td></tr>
-              <tr><td><b>High</b></td><td>250 ms / s (~25%)</td><td>120 ms</td><td>5 ms</td><td>100 ms</td><td>50 ms / 100 items</td><td>128</td></tr>
-              <tr><td><b>Max</b></td><td>600 ms / s (~60%)</td><td>60 ms</td><td>0 ms</td><td>50 ms</td><td>60 ms / 200 items</td><td>256</td></tr>
+              <tr><td><b>Normal</b> (default)</td><td>40 ms / s (~4%)</td><td>120 ms</td><td>25 ms</td><td>250 ms</td><td>200 / s</td><td>40 ms / 50 items</td><td>64</td></tr>
+              <tr><td><b>High</b></td><td>250 ms / s (~25%)</td><td>120 ms</td><td>5 ms</td><td>100 ms</td><td>600 / s</td><td>50 ms / 100 items</td><td>128</td></tr>
+              <tr><td><b>Max</b></td><td>600 ms / s (~60%)</td><td>60 ms</td><td>0 ms</td><td>50 ms</td><td>2000 / s</td><td>60 ms / 200 items</td><td>256</td></tr>
             </tbody>
           </table>
         </div>
@@ -707,11 +810,11 @@ main{display:block;flex:none;min-height:0}
       </section>
 
       <section id="security" aria-labelledby="h-security">
-        <h2 id="h-security">Security &amp; read-only rules</h2>
+        <h2 id="h-security">Security, isolation &amp; app modifications</h2>
         <ul>
-          <li><b>No guest mutation:</b> extension queries never write to guest memory or invoke app methods.</li>
+          <li><b>Transparent modifications:</b> read queries (<code>viewModels</code>, <code>inspect</code>, <code>field</code>, <code>instances</code>, <code>methods</code>, <code>code.search</code>/<code>disassemble</code>) never run guest code or mutate state. When an extension uses <code>lab.hook</code>, <code>lab.route</code>, <code>lab.code.editFile</code>, or <code>lab.code.editMethod</code>, the preview bar shows an <b>App modified</b> badge, changes are recorded in the diagnostics summary, and all hooks/routes/breakpoints/file edits revert automatically when the extension stops.</li>
           <li><b>Origin awareness:</b> because an extension Worker runs under the lab page's origin, it can make <code>fetch()</code> requests like any script on the page. Only run extensions you wrote or reviewed.</li>
-          <li><b>Sandboxed modals:</b> HTML passed to <code>lab.modal.open()</code> runs inside <code>&lt;iframe sandbox="allow-scripts allow-forms"&gt;</code> with an opaque origin — it cannot access the page DOM, <code>localStorage</code>, or the engine directly, and communicates only via <code>window.lab.post</code> / <code>window.lab.on</code>.</li>
+          <li><b>Sandboxed UI surfaces:</b> HTML passed to <code>lab.modal.open()</code>, <code>lab.tab.open()</code>, or <code>lab.overlay.open()</code> runs inside sandboxed iframes (<code>&lt;iframe sandbox&gt;</code>) with an opaque origin — isolated from the page DOM, <code>localStorage</code>, and the engine, communicating only via explicit message bridges.</li>
         </ul>
       </section>
 
@@ -724,20 +827,9 @@ window.iosLabPlugins.outputs('Observe ViewModel / Store');
 // Click an extension button and wait for its handler to finish
 await window.iosLabPlugins.clickButton('Observe ViewModel / Store', 'inspect-now');
 
-// Run any read-only query directly against the running iOS app
+// Run any query directly against the running iOS app
 const vms = await window.iosLabPlugins.query('viewModels');
 await window.iosLabPlugins.query('field', { handle: vms[0].handle, path: 'articles.0.title' });</code></pre></div>
-
-        <h3>Invocation, hooks, routes, code &amp; debugger APIs</h3>
-        <p>Page extensions also support live method invocation, runtime hooking/patching, dynamic HTTP/HTTPS routing, programmatic scroll control, workspace tabs, screen overlays, ARM64 disassembly/file overlays, and live debugging:</p>
-        <ul>
-          <li><code>lab.invoke(target, method, args, options)</code>: invokes Swift methods/accessors or Objective-C selectors on the app’s main thread, returning <code>{ value, returns, method, static, ms, handle }</code> or throwing with <code>err.exception</code>.</li>
-          <li><code>lab.hook(className, method, optsOrFn)</code> / <code>lab.unhook(id)</code> / <code>lab.hooks()</code> + <code>lab.on('call', fn)</code>: attaches <code>{ observe: true }</code>, <code>{ returns }</code>, <code>{ throws }</code>, or <code>{ asm }</code> hooks to Swift/ObjC methods.</li>
-          <li><code>lab.route(pattern, handler)</code> / <code>lab.unroute(id)</code> / <code>lab.routes()</code>: intercepts live <code>URLSession</code>/socket HTTP(S) requests with <code>route.continue(...)</code>, <code>route.fulfill(...)</code>, or <code>route.abort(...)</code>.</li>
-          <li><code>lab.scrollInfo()</code>, <code>lab.scrollTo(opts)</code>, <code>lab.scrollToPercent(pct)</code>, <code>lab.tap/swipe/type/key/home/waitFor</code>, <code>lab.viewTree()</code>, <code>lab.composeTree()</code>, <code>lab.compositionLocals()</code>, <code>lab.findCompositionLocal()</code>.</li>
-          <li><code>lab.tab.open(opts)</code>, <code>lab.overlay.open(opts)</code>, <code>lab.track(target, opts)</code>, <code>lab.highlight(target, { padding, all, durationMs, label })</code>, <code>lab.renderVariant(opts)</code>.</li>
-          <li><code>lab.code</code> (<code>classes</code>, <code>classInfo</code>, <code>search</code>, <code>disassemble</code>, <code>decompile</code>, <code>files</code>, <code>readFile</code>, <code>editFile</code>, <code>revertFile</code>, <code>editMethod</code>) &amp; <code>lab.debug</code> (<code>attach</code>, <code>detach</code>, <code>setBreakpoint</code>, <code>removeBreakpoint</code>, <code>pause</code>, <code>continue</code>, <code>stepInto</code>, <code>stepOver</code>, <code>stepOut</code>, <code>runTo</code>, <code>threads</code>, <code>stack</code>, <code>locals</code>, <code>evaluate</code>, <code>setLocal</code>, <code>on</code>).</li>
-        </ul>
       </section>
 
       <section id="examples" aria-labelledby="h-examples">
@@ -985,7 +1077,7 @@ lab.ui.kv({ className: first?.className ?? 'none', tabId: tab.id, matches: searc
 
       <section id="mcp" aria-labelledby="h-mcp">
         <h2 id="h-mcp">MCP: an agent using this page</h2>
-        <p>An MCP client (Claude Code, Claude Desktop, Codex, Cursor) can use the lab page open in your browser: take a screenshot of the screen or of one element, tap, swipe and type, read the extensions' output, the elements on screen, the view hierarchy, ViewModels and static state, the Console and the network, install an <code>.ipa</code> from your computer, open and close the installed apps, and run the <code>simctl</code> commands of the Terminal. A web page does not accept connections, so a small bridge runs on your computer between the two:</p>
+        <p>An MCP client (Claude Code, Claude Desktop, Codex, Cursor) can use the lab page open in your browser: take screenshots, tap, swipe, scroll and type, inspect ViewModels and static state, invoke live Swift/Objective-C methods (<code>invoke_method</code>), search/disassemble/patch code and bundle files (<code>code_*</code>), drive the ARM64 debugger (<code>debug_*</code>), read Console and Network logs, manage mocks/blocks, install an <code>.ipa</code> from your computer, open/close/reload apps, and run <code>simctl</code> commands. A web page does not accept connections, so a small bridge runs on your computer between the two:</p>
         <div class="code" data-name="connection path"><pre><code>MCP client  --HTTP (address) or stdio--&gt;  lab-mcp.mjs (127.0.0.1:8791)  &lt;--  this page (connects by itself)</code></pre></div>
 
         <h3 id="mcp-address">Connect by address (the simple way)</h3>
@@ -1028,8 +1120,8 @@ url = "http://127.0.0.1:8791/mcp"</code></pre></div>
         <p>What the MCP client sees. The reads are the same as the extensions'; the actions use the lab's own controls and the engine's own input events. Coordinates are points of the device screen (origin top-left), as <code>layout_bounds</code> gives them. A tool that needs something that is not there fails by name: errors start with their code, for example <code>[no-app]</code> (no app is running), <code>[no-frame]</code> (the app has not drawn yet), <code>[not-found]</code> (no such element), <code>[no-focus]</code> (no text field has the keyboard), <code>[unsupported]</code>. Nothing is made up to fill a gap.</p>
 
         <div class="api" id="mcp-lab-status">
-          <h4 class="api-sig names"><code>lab_status</code><code>wait_frame</code></h4>
-          <p><code>lab_status</code>: the open app (name, bundle id, what was refused), whether it is running or opening, how many frames it has drawn, why a run ended, the engine and mode (strict or tolerant), the device and the extensions. <code>wait_frame</code> waits for the app's first frame, or with <code>after</code> for a frame newer than a frame count (the screen changed); when none came it says what it was waiting for or why the run ended. The lab has no “screen is idle” detector: a frame count that stops growing is the sign.</p>
+          <h4 class="api-sig names"><code>lab_status</code><code>wait_frame</code><code>wait_ready</code></h4>
+          <p><code>lab_status</code>: the open app (name, bundle id, what was refused), whether it is running or opening, how many frames it has drawn, why a run ended, the engine and mode (strict or tolerant), the device and the extensions. <code>wait_frame</code> waits for the app's first frame, or with <code>after</code> for a frame newer than a frame count (the screen changed). <code>wait_ready</code> waits until <code>screen.ready.ready</code> becomes true.</p>
         </div>
 
         <div class="api" id="mcp-screenshot">
@@ -1043,8 +1135,8 @@ url = "http://127.0.0.1:8791/mcp"</code></pre></div>
         </div>
 
         <div class="api" id="mcp-reads">
-          <h4 class="api-sig names"><code>view_models</code><code>inspect</code><code>field</code><code>statics</code><code>static_field</code><code>methods</code><code>classes</code><code>instances</code><code>referrers</code></h4>
-          <p>The extensions' reads of the running app, read-only: ViewModels and observable stores, the fields of an object by handle, a value by path, the static state of a class, the methods in the Objective-C and Swift metadata, classes by name, the live objects of a class and who holds an object. Nothing is called in the app: there is no tool that invokes a method.</p>
+          <h4 class="api-sig names"><code>view_models</code><code>inspect</code><code>field</code><code>statics</code><code>static_field</code><code>methods</code><code>invoke_method</code><code>classes</code><code>instances</code><code>referrers</code></h4>
+          <p>Live object and class tooling: inspect ViewModels and observable stores, read fields by path, static state, Objective-C and Swift metadata methods, classes, instances and referrers, or call <code>invoke_method</code> to execute a live Swift/Objective-C method or property getter/setter on the app's main thread.</p>
         </div>
 
         <div class="api" id="mcp-plugins">
@@ -1061,8 +1153,8 @@ url = "http://127.0.0.1:8791/mcp"</code></pre></div>
         </div>
 
         <div class="api" id="mcp-input">
-          <h4 class="api-sig names"><code>tap</code><code>type</code><code>swipe</code><code>scroll</code></h4>
-          <p>Real input, sent to the engine as the device view sends it. <code>tap</code>: an element (by <code>text</code> or <code>element_key</code>) or a point, finger down and up (<code>hold_ms</code> for a long press). <code>swipe</code>: a finger dragged from a point or an element to a point or by a distance (to scroll down a list, swipe up). <code>scroll</code>: the mouse wheel over a point. <code>type</code>: text into the field that has the keyboard focus, through the page's own text input (it replaces the whole text; give a target to tap the field first; <code>submit</code> sends Return). Each one waits for the screen to stop changing (<code>wait_ms</code>), says how many frames the input produced (<code>framesAfter</code>: 0 means nothing was redrawn) and can return the screenshot afterwards.</p>
+          <h4 class="api-sig names"><code>tap</code><code>type</code><code>swipe</code><code>scroll</code><code>scroll_info</code><code>scroll_to</code></h4>
+          <p>Real input, sent to the engine as the device view sends it: <code>tap</code>, <code>swipe</code>, <code>scroll</code>, and <code>type</code> (into a focused text field). <code>scroll_info</code> inspects active <code>UIScrollView</code> / SwiftUI <code>ScrollViewModel</code> containers and <code>scroll_to</code> scrolls cleanly by coordinates or percentage. Input tools can wait for settle frames and optionally return a screenshot.</p>
         </div>
 
         <div class="api" id="mcp-set-mock">
@@ -1076,8 +1168,18 @@ url = "http://127.0.0.1:8791/mcp"</code></pre></div>
         </div>
 
         <div class="api" id="mcp-apps">
-          <h4 class="api-sig names"><code>apps</code><code>install_app</code><code>relaunch</code></h4>
-          <p><code>apps</code>: the apps on the home screen (<code>list</code>), starting one by bundle id (<code>open</code>; one app runs at a time), <code>close</code> (Home) and <code>remove</code>. <code>install_app</code>: an <code>.ipa</code>, or a <code>.zip</code> of the <code>.app</code>, at a <code>path</code> on the machine where the bridge runs, handed to the page as if dropped on it; it must be an unencrypted developer build (an App Store binary is encrypted and is refused by name). <code>relaunch</code> starts the open app again from zero.</p>
+          <h4 class="api-sig names"><code>apps</code><code>install_app</code><code>relaunch</code><code>reload</code></h4>
+          <p><code>apps</code>: the apps on the home screen (<code>list</code>, <code>open</code>, <code>close</code>, <code>remove</code>). <code>install_app</code> installs an unencrypted developer <code>.ipa</code> or zipped <code>.app</code> from the bridge machine. <code>relaunch</code> restarts from zero; <code>reload</code> supports <code>recreate</code> or <code>reopen</code> (via Home).</p>
+        </div>
+
+        <div class="api" id="mcp-code">
+          <h4 class="api-sig names"><code>code_search</code><code>code_decompile</code><code>code_disassemble</code><code>code_class_info</code><code>code_files</code><code>code_read_file</code><code>code_edit_file</code><code>code_revert_file</code><code>code_edit_method</code></h4>
+          <p>Code &amp; bundle tooling: search classes, methods, fields, symbols and strings; generate annotated disassembly views; disassemble ARM64 functions; read and apply reversible VFS edits to bundle files; or patch Objective-C / Swift methods live (<code>returns</code>, <code>throws</code>, or ARM64 <code>asm</code> words).</p>
+        </div>
+
+        <div class="api" id="mcp-debug">
+          <h4 class="api-sig names"><code>debug_attach</code><code>debug_detach</code><code>debug_set_breakpoint</code><code>debug_remove_breakpoint</code><code>debug_breakpoints</code><code>debug_pause</code><code>debug_continue</code><code>debug_step</code><code>debug_run_to</code><code>debug_threads</code><code>debug_stack</code><code>debug_locals</code><code>debug_evaluate</code><code>debug_set_local</code><code>debug_wait</code></h4>
+          <p>ARM64 debugger over MCP: attach/detach, manage breakpoints by class/method/symbol/address, pause/continue/step (into, over, out)/run-to, wait for pause events, inspect threads and backtrace, inspect registers and <code>self</code> objects, evaluate expressions, and modify registers while paused.</p>
         </div>
 
         <div class="api" id="mcp-simctl">
@@ -1085,14 +1187,14 @@ url = "http://127.0.0.1:8791/mcp"</code></pre></div>
           <p>A <code>simctl</code> command line run by the interpreter of the page's Terminal, to reuse the commands of a simulator: <code>list devices</code>, <code>listapps booted</code>, <code>install booted &lt;file&gt;</code> (a file on the bridge's machine), <code>launch</code>, <code>terminate</code>, <code>uninstall</code>, <code>openurl</code>, <code>io booted screenshot [file.png]</code> (the image comes back; with a file name it is also written on the bridge's machine), <code>ui booted appearance</code>, <code>spawn booted log show</code>. It is not simctl: any other command fails with its name and status 127.</p>
         </div>
 
-        <h3 id="mcp-not-here">What the Android lab's MCP has and this one does not</h3>
-        <p>The tool list holds only what this page really does. The Compose tools (there is no Compose here), invoking a method of the app (the iOS extensions only read), the screen recorder, the editors of an app's preferences and databases, the Code and debugger tools, and <code>adb</code> (here it is <code>simctl</code>) and <code>logcat</code> (here it is <code>console</code>) are not listed.</p>
+        <h3 id="mcp-not-here">Differences from the Android lab's MCP</h3>
+        <p>Both labs now share <code>invoke_method</code>, <code>scroll_info</code> / <code>scroll_to</code>, <code>wait_ready</code>, <code>reload</code>, <code>code_*</code>, and <code>debug_*</code>. Platform-specific tools differ by OS: here iOS provides <code>simctl</code> (instead of <code>adb</code>), <code>console</code> (instead of <code>logcat</code>), and <code>view_tree</code> / <code>view_controllers</code> (instead of Compose/SQLite/SharedPreferences tools).</p>
 
         <h3 id="mcp-security">Bridge security</h3>
         <ul>
           <li><b>Who can reach it:</b> the bridge listens only on 127.0.0.1 by default, so other machines cannot reach it, and it accepts only the lab's origins (a local copy of the page by default; others with <code>--origin</code>, which the page's command carries): another site open in the browser is refused by its Origin, on the page's side and on <code>/mcp</code>. There is no token: a program on this computer can use the bridge. It stores nothing.</li>
           <li><b>Files:</b> the bridge reads only the file an <code>install_app</code> call or a <code>simctl install booted &lt;file&gt;</code> line names (up to 1 GiB), handed to this page while the call lasts, with the same origin check, under a random id of that call; the page receives the file's name and size, not the path. It writes only the file a <code>simctl io booted screenshot &lt;file&gt;</code> line names (it overwrites, like a shell). No other path is read or written. With <code>--host 0.0.0.0</code>, any agent on another machine of the network can ask for these reads and writes at any path you can reach on this machine (there is no token).</li>
-          <li><b>What changes in the app:</b> the MCP does not change the app from the inside: besides the reads, it taps and types like you and uses the lab's controls (mocks, blocked calls, settings, installing, opening and closing apps), which appear in Controls, on the home screen and in the execution log.</li>
+          <li><b>What changes in the app:</b> read tools, screenshots and UI inspections do not modify guest code; mutating operations (<code>invoke_method</code>, <code>code_edit_file</code>, <code>code_edit_method</code>, Controls rules, installing/opening apps, taps and typing) are explicitly logged in the execution log, network log or diagnostics summary (and file/method patches trigger the <b>App modified</b> badge).</li>
           <li><b>Visible tab:</b> keep the lab's tab visible while you use it (background tabs get slow, and the page does not look for the bridge while hidden).</li>
           <li><b>Options:</b> <code>--port</code>, <code>--origin</code>, <code>--host</code>, <code>--timeout-ms</code>.</li>
         </ul>

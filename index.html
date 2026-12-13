@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en">
-<head><meta name="lab-build" content="767d91670be05c5bd92aa23784f0a7d2fa586ff7">
+<head><meta name="lab-build" content="699d1507eb3614314b73bad438a3f83a4ca8d19a">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="dark light">
@@ -250,7 +250,7 @@
             <details class="cp-group" id="cp-sec-ext" data-section="ext">
               <summary><h3 id="cp-ext-title">Extensions</h3><span id="cp-sum-ext" class="cp-badge cp-sum" title="Extensions running and the agent bridge (MCP)"></span><span class="trace-chevron" aria-hidden="true">⌄</span></summary><div class="cp-body">
               <section class="cp-sub" id="cp-sub-plugins" aria-labelledby="cp-plugins-title" data-keywords="plugins extensions store scripts javascript viewmodel inspect"><h4 class="cp-subtitle" id="cp-plugins-title">Your extensions<span id="pl-summary" class="cp-badge">0</span></h4>
-                <p class="cp-note">Your own JavaScript snippets that inspect live ViewModels, Swift stores, screen elements, Console and Network, and show the result in the <b>Extensions</b> panel below the device. Each enabled extension runs in its own Web Worker and only reads: nothing writes to the app or calls its code. With no extension enabled, nothing runs. <a href="./plugins.html" target="_blank" rel="noopener">Documentation &amp; examples</a>.</p>
+                <p class="cp-note">Your own JavaScript snippets that inspect live ViewModels, Swift stores, screen elements, Console and Network, invoke or hook Swift/Objective-C methods, intercept network routes, disassemble/debug ARM64 code, and open workspace tabs or screen overlays. Each enabled extension runs in its own Web Worker; active hooks, routes or file edits mark the preview as <b>App modified</b> and revert automatically when the extension stops. With no extension enabled, nothing runs. <a href="./plugins.html" target="_blank" rel="noopener">Documentation &amp; examples</a>.</p>
                 <p class="cp-note ov-warning">An extension's code runs with this page's origin (it can use fetch like any script of the page). Use only code you wrote or reviewed.</p>
                 <ul id="pl-list" class="lr-list pl-list" aria-label="Extensions, in panel order"></ul>
                 <p id="pl-status" class="cp-note lr-status" role="status" aria-live="polite">No extensions.</p>
@@ -262,7 +262,7 @@
                 </details>
               </section>
               <section class="cp-sub" id="cp-sub-mcp" aria-labelledby="cp-mcp-title" data-keywords="mcp agent claude codex cursor bridge automation simctl"><h4 class="cp-subtitle" id="cp-mcp-title">MCP<span id="mcp-summary" class="cp-badge">off</span></h4>
-                <p class="cp-note">Connects this page to an agent (Claude Code, Claude Desktop or another MCP client): it can take a screenshot of the screen or of an element, tap, swipe, type and read the output of the extensions, the elements on screen, the view hierarchy, the ViewModels, the Console and the network of the app open here, install an .ipa from your computer, open and close the apps on the home screen, and run here the <code>simctl</code> commands of the Terminal. A small bridge (<a id="mcp-script-link" href="tools/lab-mcp.mjs" download>lab-mcp.mjs</a>, Node.js) keeps running on your computer and the agent connects to it through an address; this page finds the bridge and connects by itself, with no token (see <a href="plugins.html#mcp">how it works</a>).</p>
+                <p class="cp-note">Connects this page to an agent (Claude Code, Claude Desktop, Codex or Cursor): it can take screenshots, tap, swipe, scroll (<code>scroll_info</code>, <code>scroll_to</code>), type, read elements, ViewModels and extensions output, invoke app methods (<code>invoke_method</code>), search/disassemble/patch code and files (<code>code_*</code>), control the ARM64 debugger (<code>debug_*</code>), manage network mocks/blocks, install an .ipa, manage apps and run <code>simctl</code> commands. A small bridge (<a id="mcp-script-link" href="tools/lab-mcp.mjs" download>lab-mcp.mjs</a>, Node.js) keeps running on your computer and the page connects by itself, with no token (see <a href="plugins.html#mcp">how it works</a>).</p>
                 <p id="mcp-status" class="cp-note" role="status" aria-live="polite">Looking for the bridge…</p>
                 <details class="cp-advanced cp-mcp-setup" id="cp-mcp-setup"><summary>Connect an agent</summary>
                   <div class="mcp-config"><div class="mcp-config-head"><span id="mcp-config-title">1. Run in a terminal and leave it open</span><button id="mcp-copy" type="button" class="cp-button">Copy</button></div><pre class="mcp-config-json" aria-labelledby="mcp-config-title"><code id="mcp-config-json"></code></pre></div>
@@ -442,7 +442,7 @@
   <div id="pl-dialog" class="em-scrim" hidden>
     <div class="em-card pl-card" role="dialog" aria-modal="true" aria-labelledby="pl-dialog-title" aria-describedby="pl-dialog-help">
       <div class="em-card-head"><h2 id="pl-dialog-title">Add extension</h2><button id="pl-close" type="button" class="em-close" aria-label="Close without saving">×</button></div>
-      <p id="pl-dialog-help" class="em-help">Your own JavaScript using the <code>lab</code> API (same contracts as APK Browser Lab: <code>lab.viewModels()</code>, <code>lab.inspect()</code>, <code>lab.field()</code>, <code>lab.watch()</code>, <code>lab.instances()</code>, <code>lab.layoutBounds()</code>, <code>lab.highlight()</code>, <code>lab.ui.*</code>, <code>lab.button()</code>). Ready-made ones are in the <b>Extensions</b> store at the top of the page. <a href="./plugins.html#examples" target="_blank" rel="noopener">See docs &amp; examples</a></p>
+      <p id="pl-dialog-help" class="em-help">Your own JavaScript using the <code>lab</code> API (same contracts as APK Browser Lab: <code>lab.viewModels()</code>, <code>lab.inspect()</code>, <code>lab.field()</code>, <code>lab.watch()</code>, <code>lab.invoke()</code>, <code>lab.hook()</code>, <code>lab.route()</code>, <code>lab.scrollTo()</code>, <code>lab.code.*</code>, <code>lab.debug.*</code>, <code>lab.tab.open()</code>, <code>lab.overlay.open()</code>, <code>lab.layoutBounds()</code>, <code>lab.highlight()</code>, <code>lab.ui.*</code>, <code>lab.button()</code>). Ready-made ones are in the <b>Extensions</b> store at the top of the page. <a href="./plugins.html#examples" target="_blank" rel="noopener">See docs &amp; examples</a></p>
       <form id="pl-form" novalidate>
         <div class="pl-top">
           <label class="em-field" for="pl-name"><span>Name</span><input id="pl-name" type="text" autocomplete="off" spellcheck="false" maxlength="120" required aria-describedby="pl-err-name"></label>
@@ -465,6 +465,6 @@
       </form>
     </div>
   </div>
-  <script type="module" src="./app.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7"></script>
+  <script type="module" src="./app.mjs?b=699d1507eb3614314b73bad438a3f83a4ca8d19a"></script>
 </body>
 </html>

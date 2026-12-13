@@ -9,10 +9,10 @@ import {
   getClassIndex,
   createReader,
   runPluginQuery,
-} from './plugin-queries.js?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
-import { listAppMethods, resolveInvokableMethod, lookupSym } from './app-invoke.js?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
-import { applyMethodHook } from './method-hooks.js?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
-import { decode } from './provenance.js?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+} from './plugin-queries.js?b=699d1507eb3614314b73bad438a3f83a4ca8d19a';
+import { listAppMethods, resolveInvokableMethod, lookupSym } from './app-invoke.js?b=699d1507eb3614314b73bad438a3f83a4ca8d19a';
+import { applyMethodHook } from './method-hooks.js?b=699d1507eb3614314b73bad438a3f83a4ca8d19a';
+import { decode } from './provenance.js?b=699d1507eb3614314b73bad438a3f83a4ca8d19a';
 
 const fail = (code, message) => new PluginQueryError(code, message);
 

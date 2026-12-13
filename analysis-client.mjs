@@ -1,13 +1,13 @@
 // The page's side of the helper Worker (analysis-worker.mjs): opens an app there and returns its analysis, icon, launch colours and a Bundle whose files are read from the helper on demand. If the helper cannot be
 // started (no module Workers, a blocked script) the same work runs on the main thread, as it did before, and says so.
-import { Bundle, BundleError, openInput, readBundleURLSchemes } from './ios/bundle.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { Bundle, BundleError, openInput, readBundleURLSchemes } from './ios/bundle.mjs?b=699d1507eb3614314b73bad438a3f83a4ca8d19a';
 
 export function createAnalysisClient({ onProgress = () => {}, note = () => {} } = {}) {
   let worker = null, failed = false, nextId = 1; const pending = new Map();
   const spawn = () => {
     if (worker || failed) return worker;
     try {
-      const rt = new URLSearchParams(location.search).get('range-threshold'), url = new URL('./analysis-worker.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7', import.meta.url); if (rt !== null) url.searchParams.set('rt', rt); const b = document.querySelector('meta[name="lab-build"]')?.content; if (b) url.searchParams.set('b', b);   // dev switch: ?range-threshold=0 reads every archive by range
+      const rt = new URLSearchParams(location.search).get('range-threshold'), url = new URL('./analysis-worker.mjs?b=699d1507eb3614314b73bad438a3f83a4ca8d19a', import.meta.url); if (rt !== null) url.searchParams.set('rt', rt); const b = document.querySelector('meta[name="lab-build"]')?.content; if (b) url.searchParams.set('b', b);   // dev switch: ?range-threshold=0 reads every archive by range
       worker = new Worker(url, { type: 'module', name: 'analysis' });
       worker.onmessage = ({ data }) => {
         if (data?.event === 'progress') { onProgress(data); return; }
@@ -44,7 +44,7 @@ export function createAnalysisClient({ onProgress = () => {}, note = () => {} } 
           return { bundle, info: r.info, styles: r.styles, icon: r.iconBlob ? { blob: r.iconBlob, from: r.iconFrom, dark: r.iconDark ?? null } : null, iconWhy: r.iconWhy ?? [], where: 'helper Worker' };
         } catch (error) { if (error?.message !== 'no helper' && !/analysis helper failed/.test(error?.message ?? '')) throw error; }
       }
-      const { analyzeBundle } = await import('./ios/analyze.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7'), { readAppIcon } = await import('./ios/app-icon.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7'), { launchStyles } = await import('./ios/launch-style.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7');
+      const { analyzeBundle } = await import('./ios/analyze.mjs?b=699d1507eb3614314b73bad438a3f83a4ca8d19a'), { readAppIcon } = await import('./ios/app-icon.mjs?b=699d1507eb3614314b73bad438a3f83a4ca8d19a'), { launchStyles } = await import('./ios/launch-style.mjs?b=699d1507eb3614314b73bad438a3f83a4ca8d19a');
       const bundle = await openInput(input, { onProgress }), info = await analyzeBundle(bundle);
       const styles = skipVisuals ? null : await launchStyles(bundle).catch(() => null);
       const icon = skipVisuals ? { blob: null, why: [] } : await readAppIcon(bundle).catch((e) => ({ blob: null, why: [`the icon cannot be read (${e.message})`] }));
