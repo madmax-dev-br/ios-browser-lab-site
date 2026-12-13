@@ -5,13 +5,15 @@
 // device view sends them. A tool the page cannot serve is not in the list; one that needs something missing at the time of the call (no app running, no frame yet, no
 // text field focused, a query the engine in use does not have) fails with that reason. Nothing is synthesized. Results are MCP content: text (JSON, compact) and images
 // (base64). DOM-free except Blob reading; no process.*.
-import { blockValue, outputsOf } from '../plugins/plugin-host.mjs?b=d0c3ac6a';
+import { blockValue, outputsOf } from '../plugins/plugin-host.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
 
 export const MAX_TEXT_CHARS = 400_000;
 /** The names the bridge must list, in the same order (tools/lab-mcp.mjs TOOLS). */
-export const MCP_TOOL_NAMES = Object.freeze(['lab_status', 'wait_frame', 'screenshot', 'layout_bounds', 'view_tree', 'view_controllers', 'view_models', 'inspect', 'field', 'statics', 'static_field',
-  'methods', 'classes', 'instances', 'referrers', 'plugins', 'get_plugin', 'save_plugin', 'click_plugin_button', 'console', 'network', 'execution_log', 'diagnostics', 'set_mock', 'remove_mock',
-  'list_mocks', 'set_block', 'remove_block', 'list_blocks', 'host_redirects', 'export_config', 'import_config', 'device', 'tap', 'type', 'swipe', 'scroll', 'apps', 'install_app', 'relaunch', 'simctl']);
+export const MCP_TOOL_NAMES = Object.freeze(['lab_status', 'wait_frame', 'wait_ready', 'screenshot', 'layout_bounds', 'view_tree', 'view_controllers', 'view_models', 'inspect', 'field', 'statics', 'static_field',
+  'methods', 'invoke_method', 'classes', 'instances', 'referrers', 'plugins', 'get_plugin', 'save_plugin', 'click_plugin_button', 'console', 'network', 'execution_log', 'diagnostics', 'set_mock', 'remove_mock',
+  'list_mocks', 'set_block', 'remove_block', 'list_blocks', 'host_redirects', 'export_config', 'import_config', 'device', 'tap', 'type', 'swipe', 'scroll', 'scroll_info', 'scroll_to', 'apps', 'install_app', 'relaunch', 'reload', 'simctl',
+  'code_search', 'code_decompile', 'code_disassemble', 'code_class_info', 'code_files', 'code_read_file', 'code_edit_file', 'code_revert_file', 'code_edit_method',
+  'debug_attach', 'debug_detach', 'debug_set_breakpoint', 'debug_remove_breakpoint', 'debug_breakpoints', 'debug_pause', 'debug_continue', 'debug_step', 'debug_run_to', 'debug_threads', 'debug_stack', 'debug_locals', 'debug_evaluate', 'debug_set_local', 'debug_wait']);
 export const CONFIG_PARTS = Object.freeze(['settings', 'permissions', 'mocks', 'blockedCalls', 'plugins']);
 const CONSOLE_LEVELS = ['stdout', 'debug', 'info', 'default', 'error', 'fault'];   // the Console panel's order (panels.mjs): stdout lowest, stderr counts as error
 
@@ -47,7 +49,7 @@ export const consoleLevel = (entry) => (entry.stream === 'stdout' ? 'stdout' : e
  */
 export function createMcpTools({ status = () => ({}), run = () => ({ running: false, busy: false, frame: null, frames: 0, ended: null }), query, viewTree = null, rendered = null, plugins = () => [], pluginStore = null, clickButton = null,
   console: consoleEntries = () => [], network = () => [], trace = () => [], diagnostics = null, mocks = null, blocks = null, hostRedirects = null, config = null, device = null, input = null, apps = null, relaunch = null, simctl = null,
-  onFrame = null, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), now = () => Date.now() }) {
+  onFrame = null, onDebugEvent = null, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), now = () => Date.now() }) {
   const needApp = () => { const r = run(); if (!r.running) throw fail(r.busy ? 'An app is still opening: wait_frame waits for its first frame.' : NO_APP, 'no-app'); return r; };
   const needFrame = () => { const r = run(); if (!r.frame) throw fail(r.running ? 'The running app has not drawn a frame yet: wait_frame waits for one.' : r.busy ? 'An app is still opening: wait_frame waits for its first frame.' : `${NO_APP} The home screen is the page's own and is not an app frame.`, r.running || r.busy ? 'no-frame' : 'no-app'); return r; };
   /** The entries of a store with a cursor: each entry gets a number the first time it is seen (the stores keep none); a network entry that is updated keeps its number. */
@@ -237,6 +239,16 @@ export function createMcpTools({ status = () => ({}), run = () => ({ running: fa
       }
       return content;
     },
+    async wait_ready(args) {
+      const timeoutMs = bounded(args.timeout_ms, 15000, 100, 300000);
+      const until = now() + timeoutMs;
+      for (;;) {
+        const screen = await query('screen', {});
+        if (screen?.ready?.ready) return [text(compact({ ready: true, screen }))];
+        if (now() >= until) throw fail(`The screen did not become ready within ${timeoutMs} ms.`, 'timeout');
+        await waitSignal(onFrame ? Math.min(250, until - now()) : 100);
+      }
+    },
     async screenshot(args) {
       if (args.wait_frame) await waitUntilFrame({ after: null, timeoutMs: bounded(args.timeout_ms, 15000, 0, 300000), settleMs: bounded(args.settle_ms, 0, 0, 10000) });
       const r = needFrame();
@@ -264,6 +276,17 @@ export function createMcpTools({ status = () => ({}), run = () => ({ running: fa
     async statics(args) { return vm('statics', { className: String(args.class_name ?? '') }); },
     async static_field(args) { return vm('staticField', { className: String(args.class_name ?? ''), path: Array.isArray(args.path) ? args.path.map(String) : String(args.path ?? '') }); },
     async methods(args) { return vm('methods', { ...(args.class_name ? { className: String(args.class_name) } : { handle: String(args.handle ?? '') }), match: args.match === undefined ? undefined : String(args.match) }); },
+    async invoke_method(args) {
+      needApp();
+      if (!args.method) throw fail('method is required.');
+      const res = await query('invoke', {
+        ...(args.handle ? { handle: String(args.handle) } : { className: String(args.class_name ?? '') }),
+        method: String(args.method),
+        ...(args.signature ? { signature: String(args.signature) } : {}),
+        args: Array.isArray(args.args) ? args.args : [],
+      });
+      return [text(res)];
+    },
     async classes(args) { return vm('classes', { match: String(args.match ?? ''), limit: bounded(args.limit, 100, 1, 500) }); },
     async instances(args) { needApp(); return [text(await paged('instances', { className: String(args.class_name ?? ''), subclasses: true }, bounded(args.limit, 20, 1, 500)))]; },
     async referrers(args) { needApp(); return [text(await paged('referrers', { handle: String(args.handle ?? '') }, 50))]; },
@@ -442,6 +465,23 @@ export function createMcpTools({ status = () => ({}), run = () => ({ running: fa
       await input.wheel(point.x, point.y, dx, dy);
       return afterInput({ scrolled: { x: point.x, y: point.y, dx, dy }, element: point.element, note: 'Sent as a mouse wheel over that point, as scrolling with a mouse over the device does; swipe drags a finger instead.' }, before, args);
     },
+    async scroll_info(args) {
+      needApp();
+      const info = await query('scrollInfo', { ...(args.handle ? { handle: String(args.handle) } : {}), all: args.all === true });
+      return [text(info)];
+    },
+    async scroll_to(args) {
+      const before = needApp().frames;
+      const result = await query('scrollTo', {
+        ...(args.handle ? { handle: String(args.handle) } : {}),
+        ...(args.x !== undefined ? { x: Number(args.x) } : {}),
+        ...(args.y !== undefined ? { y: Number(args.y) } : {}),
+        ...(args.percent_x !== undefined ? { percentX: Number(args.percent_x) } : {}),
+        ...(args.percent_y !== undefined ? { percentY: Number(args.percent_y) } : {}),
+        ...(args.steps !== undefined ? { steps: Number(args.steps) } : {}),
+      });
+      return afterInput({ scroll: result }, before, args);
+    },
     async type(args) {
       if (!input?.type) throw fail('Input is not available on this page.', 'unsupported');
       if (typeof args.value !== 'string') throw fail('value is required (the text; it replaces what the field holds).');
@@ -471,6 +511,11 @@ export function createMcpTools({ status = () => ({}), run = () => ({ running: fa
       return args.open === false ? [text(installed)] : afterLaunch(installed, args);
     },
     async relaunch(args) { if (typeof relaunch !== 'function') throw fail('Relaunch is not available on this page.', 'unsupported'); return afterLaunch(await relaunch(), args); },
+    async reload(args) {
+      if (typeof relaunch !== 'function') throw fail('Reload is not available on this page.', 'unsupported');
+      const res = await query('reload', { mode: args.mode === 'reopen' ? 'reopen' : 'recreate' });
+      return afterLaunch(res, args);
+    },
     /** A simctl command line run by the page's interpreter (simctl.mjs, the Terminal's). `args.bridge`, put there by the bridge: { files: { path: { id, name, size } }, missing: { path: reason }, outputs: { path: { id } } }. */
     async simctl(args, context) {
       if (typeof simctl !== 'function') throw fail('The simctl command interpreter is not available on this page.', 'unsupported');
@@ -489,6 +534,73 @@ export function createMcpTools({ status = () => ({}), run = () => ({ running: fa
       content.push(text(output || (result?.download?.blob ? '(image)' : '(no output)')));
       if ((result?.code ?? 0) !== 0 || notes.length) content.push(text({ exit: result?.code ?? 0, ...(notes.length ? { lab: notes } : {}) }));
       return Object.assign(content, { isError: (result?.code ?? 0) !== 0 });
+    },
+
+    // ---- Code intelligence & patching ----
+    async code_search(args) {
+      return vm('codeSearch', { query: String(args.query ?? ''), ...(args.kind ? { kind: String(args.kind) } : {}), includeLibraries: args.include_libraries === true, limit: bounded(args.limit, 80, 1, 300) });
+    },
+    async code_decompile(args) {
+      return vm('codeDecompile', { className: String(args.class_name ?? ''), ...(args.method ? { method: String(args.method) } : {}), ...(args.signature ? { signature: String(args.signature) } : {}) });
+    },
+    async code_disassemble(args) {
+      return vm('codeDisassemble', { ...(args.class_name ? { className: String(args.class_name) } : {}), ...(args.method ? { method: String(args.method) } : {}), ...(args.signature ? { signature: String(args.signature) } : {}), ...(args.symbol ? { symbol: String(args.symbol) } : {}), ...(args.address !== undefined ? { address: args.address } : {}), maxInstructions: bounded(args.max_instructions, 128, 1, 512) });
+    },
+    async code_class_info(args) {
+      return vm('codeClassInfo', { className: String(args.class_name ?? ''), ...(args.inherited !== undefined ? { inherited: args.inherited } : {}), ...(args.limit !== undefined ? { limit: bounded(args.limit, 300, 1, 1000) } : {}) });
+    },
+    async code_files(args) {
+      return vm('codeFiles', { ...(args.match ? { match: String(args.match) } : {}), ...(args.limit !== undefined ? { limit: bounded(args.limit, 500, 1, 2000) } : {}) });
+    },
+    async code_read_file(args) {
+      return vm('codeReadFile', { path: String(args.path ?? ''), ...(args.encoding ? { encoding: String(args.encoding) } : {}), ...(args.max_bytes !== undefined ? { maxBytes: bounded(args.max_bytes, 262144, 1, 2097152) } : {}) });
+    },
+    async code_edit_file(args) {
+      return vm('codeEditFile', { path: String(args.path ?? ''), content: String(args.content ?? ''), ...(args.encoding ? { encoding: String(args.encoding) } : {}) });
+    },
+    async code_revert_file(args) {
+      return vm('codeRevertFile', { ...(args.path ? { path: String(args.path) } : {}) });
+    },
+    async code_edit_method(args) {
+      return vm('codeEditMethod', { className: String(args.class_name ?? ''), method: String(args.method ?? ''), ...(args.signature ? { signature: String(args.signature) } : {}), ...('returns' in args ? { returns: args.returns, hasReturns: true } : {}), ...(args.throws !== undefined ? { throws: args.throws } : {}), ...(args.asm !== undefined ? { asm: args.asm } : {}) });
+    },
+
+    // ---- ARM64 & Mach-O debugger ----
+    async debug_attach() { return vm('debugAttach', {}); },
+    async debug_detach() { return vm('debugDetach', {}); },
+    async debug_set_breakpoint(args) {
+      return vm('debugSetBreakpoint', { ...(args.class_name ? { className: String(args.class_name) } : {}), ...(args.method ? { method: String(args.method) } : {}), ...(args.signature ? { signature: String(args.signature) } : {}), ...(args.symbol ? { symbol: String(args.symbol) } : {}), ...(args.address !== undefined ? { address: args.address } : {}) });
+    },
+    async debug_remove_breakpoint(args) {
+      return vm('debugRemoveBreakpoint', { ...(args.id ? { id: String(args.id) } : {}), ...(args.class_name ? { className: String(args.class_name) } : {}), ...(args.method ? { method: String(args.method) } : {}), ...(args.address !== undefined ? { address: args.address } : {}) });
+    },
+    async debug_breakpoints() { return vm('debugBreakpoints', {}); },
+    async debug_pause() { return vm('debugPause', {}); },
+    async debug_continue() { return vm('debugContinue', {}); },
+    async debug_step(args) { return vm('debugStep', { mode: String(args.mode ?? 'into') }); },
+    async debug_run_to(args) { return vm('debugRunTo', { address: args.address }); },
+    async debug_threads() { return vm('debugThreads', {}); },
+    async debug_stack() { return vm('debugStack', {}); },
+    async debug_locals(args) { return vm('debugLocals', { ...(args.tid !== undefined ? { tid: Number(args.tid) } : {}) }); },
+    async debug_evaluate(args) { return vm('debugEvaluate', { expr: String(args.expr ?? ''), ...(args.tid !== undefined ? { tid: Number(args.tid) } : {}) }); },
+    async debug_set_local(args) { return vm('debugSetLocal', { name: String(args.name ?? ''), value: args.value, ...(args.tid !== undefined ? { tid: Number(args.tid) } : {}) }); },
+    async debug_wait(args) {
+      needApp();
+      const timeoutMs = bounded(args.timeout_ms, 15000, 100, 300000);
+      if (typeof onDebugEvent !== 'function') throw fail('Debugger event listener is unavailable on this page.', 'unsupported');
+      const ev = await new Promise((resolve, reject) => {
+        let done = false;
+        const finish = (v, isErr = false) => {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          off?.();
+          if (isErr) reject(v); else resolve(v);
+        };
+        const off = onDebugEvent((e) => { if (e?.type === 'paused') finish(e); });
+        const timer = setTimeout(() => finish(fail(`Debugger did not pause within ${timeoutMs} ms.`, 'timeout'), true), timeoutMs);
+      });
+      return [text(ev)];
     },
   };
   return {

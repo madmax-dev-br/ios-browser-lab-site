@@ -14,7 +14,7 @@
 // The weight and size asked for (UIImageSymbolWeight 1...9, glyph size 1 small, 2 medium, 3 large) pick the rendition;
 // a symbol without them answers its regular medium glyph (or the first it has), and the weight and size it used.
 
-import { extractSvgGlyphPaths } from '../assetscar/reader/svg-raster.mjs?b=d0c3ac6a';
+import { extractSvgGlyphPaths } from '../assetscar/reader/svg-raster.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
 
 const WEIGHTS = { Ultralight: 1, Thin: 2, Light: 3, Regular: 4, Medium: 5, Semibold: 6, Bold: 7, Heavy: 8, Black: 9 };
 const SIZES = { Small: 1, Medium: 2, Large: 3 };

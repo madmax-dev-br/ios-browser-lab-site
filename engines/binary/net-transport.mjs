@@ -19,9 +19,9 @@
 // change port and scheme; the app still sees its own URL (response.url is reported as the URL the app asked for, rewritten back); every redirected request
 // shows where it went. The transport adds no request of its own (no retry, no prefetch) and sends cookies or credentials of this page to nobody (credentials: 'omit').
 
-import { compile, matchBlock, matchMockRecord, label, redirectFor } from '../../net-rules.mjs?b=d0c3ac6a';
-import { localRelayUrl } from '../../local-relay.mjs?b=d0c3ac6a';
-import { createRelayMuxPool } from './relay-mux.mjs?b=d0c3ac6a';
+import { compile, matchBlock, matchMockRecord, label, redirectFor } from '../../net-rules.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { localRelayUrl } from '../../local-relay.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { createRelayMuxPool } from './relay-mux.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
 
 // header names fetch refuses to send from a page (Fetch standard, forbidden request-header names) and the prefixes it refuses
 const FORBIDDEN = new Set(['accept-charset', 'accept-encoding', 'access-control-request-headers', 'access-control-request-method', 'connection', 'content-length', 'cookie', 'cookie2', 'date', 'dnt', 'expect', 'host', 'keep-alive', 'origin', 'referer', 'set-cookie', 'te', 'trailer', 'transfer-encoding', 'upgrade', 'via']);
@@ -77,9 +77,15 @@ function normalizeResponseHeaders(rawEntries, isRelay) {
  * `getSettings()` -> { connectivity: 'online'|'metered'|'offline', allowAll, hosts (text), hostMap ([{ from, to, enabled }]; or, saved before it, redirects (text)), mocks, blocks }, read at each request (a change on the page applies to
  * the next request). `log(entry)` receives the Network panel's entry at the start and at each change: { id, method, url, status, size, ms, error, via, note, done }.
  */
-export function createFetchTransport({ getSettings, log, now = () => performance.now(), WebSocketImpl = globalThis.WebSocket }) {
+export function createFetchTransport({ getSettings, log, routes = null, now = () => performance.now(), WebSocketImpl = globalThis.WebSocket }) {
   const live = new Map();   // id -> { controller, timer }
   const muxPool = createRelayMuxPool({ WebSocketImpl });
+  const decodeBase64 = (b64) => {
+    const bin = atob(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  };
   return {
     start(request, emit) {
       const t0 = now(), entry = { id: request.id, method: request.method, url: request.url, status: null, size: 0, done: false, wall: Date.now(), api: request.via === 'socket' ? 'BSD socket' : 'URLSession', outcome: 'pending', ...(request.via === 'socket' ? { socket: true } : {}) };   // request.via === 'socket': carried for a BSD socket (macho/libsystem/sockets.js); `via` of the entry stays the Redirect hosts' target
@@ -104,59 +110,104 @@ export function createFetchTransport({ getSettings, log, now = () => performance
       const rules = compile({ mocks: s.mocks ?? [], blocks: s.blocks ?? [] }), method0 = (request.method || 'GET').toUpperCase();
       const block = matchBlock(rules, url, method0);
       if (block) { update({ blockedBy: label(block), blockId: block.id, blockLabel: label(block) }); if (block.scope === 'host') fail(-1003, 'A server with the specified hostname could not be found.', `blocked by you (Controls › Network › Blocked calls: ${label(block)}): not sent`); else fail(-1004, 'Could not connect to the server.', `blocked by you (Controls › Network › Blocked calls: ${label(block)}): not sent`); return; }
-      const record = matchMockRecord(rules, url, method0, request.body?.length ? request.body : null);
-      if (record) {
-        const mock = record.rule, answer = record.compiled.response;
-        const timeout = Number(request.timeout) > 0 ? Number(request.timeout) : 60, delay = answer.delayMs;
-        update({ mockedBy: label(mock), mockLabel: label(mock), mockId: mock.id, note: `answered by the lab (Controls › Network › Endpoint mocks: ${label(mock)}): not sent` });
-        const timer = setTimeout(() => {
-          live.delete(request.id);
-          if (delay >= timeout * 1000) { fail(-1001, 'The request timed out.', `the mock's delay (${delay} ms) is longer than the request's timeout (${timeout} s)`); return; }
-          // the response lib/endpoint-mocks.js compiled: status, headers (Content-Length stated by the lab; a gzip body decoded, as a transport does), body bytes
-          const bytes = answer.body, headers = {};
-          for (const [name, value] of answer.headers) headers[name] = name in headers ? `${headers[name]}, ${value}` : value;
-          const ctype = headers['content-type'] ?? headers['Content-Type'] ?? null, shown = bytes.subarray(0, BODY_CAP_BYTES), text = method0 === 'HEAD' ? '' : textOf(shown, ctype);
-          update({ status: answer.status, size: bytes.length, responseHeaders: answer.headers.map(([n, v]) => [String(n), String(v)]), contentType: ctype });
-          emit({ kind: 'response', status: answer.status, url: url.href, headers });
-          if (bytes.length && method0 !== 'HEAD') emit({ kind: 'data', bytes });
-          update({ done: true, outcome: 'response', responseBytes: bytes.length, ...(text !== null && text !== '' ? { responseBody: text, ...(bytes.length > BODY_CAP_BYTES ? { responseBodyTruncated: true } : {}) } : {}), ms: now() - t0 }); emit({ kind: 'finished' });
-        }, Math.min(delay, timeout * 1000));
-        live.set(request.id, { controller: { abort() {} }, timer });
-        return;
-      }
-      if (s.connectivity === 'offline') { fail(-1009, 'The Internet connection appears to be offline.', 'the device has no connection (Controls › Network › Connectivity)'); return; }
-      const host = url.hostname.toLowerCase(), rule = redirectFor(s, url);   // a redirected request is not refused by the allowed hosts: the rule names where it goes (offline still applies)
-      if (s.allowAll === false && !rule) { const allowed = String(s.hosts ?? '').split(/[\s,]+/).filter(Boolean).map((h) => h.toLowerCase()); if (!allowed.some((h) => hostMatches(h, host))) { fail(-1009, 'The Internet connection appears to be offline.', `${host} is not in Allowed network hosts (Controls › Network)`); return; } }
-      // Redirect hosts
-      let target = url, via = null;
-      if (rule) { target = rule.url; via = rule.origin; }
-      const relay = localRelayUrl(s.relayOrigin, target);
-      const headers = new Headers(), muxHeaders = [], dropped = [];
-      let hasUserAgent = false;
-      for (const [k, v] of Object.entries(request.headers ?? {})) {
-        const lower = k.toLowerCase();
-        if (lower === 'user-agent') hasUserAgent = true;
-        if (relay) {
-          if (RELAY_HOP_BY_HOP.has(lower) || lower.startsWith('x-apkweb-')) { dropped.push(k); continue; }
-          const outName = forbidden(k) || lower === 'user-agent' ? `x-apkweb-${lower}` : k;
-          muxHeaders.push([outName, String(v)]);
-          try { headers.set(outName, String(v)); } catch { dropped.push(k); }
-        } else {
-          if (forbidden(k)) { dropped.push(k); continue; }
-          try { headers.set(k, String(v)); } catch { dropped.push(k); }
-        }
-      }
-      if (relay && !hasUserAgent) {
-        headers.set('x-apkweb-user-agent', 'CFNetwork/1568 Darwin/27.2.0');
-        muxHeaders.push(['x-apkweb-user-agent', 'CFNetwork/1568 Darwin/27.2.0']);
-      }
-      const notes = [relay ? `through APK Lab Relay at ${relay.host}` : null, dropped.length ? `headers a browser does not send: ${dropped.join(', ')}` : null, s.connectivity === 'metered' ? 'constrained (cellular) network' : null].filter(Boolean);
-      update({ via, ...(rule ? { redirectKey: rule.key, mappedUrl: target.href } : {}), ...(relay ? { relay: true } : {}), note: notes.join(' · ') || undefined });
+
       const controller = new AbortController(), timeout = Number(request.timeout) > 0 ? Number(request.timeout) : 60;
       let timedOut = false; const timer = setTimeout(() => { timedOut = true; controller.abort(); }, timeout * 1000);
       live.set(request.id, { controller, timer });
-      const method = (request.method || 'GET').toUpperCase(), body = request.body?.length && !['GET', 'HEAD'].includes(method) ? request.body.slice() : undefined;
+
       (async () => {
+        const routeRule = routes?.match?.(url.href, method0) ?? null;
+        if (routeRule) {
+          const decision = await routes.holdAndDecide({ rule: routeRule, request });
+          if (entry.done || (controller.signal.aborted && !timedOut)) return;
+          if (timedOut) { fail(-1001, 'The request timed out.', `extension route timed out after ${timeout} s`); return; }
+          if (decision?.action === 'abort') {
+            update({ routedBy: routeRule.owner });
+            fail(Number(decision.code) || -1004, String(decision.message || 'Aborted by extension route.'), `aborted by extension (${routeRule.owner})`);
+            return;
+          }
+          if (decision?.action === 'fulfill') {
+            clearTimeout(timer); live.delete(request.id);
+            const status = Number(decision.status) || 200;
+            const rawHeaders = decision.headers && typeof decision.headers === 'object' ? Object.entries(decision.headers) : [];
+            const headersObj = {};
+            const normHeaders = rawHeaders.map(([k, v]) => { headersObj[String(k)] = String(v); return [String(k), String(v)]; });
+            const ctype = headersObj['content-type'] ?? headersObj['Content-Type'] ?? null;
+            const bytes = decision.bodyBase64 !== undefined
+              ? decodeBase64(String(decision.bodyBase64))
+              : decision.bodyText !== undefined
+                ? new TextEncoder().encode(String(decision.bodyText))
+                : new Uint8Array(0);
+            const shown = bytes.subarray(0, BODY_CAP_BYTES);
+            const text = method0 === 'HEAD' ? '' : textOf(shown, ctype);
+            update({ status, size: bytes.length, responseHeaders: normHeaders, contentType: ctype, routedBy: routeRule.owner, note: `answered by extension (${routeRule.owner}): not sent` });
+            emit({ kind: 'response', status, url: url.href, headers: headersObj });
+            if (bytes.length && method0 !== 'HEAD') emit({ kind: 'data', bytes });
+            update({ done: true, outcome: 'response', responseBytes: bytes.length, ...(text !== null && text !== '' ? { responseBody: text, ...(bytes.length > BODY_CAP_BYTES ? { responseBodyTruncated: true } : {}) } : {}), ms: now() - t0 });
+            emit({ kind: 'finished' });
+            return;
+          }
+          if (decision?.action === 'continue') {
+            if (decision.url) {
+              try { url = new URL(String(decision.url), url); request = { ...request, url: url.href }; } catch { /* ignore invalid override URL */ }
+            }
+            if (decision.method) request = { ...request, method: String(decision.method).toUpperCase() };
+            if (decision.headers && typeof decision.headers === 'object') request = { ...request, headers: decision.headers };
+            if (decision.bodyBase64 !== undefined) request = { ...request, body: decodeBase64(String(decision.bodyBase64)) };
+            else if (decision.bodyText !== undefined) request = { ...request, body: new TextEncoder().encode(String(decision.bodyText)) };
+            update({ url: request.url, method: request.method, routedBy: routeRule.owner, note: `modified by extension (${routeRule.owner})` });
+          }
+        }
+
+        const effMethod = (request.method || 'GET').toUpperCase();
+        const record = matchMockRecord(rules, url, effMethod, request.body?.length ? request.body : null);
+        if (record) {
+          const mock = record.rule, answer = record.compiled.response;
+          const delay = answer.delayMs;
+          update({ mockedBy: label(mock), mockLabel: label(mock), mockId: mock.id, note: `answered by the lab (Controls › Network › Endpoint mocks: ${label(mock)}): not sent` });
+          clearTimeout(timer);
+          const mockTimer = setTimeout(() => {
+            live.delete(request.id);
+            if (delay >= timeout * 1000) { fail(-1001, 'The request timed out.', `the mock's delay (${delay} ms) is longer than the request's timeout (${timeout} s)`); return; }
+            const bytes = answer.body, headers = {};
+            for (const [name, value] of answer.headers) headers[name] = name in headers ? `${headers[name]}, ${value}` : value;
+            const ctype = headers['content-type'] ?? headers['Content-Type'] ?? null, shown = bytes.subarray(0, BODY_CAP_BYTES), text = effMethod === 'HEAD' ? '' : textOf(shown, ctype);
+            update({ status: answer.status, size: bytes.length, responseHeaders: answer.headers.map(([n, v]) => [String(n), String(v)]), contentType: ctype });
+            emit({ kind: 'response', status: answer.status, url: url.href, headers });
+            if (bytes.length && effMethod !== 'HEAD') emit({ kind: 'data', bytes });
+            update({ done: true, outcome: 'response', responseBytes: bytes.length, ...(text !== null && text !== '' ? { responseBody: text, ...(bytes.length > BODY_CAP_BYTES ? { responseBodyTruncated: true } : {}) } : {}), ms: now() - t0 }); emit({ kind: 'finished' });
+          }, Math.min(delay, timeout * 1000));
+          live.set(request.id, { controller: { abort() {} }, timer: mockTimer });
+          return;
+        }
+        if (s.connectivity === 'offline') { clearTimeout(timer); live.delete(request.id); fail(-1009, 'The Internet connection appears to be offline.', 'the device has no connection (Controls › Network › Connectivity)'); return; }
+        const host = url.hostname.toLowerCase(), rule = redirectFor(s, url);
+        if (s.allowAll === false && !rule) { const allowed = String(s.hosts ?? '').split(/[\s,]+/).filter(Boolean).map((h) => h.toLowerCase()); if (!allowed.some((h) => hostMatches(h, host))) { clearTimeout(timer); live.delete(request.id); fail(-1009, 'The Internet connection appears to be offline.', `${host} is not in Allowed network hosts (Controls › Network)`); return; } }
+        let target = url, via = null;
+        if (rule) { target = rule.url; via = rule.origin; }
+        const relay = localRelayUrl(s.relayOrigin, target);
+        const headers = new Headers(), muxHeaders = [], dropped = [];
+        let hasUserAgent = false;
+        for (const [k, v] of Object.entries(request.headers ?? {})) {
+          const lower = k.toLowerCase();
+          if (lower === 'user-agent') hasUserAgent = true;
+          if (relay) {
+            if (RELAY_HOP_BY_HOP.has(lower) || lower.startsWith('x-apkweb-')) { dropped.push(k); continue; }
+            const outName = forbidden(k) || lower === 'user-agent' ? `x-apkweb-${lower}` : k;
+            muxHeaders.push([outName, String(v)]);
+            try { headers.set(outName, String(v)); } catch { dropped.push(k); }
+          } else {
+            if (forbidden(k)) { dropped.push(k); continue; }
+            try { headers.set(k, String(v)); } catch { dropped.push(k); }
+          }
+        }
+        if (relay && !hasUserAgent) {
+          headers.set('x-apkweb-user-agent', 'CFNetwork/1568 Darwin/27.2.0');
+          muxHeaders.push(['x-apkweb-user-agent', 'CFNetwork/1568 Darwin/27.2.0']);
+        }
+        const notes = [entry.note, relay ? `through APK Lab Relay at ${relay.host}` : null, dropped.length ? `headers a browser does not send: ${dropped.join(', ')}` : null, s.connectivity === 'metered' ? 'constrained (cellular) network' : null].filter(Boolean);
+        update({ via, ...(rule ? { redirectKey: rule.key, mappedUrl: target.href } : {}), ...(relay ? { relay: true } : {}), note: notes.join(' · ') || undefined });
+        const method = effMethod, body = request.body?.length && !['GET', 'HEAD'].includes(method) ? request.body.slice() : undefined;
         if (relay) {
           let respType = null, headReceived = false;
           const captured = capture();

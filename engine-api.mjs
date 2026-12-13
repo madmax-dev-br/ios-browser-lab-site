@@ -35,9 +35,9 @@
 //   worker -> page   { event, data }    the events above; the worker also answers { id } requests
 //   A Worker engine is a module Worker (type: 'module'); it may import anything under its own directory. It receives files as ArrayBuffers (transferred).
 
-import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=d0c3ac6a';
+import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
 
-export const PROTOCOL = 5;   // the page <-> Worker messages; the Worker answers `hello` with its own (worker.mjs PROTOCOL): a difference is a tab with an older copy of one of them
+export const PROTOCOL = 6;   // the page <-> Worker messages; the Worker answers `hello` with its own (worker.mjs PROTOCOL): a difference is a tab with an older copy of one of them
 export class EngineUnavailable extends Error {
   constructor(engineLabel, missing, unreachable = null) {
     super(unreachable ? `could not reach ${unreachable.url}: ${unreachable.reason}` : `${engineLabel} not available yet: ${missing.join('; ')}`);
@@ -108,7 +108,7 @@ export class WorkerEngine extends Emitter {
       this.lastMessageAt = performance.now();
       if (data && data.id !== undefined && this.pending.has(data.id)) {
         const { resolve, reject } = this.pending.get(data.id); this.pending.delete(data.id);
-        if (data.ok) resolve(data.value); else reject(Object.assign(new Error(data.error?.message ?? String(data.error)), { name: data.error?.name ?? 'Error', code: data.error?.code, missing: data.error?.missing, workerStack: data.error?.stack ?? null, step: data.error?.step ?? null, kind: data.error?.kind, phase: data.error?.phase }));
+        if (data.ok) resolve(data.value); else reject(Object.assign(new Error(data.error?.message ?? String(data.error)), { name: data.error?.name ?? 'Error', code: data.error?.code, missing: data.error?.missing, workerStack: data.error?.stack ?? null, step: data.error?.step ?? null, kind: data.error?.kind, phase: data.error?.phase, ...(data.error?.exception ? { exception: data.error.exception } : {}), ...(data.error?.errors ? { errors: data.error.errors } : {}) }));
       } else if (data?.event === 'stopflag') this.stopFlag = data.data;
       else if (data?.event === 'heartbeat') {   // the Worker's snapshot (worker.mjs, at most every second): kept, so a Worker that stops answering still says where it was
         const at = performance.now(); this.lastBeat = { at, data: data.data }; if (data.data?.via === 'loop') this.lastLoopAt = at;
@@ -182,6 +182,28 @@ export class WorkerEngine extends Emitter {
   pluginQuery(query, args = {}, power = undefined) {
     if (!this.worker) return Promise.reject(Object.assign(new Error('No app is running.'), { code: 'no-app' }));
     return this.call('pluginQuery', { query, args, power });
+  }
+  invokeMethod(args = {}) {
+    if (!this.worker) return Promise.reject(Object.assign(new Error('No app is running.'), { code: 'no-app' }));
+    return this.call('invokeMethod', args);
+  }
+  methodHook(args = {}) {
+    if (!this.worker) return Promise.reject(Object.assign(new Error('No app is running.'), { code: 'no-app' }));
+    return this.call('methodHook', args);
+  }
+  setNetworkRoutes(rules = []) {
+    if (this.worker) this.post('setNetworkRoutes', { rules });
+  }
+  netRouteDecision(args = {}) {
+    if (this.worker) this.post('netRouteDecision', args);
+  }
+  codeService(op, args = {}) {
+    if (!this.worker) return Promise.reject(Object.assign(new Error('No app is running.'), { code: 'no-app' }));
+    return this.call('codeService', { op, args });
+  }
+  debugOp(op, args = {}) {
+    if (!this.worker) return Promise.reject(Object.assign(new Error('No app is running.'), { code: 'no-app' }));
+    return this.call('debugOp', { op, args });
   }
   setPluginPower(level) {
     this._pluginPower = level;

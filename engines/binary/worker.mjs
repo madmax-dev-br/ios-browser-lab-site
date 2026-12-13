@@ -5,7 +5,7 @@
 // Honest by construction: what the engine cannot do stops the run by name (an unresolved symbol, an unsupported instruction) and that stop is the 'exit' event's message.
 // trace and log lines are batched for 30 ms; a message that tells the page what the app did (a frame, the exit, the report) must not overtake the lines written before it (the first frame arrived before
 // "app lifecycle: ..." and a test or a reader of the trace at the first frame missed it), so those events flush the batch first (`flushPending` is set below, where the batch lives)
-const ORDERED_AFTER_TRACE = new Set(['frame', 'exit', 'report', 'diagnostics', 'debug-paused']); let flushPending = null;
+const ORDERED_AFTER_TRACE = new Set(['frame', 'exit', 'report', 'diagnostics', 'debug-paused', 'debug-event']); let flushPending = null;
 // Every post is bounded (post-bounded.mjs): the end-of-run messages are copied through boundedForPost before they are posted (a stray engine object in the
 // report once made its structured clone run the Worker out of memory and the run's exit was lost); any other message that cannot be cloned is posted
 // again bounded, then with its essential fields. What is left out is named in the message (omitted, postError) and in a trace line posted just before it.
@@ -33,25 +33,31 @@ const orientationOf = (c, bridge) => {
   return asked === 2 ? 2 : 1;
 };
 const clockOf = (timeStamp, origin) => (origin + timeStamp) - performance.timeOrigin;   // the page's event time on this Worker's clock
-import { loadContainer, saveContainer, persistable, treeOf, loadKV, saveKV, kvNode, loadAllForLaunch } from './container-store.mjs?b=d0c3ac6a';
-import { createFetchTransport } from './net-transport.mjs?b=d0c3ac6a';
-import { createWebSocketTransport } from './ws-transport.mjs?b=d0c3ac6a';
-import { webAuthenticationHle } from './web-auth-host.mjs?b=d0c3ac6a';
-import { groupByReason } from './import-reasons.mjs?b=d0c3ac6a';
-import { loadSystemChecked, saveSystem, emptySystem, loadContainerChecked, FORMAT, storageStatus } from './container-store.mjs?b=d0c3ac6a';
-import { ArchiveFiles, BlobFiles } from './archive-files.mjs?b=d0c3ac6a';
-import { postBounded, omittedText } from './post-bounded.mjs?b=d0c3ac6a';
-import { createCompilerPool } from './compiler-pool.mjs?b=d0c3ac6a';
-import { createGuestThreadPool } from './guest-thread-pool.mjs?b=d0c3ac6a';
-import { createStreamingScan, appImages } from './scan-client.mjs?b=d0c3ac6a';
-import { createInflatePool } from './inflate-pool.mjs?b=d0c3ac6a';
-import { sanitizePower, powerParams, planPluginServe, withScanDefaults } from '../../plugins/plugin-power.mjs?b=d0c3ac6a';
+import { loadContainer, saveContainer, persistable, treeOf, loadKV, saveKV, kvNode, loadAllForLaunch } from './container-store.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { createFetchTransport } from './net-transport.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { createWebSocketTransport } from './ws-transport.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { webAuthenticationHle } from './web-auth-host.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { groupByReason } from './import-reasons.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { loadSystemChecked, saveSystem, emptySystem, loadContainerChecked, FORMAT, storageStatus } from './container-store.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { ArchiveFiles, BlobFiles } from './archive-files.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { postBounded, omittedText } from './post-bounded.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { createCompilerPool } from './compiler-pool.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { createGuestThreadPool } from './guest-thread-pool.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { createStreamingScan, appImages } from './scan-client.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { createInflatePool } from './inflate-pool.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { sanitizePower, powerParams, planPluginServe, withScanDefaults } from '../../plugins/plugin-power.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { createNetworkRoutes } from '../../network-routes.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
 let lastStderr = '', ignoredKeys = 0, phase = 'loading images';
 let step = 'idle';   // the last step the Worker reached: every failure report names it
 const at = (name) => { step = name; };
 if (options.get('inject') === 'reject') setTimeout(() => { Promise.reject(new Error('injected unhandled rejection (?engine-query=inject=reject)')); }, 2500);
-const PROTOCOL = 5;   // bump with a change of the page <-> Worker messages
+const PROTOCOL = 6;   // bump with a change of the page <-> Worker messages
 let ignoredTouches = 0;
+let workerNetRouteRules = [];
+const workerVfsOverrides = new Map();
+let hookFlushTimer = null;
+let debugAttached = false;
+let lastDebugSnap = null;
 // what the page told the app about the device (lifecycle, memory warnings, Dynamic Type): counted for the report; an app that is not UIKit-lifecycle has no such events in the engine yet: named, not delivered
 const pageEvents = { background: 0, foreground: 0, memoryWarning: 0, contentSizeCategory: 0, scenePhase: 0, openURL: 0, screen: 0, notDelivered: [], last: null };   // last: the last lifecycle phase the page sent { phase, source ('home' | 'visibility' | null), delivered, atMs } (the report says whether the app was in the background at the end, and why)
 const SIZE_CATEGORY = { xSmall: 'XS', small: 'S', medium: 'M', large: 'L', xLarge: 'XL', xxLarge: 'XXL', xxxLarge: 'XXXL', accessibility1: 'AX1', accessibility2: 'AX2', accessibility3: 'AX3', accessibility4: 'AX4', accessibility5: 'AX5' };
@@ -138,7 +144,7 @@ function manifestAhead(core = null) {
     if (options.get('b') || performance.now() - manifestAheadAt < 30000) return manifestAheadJob;
   }
   manifestAheadCore = core ?? null; manifestAheadAt = performance.now();
-  manifestAheadJob = import('./sysimage.mjs?b=d0c3ac6a').then((m) => m.fetchManifest(new URL('./runtime/system-image/', import.meta.url).href, core)).catch(() => null);
+  manifestAheadJob = import('./sysimage.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7').then((m) => m.fetchManifest(new URL('./runtime/system-image/', import.meta.url).href, core)).catch(() => null);
   return manifestAheadJob;
 }
 // Kept-Worker bounded caches (survive reset(); zero guest-process or heap references retained):
@@ -152,34 +158,37 @@ let workerTextMetrics = null;
 async function loadRuntime() {
   if (runtime) return runtime;
   try {
-    const [launch, sysimage, translate, bridge, metrics, tcache, libsys, heartbeat, pluginQueries, unavailable, hostServices, servicesMod, securityMod, sysfwMod] = await Promise.all([
-      import('./runtime/macho/launch.js?b=d0c3ac6a'),
-      import('./sysimage.mjs?b=d0c3ac6a'),
-      import('./runtime/engine/translate.js?b=d0c3ac6a'),
-      import('./bridge.mjs?b=d0c3ac6a'),
-      import('../source-dev/host/text-metrics.mjs?b=d0c3ac6a'),
-      import('./runtime/macho/tcache-browser.js?b=d0c3ac6a'),
-      import('./runtime/libsystem/index.js?b=d0c3ac6a'),
-      import('./runtime/macho/heartbeat.js?b=d0c3ac6a').catch(() => null),
-      import('./runtime/macho/plugin-queries.js?b=d0c3ac6a').catch(() => null),
-      import('./runtime/libsystem/unavailable.js?b=d0c3ac6a').catch(() => null),
-      import('./runtime/host/host-services.mjs?b=d0c3ac6a'),
-      import('./runtime/host/services-host.mjs?b=d0c3ac6a'),
-      import('./runtime/host/security-host.mjs?b=d0c3ac6a'),
-      import('./runtime/host/sysframeworks-host.mjs?b=d0c3ac6a').catch(() => null),
+    const [launch, sysimage, translate, bridge, metrics, tcache, libsys, heartbeat, pluginQueries, appInvoke, methodHooks, codeService, unavailable, hostServices, servicesMod, securityMod, sysfwMod] = await Promise.all([
+      import('./runtime/macho/launch.js?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7'),
+      import('./sysimage.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7'),
+      import('./runtime/engine/translate.js?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7'),
+      import('./bridge.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7'),
+      import('../source-dev/host/text-metrics.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7'),
+      import('./runtime/macho/tcache-browser.js?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7'),
+      import('./runtime/libsystem/index.js?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7'),
+      import('./runtime/macho/heartbeat.js?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7').catch(() => null),
+      import('./runtime/macho/plugin-queries.js?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7').catch(() => null),
+      import('./runtime/macho/app-invoke.js?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7').catch(() => null),
+      import('./runtime/macho/method-hooks.js?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7').catch(() => null),
+      import('./runtime/macho/code-service.js?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7').catch(() => null),
+      import('./runtime/libsystem/unavailable.js?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7').catch(() => null),
+      import('./runtime/host/host-services.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7'),
+      import('./runtime/host/services-host.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7'),
+      import('./runtime/host/security-host.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7'),
+      import('./runtime/host/sysframeworks-host.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7').catch(() => null),
     ]);
     const rt0 = { launchSliced: launch.launchSliced, createBridge: bridge.createBridge, openBrowserTranslationCache: tcache.openBrowserTranslationCache, tierSupported: translate.tierSupported, fetchDependencies: sysimage.fetchDependencies, SystemImage: sysimage.SystemImage };
     for (const [name, v] of Object.entries(rt0)) if (typeof v !== 'function') throw Object.assign(new Error(`the engine modules disagree: ${name} is not exported by the copy of its module this Worker loaded (a module from another build of the lab, probably an older cached copy): reload the page`), { kind: 'skew', phase: 'start' });
     const reqExport = (mod, path, name) => { const f = mod?.[name]; if (typeof f !== 'function') throw Object.assign(new Error(`the engine modules disagree: ${path} does not export ${name} (a module from another build of the lab, probably an older cached copy): reload the page`), { kind: 'skew', phase: 'start' }); return f; };
     return (runtime = {
-      heartbeat, pluginQueries, missingLibSystemSymbol: unavailable?.missingLibSystemSymbol ?? null,
+      heartbeat, pluginQueries, appInvoke, methodHooks, codeService, missingLibSystemSymbol: unavailable?.missingLibSystemSymbol ?? null,
       launchSliced: launch.launchSliced, importSystemCachePart: launch.importSystemCachePart ?? null,
       analyzeImports: launch.analyzeImports, analyzeLoadedImports: launch.analyzeLoadedImports ?? null,
       formatImportAnalysis: launch.formatImportAnalysis, formatInstructionScan: launch.formatInstructionScan,
       ...sysimage, createBridge: bridge.createBridge, tierTuning: translate.tierTuning ?? null, metrics,
       openBrowserTranslationCache: tcache.openBrowserTranslationCache, memoryStorage: hostServices.memoryStorage,
-      servicesHle: reqExport(servicesMod, './runtime/host/services-host.mjs?b=d0c3ac6a', 'servicesHle'),
-      securityHle: reqExport(securityMod, './runtime/host/security-host.mjs?b=d0c3ac6a', 'securityHle'),
+      servicesHle: reqExport(servicesMod, './runtime/host/services-host.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7', 'servicesHle'),
+      securityHle: reqExport(securityMod, './runtime/host/security-host.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7', 'securityHle'),
       sysframeworksHle: typeof sysfwMod?.sysframeworksHle === 'function' ? sysfwMod.sysframeworksHle : null,
       tierSupported: translate.tierSupported, LIBSYSTEM: libsys.LIBSYSTEM,
     });
@@ -312,7 +321,7 @@ const ops = {
     if (rt.tierTuning) trace(rt.tierTuning.idleWarm > 0 ? `translation tier idle warm-up: on (code reached ${rt.tierTuning.idleWarm} times is translated while every guest thread waits; ?engine-query=tune=idleWarm:0 turns it off)` : 'translation tier idle warm-up: off (?engine-query=tune=idleWarm:0): code is translated at the hot threshold only');
     // ?engine-query=regs=big runs the interpreter's hot forms on BigInt register values (the decode cache's BigInt closures) instead of on the registers' 32-bit
     // halves (engine/decode-num.js, the default: DESIGN-NUMBER-REGISTERS.md), for an A/B on the owner's side; the same registers either way. Recorded in the trace.
-    const regsQuery = options.get('regs'), decode = await import('./runtime/engine/decode-cache.js?b=d0c3ac6a');
+    const regsQuery = options.get('regs'), decode = await import('./runtime/engine/decode-cache.js?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7');
     if (regsQuery === 'big' || regsQuery === 'num') decode.decodeTuning.numRegs = regsQuery === 'num';
     else if (regsQuery !== null) trace(`?engine-query=regs=${regsQuery}: unknown (big or num); the default runs`);
     trace(`interpreted instructions: registers as ${decode.decodeTuning.numRegs ? '32-bit halves (number closures)' : 'BigInt values'}${regsQuery === 'big' || regsQuery === 'num' ? ` (?engine-query=regs=${regsQuery})` : ' (default)'}`);
@@ -320,7 +329,7 @@ const ops = {
     // (engine/wasm-host.js wasmHostOff), to compare the two on the owner's side; the names are listed in the trace
     const wasmLabOff = disabled.filter((d) => d === 'wasmlab' || d.startsWith('wasmlab-')).map((d) => (d === 'wasmlab' ? 'all' : d.slice(8)));
     if (wasmLabOff.length) {
-      const wh = await import('./runtime/engine/wasm-host.js?b=d0c3ac6a').catch(() => null);
+      const wh = await import('./runtime/engine/wasm-host.js?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7').catch(() => null);
       if (wh?.wasmHostOff) { wh.wasmHostOff.clear(); for (const n of wasmLabOff) wh.wasmHostOff.add(n); trace(`lab functions in WebAssembly: off for ${wasmLabOff.join(', ')} (?engine-query=disable=wasmlab...): their JavaScript twins answer`); }
       else trace('?engine-query=disable=wasmlab...: this engine build has no per-function switch; the default runs');
     }
@@ -465,7 +474,12 @@ const ops = {
     // frame (abi: NEEDED-FROM-ABI in lab-ui/NOTES.md); until it does, the end of a request asks for two frames, as a display link would after that work ran
     let refreshTimers = [];
     const refreshAfterNetwork = () => { for (const t of refreshTimers) { clearTimeout(t); scope.timers.delete(t); } refreshTimers = [60, 300].map((ms) => { const t = setTimeout(() => { scope.timers.delete(t); run?.bridge?.push({ kind: 'frame', timeMs: performance.now() - t0 }); }, ms); scope.timers.add(t); return t; }); };
-    const fetchTransport = createFetchTransport({ getSettings: networkSettings, log: live((entry) => { send('network', { ...entry, run: thisRun }); if (entry.done) refreshAfterNetwork(); }) });
+    const fetchTransport = createFetchTransport({
+      getSettings: networkSettings,
+      routes: state.networkRoutes = createNetworkRoutes({ send: (ev, data) => send(ev, data) }),
+      log: live((entry) => { send('network', { ...entry, run: thisRun }); if (entry.done) refreshAfterNetwork(); }),
+    });
+    state.networkRoutes.setRules(workerNetRouteRules);
     const transport = { ...fetchTransport, start: (request, emit) => { scope.fetchIds.add(request?.id); return fetchTransport.start(request, live(emit)); } };
     trace(`network: URLSession through this Worker's fetch; connectivity ${networkSettings().connectivity ?? 'online'}${networkSettings().allowAll === false ? `, only the hosts ${networkSettings().hosts || '(none)'}` : ''}${networkSettings().redirects ? `, redirect hosts: ${networkSettings().redirects.replace(/\s*\n\s*/g, '; ')}` : ''}`);
     // BSD sockets over the SAME transport as URLSession (macho/NOTES-FOR-LAB-UI.md, "Sockets: the host contract"): its rules, mocks, redirects and log apply; every emit wakes the
@@ -663,7 +677,9 @@ const ops = {
     }
     if (pendingWrites.size) await Promise.race([Promise.allSettled([...pendingWrites]), new Promise((r) => setTimeout(r, 1000))]);
     run = null; app = null; device = null; environment = null; wakeResolve = null; notifyNetworkChange = null;
-    debugState.pauseRequested = false; debugState.onPause = null; debugState.breakpoints.clear(); debugPauseResolve = null;
+    debugState.pauseRequested = false; debugState.onPause = null; debugState.breakpoints.clear(); debugPauseResolve = null; lastDebugSnap = null; debugAttached = false;
+    if (hookFlushTimer !== null) { clearTimeout(hookFlushTimer); hookFlushTimer = null; }
+    workerVfsOverrides.clear();
     if (pluginServe.timer !== null) { clearTimeout(pluginServe.timer); pluginServe.timer = null; }
     while (pluginServe.queue.length) pluginServe.queue.shift().reject(Object.assign(new Error('App stopped.'), { code: 'no-app' }));
     prompts.clear(); notifications.clear(); webAuths.clear();
@@ -729,7 +745,309 @@ const ops = {
       pumpPluginQueries();
     });
   },
+  async invokeMethod(args = {}) {
+    const proc = requireRunningProcess();
+    const inv = runtime?.appInvoke;
+    if (!inv?.invokeAppMethod) throw Object.assign(new Error('App invoke is not in this runtime build (run lab-ui/tools/sync-binary-engine.sh).'), { code: 'unsupported' });
+    const value = await runOnGuestMain(proc, (p) => inv.invokeAppMethod(p, args, { now: p.now }));
+    flushHooksNow(proc);
+    run?.bridge?.push({ kind: 'frame', timeMs: performance.now() - runStartedAt });
+    wake();
+    return { value, powerStatus: pluginPowerStatus() };
+  },
+  async methodHook(args = {}) {
+    const proc = requireRunningProcess();
+    const mh = runtime?.methodHooks;
+    if (!mh) throw Object.assign(new Error('Method hooks are not in this runtime build (run lab-ui/tools/sync-binary-engine.sh).'), { code: 'unsupported' });
+    const op = String(args.op ?? 'add');
+    if (op === 'list') return { hooks: mh.listMethodHooks(proc, args.owner) };
+    if (op === 'setBudget') { mh.setHookCallBudget(proc, args.owner, args.callsPerSecond); return { ok: true }; }
+    if (op === 'remove') return await runOnGuestMain(proc, (p) => mh.removeMethodHook(p, args.id, args.owner));
+    if (op === 'clearOwner') return await runOnGuestMain(proc, (p) => ({ removed: mh.removeHooksByOwner(p, args.owner) }));
+    const hook = await runOnGuestMain(proc, (p) => mh.applyMethodHook(p, args));
+    flushHooksNow(proc);
+    return hook;
+  },
+  setNetworkRoutes({ rules } = {}) {
+    workerNetRouteRules = Array.isArray(rules) ? rules : [];
+    run?.networkRoutes?.setRules(workerNetRouteRules);
+    return { count: workerNetRouteRules.length };
+  },
+  netRouteDecision({ routeReqId, decision } = {}) {
+    return { delivered: !!run?.networkRoutes?.resolveDecision({ routeReqId, decision }) };
+  },
+  async codeService({ op, args = {} } = {}) {
+    const proc = requireRunningProcess();
+    const cs = runtime?.codeService;
+    if (!cs?.runCodeService) throw Object.assign(new Error('Code service is not in this runtime build (run lab-ui/tools/sync-binary-engine.sh).'), { code: 'unsupported' });
+    if (op === 'editMethod') {
+      const value = await runOnGuestMain(proc, (p) => cs.runCodeService(p, op, args, buildVfsContext()));
+      run?.bridge?.push({ kind: 'frame', timeMs: performance.now() - runStartedAt });
+      wake();
+      return value;
+    }
+    return cs.runCodeService(proc, op, args, buildVfsContext());
+  },
+  async debugOp({ op, args = {} } = {}) {
+    return await handleDebugOp(op, args);
+  },
 };
+
+function requireRunningProcess() {
+  const proc = run?.loaded?.process ?? null;
+  if (!proc || run?.finished) throw Object.assign(new Error('No app is running.'), { code: 'no-app' });
+  return proc;
+}
+function flushHooksNow(proc) {
+  if (hookFlushTimer !== null) { clearTimeout(hookFlushTimer); hookFlushTimer = null; }
+  const mh = runtime?.methodHooks;
+  if (!mh || !proc) return;
+  const { calls, dropped } = mh.drainHookCalls(proc);
+  if (calls.length || dropped) send('hook-calls', { calls, dropped });
+}
+function scheduleHookFlush(proc) {
+  if (hookFlushTimer !== null) return;
+  hookFlushTimer = setTimeout(() => {
+    hookFlushTimer = null;
+    flushHooksNow(proc);
+  }, 25);
+}
+function runOnGuestMain(proc, fn) {
+  if (debugPauseResolve) {
+    return Promise.resolve().then(() => fn(proc));
+  }
+  return new Promise((resolve, reject) => {
+    (proc.mainThreadJobs ??= []).push({ fn, resolve, reject });
+    wake();
+  });
+}
+function buildVfsContext() {
+  const appPrefix = app ? `${app.appDir}/` : '';
+  return {
+    listFiles({ match = '', limit = 500 } = {}) {
+      if (!app) return [];
+      const seen = new Set();
+      const out = [];
+      const needle = String(match || '').toLowerCase();
+      const pushPath = (full, modified) => {
+        const rel = appPrefix && full.startsWith(appPrefix) ? full.slice(appPrefix.length) : full;
+        if (seen.has(rel)) return;
+        if (needle && !rel.toLowerCase().includes(needle)) return;
+        seen.add(rel);
+        out.push({ path: rel, fullPath: full, size: workerVfsOverrides.get(full)?.bytes.length ?? app.files.sizeOf?.(full) ?? 0, modified });
+      };
+      for (const full of workerVfsOverrides.keys()) if (out.length < limit) pushPath(full, true);
+      for (const full of app.files.keys()) if (out.length < limit) pushPath(full, workerVfsOverrides.has(full));
+      return out;
+    },
+    readFile({ path: rawPath, encoding = 'utf8', maxBytes = 262144 } = {}) {
+      if (!app) throw Object.assign(new Error('No app loaded.'), { code: 'no-app' });
+      const rel = String(rawPath ?? '').replace(/^\/+/, '');
+      const full = rel.startsWith('private/') ? `/${rel}` : `${appPrefix}${rel}`;
+      const bytes = workerVfsOverrides.get(full)?.bytes ?? app.files.get(full);
+      if (!bytes) throw Object.assign(new Error(`File not found: ${rawPath}`), { code: 'not-found' });
+      const sliced = bytes.subarray(0, Math.min(bytes.length, maxBytes));
+      if (encoding === 'base64') {
+        let bin = '';
+        for (let i = 0; i < sliced.length; i++) bin += String.fromCharCode(sliced[i]);
+        return { path: rel, size: bytes.length, truncated: bytes.length > maxBytes, encoding: 'base64', content: btoa(bin), modified: workerVfsOverrides.has(full) };
+      }
+      return { path: rel, size: bytes.length, truncated: bytes.length > maxBytes, encoding: 'utf8', content: new TextDecoder('utf-8').decode(sliced), modified: workerVfsOverrides.has(full) };
+    },
+    editFile({ owner = 'extension', path: rawPath, content = '', encoding = 'utf8' } = {}) {
+      if (!app) throw Object.assign(new Error('No app loaded.'), { code: 'no-app' });
+      const rel = String(rawPath ?? '').replace(/^\/+/, '');
+      const full = rel.startsWith('private/') ? `/${rel}` : `${appPrefix}${rel}`;
+      if (full === app.executable) throw Object.assign(new Error('Cannot overwrite the main Mach-O executable via editFile; use editMethod / hook.'), { code: 'unsupported' });
+      let bytes;
+      if (encoding === 'base64') {
+        const bin = atob(String(content));
+        bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      } else {
+        bytes = new TextEncoder().encode(String(content));
+      }
+      if (bytes.length > 2 * 1024 * 1024) throw Object.assign(new Error('Edited file exceeds 2 MiB limit.'), { code: 'limit' });
+      workerVfsOverrides.set(full, { owner: String(owner), bytes });
+      return { path: rel, size: bytes.length, modified: true };
+    },
+    revertFile({ owner = null, path: rawPath = null } = {}) {
+      if (!rawPath) {
+        let count = 0;
+        for (const [k, v] of workerVfsOverrides.entries()) {
+          if (owner && v.owner !== owner) continue;
+          workerVfsOverrides.delete(k);
+          count++;
+        }
+        return { reverted: count };
+      }
+      const rel = String(rawPath).replace(/^\/+/, '');
+      const full = rel.startsWith('private/') ? `/${rel}` : `${appPrefix}${rel}`;
+      const existing = workerVfsOverrides.get(full);
+      if (!existing) return { reverted: 0 };
+      if (owner && existing.owner !== owner) throw Object.assign(new Error('Cannot revert file edited by another extension.'), { code: 'forbidden' });
+      workerVfsOverrides.delete(full);
+      return { reverted: 1 };
+    },
+  };
+}
+async function handleDebugOp(op, args = {}) {
+  const dyld = run?.loaded?.dyld ?? null;
+  const appDir = app?.appDir ?? null;
+  switch (op) {
+    case 'attach':
+      debugAttached = true;
+      return { attached: true, paused: !!debugPauseResolve, ...(lastDebugSnap ? { state: lastDebugSnap } : {}) };
+    case 'detach':
+      debugAttached = false;
+      if (debugPauseResolve) ops.debugCommand({ cmd: 'continue' });
+      return { attached: false };
+    case 'breakpoints':
+      return { breakpoints: debugSpecs.map((s, i) => ({ ...s, id: s.id ?? `bp_${i + 1}` })) };
+    case 'setBreakpoint': {
+      const spec = { ...(args ?? {}), id: args.id ?? `bp_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}` };
+      if (!spec.symbol && !spec.address && spec.className && spec.method && run?.loaded?.process && runtime?.appInvoke) {
+        try {
+          const res = runtime.appInvoke.resolveInvokableMethod(run.loaded.process, { className: spec.className, method: spec.method, signature: spec.signature, forHook: true });
+          spec.addr = res.method.address || res.method.imp || undefined;
+        } catch { /* fallback to symbol if unresolved */ }
+      }
+      if (spec.address !== undefined && spec.addr === undefined) {
+        const n = Number(spec.address);
+        if (Number.isFinite(n)) spec.addr = n;
+      }
+      debugSpecs = [...debugSpecs.filter((x) => x.id !== spec.id), spec];
+      resolveDebugBreakpoints(dyld, appDir);
+      return { id: spec.id, count: debugState.breakpoints.size };
+    }
+    case 'removeBreakpoint': {
+      const before = debugSpecs.length;
+      if (args.id) debugSpecs = debugSpecs.filter((s) => s.id !== args.id);
+      else if (args.address !== undefined) {
+        const n = Number(args.address);
+        debugSpecs = debugSpecs.filter((s) => Number(s.addr ?? s.address) !== n);
+      } else if (args.className) {
+        debugSpecs = debugSpecs.filter((s) => s.className !== args.className || (args.method && s.method !== args.method));
+      } else {
+        debugSpecs = [];
+      }
+      resolveDebugBreakpoints(dyld, appDir);
+      return { removed: before - debugSpecs.length, count: debugState.breakpoints.size };
+    }
+    case 'pause':
+      return ops.debugCommand({ cmd: 'pause' });
+    case 'continue':
+      return ops.debugCommand({ cmd: 'continue' });
+    case 'step': {
+      const mode = args.mode ?? 'into';
+      const cmd = mode === 'over' ? 'step-over' : mode === 'out' ? 'step-out' : 'step';
+      return ops.debugCommand({ cmd });
+    }
+    case 'runTo': {
+      const pc = Number(args.address ?? args.pc);
+      if (!Number.isFinite(pc)) throw Object.assign(new Error('Pass { address } for runTo.'), { code: 'bad-args' });
+      if (!debugPauseResolve) throw Object.assign(new Error('Debugger is not paused.'), { code: 'not-paused' });
+      const r = debugPauseResolve; debugPauseResolve = null; r({ cmd: 'run-to', pc });
+      return { ok: true };
+    }
+    case 'threads': {
+      const proc = requireRunningProcess();
+      const threads = [];
+      for (const t of proc.threads?.threads?.values?.() ?? []) {
+        if (t.state === 'done') continue;
+        threads.push({
+          tid: t.tid,
+          name: t.main ? 'main' : (t.name ?? `thread-${t.tid}`),
+          main: !!t.main,
+          state: t.state,
+          pc: `0x${Number(t.cpu?.pc ?? 0).toString(16)}`,
+          where: t.cpu?.pc ? proc.describe(Number(t.cpu.pc)) : null,
+        });
+      }
+      return { threads, pausedTid: lastDebugSnap?.tid ?? null };
+    }
+    case 'stack': {
+      if (lastDebugSnap?.backtrace) return { frames: lastDebugSnap.backtrace, tid: lastDebugSnap.tid };
+      const proc = requireRunningProcess();
+      const cpu = proc.activeCpu ?? proc.cpu;
+      return { frames: [{ index: 0, addr: `0x${Number(cpu.pc).toString(16)}`, where: proc.describe(Number(cpu.pc)) }, ...proc.frames(cpu).map((w, i) => ({ index: i + 1, where: w }))] };
+    }
+    case 'locals': {
+      const proc = requireRunningProcess();
+      const tid = args.tid ?? lastDebugSnap?.tid;
+      const t = tid !== undefined ? proc.threads?.threads?.get?.(tid) : proc.threads?.current;
+      const cpu = t?.cpu ?? proc.activeCpu ?? proc.cpu;
+      const regs = {};
+      for (let i = 0; i <= 30; i++) regs[i === 29 ? 'fp' : i === 30 ? 'lr' : `x${i}`] = `0x${BigInt.asUintN(64, cpu.x[i]).toString(16)}`;
+      regs.sp = `0x${BigInt.asUintN(64, BigInt(cpu.sp)).toString(16)}`;
+      regs.pc = `0x${Number(cpu.pc).toString(16)}`;
+      let selfObj = null;
+      const pq = runtime?.pluginQueries;
+      for (const cand of [cpu.x[20], cpu.x[0]]) {
+        const ptr = Number(BigInt(cand) & 0x00ffffffffffffffn);
+        if (ptr > 0x1000 && pq?.handleOf && pq?.createReader) {
+          try {
+            const reader = pq.createReader(proc);
+            const r = reader.viewObject(ptr, { depth: 1 });
+            if (r?.value !== null && r?.value !== undefined) {
+              selfObj = { handle: pq.handleOf(proc, ptr), value: r.value };
+              break;
+            }
+          } catch { /* ignore */ }
+        }
+      }
+      return { registers: regs, self: selfObj, note: lastDebugSnap ? null : 'live register snapshot (not paused)' };
+    }
+    case 'evaluate': {
+      const proc = requireRunningProcess();
+      const expr = String(args.expr ?? args.expression ?? '').trim();
+      if (!expr) throw Object.assign(new Error('Pass { expr } to evaluate.'), { code: 'bad-args' });
+      const tid = args.tid ?? lastDebugSnap?.tid;
+      const t = tid !== undefined ? proc.threads?.threads?.get?.(tid) : proc.threads?.current;
+      const cpu = t?.cpu ?? proc.activeCpu ?? proc.cpu;
+      const regMatch = /^(?:x([0-9]|[12][0-9]|30)|fp|lr|sp|pc)$/i.exec(expr);
+      if (regMatch) {
+        const k = expr.toLowerCase();
+        const val = k === 'sp' ? BigInt(cpu.sp) : k === 'pc' ? BigInt(cpu.pc) : k === 'fp' ? cpu.x[29] : k === 'lr' ? cpu.x[30] : cpu.x[Number(regMatch[1])];
+        return { expr, value: `0x${BigInt.asUintN(64, val).toString(16)}`, signed: BigInt.asIntN(64, val).toString() };
+      }
+      const dMatch = /^d([0-7])$/i.exec(expr);
+      if (dMatch) return { expr, value: cpu.getD(Number(dMatch[1])) };
+      if (/^self(?:\.|$)/i.test(expr) || /^x20\./i.test(expr)) {
+        const pq = runtime?.pluginQueries;
+        const ptr = Number(BigInt(cpu.x[20]) & 0x00ffffffffffffffn);
+        if (pq && ptr > 0x1000) {
+          const reader = pq.createReader(proc);
+          const sub = expr.replace(/^(?:self|x20)\.?/i, '');
+          const value = sub ? reader.readFieldPath(ptr, sub, {}) : reader.viewObject(ptr, { depth: 1 }).value;
+          return { expr, value };
+        }
+      }
+      throw Object.assign(new Error(`Cannot evaluate '${expr}' on iOS (supports registers x0..x30, fp, lr, sp, pc, d0..d7, and self.<field>).`), { code: 'bad-args' });
+    }
+    case 'setLocal': {
+      if (!debugPauseResolve) throw Object.assign(new Error('Pause in the debugger before modifying registers.'), { code: 'not-paused' });
+      const proc = requireRunningProcess();
+      const name = String(args.name ?? '').trim().toLowerCase();
+      const tid = args.tid ?? lastDebugSnap?.tid;
+      const t = tid !== undefined ? proc.threads?.threads?.get?.(tid) : proc.threads?.current;
+      const cpu = t?.cpu ?? proc.activeCpu ?? proc.cpu;
+      const xm = /^x([0-9]|1[0-9]|2[0-8])$/.exec(name);
+      if (xm) {
+        cpu.x[Number(xm[1])] = BigInt.asUintN(64, BigInt(args.value));
+        return { name, value: `0x${cpu.x[Number(xm[1])].toString(16)}` };
+      }
+      const dm = /^d([0-7])$/.exec(name);
+      if (dm) {
+        cpu.setD(Number(dm[1]), Number(args.value));
+        return { name, value: Number(args.value) };
+      }
+      throw Object.assign(new Error(`Cannot set register '${name}' (supports x0..x28 and d0..d7 while paused).`), { code: 'bad-args' });
+    }
+    default:
+      throw Object.assign(new Error(`Unknown debugOp: ${op}`), { code: 'bad-args' });
+  }
+}
 
 // ---- Plugin read-only query server (paced via plugin-power.mjs between launchSliced turns) -------------------------
 const pluginServe = {
@@ -911,18 +1229,18 @@ async function executeRun(state, rt, features, translate, image, stopFlag, stopP
   // the app's own files: an image dyld has mapped is handed back through release(path) and its bytes are dropped (the entry stays: exists and list still answer); a later read of it is
   // reported (trace) and answers as an absent file, never with invented bytes
   const released = new Set(); let releasedBytes = 0, rereadTraced = 0; if (files.drop) files.onReread = (path, n) => { if (rereadTraced++ < 12) trace(`app file ${path.slice(path.lastIndexOf('/') + 1)} (${(n / 1048576).toFixed(2)} MiB) was released after its image was mapped and is read again from the app (something reads its own file: NSBundle, a code-signature or integrity read, dlopen)`); };   // (the main executable is never released: the running app may read its own file)
-at('execute: virtual file system over the app files'); if (options.get('inject') === 'vfs') throw new TypeError("Cannot read properties of undefined (reading 'name') (injected: ?engine-query=inject=vfs, a throw in the Worker's own set-up of the run)");   const vfs = (path) => files.get(path) ?? image.bytes(path);   // a released file is read again (never null for a file that exists)
+at('execute: virtual file system over the app files'); if (options.get('inject') === 'vfs') throw new TypeError("Cannot read properties of undefined (reading 'name') (injected: ?engine-query=inject=vfs, a throw in the Worker's own set-up of the run)");   const vfs = (path) => workerVfsOverrides.get(path)?.bytes ?? files.get(path) ?? image.bytes(path);   // a released file is read again (never null for a file that exists)
   vfs.identity = (path) => (files.has(path) ? path : image.identity(path));   // one image per file: the manifest's links (macho/NOTES-FOR-LAB-UI.md)
   // a directory's entries (opendir / readdir: CoreFoundation lists the bundle): the app's files and the system image's, as macho/run.mjs mountProgram's vfs.list does
   vfs.list = (p) => {
     const prefix = p.endsWith('/') ? p : `${p}/`, out = new Map(), isD = (d) => dirs.has(d) || image.isDir(d);
-    for (const k of [...files.keys(), ...image.dirs, ...Object.keys(image.files), ...dirs]) if (k.startsWith(prefix) && k.length > prefix.length) { const rest = k.slice(prefix.length), name = rest.split('/')[0]; if (!out.has(name)) out.set(name, rest.includes('/') || isD(prefix + name) ? 'dir' : 'file'); }
+    for (const k of [...workerVfsOverrides.keys(), ...files.keys(), ...image.dirs, ...Object.keys(image.files), ...dirs]) if (k.startsWith(prefix) && k.length > prefix.length) { const rest = k.slice(prefix.length), name = rest.split('/')[0]; if (!out.has(name)) out.set(name, rest.includes('/') || isD(prefix + name) ? 'dir' : 'file'); }
     return isD(p) || p === '/' ? [...out].map(([name, kind]) => ({ name, kind })) : null;
   };
-  vfs.exists = (path) => files.has(path) || image.has(path);
+  vfs.exists = (path) => workerVfsOverrides.has(path) || files.has(path) || image.has(path);
   vfs.symbolHints = (path) => (image.symbolHintsOn ? image.symbolHints(path) : null);   // a sidecar's answers for the addresses named at start (macho/dyld.js sidecarHint)
   vfs.ready = (path) => files.has(path) || !image.has(path) || image.isLoaded(path);   // in memory: a read of it makes no request (macho/dyld.js namingReady)
-  vfs.sizeOf = (path) => (files.has(path) ? (files.sizeOf?.(path) ?? 0) : (image.files?.[image.canon(path)]?.size ?? 0));
+  vfs.sizeOf = (path) => (workerVfsOverrides.has(path) ? workerVfsOverrides.get(path).bytes.length : (files.has(path) ? (files.sizeOf?.(path) ?? 0) : (image.files?.[image.canon(path)]?.size ?? 0)));
   vfs.release = (path) => { if (files.has(path)) { if (path === app.executable) { if (files.cache && (files.sizeOf?.(path) ?? 0) > 8 * 1048576) files.cache.delete(path); } else if (files.drop && !released.has(path)) { const n = files.drop(path); if (n) { releasedBytes += n; released.add(path); } } } else image.release(path); };   // dyld asks without reading, and hands bytes back once an image is mapped
   const isDir = (path) => dirs.has(path) || image.isDir(path);
   let loaded = null, report = null;
@@ -1073,11 +1391,15 @@ at('execute: virtual file system over the app files'); if (options.get('inject')
   at('execute: launch (launchSliced: mapping images, running)');
   debugState.onPause = (snap) => new Promise((resolve) => {
     flush();
+    lastDebugSnap = snap;
     send('debug-paused', snap);
+    if (debugAttached) send('debug-event', { type: 'paused', ...snap });
     send('state', { state: 'paused', text: `Paused (${snap.reason}) at ${snap.where}` });
     debugPauseResolve = (action) => {
       debugPauseResolve = null;
+      lastDebugSnap = null;
       send('debug-resumed', { cmd: action?.cmd ?? 'continue' });
+      if (debugAttached) send('debug-event', { type: 'resumed', cmd: action?.cmd ?? 'continue' });
       send('state', { state: 'running', text: `Running ${exeName}…` });
       resolve(action);
     };
@@ -1141,6 +1463,7 @@ at('execute: virtual file system over the app files'); if (options.get('inject')
         }
         at('execute: images mapped, initializers running');
         loaded = { process, dyld }; state.loaded = loaded; phase = 'initializers'; send('state', { state: 'running', text: `Images mapped (${dyld.images.length}); running initializers` });
+        process.notifyHookCall = () => scheduleHookFlush(process);
         const appPrefix = `${app.appDir}/`;
         send('images', dyld.images.map((img) => ({ path: img.path.startsWith(appPrefix) ? img.path.slice(appPrefix.length) : img.path, system: !img.path.startsWith(appPrefix), installName: img.installName, base: `0x${img.base.toString(16)}`, size: img.end - img.start, uuid: img.m.uuid ?? null, arch: 'arm64' })));
         resolveDebugBreakpoints(dyld, app.appDir);
@@ -1194,7 +1517,7 @@ at('execute: virtual file system over the app files'); if (options.get('inject')
   extra.push(sysTc ? `${sysTc.text}; ${sysStats?.sysCacheHits ?? 0} regions used when first reached (${(sysStats?.sysCacheMs ?? 0).toFixed(0)} ms compiling them), ${sysStats?.sysCacheMisses ?? 0} refused by the instruction check, ${sysStats?.sysCacheOverlaps ?? 0} already translated${loaded?.process?.memory?.tier?.sysCacheRejected ? `; dropped: ${loaded.process.memory.tier.sysCacheRejected}` : ''}` : `system translation cache: ${state.systemTcache ? 'on, but the launch did not reach the images' : 'off'}`);
   { const ip = state.systemTcache?.interactPart; if (ip) extra.push(ip.off ? `system translation cache, interaction part: not fetched (${ip.off})` : `system translation cache, interaction part: ${ip.regions} regions imported for ${ip.images} images after ${ip.after} (${mib(ip.bytes)}, fetched in ${ip.fetchMs.toFixed(0)} ms; ${ip.compiledAhead ?? 0} compiled ahead of need or reached${options.get('systcacheahead') === '0' ? ', ?engine-query=systcacheahead=0' : ''})${ip.rejected.length ? `, ${ip.rejected.length} rejected` : ''}`); else if (state.systemTcache && !state.systemTcache.skipped && image.hasTcacheInteract?.()) extra.push('system translation cache, interaction part: not imported (the run ended before it arrived)'); }
   extra.push(`translation cache: ${state.translationCache ? (tcn ? `warm (${tcn} regions imported${result.translationCacheLoadMs ? ` in ${result.translationCacheLoadMs.toFixed(0)} ms` : ''})` : 'cold (nothing to import; written back after this run)') : 'off'}`);
-  let deviceIdentity = null; try { const d = (await import('./runtime/libsystem/device.js?b=d0c3ac6a')).DEFAULT_DEVICE; deviceIdentity = { osVersion: d.osVersion, osBuild: d.osBuild, machine: d.machine, cpuCount: d.cpuCount, memoryBytes: Number(d.memoryBytes), appMemoryLimitBytes: Number(d.appMemoryLimitBytes), pageSize: d.pageSize, diskBytes: Number(d.diskBytes), diskFreeBytes: Number(d.diskFreeBytes) }; } catch { /* a runtime without device.js */ }   // the ONE device identity (macho/libsystem/device.js), as the app sees it
+  let deviceIdentity = null; try { const d = (await import('./runtime/libsystem/device.js?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7')).DEFAULT_DEVICE; deviceIdentity = { osVersion: d.osVersion, osBuild: d.osBuild, machine: d.machine, cpuCount: d.cpuCount, memoryBytes: Number(d.memoryBytes), appMemoryLimitBytes: Number(d.appMemoryLimitBytes), pageSize: d.pageSize, diskBytes: Number(d.diskBytes), diskFreeBytes: Number(d.diskFreeBytes) }; } catch { /* a runtime without device.js */ }   // the ONE device identity (macho/libsystem/device.js), as the app sees it
   if (deviceIdentity) extra.push(`device identity: iOS ${deviceIdentity.osVersion} (${deviceIdentity.osBuild}), ${deviceIdentity.machine}, ${deviceIdentity.cpuCount} CPUs, memory ${(deviceIdentity.memoryBytes / 1073741824).toFixed(2)} GiB, app memory limit ${(deviceIdentity.appMemoryLimitBytes / 1073741824).toFixed(2)} GiB (appMemoryLimitBytes ${deviceIdentity.appMemoryLimitBytes})`);
   if (releasedBytes) extra.push(`app files released after mapping: ${mib(releasedBytes)} (${released.size} images)${files.stats?.rereads ? `; read again afterwards: ${files.stats.rereads} (${mib(files.stats.bytesReread)})` : ''}`);
   if (files.stats) extra.push(`app files read from the archive on demand: ${files.stats.stored} stored (views, no copy), ${files.stats.inflated} expanded (${mib(files.stats.bytesExpanded)}${files.stats.inflatedNative ? `; ${files.stats.inflatedNative} by the browser's deflate${files.stats.inflated > files.stats.inflatedNative ? `, ${files.stats.inflated - files.stats.inflatedNative} by the page's inflate` : ''}` : files.native === false ? '; by the page\'s inflate (?disable=appinflate)' : ''}) of ${files.size}`);
@@ -1219,6 +1542,14 @@ at('execute: virtual file system over the app files'); if (options.get('inject')
   // every UIImage/UIColor lookup by name that answered nil (UIKit's imageLookupNil reports): counted, the last ones kept with their reasons
   const nilLookups = (state.bridge.uikitEvents ?? []).filter((e) => e.kind === 'imageLookupNil').map((e) => e.detail ?? {});
   if (nilLookups.length) extra.push(`asset lookups that answered nil: ${nilLookups.length}; last: ${nilLookups.slice(-4).map((d) => `${d.api} "${d.name}" in ${d.bundle}: ${d.reason}`).join(' | ')}`);
+  const hookLines = rt.methodHooks?.methodHookSummaryLines?.(loaded?.process) ?? [];
+  const routeLines = state.networkRoutes?.summaryLines?.() ?? [];
+  const editedFilesList = [...workerVfsOverrides.keys()].map((p) => (p.startsWith(`${app.appDir}/`) ? p.slice(app.appDir.length + 1) : p));
+  if (hookLines.length) extra.push(`method hooks (${hookLines.length}): ${hookLines.join('; ')}`);
+  if (routeLines.length) extra.push(`network routes (${routeLines.length}): ${routeLines.join('; ')}`);
+  if (editedFilesList.length) extra.push(`edited files (${editedFilesList.length}): ${editedFilesList.join(', ')}`);
+  flushHooksNow(loaded?.process);
+  state.networkRoutes?.cancelAll?.();
   const text = summary(result, extra);
   const appImageNames = loaded?.dyld.images.filter((img) => img.path.startsWith(`${app.appDir}/`)).map((img) => img.shortName) ?? [];
   if (thrownTimer !== null) { clearTimeout(thrownTimer); sendThrown(); }   // the last throws reach the page before the report
@@ -1251,7 +1582,7 @@ self.onmessage = async ({ data }) => {
     if (id !== undefined) postMessage({ id, ok: true, value });
   } catch (error) {
     if (op === 'start') starting = false;
-    if (id !== undefined) postMessage({ id, ok: false, error: { name: error?.name ?? 'Error', code: error?.code, message: error?.message ?? String(error), missing: error?.missing, stack: error?.stack ?? null, step, kind: error?.kind, phase: error?.phase } });
+    if (id !== undefined) postMessage({ id, ok: false, error: { name: error?.name ?? 'Error', code: error?.code, message: error?.message ?? String(error), missing: error?.missing, stack: error?.stack ?? null, step, kind: error?.kind, phase: error?.phase, ...(error?.exception ? { exception: error.exception } : {}), ...(error?.errors ? { errors: error.errors } : {}) } });
     else send('trace', `${op}: ${error?.message ?? error}`);
   }
 };

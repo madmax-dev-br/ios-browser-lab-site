@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en">
-<head><meta name="lab-build" content="d0c3ac6a">
+<head><meta name="lab-build" content="767d91670be05c5bd92aa23784f0a7d2fa586ff7">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="dark light">
@@ -317,7 +317,7 @@
         </div>
       </aside>
       <section class="preview" aria-label="Running app">
-        <div class="preview-bar"><div class="preview-title"><span id="preview-name">App preview</span><span id="relaunch-note" class="relaunch-note" hidden><span id="relaunch-text"></span><button id="relaunch-button" class="cp-button" type="button">Relaunch</button></span><span id="mode-badge" class="mode-badge" hidden title="Tolerant mode: missing functions answer zero/nil, each counted in the diagnostics summary">tolerant</span></div><div id="stage-device-controls" class="stage-device-controls" hidden><select id="stage-focus-select" class="stage-focus-select" aria-label="Focused device"></select><div class="stage-view-switch" role="group" aria-label="Device layout"><button id="stage-view-single" type="button" aria-pressed="true">Single</button><button id="stage-view-grid" type="button" aria-pressed="false">All</button></div></div><button id="stage-add-device" class="back-button stage-add-device" type="button" title="Manage or spawn additional virtual devices">+ Device</button><button id="home-button" class="back-button dm-button" type="button" title="Home: leaves the app and returns to the home screen (the app is stopped; its data stays). Also: click or swipe up the home indicator at the bottom of the phone, or Alt+H"><span class="dm-glyph" aria-hidden="true">⌂</span><span class="dm-label">Home</span></button><button id="device-photo" class="back-button dm-button" type="button" title="Take a photo of the screen (saved as a PNG)"><span class="dm-glyph" aria-hidden="true">◉</span><span class="dm-label">Photo</span></button><button id="device-record" class="back-button dm-button dm-record" type="button" aria-pressed="false" title="Record the screen (saved as a WebM video)"><span class="dm-dot" aria-hidden="true"></span><span class="dm-label">Record</span></button><button id="fullscreen-button" class="back-button fullscreen-button" type="button" aria-pressed="false" title="Show the device full screen (Esc exits)">Full screen</button><span id="plugin-toolbar" class="pb-toolbar" role="group" aria-label="Extension buttons" hidden></span></div>
+        <div class="preview-bar"><div class="preview-title"><span id="preview-name">App preview</span><span id="relaunch-note" class="relaunch-note" hidden><span id="relaunch-text"></span><button id="relaunch-button" class="cp-button" type="button">Relaunch</button></span><span id="mode-badge" class="mode-badge" hidden title="Tolerant mode: missing functions answer zero/nil, each counted in the diagnostics summary">tolerant</span><span id="app-modified-badge" class="mode-badge modified-badge" hidden title="Extension modifications are active (method hooks, network routes, or edited files)">App modified</span></div><div id="stage-device-controls" class="stage-device-controls" hidden><select id="stage-focus-select" class="stage-focus-select" aria-label="Focused device"></select><div class="stage-view-switch" role="group" aria-label="Device layout"><button id="stage-view-single" type="button" aria-pressed="true">Single</button><button id="stage-view-grid" type="button" aria-pressed="false">All</button></div></div><button id="stage-add-device" class="back-button stage-add-device" type="button" title="Manage or spawn additional virtual devices">+ Device</button><button id="home-button" class="back-button dm-button" type="button" title="Home: leaves the app and returns to the home screen (the app is stopped; its data stays). Also: click or swipe up the home indicator at the bottom of the phone, or Alt+H"><span class="dm-glyph" aria-hidden="true">⌂</span><span class="dm-label">Home</span></button><button id="device-photo" class="back-button dm-button" type="button" title="Take a photo of the screen (saved as a PNG)"><span class="dm-glyph" aria-hidden="true">◉</span><span class="dm-label">Photo</span></button><button id="device-record" class="back-button dm-button dm-record" type="button" aria-pressed="false" title="Record the screen (saved as a WebM video)"><span class="dm-dot" aria-hidden="true"></span><span class="dm-label">Record</span></button><button id="fullscreen-button" class="back-button fullscreen-button" type="button" aria-pressed="false" title="Show the device full screen (Esc exits)">Full screen</button><span id="plugin-toolbar" class="pb-toolbar" role="group" aria-label="Extension buttons" hidden></span></div>
         <div class="preview-stage" id="preview-stage">
           <button id="fullscreen-close" class="fullscreen-close" type="button" hidden title="Exit full screen (Esc)" aria-label="Exit full screen">✕</button>
           <aside id="ios-ref" class="ios-ref" hidden aria-label="iOS reference"><img id="ios-ref-img" alt="iOS Simulator reference screenshot" width="120"><p>iOS reference<br><small>Apple's SwiftUI in the iOS Simulator</small></p></aside>
@@ -328,6 +328,7 @@
               <div id="boot-overlay" class="ios-launch" hidden role="status" aria-live="polite"><div class="ios-launch-app"><span id="launch-icon" class="sb-icon launch-icon"></span><p id="launch-name" class="ios-launch-name"></p></div><div class="ios-launch-status"><p id="boot-caption" class="ios-boot-caption">Starting…</p><div id="boot-download" class="ios-boot-download" hidden><div class="ios-boot-track"><i id="boot-download-bar"></i></div><p id="boot-download-text" class="ios-boot-download-text"></p></div></div></div>
               <div id="ios-safe-overlay" class="ios-safe-overlay" aria-hidden="true" hidden></div>
               <div id="lab-highlight-layer" class="lab-highlight-layer" aria-hidden="true"></div>
+              <div id="lab-overlay-layer" class="lab-overlay-layer"></div>
               <div id="ios-fps" class="ios-fps" aria-hidden="true" hidden></div>
               <canvas id="ios-statusbar" class="ios-statusbar" aria-hidden="true" title="The status bar: system chrome drawn by the page from measured geometry"></canvas>
               <div class="system-bars ios-bars">
@@ -383,6 +384,8 @@
           <div class="cb-body"></div></details>
         <details id="plugins-output" class="trace logcat plugins-output" hidden><summary><span>Extensions</span><span class="po-count">0 running</span><span class="trace-chevron">⌄</span></summary>
           <div class="po-cards" aria-live="off"></div></details>
+        <div id="lab-side-tabs-bar" class="lab-side-tabs-bar" hidden></div>
+        <div id="lab-side-tabs-panes" class="lab-side-tabs-panes" hidden></div>
       </div>
     </div>
     <div class="tool-dock-bar" role="toolbar" aria-label="Diagnostic tools"><span id="dock-device-badge" class="dock-device-badge" hidden></span></div>
@@ -462,6 +465,6 @@
       </form>
     </div>
   </div>
-  <script type="module" src="./app.mjs?b=d0c3ac6a"></script>
+  <script type="module" src="./app.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7"></script>
 </body>
 </html>

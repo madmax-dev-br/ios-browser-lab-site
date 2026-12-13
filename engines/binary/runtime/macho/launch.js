@@ -5,24 +5,24 @@
 //   launchSliced(options)    async: main runs in slices of instructions with the embedder's turn between them (a browser Worker handles messages there); the
 //                            main thread is suspendable, so its waits (dispatch_main, a mutex, a join) return to the embedder, which runs the other threads
 //                            and sleeps (a timer, not a spin) until the wait can end. Same start-up code, same result record.
-import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=d0c3ac6a';
+import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
 export { formatInstructionScan };
-import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=d0c3ac6a';
-import { APKError } from '../engine/apk-error.js?b=d0c3ac6a';
-import { RETURN_SENTINEL } from '../engine/cpu.js?b=d0c3ac6a';
-import { schedRuns, schedWoken } from '../engine/threads.js?b=d0c3ac6a';
-import { MachProcess } from './process.js?b=d0c3ac6a';
-import { VirtualClock } from '../engine/clock.js?b=d0c3ac6a';
-import { Dyld, asBytes } from './dyld.js?b=d0c3ac6a';
-import { parseMachO } from './macho.js?b=d0c3ac6a';
-import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=d0c3ac6a';
-import { ProcessExit } from '../libsystem/libc.js?b=d0c3ac6a';
-import { provenance, decode, threadsReport, threadsLines, weakSymbolicReference } from './provenance.js?b=d0c3ac6a';
-import { sampleProgress, recentRate, stallReport } from './stall.js?b=d0c3ac6a';
-import { Profiler, profileReport, profileLines } from './profile.js?b=d0c3ac6a';
-import { ApiAccounts, apiAccountsReport, apiAccountsLines } from './api-accounts.js?b=d0c3ac6a';
-import { cgRasterOption, cgRasterReport, cgRasterLines } from '../libsystem/cg-raster.js?b=d0c3ac6a';
-import { ThrownErrors } from './thrown-errors.js?b=d0c3ac6a';
+import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { APKError } from '../engine/apk-error.js?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { RETURN_SENTINEL } from '../engine/cpu.js?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { schedRuns, schedWoken } from '../engine/threads.js?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { MachProcess } from './process.js?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { VirtualClock } from '../engine/clock.js?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { Dyld, asBytes } from './dyld.js?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { parseMachO } from './macho.js?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { ProcessExit } from '../libsystem/libc.js?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { provenance, decode, threadsReport, threadsLines, weakSymbolicReference } from './provenance.js?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { sampleProgress, recentRate, stallReport } from './stall.js?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { Profiler, profileReport, profileLines } from './profile.js?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { ApiAccounts, apiAccountsReport, apiAccountsLines } from './api-accounts.js?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { cgRasterOption, cgRasterReport, cgRasterLines } from '../libsystem/cg-raster.js?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { ThrownErrors } from './thrown-errors.js?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
 export { threadsLines, profileLines };
 
 /** The persistent translation cache provider for runs that do not pass one: { load(executable) -> Uint8Array | null, save(executable, Uint8Array) }. */
@@ -587,6 +587,24 @@ async function launchSlicedInner(options) {
         tcpu.skipBreakpointAt = Number(tcpu.pc);
         return 'step';
       }
+      if (action?.cmd === 'step-out') {
+        const retPc = Number(tcpu.x[30] & 0x00ffffffffffffffn);
+        if (retPc >= 0x100000000 && dbg.breakpoints && !dbg.breakpoints.has(retPc)) {
+          dbg.breakpoints.add(retPc);
+          tempBreakpoints.add(retPc);
+        }
+        tcpu.skipBreakpointAt = Number(tcpu.pc);
+        return 'continue';
+      }
+      if (action?.cmd === 'run-to') {
+        const targetPc = Number(action.pc);
+        if (Number.isFinite(targetPc) && targetPc >= 0x100000000 && dbg.breakpoints && !dbg.breakpoints.has(targetPc)) {
+          dbg.breakpoints.add(targetPc);
+          tempBreakpoints.add(targetPc);
+        }
+        tcpu.skipBreakpointAt = Number(tcpu.pc);
+        return 'continue';
+      }
       if (action?.cmd === 'step') {
         tcpu.singleStep = true;
         tcpu.skipBreakpointAt = Number(tcpu.pc);
@@ -615,9 +633,30 @@ async function launchSlicedInner(options) {
     const idleWarm = (ms) => { const w0 = performance.now(); tier.idleWork(ms); const dt = performance.now() - w0; acct.warmMs += dt; result.idleMs += dt; if (process.clock?.hybrid) process.clock.idle(dt); };
     const runOthers = (...a) => { const t = performance.now(); try { return threads.runOthers(...a); } finally { acct.othersMs += performance.now() - t; } };
     const prof = process.profiler?.time ? process.profiler : null, idle = async (promise) => { const t = performance.now(); prof?.setBase('idle'); try { return await promise; } finally { prof?.setBase('engine'); acct.idleMs += performance.now() - t; acct.idles++; } };   // the time profile's outside buckets (macho/profile.js)
+    const drainMainThreadJobs = () => {
+      const q = process.mainThreadJobs;
+      if (!q?.length) return false;
+      let ranAny = false;
+      const savedCurrent = threads.current;
+      const savedActive = process.activeCpu;
+      threads.current = mainRecord;
+      process.activeCpu = cpu;
+      try {
+        while (q.length) {
+          const job = q.shift();
+          ranAny = true;
+          try { job.resolve(job.fn(process)); } catch (err) { job.reject(err); }
+        }
+      } finally {
+        threads.current = savedCurrent;
+        process.activeCpu = savedActive;
+      }
+      return ranAny;
+    };
     const turn = async () => {
       const ty0 = performance.now(); tier?.flushBgQueue?.(); const ty1 = performance.now();
       prof?.setBase('events'); try { await yieldNow(); } finally { prof?.setBase('engine'); } const ty2 = performance.now(); tier?.drainReady?.(); tier?.maybeCompact?.(); lastYield = performance.now(); acct.yieldMs += ty2 - ty1; acct.yields++; acct.tierMs += ty1 - ty0 + lastYield - ty2; if (shouldStop()) throw new StopRequested('message');
+      drainMainThreadJobs();
       if (lastYield - lastProgress >= progressMs) { lastProgress = lastYield; onProgress({ steps: stepsOf(process), wallMs: lastYield - result.t0 }); }
     };
     const pace = process.clock?.paced === true ? () => process.clock.calibrate(performance.now()) : () => {};   // clock 'paced' (engine/clock.js calibrate)
@@ -662,6 +701,7 @@ async function launchSlicedInner(options) {
           }
           if (!ran) {
             if (dbg?.pauseRequested) { dbg.pauseRequested = false; await handleDebugStop(mainRecord, 'pause', null); continue; }
+            if (drainMainThreadJobs()) break;
             const timer = Math.min(mainRecord.deadline ?? Infinity, mainRecord.wakeAt?.() ?? Infinity, threads.nextTimer(mainRecord));
             // a thread waits for the embedder (process.waitForEmbedder: the main thread or any other, e.g. a dispatch worker in a host transport's next()): the
             // embedder gets the turn until it posts something, or until the next timer when one is due sooner; nothing is a deadlock while the embedder can wake a thread

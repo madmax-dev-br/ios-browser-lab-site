@@ -7,9 +7,9 @@ export const DEFAULT_POWER = 'normal';
 export const POWER_STORAGE_KEY = 'iosweb.plugin-power.v1';
 
 export const POWER = Object.freeze({
-  normal: Object.freeze({ label: 'Normal', msPerSecond: 40, inputQuietMs: 120, retryMs: 16, waitMs: 6000, queueMax: 64, scanBudgetMs: 40, scanLimit: 50, batchBudgetMs: 25, vmGapMs: 25, composeTreeMs: 1000, watchMinMs: 250 }),
-  high: Object.freeze({ label: 'High', msPerSecond: 250, inputQuietMs: 120, retryMs: 8, waitMs: 15000, queueMax: 128, scanBudgetMs: 50, scanLimit: 100, batchBudgetMs: 30, vmGapMs: 5, composeTreeMs: 500, watchMinMs: 100 }),
-  max: Object.freeze({ label: 'Max', msPerSecond: 600, inputQuietMs: 60, retryMs: 4, waitMs: 30000, queueMax: 256, scanBudgetMs: 60, scanLimit: 200, batchBudgetMs: 40, vmGapMs: 0, composeTreeMs: 250, watchMinMs: 50 }),
+  normal: Object.freeze({ label: 'Normal', msPerSecond: 40, inputQuietMs: 120, retryMs: 16, waitMs: 6000, queueMax: 64, scanBudgetMs: 40, scanLimit: 50, batchBudgetMs: 25, vmGapMs: 25, composeTreeMs: 1000, watchMinMs: 250, callsPerSecond: 200 }),
+  high: Object.freeze({ label: 'High', msPerSecond: 250, inputQuietMs: 120, retryMs: 8, waitMs: 15000, queueMax: 128, scanBudgetMs: 50, scanLimit: 100, batchBudgetMs: 30, vmGapMs: 5, composeTreeMs: 500, watchMinMs: 100, callsPerSecond: 600 }),
+  max: Object.freeze({ label: 'Max', msPerSecond: 600, inputQuietMs: 60, retryMs: 4, waitMs: 30000, queueMax: 256, scanBudgetMs: 60, scanLimit: 200, batchBudgetMs: 40, vmGapMs: 0, composeTreeMs: 250, watchMinMs: 50, callsPerSecond: 2000 }),
 });
 
 export const POWER_NOTES = Object.freeze({
@@ -61,5 +61,5 @@ export function withScanDefaults(query, args, params) {
   return out;
 }
 
-export const BATCH_QUERIES = Object.freeze(['activity', 'viewModels', 'fragments', 'inspect', 'field', 'statics', 'staticField', 'classes', 'methods']);
+export const BATCH_QUERIES = Object.freeze(['activity', 'viewModels', 'fragments', 'viewTree', 'scrollState', 'inspect', 'field', 'statics', 'staticField', 'classes', 'instances', 'referrers', 'methods']);
 export const BATCH_MAX = 50;

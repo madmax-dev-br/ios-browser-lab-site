@@ -727,6 +727,17 @@ await window.iosLabPlugins.clickButton('Observe ViewModel / Store', 'inspect-now
 // Run any read-only query directly against the running iOS app
 const vms = await window.iosLabPlugins.query('viewModels');
 await window.iosLabPlugins.query('field', { handle: vms[0].handle, path: 'articles.0.title' });</code></pre></div>
+
+        <h3>Invocation, hooks, routes, code &amp; debugger APIs</h3>
+        <p>Page extensions also support live method invocation, runtime hooking/patching, dynamic HTTP/HTTPS routing, programmatic scroll control, workspace tabs, screen overlays, ARM64 disassembly/file overlays, and live debugging:</p>
+        <ul>
+          <li><code>lab.invoke(target, method, args, options)</code>: invokes Swift methods/accessors or Objective-C selectors on the app’s main thread, returning <code>{ value, returns, method, static, ms, handle }</code> or throwing with <code>err.exception</code>.</li>
+          <li><code>lab.hook(className, method, optsOrFn)</code> / <code>lab.unhook(id)</code> / <code>lab.hooks()</code> + <code>lab.on('call', fn)</code>: attaches <code>{ observe: true }</code>, <code>{ returns }</code>, <code>{ throws }</code>, or <code>{ asm }</code> hooks to Swift/ObjC methods.</li>
+          <li><code>lab.route(pattern, handler)</code> / <code>lab.unroute(id)</code> / <code>lab.routes()</code>: intercepts live <code>URLSession</code>/socket HTTP(S) requests with <code>route.continue(...)</code>, <code>route.fulfill(...)</code>, or <code>route.abort(...)</code>.</li>
+          <li><code>lab.scrollInfo()</code>, <code>lab.scrollTo(opts)</code>, <code>lab.scrollToPercent(pct)</code>, <code>lab.tap/swipe/type/key/home/waitFor</code>, <code>lab.viewTree()</code>, <code>lab.composeTree()</code>, <code>lab.compositionLocals()</code>, <code>lab.findCompositionLocal()</code>.</li>
+          <li><code>lab.tab.open(opts)</code>, <code>lab.overlay.open(opts)</code>, <code>lab.track(target, opts)</code>, <code>lab.highlight(target, { padding, all, durationMs, label })</code>, <code>lab.renderVariant(opts)</code>.</li>
+          <li><code>lab.code</code> (<code>classes</code>, <code>classInfo</code>, <code>search</code>, <code>disassemble</code>, <code>decompile</code>, <code>files</code>, <code>readFile</code>, <code>editFile</code>, <code>revertFile</code>, <code>editMethod</code>) &amp; <code>lab.debug</code> (<code>attach</code>, <code>detach</code>, <code>setBreakpoint</code>, <code>removeBreakpoint</code>, <code>pause</code>, <code>continue</code>, <code>stepInto</code>, <code>stepOver</code>, <code>stepOut</code>, <code>runTo</code>, <code>threads</code>, <code>stack</code>, <code>locals</code>, <code>evaluate</code>, <code>setLocal</code>, <code>on</code>).</li>
+        </ul>
       </section>
 
       <section id="examples" aria-labelledby="h-examples">
@@ -932,6 +943,44 @@ async function openInspectorModal() {
 }
 
 await lab.button({ id: 'open-ui', label: 'Extension UI', icon: '⧉', placement: 'toolbar' }, openInspectorModal);</code></pre></div>
+
+        <h3 id="ex-invoke" data-store-category="change" data-store-setup>7. Live method invoker &amp; call tracer</h3>
+        <p>Invokes Swift &amp; Objective-C methods or property setters directly on live ViewModels/objects and traces live calls using <code>lab.hook(..., { observe: true })</code> (uses <code>lab.invoke</code>, <code>lab.hook</code>, and <code>lab.on('call')</code>).</p>
+        <div class="code" data-name="extension"><pre><code>await lab.waitReady();
+const vms = await lab.viewModels();
+const store = vms.find((v) =&gt; !v.library) ?? vms[0];
+if (!store) { lab.ui.text('No live ViewModel found.'); return; }
+const list = await lab.methods(store.handle);
+const targetMethod = list.methods.find((m) =&gt; m.parameters.length === 0) ?? list.methods[0];
+const result = targetMethod ? await lab.invoke(store.handle, targetMethod.name, []) : null;
+lab.ui.json({ className: store.className, invoked: targetMethod?.name ?? null, result }, { id: 'invoke' });
+if (targetMethod) {
+  await lab.hook({ className: store.className, method: targetMethod.name, signature: targetMethod.signature, observe: true });
+  lab.on('call', (ev) =&gt; lab.ui.text(`Call ${ev.className}.${ev.method} -&gt; ${JSON.stringify(ev.result)} (${ev.ms ?? 0} ms)`));
+}</code></pre></div>
+
+        <h3 id="ex-route" data-store-category="data">8. Dynamic API route interceptor</h3>
+        <p>Intercepts matching HTTP/HTTPS calls live with <code>lab.route()</code>, logging requests and fulfilling matched endpoints cleanly with custom JSON responses.</p>
+        <div class="code" data-name="extension"><pre><code>const seen = [];
+await lab.route('*/v1/*', async (req, route) =&gt; {
+  seen.push({ method: req.method, url: req.url, at: new Date().toISOString() });
+  lab.ui.table(seen.slice(-20), { id: 'routes' });
+  if (req.url.includes('/health')) {
+    return route.fulfill({ status: 200, json: { ok: true, interceptedBy: 'ios-browser-lab' } });
+  }
+  return route.continue();
+});
+lab.ui.text('Dynamic route active on */v1/*', { id: 'status' });</code></pre></div>
+
+        <h3 id="ex-disasm" data-store-category="change" data-store-setup>9. Swift/ObjC disassembler &amp; debugger</h3>
+        <p>Searches classes, disassembles ARM64 instructions with symbol annotations, opens a side tab, and attaches to debugger pause events (<code>lab.code.*</code>, <code>lab.debug.*</code>, <code>lab.tab.open</code>).</p>
+        <div class="code" data-name="extension"><pre><code>await lab.waitReady();
+await lab.debug.attach();
+const search = await lab.code.search('Store', { kind: 'class', limit: 20 });
+const first = search.results?.[0];
+const view = first ? await lab.code.decompile(first.className) : null;
+const tab = await lab.tab.open({ title: 'ARM64 Inspector', html: `&lt;pre&gt;${(view?.source ?? 'No class found').replaceAll('&lt;', '\\u003c')}&lt;/pre&gt;` });
+lab.ui.kv({ className: first?.className ?? 'none', tabId: tab.id, matches: search.count ?? 0 }, { id: 'summary' });</code></pre></div>
       </section>
 
       <section id="mcp" aria-labelledby="h-mcp">

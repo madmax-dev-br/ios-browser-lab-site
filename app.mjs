@@ -1,45 +1,52 @@
 // The iOS Browser Lab page: wires the controls, the device view, the dock panels, input of an .ipa / .app / folder, and the engines (engine-api.mjs).
 // Structure and behaviour follow the Android lab's src/app.js; everything runs in this browser and the page makes no request beyond its own origin.
-import { initCollapsibleSections } from './lib/panel-sections.js?b=d0c3ac6a';
-import { initHelpTips } from './lib/help-tips.js?b=d0c3ac6a';
-import { initControlPanelUI } from './lib/control-panel-ui.js?b=d0c3ac6a';
-import { DEFAULT_RELAY_ORIGIN, loopbackOrigin, probeLocalRelayInfo, localNetworkAccess, watchLocalNetworkAccess } from './local-relay.mjs?b=d0c3ac6a';
-import { createRelaySimctl } from './relay-simctl.mjs?b=d0c3ac6a';
-import { createToolDock } from './lib/tool-dock.js?b=d0c3ac6a';
-import { createDeviceZoom } from './lib/device-zoom.js?b=d0c3ac6a';
-import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=d0c3ac6a';
-import { createModalHost } from './lib/lab-modal.js?b=d0c3ac6a';
-import { DEVICES, deviceById, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor as deviceConfigOf, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=d0c3ac6a';
-import { createDeviceView } from './device-view.mjs?b=d0c3ac6a';
-import { createEngines, EngineUnavailable, PROTOCOL, stallSentence, stallLines } from './engine-api.mjs?b=d0c3ac6a';
-import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=d0c3ac6a';
-import { runSimctl, runSimctlArgs } from './simctl.mjs?b=d0c3ac6a';
-import { createTerminal } from './terminal.mjs?b=d0c3ac6a';
-import { createAnalysisClient } from './analysis-client.mjs?b=d0c3ac6a';
-import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=d0c3ac6a';
-import { describeSymbol } from './engines/source-dev/host/sf-symbols.mjs?b=d0c3ac6a';
-import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=d0c3ac6a';
-import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=d0c3ac6a';
-import { registerFontAlias, unregisterFontAlias, clearFontAliases, perEmMetrics } from './engines/source-dev/host/text-metrics.mjs?b=d0c3ac6a';
-import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=d0c3ac6a';
-import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=d0c3ac6a';
-import { createLayoutPanel } from './layout-panel.mjs?b=d0c3ac6a';
-import { diagnosticsSummary, diagnosticsSections, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=d0c3ac6a';
-import * as installedApps from './installed-apps.mjs?b=d0c3ac6a';
-import { createHomeScreen } from './home-screen.mjs?b=d0c3ac6a';
-import { createNetRulesPanel } from './net-rules-panel.mjs?b=d0c3ac6a';
-import { createWebViews } from './web-views.mjs?b=d0c3ac6a';
-import { createShareRequests } from './share-requests.mjs?b=d0c3ac6a';
-import { createServicesUI } from './services-ui.mjs?b=d0c3ac6a';
-import { createWebAuthSheet } from './web-auth-sheet.mjs?b=d0c3ac6a';
-import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=d0c3ac6a';
-import { createLayoutBoundsOverlay } from './layout-bounds.mjs?b=d0c3ac6a';
-import { createPluginHost, layoutBoundsFromFrame, matchFrameTargets } from './plugins/plugin-host.mjs?b=d0c3ac6a';
-import { createPluginsPanel } from './plugins/plugins-panel.mjs?b=d0c3ac6a';
-import { createExtensionStore } from './plugins/extension-store.mjs?b=d0c3ac6a';
-import { createMcpPanel } from './mcp/mcp-panel.mjs?b=d0c3ac6a';
-import { connectFleet } from './fleet.mjs?b=d0c3ac6a';
-import { SETTINGS_KEYS, KEPT, RESET_NOTE_KEY, resetStoredSettings, resetTraceLine } from './lab-settings-reset.mjs?b=d0c3ac6a';
+import { initCollapsibleSections } from './lib/panel-sections.js?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { initHelpTips } from './lib/help-tips.js?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { initControlPanelUI } from './lib/control-panel-ui.js?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { DEFAULT_RELAY_ORIGIN, loopbackOrigin, probeLocalRelayInfo, localNetworkAccess, watchLocalNetworkAccess } from './local-relay.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { createRelaySimctl } from './relay-simctl.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { createToolDock } from './lib/tool-dock.js?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { createDeviceZoom } from './lib/device-zoom.js?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { createModalHost } from './lib/lab-modal.js?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { DEVICES, deviceById, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor as deviceConfigOf, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { createDeviceView } from './device-view.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { createEngines, EngineUnavailable, PROTOCOL, stallSentence, stallLines } from './engine-api.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { runSimctl, runSimctlArgs } from './simctl.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { createTerminal } from './terminal.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { createAnalysisClient } from './analysis-client.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { describeSymbol } from './engines/source-dev/host/sf-symbols.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { registerFontAlias, unregisterFontAlias, clearFontAliases, perEmMetrics } from './engines/source-dev/host/text-metrics.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { createLayoutPanel } from './layout-panel.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { diagnosticsSummary, diagnosticsSections, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import * as installedApps from './installed-apps.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { createHomeScreen } from './home-screen.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { createNetRulesPanel } from './net-rules-panel.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { createWebViews } from './web-views.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { createShareRequests } from './share-requests.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { createServicesUI } from './services-ui.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { createWebAuthSheet } from './web-auth-sheet.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { createLayoutBoundsOverlay } from './layout-bounds.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { createPluginHost, layoutBoundsFromFrame, matchFrameTargets } from './plugins/plugin-host.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { createPluginsPanel } from './plugins/plugins-panel.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { createExtensionStore } from './plugins/extension-store.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { NetRouteController } from './plugins/plugin-net-routes.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { SideTabManager } from './plugins/lab-side-tabs.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { OverlayManager } from './plugins/lab-overlays.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { readScrollInfo, scrollToTarget } from './plugins/lab-scroll.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { DebuggerController } from './plugins/debugger-controller.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { renderVariant as renderDeviceVariant } from './plugins/render-variant.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { makeDraggable, installDropTarget } from './plugins/lab-drag.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { createMcpPanel } from './mcp/mcp-panel.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { connectFleet } from './fleet.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { SETTINGS_KEYS, KEPT, RESET_NOTE_KEY, resetStoredSettings, resetTraceLine } from './lab-settings-reset.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = 'iosweb-lab', PERMS_KEY = 'iosweb-permissions';
@@ -1020,6 +1027,20 @@ function bindEngine(engine) {
   });
   on('debug-resumed', () => { state.debugPaused = false; codePanel.setResumed(); if (state.runClockTimer && state.runClockStartedAt !== null && !state.opening) setStatus(`Running · ${formatElapsed(performance.now() - state.runClockStartedAt)}`, 'ok'); });
   on('debug-trap-parked', () => { scheduleDiagSummary(); });
+  on('hook-calls', ({ calls }) => { pluginHost?.hookCalls?.(calls); });
+  on('debug-event', (ev) => { debuggerCtrl?.emitEvent?.(ev); pluginHost?.debugEvent?.(ev); });
+  on('net-route', (ev) => {
+    netRouteCtrl.handleWorkerEvent(
+      ev,
+      (req) => new Promise((resolve) => {
+        pendingRouteDecisions.set(req.routeReqId, resolve);
+        const sent = pluginHost?.notifyOwner?.(req.owner, 'net-route', req);
+        if (!sent) { pendingRouteDecisions.delete(req.routeReqId); resolve({ action: 'continue' }); }
+      }),
+      (ans) => engine.netRouteDecision?.(ans),
+    );
+  });
+  engine.setNetworkRoutes?.(netRouteCtrl.list());
   // run-time pixels for the painter's `bitmap` op: posted (transferred) before the frame that uses them, so the painter has them when the frame arrives; `release` frees them
   on('bitmap', (b) => { view.resourcesChanged(); if (b.release) { bitmapIds.delete(b.id); setBitmapPixels(b.id, null); } else { bitmapIds.add(b.id); setBitmapPixels(b.id, { width: b.width, height: b.height, bytesPerRow: b.bytesPerRow, data: b.data }); } });
   on('memory', (m) => { state.steadyMemory = m; const mib = (n) => `${(n / 1048576).toFixed(1)} MiB`; trace.append(`memory: guest mapped ${mib(m.first.mapped)} and guest heap ${mib(m.first.heapLive)} at the first frame; ${mib(m.steady.mapped)} and ${mib(m.steady.heapLive)} ${(m.afterMs / 1000).toFixed(1)} s later (the browser's own footprint is larger and not readable by a page)`); scheduleDiagSummary(); });
@@ -1094,7 +1115,7 @@ function bindEngine(engine) {
     state.lastExit = e; scheduleDiagSummary({ immediate: true }); if (e.reason !== 'stopped') trace.append(`diagnostics summary updated (Execution log › Summary)`);
     state.running = false; state.exited = true; state.debugPaused = false; state.lastFrame = null; view.setHeadlessBadge(false); restoreHeadlessAfterRecording({ skipWorker: true }); codePanel.setRunning(false); layoutPanel.setRunning(false); updateRunButton(); endOpening(); stopRunClock(); dropLaunchScreen();
     notifyFrameWaiters();
-    pluginHost?.vmChanged?.(); labHighlights?.sync?.();
+    pluginHost?.vmChanged?.(); labHighlights?.sync?.(); updateAppModifiedBadge();
     const bad = e.reason === 'crash' || e.reason === 'error';
     const stats = e.steps !== undefined ? ` · ${e.steps.toLocaleString('en-US')} instructions · ${Math.round(e.wallMs)} ms` : '';
     setStatus(bad ? `The app stopped: ${e.message ?? e.reason}` : e.reason === 'stopped' ? `Stopped${stats}` : `The app exited${e.code !== undefined ? ` with status ${e.code}` : ''}${stats}`, bad ? 'error' : '');
@@ -1577,33 +1598,40 @@ labHighlights = (() => {
     const nodes = [];
     for (const item of items.values()) {
       const matched = item.target ? matchFrameTargets(elements, item.target) : [];
-      const first = matched[0];
-      const bounds = first?.bounds ?? item.fallbackBounds;
-      if (!bounds) continue;
-      const box = document.createElement('div');
-      box.className = 'lab-highlight';
-      box.style.left = `${bounds.left}px`;
-      box.style.top = `${bounds.top}px`;
-      box.style.width = `${Math.max(2, bounds.right - bounds.left)}px`;
-      box.style.height = `${Math.max(2, bounds.bottom - bounds.top)}px`;
-      box.style.borderColor = item.color;
-      if (item.width) box.style.borderWidth = `${item.width}px`;
-      if (item.style) box.style.borderStyle = item.style;
-      if (item.fill) {
-        const fill = document.createElement('div');
-        fill.className = 'lab-highlight-fill';
-        fill.style.background = item.color;
-        box.append(fill);
+      const list = item.all ? matched.slice(0, 32) : (matched.length ? [matched[0]] : []);
+      const drawList = list.length ? list.map((m) => ({ bounds: m.bounds, el: m })) : (item.fallbackBounds ? [{ bounds: item.fallbackBounds, el: null }] : []);
+      for (const { bounds, el } of drawList) {
+        if (!bounds) continue;
+        const pad = item.padding || 0;
+        const left = bounds.left - pad, top = bounds.top - pad;
+        const width = Math.max(2, bounds.right - bounds.left + pad * 2);
+        const height = Math.max(2, bounds.bottom - bounds.top + pad * 2);
+        const box = document.createElement('div');
+        box.className = 'lab-highlight';
+        box.style.left = `${left}px`;
+        box.style.top = `${top}px`;
+        box.style.width = `${width}px`;
+        box.style.height = `${height}px`;
+        box.style.borderColor = item.color;
+        if (item.width) box.style.borderWidth = `${item.width}px`;
+        if (item.style) box.style.borderStyle = item.style;
+        if (item.fill) {
+          const fill = document.createElement('div');
+          fill.className = 'lab-highlight-fill';
+          fill.style.background = item.color;
+          box.append(fill);
+        }
+        const autoLbl = item.label === true ? (el?.texts?.[0] ?? el?.contentDescriptions?.[0] ?? el?.kind ?? `${Math.round(width)}×${Math.round(height)}`) : item.label;
+        if (autoLbl) {
+          const lbl = document.createElement('span');
+          lbl.className = 'lab-highlight-label';
+          lbl.dataset.place = top < 20 ? 'inside' : 'above';
+          lbl.style.background = item.color;
+          lbl.textContent = String(autoLbl).slice(0, 80);
+          box.append(lbl);
+        }
+        nodes.push(box);
       }
-      if (item.label) {
-        const lbl = document.createElement('span');
-        lbl.className = 'lab-highlight-label';
-        lbl.dataset.place = bounds.top < 20 ? 'inside' : 'above';
-        lbl.style.background = item.color;
-        lbl.textContent = item.label;
-        box.append(lbl);
-      }
-      nodes.push(box);
     }
     root.replaceChildren(...nodes);
   }
@@ -1613,18 +1641,29 @@ labHighlights = (() => {
       const id = args.id ? String(args.id).slice(0, 80) : `hl-${++seq}`;
       const opts = args.options && typeof args.options === 'object' ? args.options : {};
       const first = Array.isArray(args.matches) ? args.matches[0] : null;
+      const key = `${caller.id}:${id}`;
+      const prev = items.get(key);
+      if (prev?.timer) clearTimeout(prev.timer);
+      let ownerCount = 0;
+      for (const v of items.values()) if (v.pluginId === caller.id && v.id !== id) ownerCount++;
+      if (ownerCount >= 32) throw Object.assign(new Error('Extension highlight limit (32) reached.'), { code: 'limit' });
+      const padding = Number.isFinite(opts.padding) ? Math.max(-20, Math.min(48, Number(opts.padding))) : 0;
+      const dur = Number.isFinite(opts.durationMs) ? Math.max(100, Math.min(60000, Number(opts.durationMs))) : 0;
       const entry = {
         id,
         pluginId: caller.id,
         target: args.target,
+        all: opts.all === true,
+        padding,
         fallbackBounds: first?.bounds ?? null,
         color: sanitizeColor(opts.color),
         fill: opts.fill !== false,
-        label: opts.label ? String(opts.label).slice(0, 80) : '',
+        label: opts.label === true ? true : (opts.label ? String(opts.label).slice(0, 80) : ''),
         width: Number.isFinite(opts.width) ? Math.max(1, Math.min(8, Math.round(opts.width))) : 2,
         style: ['solid', 'dashed', 'dotted'].includes(opts.style) ? opts.style : 'solid',
+        timer: dur ? setTimeout(() => { items.delete(key); sync(); }, dur) : null,
       };
-      items.set(`${caller.id}:${id}`, entry);
+      items.set(key, entry);
       sync();
       return { id, matched: Array.isArray(args.matches) ? args.matches.length : 0, bounds: first?.bounds ?? null };
     }
@@ -1634,20 +1673,25 @@ labHighlights = (() => {
       const opts = args.options && typeof args.options === 'object' ? args.options : {};
       if (opts.color !== undefined) entry.color = sanitizeColor(opts.color);
       if (opts.fill !== undefined) entry.fill = !!opts.fill;
-      if (opts.label !== undefined) entry.label = String(opts.label ?? '').slice(0, 80);
+      if (opts.label !== undefined) entry.label = opts.label === true ? true : String(opts.label ?? '').slice(0, 80);
+      if (opts.padding !== undefined && Number.isFinite(opts.padding)) entry.padding = Math.max(-20, Math.min(48, Number(opts.padding)));
+      if (opts.all !== undefined) entry.all = !!opts.all;
       if (opts.width !== undefined && Number.isFinite(opts.width)) entry.width = Math.max(1, Math.min(8, Math.round(opts.width)));
       if (opts.style !== undefined && ['solid', 'dashed', 'dotted'].includes(opts.style)) entry.style = opts.style;
       sync();
       return { id: entry.id, color: entry.color, label: entry.label };
     }
     if (op === 'remove') {
-      const removed = items.delete(`${caller.id}:${String(args.id ?? '')}`) ? 1 : 0;
+      const key = `${caller.id}:${String(args.id ?? '')}`;
+      const existing = items.get(key);
+      if (existing?.timer) clearTimeout(existing.timer);
+      const removed = items.delete(key) ? 1 : 0;
       sync();
       return { removed };
     }
     if (op === 'clear') {
       let removed = 0;
-      for (const [k, v] of [...items]) if (v.pluginId === caller.id) { items.delete(k); removed++; }
+      for (const [k, v] of [...items]) if (v.pluginId === caller.id) { if (v.timer) clearTimeout(v.timer); items.delete(k); removed++; }
       sync();
       return { removed };
     }
@@ -1658,7 +1702,7 @@ labHighlights = (() => {
   }
   function closeOwner(pluginId) {
     let changed = false;
-    for (const [k, v] of [...items]) if (v.pluginId === pluginId) { items.delete(k); changed = true; }
+    for (const [k, v] of [...items]) if (v.pluginId === pluginId) { if (v.timer) clearTimeout(v.timer); items.delete(k); changed = true; }
     if (changed) sync();
   }
   return { action, sync, closeOwner };
@@ -1704,8 +1748,161 @@ async function capturePluginImage({ region = null, padding = 0, maxWidth = null,
   return { blob, type: mime, width: dw, height: dh };
 }
 
+const pendingRouteDecisions = new Map();
+const updateTabsVisibility = () => {
+  const bar = $('lab-side-tabs-bar'), panes = $('lab-side-tabs-panes');
+  const has = sideTabs.list().length > 0;
+  if (bar) bar.hidden = !has;
+  if (panes) panes.hidden = !has;
+};
+async function updateAppModifiedBadge() {
+  const badge = $('app-modified-badge');
+  if (!badge) return;
+  let mod = netRouteCtrl.list().length > 0;
+  if (!mod && state.running && state.engine?.worker) {
+    try {
+      const h = await state.engine.methodHook({ op: 'list' });
+      if (h?.hooks?.length) mod = true;
+    } catch { /* ignore */ }
+    if (!mod) {
+      try {
+        const files = await state.engine.codeService('listFiles', { limit: 200 });
+        if ((files?.files ?? []).some((f) => f.modified)) mod = true;
+      } catch { /* ignore */ }
+    }
+  }
+  badge.hidden = !mod;
+}
+const netRouteCtrl = new NetRouteController({
+  onSync: (rules) => state.engine?.setNetworkRoutes?.(rules),
+  onChange: () => updateAppModifiedBadge(),
+});
+const sideTabs = new SideTabManager({
+  onMessage: (ev) => pluginHost?.notifyOwner?.(ev.owner, 'tab-message', ev),
+  onClosed: (ev) => { updateTabsVisibility(); pluginHost?.notifyOwner?.(ev.owner, 'tab-closed', ev); },
+});
+sideTabs.mount({ tabBar: $('lab-side-tabs-bar'), hostPane: $('lab-side-tabs-panes') });
+const overlays = new OverlayManager({
+  onMessage: (ev) => pluginHost?.notifyOwner?.(ev.owner, 'overlay-message', ev),
+  onClosed: (ev) => pluginHost?.notifyOwner?.(ev.owner, 'overlay-closed', ev),
+});
+overlays.mount($('lab-overlay-layer'));
+const debuggerCtrl = new DebuggerController({ getEngine: () => state.engine });
+const resolvePointFromTarget = (target) => {
+  if (target && Number.isFinite(target.x) && Number.isFinite(target.y)) return { x: target.x, y: target.y };
+  const elements = layoutBoundsFromFrame(state.lastFrame);
+  const hit = matchFrameTargets(elements, target)[0];
+  if (!hit?.bounds) throw Object.assign(new Error('Target component not found on screen.'), { code: 'not-found' });
+  return { x: (hit.bounds.left + hit.bounds.right) / 2, y: (hit.bounds.top + hit.bounds.bottom) / 2 };
+};
+
 const pluginActions = {
-  async reload() { await relaunch(); return { reloaded: true }; },
+  async reload(plugin, args = {}) {
+    if (args.mode === 'reopen' && state.running) await goHome();
+    await relaunch();
+    return { reloaded: true };
+  },
+  async tap(_plugin, args = {}) {
+    if (!state.running || !state.engine) throw Object.assign(new Error('No app is running.'), { code: 'no-app' });
+    const pt = resolvePointFromTarget(args.target);
+    const hold = Math.max(10, Math.min(5000, Number(args.holdMs) || 50));
+    state.engine.pointer('down', pt.x, pt.y, performance.now());
+    await new Promise((r) => setTimeout(r, hold));
+    state.engine?.pointer('up', pt.x, pt.y, performance.now());
+    return { tapped: pt };
+  },
+  async doubleTap(plugin, args = {}) {
+    await pluginActions.tap(plugin, args);
+    await new Promise((r) => setTimeout(r, 80));
+    return pluginActions.tap(plugin, args);
+  },
+  async longPress(plugin, args = {}) {
+    return pluginActions.tap(plugin, { ...args, holdMs: Math.max(500, Number(args.holdMs) || 650) });
+  },
+  async swipe(_plugin, args = {}) {
+    if (!state.running || !state.engine) throw Object.assign(new Error('No app is running.'), { code: 'no-app' });
+    const from = resolvePointFromTarget(args.from);
+    const to = args.to && (args.to.x !== undefined || args.to.text !== undefined || args.to.key !== undefined)
+      ? resolvePointFromTarget(args.to)
+      : { x: from.x + (Number(args.dx) || 0), y: from.y + (Number(args.dy) || 0) };
+    const ms = Math.max(16, Math.min(5000, Number(args.durationMs) || 250));
+    const t0 = performance.now();
+    state.engine.pointer('down', from.x, from.y, t0);
+    for (;;) {
+      await new Promise((r) => setTimeout(r, 16));
+      if (!state.running || !state.engine) break;
+      const p = Math.min(1, (performance.now() - t0) / ms);
+      state.engine.pointer('move', from.x + (to.x - from.x) * p, from.y + (to.y - from.y) * p, performance.now());
+      if (p >= 1) break;
+    }
+    state.engine?.pointer('up', to.x, to.y, performance.now());
+    return { from, to };
+  },
+  async type(_plugin, args = {}) {
+    if (!state.running || !state.engine) throw Object.assign(new Error('No app is running.'), { code: 'no-app' });
+    const field = document.getElementById('ios-text-input');
+    if (!field) throw Object.assign(new Error('No focused text field.'), { code: 'no-focus' });
+    field.focus();
+    field.value = String(args.value ?? '');
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    if (args.submit) field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true }));
+    return { typed: field.value.length };
+  },
+  key(_plugin, args = {}) {
+    if (!state.running || !state.engine) throw Object.assign(new Error('No app is running.'), { code: 'no-app' });
+    const k = String(args.key ?? '');
+    state.engine.key('down', k, k, args.modifiers ?? {}, args.text ?? k);
+    state.engine.key('up', k, k, args.modifiers ?? {}, '');
+    return { key: k };
+  },
+  async home() { await goHome(); return { home: true }; },
+  async wait(_plugin, args = {}) {
+    const ms = Math.max(100, Math.min(30000, Number(args.timeoutMs) || 5000));
+    const until = Date.now() + ms;
+    while (Date.now() < until) {
+      const hits = matchFrameTargets(layoutBoundsFromFrame(state.lastFrame), args.target);
+      if (hits.length) return hits;
+      await new Promise((r) => setTimeout(r, 80));
+    }
+    throw Object.assign(new Error('Target component not found before timeout.'), { code: 'timeout' });
+  },
+  scrollInfo: (_plugin, args) => readScrollInfo(state.engine, args),
+  scrollTo: (_plugin, args) => scrollToTarget(state.engine, args),
+  scrollToPercent: (_plugin, args) => scrollToTarget(state.engine, args),
+  route: (plugin, args) => netRouteCtrl.add({ owner: plugin.id, pattern: args.pattern, method: args.method }),
+  unroute: (plugin, args) => netRouteCtrl.remove({ owner: plugin.id, id: args.id }),
+  routes: (plugin) => netRouteCtrl.list(plugin?.id === 'page' ? null : plugin.id),
+  routeDecision: ({ owner, routeReqId, decision }) => {
+    const resolve = pendingRouteDecisions.get(routeReqId);
+    if (resolve) {
+      pendingRouteDecisions.delete(routeReqId);
+      resolve(decision);
+    }
+  },
+  tabOpen: (plugin, args) => { const res = sideTabs.open({ owner: plugin.id, ...args }); updateTabsVisibility(); return res; },
+  tabPost: (plugin, args) => sideTabs.postMessage({ owner: plugin.id, ...args }),
+  tabSetTitle: (plugin, args) => sideTabs.setTitle({ owner: plugin.id, ...args }),
+  tabClose: (plugin, args) => { const res = sideTabs.close({ owner: plugin.id, id: args.id }); updateTabsVisibility(); return res; },
+  tabList: (plugin) => sideTabs.list(plugin?.id === 'page' ? null : plugin.id),
+  overlayOpen: (plugin, args) => overlays.open({ owner: plugin.id, ...args }),
+  overlayPost: (plugin, args) => overlays.postMessage({ owner: plugin.id, ...args }),
+  overlayClose: (plugin, args) => overlays.close({ owner: plugin.id, id: args.id }),
+  overlayList: (plugin) => overlays.list(plugin?.id === 'page' ? null : plugin.id),
+  trackStart: (plugin, args) => labHighlights.action(plugin, { op: 'show', target: args.target, options: { label: true, ...(args.options ?? {}) } }),
+  trackStop: (plugin, args) => labHighlights.action(plugin, { op: 'remove', id: args.id }),
+  renderVariant: (_plugin, args = {}) => renderDeviceVariant({
+    engine: state.engine,
+    getDevice: () => state.settings,
+    getEnvironment: () => ({ appearance: state.settings.dark ? 'dark' : 'light', dynamicType: state.settings.dynamicType, locale: state.settings.locale, region: state.settings.region, reduceMotion: !!state.settings.reduceMotion }),
+    waitNextFrame: (ms = 3000) => new Promise((resolve) => {
+      const timer = setTimeout(() => { off(); resolve(state.lastFrame); }, ms);
+      const off = onFrameSignal(() => { clearTimeout(timer); off(); resolve(state.lastFrame); });
+    }),
+    captureImage: capturePluginImage,
+    variant: args.variant ?? {},
+    timeoutMs: args.timeoutMs,
+  }),
+  modifiedUpdate: () => updateAppModifiedBadge(),
   mock(plugin, args) {
     const res = netRules.panels.mocks.upsert(args ?? {});
     if (res.errors?.length) throw Object.assign(new Error(res.errors.map((e) => e.message).join(' ')), { code: 'bad-args' });
@@ -1771,11 +1968,24 @@ pluginHost = createPluginHost({
     if (!pluginHost?.get?.(id)?.worker) {
       closePluginModals(id);
       labHighlights.closeOwner(id);
+      netRouteCtrl.clearOwner(id);
+      sideTabs.clearOwner(id);
+      overlays.clearOwner(id);
+      updateTabsVisibility();
+      updateAppModifiedBadge();
     }
   },
   onStopped: (id) => {
     closePluginModals(id);
     labHighlights.closeOwner(id);
+    netRouteCtrl.clearOwner(id);
+    sideTabs.clearOwner(id);
+    overlays.clearOwner(id);
+    debuggerCtrl.clearOwner(id);
+    state.engine?.methodHook?.({ op: 'clearOwner', owner: id }).catch(() => {});
+    state.engine?.codeService?.('revertFile', { owner: id }).catch(() => {});
+    updateTabsVisibility();
+    updateAppModifiedBadge();
   },
 });
 
@@ -1859,7 +2069,7 @@ for (const id of ['ext-store-open', 'pl-store']) $(id)?.addEventListener('click'
       if (coiEl.checked) {
         store.set(COI_KEY, true);
         if (coiStatus) coiStatus.textContent = 'Enabling Cross-origin isolation (registering coi-sw.js)…';
-        const swUrl = new URL('./coi-sw.js?b=d0c3ac6a', import.meta.url);
+        const swUrl = new URL('./coi-sw.js?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7', import.meta.url);
         const reg = await navigator.serviceWorker.register(swUrl.href, { scope: './' });
         const worker = reg.installing || reg.waiting || reg.active;
         if (worker && worker.state !== 'activated') {
@@ -1893,7 +2103,7 @@ const sysWarmQuery = new URLSearchParams(new URLSearchParams(location.search).ge
 const sysWarmOn = () => sysWarmQuery !== '0' && state.settings.systemImageWarm !== false && state.settings.engine === 'binary' && navigator.connection?.saveData !== true;
 function startSysWarm() {
   if (sysWarm || !sysWarmOn() || state.running || state.busy) return;
-  import('./engines/binary/sysimage-warm.mjs?b=d0c3ac6a').then(({ createSystemImageWarm }) => {
+  import('./engines/binary/sysimage-warm.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7').then(({ createSystemImageWarm }) => {
     if (sysWarm || !sysWarmOn() || state.running || state.busy) return;
     sysWarm = createSystemImageWarm({ base: new URL('./engines/binary/runtime/system-image/', import.meta.url).href, manifestName: systemImageManifestName(), onEvent: (line) => trace.append(line), paused: () => !!state.opening || state.busy });
     sysWarm.start({ config: state.settings.swiftuiConfig === 'debug' ? 'debug' : 'release', tcache: state.settings.systemTranslationCache !== false });
@@ -1929,9 +2139,10 @@ window.addEventListener('focus', () => { tryAutoConnectRelay({ force: true }); }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) tryAutoConnectRelay({ force: true }); });
 setInterval(() => { if (!document.hidden && !relayOrigin && !relayUserDisconnected) tryAutoConnectRelay(); }, 5000);
 // Controls › Extensions › MCP (mcp/mcp-panel.mjs): an MCP client on this machine uses this page through the local bridge; a page that is an extra virtual device (?fleet-instance) does not look for the bridge by itself
-const mcpPanel = createMcpPanel({ $, autoWatch: !new URLSearchParams(location.search).has('fleet-instance'), lab: { state, view, trace, consolePanel, network, netRules, pluginHost, pluginsPanel, installedApps, openApp, goHome, relaunch, applySettings, renderPermissions, pushEnvironment, simctlDevice: simctlContext, diagnosticsText: () => { renderDiagSummary(); return state.diagText; }, ensureRenderedFrame, onFrameSignal, headlessActive: () => headlessForLoad() } });
+const mcpPanel = createMcpPanel({ $, autoWatch: !new URLSearchParams(location.search).has('fleet-instance'), lab: { state, view, trace, consolePanel, network, netRules, pluginHost, pluginsPanel, installedApps, openApp, goHome, relaunch, applySettings, renderPermissions, pushEnvironment, simctlDevice: simctlContext, debuggerCtrl, diagnosticsText: () => { renderDiagSummary(); return state.diagText; }, ensureRenderedFrame, onFrameSignal, headlessActive: () => headlessForLoad() } });
 // The Devices tab and the stage's device switchers (lib/device-fleet-ui.js), the same in every instance's document
 const fleetUI = fleet.init({ $, modalHost, view, screenPresets: DEVICES.map((d) => [d.id, `${d.name} · ${d.width} × ${d.height} pt`]) });
 fleet.report({ settings: state.settings });
 if (fleet.instance) { const keep = $('keep-app-data'); keep.disabled = true; keep.closest('label').title = 'An extra device keeps no app container between runs: its data never mixes with the Default device\'s'; trace.append(`device: ${fleet.label}, an extra virtual device of this page (its own engine, screen, logs and settings; app container and stored permission choices not kept)`); }
-window.iosLab = { fleet, fleetUI, netRules, openLink, webViews, state, engines, view, imageBitmaps, toolDock, run, stop: stopEngine, openApp, launch, goHome, relaunch, geometryFor, SYSTEM_VERSION, consolePanel, trace, diagnostics, codePanel, network, installedApps, refreshInstalled, launchInstalled, removeInstalled, plugins: pluginHost, pluginsPanel, extensionStore, mcp: mcpPanel, ensureRenderedFrame, headlessActive: () => headlessForLoad() };
+window.lab = Object.assign(window.lab || {}, { draggable: makeDraggable, dropTarget: installDropTarget });
+window.iosLab = { fleet, fleetUI, netRules, netRouteCtrl, sideTabs, overlays, debuggerCtrl, openLink, webViews, state, engines, view, imageBitmaps, toolDock, run, stop: stopEngine, openApp, launch, goHome, relaunch, geometryFor, SYSTEM_VERSION, consolePanel, trace, diagnostics, codePanel, network, installedApps, refreshInstalled, launchInstalled, removeInstalled, plugins: pluginHost, pluginsPanel, extensionStore, mcp: mcpPanel, ensureRenderedFrame, headlessActive: () => headlessForLoad() };

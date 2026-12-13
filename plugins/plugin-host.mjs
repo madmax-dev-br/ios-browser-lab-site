@@ -2,10 +2,10 @@
 // Manages one dedicated module Web Worker per enabled plugin, per-frame VM query cache, bounded output/console/error
 // models, layoutBounds & target matching from the drawn frame, plugin buttons, screenshots, highlights, and actions.
 
-import { frameElements } from '../layout-bounds.mjs?b=d0c3ac6a';
-import { pluginWorkerSource } from './plugin-runtime.mjs?b=d0c3ac6a';
-import { BUTTON_LIMITS, buttonId, buttonOut, sanitizeButtonConfig } from './plugin-buttons.mjs?b=d0c3ac6a';
-import { sanitizePower, powerParams, BATCH_QUERIES, BATCH_MAX } from './plugin-power.mjs?b=d0c3ac6a';
+import { frameElements } from '../layout-bounds.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { pluginWorkerSource } from './plugin-runtime.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { BUTTON_LIMITS, buttonId, buttonOut, sanitizeButtonConfig } from './plugin-buttons.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
+import { sanitizePower, powerParams, BATCH_QUERIES, BATCH_MAX } from './plugin-power.mjs?b=767d91670be05c5bd92aa23784f0a7d2fa586ff7';
 
 export const EVENT_MS = 250;
 export const RENDER_MS = 100;
@@ -22,9 +22,37 @@ export const MAX_TABLE_ROWS = 500;
 export const MAX_TABLE_COLUMNS = 20;
 export const MAX_JSON_CHARS = 50000;
 
-const ACTION_METHODS = new Set(['reload', 'mock', 'unmock', 'mocks', 'modal', 'simctl', 'frame']);
-export const PLUGIN_EVENTS = Object.freeze(['screen', 'log', 'network', 'refresh', 'frame', 'modal']);
-const VM_METHODS = new Set(['batch', 'methods', 'viewModels', 'fragments', 'activity', 'inspect', 'field', 'statics', 'staticField', 'classes', 'instances', 'referrers']);
+const ACTION_METHODS = new Set([
+  'reload', 'mock', 'unmock', 'mocks', 'modal', 'simctl', 'frame',
+  'tap', 'doubleTap', 'longPress', 'swipe', 'type', 'key', 'home', 'wait',
+  'scrollInfo', 'scrollTo', 'scrollToPercent',
+  'tabOpen', 'tabPost', 'tabSetTitle', 'tabClose', 'tabList',
+  'overlayOpen', 'overlayPost', 'overlayClose', 'overlayList',
+  'trackStart', 'trackStop', 'renderVariant',
+  'route', 'unroute', 'routes',
+]);
+export const PLUGIN_EVENTS = Object.freeze([
+  'screen', 'log', 'network', 'refresh', 'frame', 'modal',
+  'call', 'debug', 'net-route', 'tab-message', 'tab-closed', 'overlay-message', 'overlay-closed',
+]);
+const VM_METHODS = new Set([
+  'batch', 'methods', 'viewModels', 'fragments', 'activity', 'viewTree', 'composeTree',
+  'compositionLocals', 'findCompositionLocal', 'scrollState',
+  'inspect', 'field', 'statics', 'staticField', 'classes', 'instances', 'referrers',
+  'invoke', 'hook', 'unhook', 'hooks',
+  'codeClasses', 'codeClassInfo', 'codeSearch', 'codeDisassemble', 'codeDecompile',
+  'codeFiles', 'codeReadFile', 'codeEditFile', 'codeRevertFile', 'codeEditMethod',
+  'debugAttach', 'debugDetach', 'debugSetBreakpoint', 'debugRemoveBreakpoint', 'debugBreakpoints',
+  'debugPause', 'debugContinue', 'debugStep', 'debugRunTo', 'debugThreads', 'debugStack',
+  'debugLocals', 'debugEvaluate', 'debugSetLocal',
+]);
+const MUTATING_VM_METHODS = new Set([
+  'invoke', 'hook', 'unhook', 'hooks',
+  'codeEditFile', 'codeRevertFile', 'codeEditMethod',
+  'debugAttach', 'debugDetach', 'debugSetBreakpoint', 'debugRemoveBreakpoint', 'debugBreakpoints',
+  'debugPause', 'debugContinue', 'debugStep', 'debugRunTo', 'debugThreads', 'debugStack',
+  'debugLocals', 'debugEvaluate', 'debugSetLocal',
+]);
 
 export function packageMatches(filter, packageName) {
   const patterns = String(filter ?? '').split(/[\s,]+/).map((item) => item.trim()).filter(Boolean);
@@ -196,7 +224,7 @@ export function screenFromFrame(frameObj, { packageName = null, frame = 0, runni
   };
 }
 
-export const screenKey = (screen) => JSON.stringify([screen.activity, screen.packageName, screen.closed, screen.ready?.ready ?? null, screen.frame]);
+export const screenKey = (screen) => JSON.stringify([screen.activity, screen.packageName, screen.closed, screen.ready?.ready ?? null]);
 
 function defaultCreateWorker(name) {
   if (typeof Worker === 'undefined' || typeof Blob === 'undefined' || typeof URL?.createObjectURL !== 'function') {
@@ -275,8 +303,27 @@ export function createPluginHost({
     const started = now();
     Promise.resolve().then(() => {
       const engine = getEngine();
-      if (!engine?.worker || typeof engine.pluginQuery !== 'function') {
-        throw Object.assign(new Error('No app is running.'), { code: 'no-app' });
+      if (!engine?.worker) throw Object.assign(new Error('No app is running.'), { code: 'no-app' });
+      if (job.method === 'invoke') return engine.invokeMethod(job.args);
+      if (job.method === 'hook') return engine.methodHook({ op: 'add', ...(job.args ?? {}) });
+      if (job.method === 'unhook') return engine.methodHook({ op: 'remove', ...(job.args ?? {}) });
+      if (job.method === 'hooks') return engine.methodHook({ op: 'list', ...(job.args ?? {}) }).then((r) => r?.hooks ?? []);
+      if (job.method === 'methods') {
+        if (typeof engine.codeService === 'function') {
+          return engine.codeService('methods', job.args).catch(() => engine.pluginQuery('methods', job.args, powerLevel));
+        }
+        return engine.pluginQuery('methods', job.args, powerLevel);
+      }
+      if (job.method === 'composeTree') return engine.pluginQuery('viewTree', job.args, powerLevel);
+      if (job.method.startsWith('code') && typeof engine.codeService === 'function') {
+        const subOp = job.method.slice(4);
+        const mapped = subOp === 'Files' ? 'listFiles' : subOp[0].toLowerCase() + subOp.slice(1);
+        return engine.codeService(mapped, job.args);
+      }
+      if (job.method.startsWith('debug') && typeof engine.debugOp === 'function') {
+        const subOp = job.method.slice(5);
+        const mapped = subOp[0].toLowerCase() + subOp.slice(1);
+        return engine.debugOp(mapped, job.args);
       }
       return engine.pluginQuery(job.method, job.args, powerLevel);
     }).then((reply) => {
@@ -387,13 +434,40 @@ export function createPluginHost({
       const shot = await captureImage({ region, padding: matchedEl ? Number(args?.padding) || 0 : 0, maxWidth: args?.maxWidth, type: args?.type, quality: args?.quality, preferDataUrl: plugin === pageCaller && args?.preferDataUrl === true });
       return matchedEl ? { ...shot, element: matchedEl, matches: matchCount } : shot;
     }
+    if (method === 'compositionLocals' || method === 'findCompositionLocal') {
+      const targetName = String(args?.name ?? args?.type ?? '').trim().toLowerCase();
+      const [vms, tree] = await Promise.all([
+        ask(plugin, 'viewModels', {}).catch(() => []),
+        ask(plugin, 'viewTree', {}).catch(() => null),
+      ]);
+      const items = [];
+      for (const vm of Array.isArray(vms) ? vms : []) {
+        items.push({ source: 'viewModel', name: vm.className, handle: vm.handle, library: !!vm.library });
+      }
+      const walkTree = (node) => {
+        if (!node || typeof node !== 'object') return;
+        if (node.env || node.environment) {
+          items.push({ source: 'environment', name: node.className ?? node.role ?? 'View', value: node.env ?? node.environment });
+        }
+        for (const c of node.children ?? []) walkTree(c);
+      };
+      for (const w of tree?.windows ?? []) walkTree(w);
+      return targetName ? items.filter((i) => String(i.name ?? '').toLowerCase().includes(targetName)) : items;
+    }
     if (method === 'batch') {
       const queries = Array.isArray(args?.queries) ? args.queries : null;
       if (!queries || !queries.length || queries.length > BATCH_MAX) throw Object.assign(new Error(`lab.batch takes 1 to ${BATCH_MAX} queries.`), { code: 'bad-args' });
       for (const item of queries) if (!BATCH_QUERIES.includes(item?.query)) throw Object.assign(new Error(`Not allowed in lab.batch: ${String(item?.query).slice(0, 40)}`), { code: 'bad-query' });
     }
     if (!VM_METHODS.has(method)) throw Object.assign(new Error(`Unknown method: ${String(method).slice(0, 40)}`), { code: 'bad-query' });
-    try { return await ask(plugin, method, args); }
+    try {
+      const payload = MUTATING_VM_METHODS.has(method) ? { ...(args ?? {}), owner: plugin.id } : args;
+      const res = await ask(plugin, method, payload);
+      if (method === 'hook' || method === 'unhook' || method === 'codeEditFile' || method === 'codeRevertFile' || method === 'codeEditMethod') {
+        actions?.modifiedUpdate?.();
+      }
+      return res;
+    }
     catch (error) {
       if ((error?.code === 'no-app' || error?.code === 'no-apk') && EMPTY[method]) return EMPTY[method]();
       throw error;
@@ -405,6 +479,7 @@ export function createPluginHost({
     if (!engine?.worker && EMPTY[method]) return EMPTY[method]();
     plugin.stats.queries++;
     const safeArgs = JSON.parse(JSON.stringify(args ?? {}));
+    if (MUTATING_VM_METHODS.has(method)) return vmCall(method, safeArgs);
     return cached(`${method}:${JSON.stringify(safeArgs)}`, () => vmCall(method, safeArgs));
   }
 
@@ -447,6 +522,9 @@ export function createPluginHost({
         if (data.on) plugin.subs.add(name); else plugin.subs.delete(name);
         return;
       }
+      case 'routeDecision':
+        actions?.routeDecision?.({ owner: plugin.id, routeReqId: data.routeReqId, decision: data.decision });
+        return;
       case 'call': {
         const id = data.id;
         if (!Number.isSafeInteger(id)) return;
@@ -456,7 +534,7 @@ export function createPluginHost({
         }
         plugin.pendingCalls++;
         serve(plugin, String(data.method), data.args)
-          .then((value) => send(plugin, { t: 'reply', id, ok: true, value }), (error) => send(plugin, { t: 'reply', id, ok: false, error: { code: error?.code ?? 'failed', message: clipText(error?.message ?? error, 400) } }))
+          .then((value) => send(plugin, { t: 'reply', id, ok: true, value }), (error) => send(plugin, { t: 'reply', id, ok: false, error: { code: error?.code ?? 'failed', message: clipText(error?.message ?? error, 400), ...(error?.exception ? { exception: error.exception } : {}), ...(error?.errors ? { errors: error.errors } : {}) } }))
           .finally(() => { plugin.pendingCalls--; });
         return;
       }
@@ -599,6 +677,35 @@ export function createPluginHost({
         for (const p of subscribed('screen')) send(p, { t: 'event', name: 'screen', data: next });
         stats.events++;
       }
+      if (frameObj && subscribed('frame').length) {
+        const frameSummary = {
+          frame,
+          width: frameObj.width ?? null,
+          height: frameObj.height ?? null,
+          activity: frameObj.activity ?? next.activity ?? null,
+          elementCount: Array.isArray(frameObj.commands) ? frameObj.commands.length : 0,
+        };
+        for (const p of subscribed('frame')) send(p, { t: 'event', name: 'frame', data: frameSummary });
+        stats.events++;
+      }
+    },
+    hookCalls(calls) {
+      const list = Array.isArray(calls) ? calls : [];
+      if (!list.length || !plugins.size) return;
+      for (const p of subscribed('call')) {
+        const own = list.filter((c) => c.owner === p.id);
+        for (const c of own) send(p, { t: 'event', name: 'call', data: c });
+      }
+    },
+    debugEvent(ev) {
+      if (!ev || !plugins.size) return;
+      for (const p of subscribed('debug')) send(p, { t: 'event', name: 'debug', data: ev });
+    },
+    notifyOwner(owner, name, data) {
+      const p = plugins.get(String(owner));
+      if (!p?.worker) return false;
+      send(p, { t: 'event', name, data });
+      return true;
     },
     consoleLog(entries) {
       if (!plugins.size || !subscribed('log').length) return;

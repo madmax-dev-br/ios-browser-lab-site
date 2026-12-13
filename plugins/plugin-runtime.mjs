@@ -95,10 +95,17 @@ export function pluginWorkerMain(scope) {
     badge: (text) => pushUi({ op: 'badge', text: clip(textOf(text ?? '')).slice(0, 40) }),
   });
 
-  const wrapError = (error) => Object.assign(new Error(error?.message ?? 'Query failed.'), { code: error?.code ?? 'failed' });
+  const wrapError = (error) => {
+    const out = Object.assign(new Error(error?.message ?? 'Query failed.'), { code: error?.code ?? 'failed' });
+    if (error?.exception) out.exception = error.exception;
+    if (error?.errors) out.errors = error.errors;
+    return out;
+  };
   let watchMinMs = 250;
   const watches = new Set(), readyWrappers = new Map(), modals = new Map(), buttons = new Map();
-  let modalSubscribed = false;
+  const routeHandlers = new Map(), tabsMap = new Map(), overlaysMap = new Map();
+  let modalSubscribed = false, routeSubscribed = false, tabSubscribed = false, overlaySubscribed = false;
+  const RUNTIME_EVENTS = ['screen', 'log', 'network', 'refresh', 'frame', 'modal', 'call', 'debug', 'net-route', 'tab-message', 'tab-closed', 'overlay-message', 'overlay-closed'];
 
   const buttonConfig = (options) => {
     const out = {};
@@ -182,13 +189,22 @@ export function pluginWorkerMain(scope) {
         lab.screen().then((screen) => { if (screen?.ready?.ready && !was) { was = true; fn(screen); } }).catch(() => {});
         return () => { readyWrappers.delete(fn); off(); };
       }
-      if (!['screen', 'log', 'network', 'refresh', 'frame', 'modal'].includes(name)) {
-        throw new TypeError(`Unknown event: ${name} (use 'screen', 'ready', 'log', 'network', 'refresh' or 'frame')`);
+      if (!RUNTIME_EVENTS.includes(name)) {
+        throw new TypeError(`Unknown event: ${name}`);
       }
       let set = handlers.get(name);
       if (!set) { set = new Set(); handlers.set(name, set); post({ t: 'sub', name, on: true }); }
       set.add(fn);
       return () => lab.off(name, fn);
+    },
+    once(name, fn) {
+      if (typeof fn !== 'function') throw new TypeError('lab.once(name, function)');
+      let off = () => {};
+      off = lab.on(name, (data) => {
+        off();
+        return fn(data);
+      });
+      return off;
     },
     off(name, fn) {
       if (String(name) === 'ready') {
@@ -278,11 +294,46 @@ export function pluginWorkerMain(scope) {
     highlights: Object.freeze({ list: () => call('highlight', { op: 'list' }), clear: () => call('highlight', { op: 'clear' }) }),
     frame: () => call('frame', {}),
 
-    // ---- Read-only runtime object & ViewModel inspection (same contract as apk-browser-lab) ----
+    // ---- Interaction, scroll, invoke, hooks, network routes, workspace UI, code & debugger ----
+    tap: (target, options = {}) => call('tap', { target: targetArg(target), ...(options ?? {}) }),
+    doubleTap: (target, options = {}) => call('doubleTap', { target: targetArg(target), ...(options ?? {}) }),
+    longPress: (target, options = {}) => call('longPress', { target: targetArg(target), ...(options ?? {}) }),
+    swipe: (from, to, options = {}) => call('swipe', { from: targetArg(from), to: targetArg(to), ...(options ?? {}) }),
+    type: (text, options = {}) => call('type', { value: String(text ?? ''), ...(options ?? {}) }),
+    key: (key, options = {}) => call('key', { key: String(key ?? ''), ...(options ?? {}) }),
+    home: () => call('home', {}),
+    wait: (target, options = {}) => call('wait', { target: targetArg(target), ...(options ?? {}) }),
+    async waitFor(predicate, options = {}) {
+      const timeoutMs = Math.max(50, Number(options?.timeoutMs) || 10000);
+      const intervalMs = Math.max(20, Number(options?.intervalMs) || 100);
+      const deadline = Date.now() + timeoutMs;
+      if (typeof predicate === 'function') {
+        for (;;) {
+          const v = await predicate();
+          if (v) return v;
+          if (Date.now() >= deadline) throw Object.assign(new Error('waitFor timed out.'), { code: 'timeout' });
+          await lab.sleep(intervalMs);
+        }
+      }
+      for (;;) {
+        const hits = await lab.find(predicate);
+        if (hits?.length) return hits;
+        if (Date.now() >= deadline) throw Object.assign(new Error('waitFor target not found before timeout.'), { code: 'timeout' });
+        await lab.sleep(intervalMs);
+      }
+    },
+    scrollInfo: (options = {}) => call('scrollInfo', options ?? {}),
+    scrollTo: (target, options = {}) => call('scrollTo', typeof target === 'object' && target !== null && !target.$handle ? { ...target, ...(options ?? {}) } : { target: targetArg(target), ...(options ?? {}) }),
+    scrollToPercent: (percent, options = {}) => call('scrollToPercent', typeof percent === 'object' && percent !== null ? percent : { percentY: Number(percent), ...(options ?? {}) }),
+
     viewModels: () => call('viewModels', {}),
     fragments: () => call('fragments', {}),
     activity: () => call('activity', {}),
     viewController: () => call('activity', {}),
+    viewTree: (options = {}) => call('viewTree', options ?? {}),
+    composeTree: (options = {}) => call('composeTree', options ?? {}),
+    compositionLocals: (options = {}) => call('compositionLocals', options ?? {}),
+    findCompositionLocal: (name) => call('findCompositionLocal', { name: String(name ?? '') }),
     inspect: (handle, options = {}) => call('inspect', { handle: String(handle?.$handle ?? handle?.handle ?? handle ?? ''), options: viewOptions(options) }),
     field: (handle, path = '', options = {}) => call('field', { handle: String(handle?.$handle ?? handle?.handle ?? handle ?? ''), path: pathArg(path), options: viewOptions(options) }),
     statics: (className, options = {}) => call('statics', { className: String(className ?? ''), options: viewOptions(options) }),
@@ -294,7 +345,197 @@ export function pluginWorkerMain(scope) {
       ...(typeof target === 'string' && !/^h[0-9a-f]+\./i.test(target) ? { className: target } : target && typeof target === 'object' && target.static ? { className: String(target.static) } : { handle: String(target?.$handle ?? target?.handle ?? target ?? '') }),
       match: options?.match === undefined ? undefined : String(options.match),
       inherited: options?.inherited !== false,
+      synthetic: options?.synthetic !== false,
       limit: options?.limit,
+    }),
+
+    async invoke(targetOrOpts, methodOrArgs, maybeArgs, maybeOptions) {
+      let payload;
+      if (targetOrOpts && typeof targetOrOpts === 'object' && typeof targetOrOpts.method === 'string' && methodOrArgs === undefined) {
+        payload = { ...targetOrOpts };
+      } else {
+        const isHandle = typeof targetOrOpts === 'object' ? (targetOrOpts?.$handle ?? targetOrOpts?.handle) : (/^h[0-9a-f]+\./i.test(String(targetOrOpts ?? '')) ? String(targetOrOpts) : null);
+        payload = {
+          ...(isHandle ? { handle: String(isHandle) } : { className: String(targetOrOpts?.static ?? targetOrOpts ?? '') }),
+          method: String(methodOrArgs ?? ''),
+          args: Array.isArray(maybeArgs) ? maybeArgs : [],
+          ...(maybeOptions ?? {}),
+        };
+      }
+      const res = await call('invoke', payload);
+      if (res?.exception && payload.options?.throwOnException !== false) {
+        throw Object.assign(new Error(`${res.exception.type ?? 'Error'}: ${res.exception.message ?? 'thrown'}`), {
+          code: 'exception',
+          exception: res.exception,
+          method: res.method,
+        });
+      }
+      return res;
+    },
+
+    async hook(targetOrOpts, methodOrFn, maybeOptsOrFn) {
+      let opts;
+      let fn = null;
+      if (targetOrOpts && typeof targetOrOpts === 'object' && typeof targetOrOpts.method === 'string') {
+        opts = { ...targetOrOpts };
+        if (typeof methodOrFn === 'function') fn = methodOrFn;
+      } else {
+        if (typeof maybeOptsOrFn === 'function') { fn = maybeOptsOrFn; opts = { className: String(targetOrOpts ?? ''), method: String(methodOrFn ?? ''), observe: true }; }
+        else { opts = { className: String(targetOrOpts ?? ''), method: String(methodOrFn ?? ''), ...(maybeOptsOrFn ?? {}) }; }
+      }
+      const hasReturns = Object.prototype.hasOwnProperty.call(opts, 'returns');
+      if (fn && !hasReturns && opts.throws === undefined && opts.asm === undefined) opts.observe = true;
+      const hook = await call('hook', { ...opts, ...(hasReturns ? { hasReturns: true } : {}) });
+      let offCall = null;
+      if (fn) {
+        offCall = lab.on('call', (ev) => {
+          if (ev?.id !== hook.id) return;
+          try { return fn(ev); } catch (e) { reportError(e, 'hook'); }
+        });
+      }
+      return Object.freeze({
+        ...hook,
+        unhook: async () => { offCall?.(); return lab.unhook(hook.id); },
+        remove: async () => { offCall?.(); return lab.unhook(hook.id); },
+      });
+    },
+    unhook: (idOrHook) => call('unhook', { id: String(idOrHook?.id ?? idOrHook ?? '') }),
+    hooks: () => call('hooks', {}),
+
+    async route(patternOrOpts, handler) {
+      if (typeof handler !== 'function') throw new TypeError('lab.route(pattern, handler)');
+      if (!routeSubscribed) {
+        routeSubscribed = true;
+        lab.on('net-route', async (ev) => {
+          const fn = routeHandlers.get(ev?.routeId);
+          if (!fn) { post({ t: 'routeDecision', routeReqId: ev.routeReqId, decision: { action: 'continue' } }); return; }
+          let settled = false;
+          const finish = (decision) => {
+            if (settled) return;
+            settled = true;
+            post({ t: 'routeDecision', routeReqId: ev.routeReqId, decision });
+          };
+          const ctrl = Object.freeze({
+            request: ev.request,
+            continue: (overrides = {}) => finish({ action: 'continue', ...(overrides ?? {}) }),
+            fulfill: (resp = {}) => {
+              const out = { action: 'fulfill', status: resp.status ?? 200, headers: { ...(resp.headers ?? {}) } };
+              if (resp.json !== undefined) {
+                out.bodyText = JSON.stringify(resp.json);
+                if (!Object.keys(out.headers).some((k) => k.toLowerCase() === 'content-type')) out.headers['Content-Type'] = 'application/json; charset=utf-8';
+              } else if (resp.bodyBase64 !== undefined) {
+                out.bodyBase64 = String(resp.bodyBase64);
+              } else if (resp.body !== undefined && resp.body !== null) {
+                out.bodyText = typeof resp.body === 'string' ? resp.body : JSON.stringify(resp.body);
+              }
+              finish(out);
+            },
+            abort: (message = 'Aborted by extension', code = -1004) => finish({ action: 'abort', message: String(message), code: Number(code) || -1004 }),
+          });
+          try {
+            await fn(ev.request, ctrl);
+            if (!settled) finish({ action: 'continue' });
+          } catch (err) {
+            reportError(err, 'route');
+            if (!settled) finish({ action: 'continue' });
+          }
+        });
+      }
+      const spec = typeof patternOrOpts === 'object' && patternOrOpts !== null
+        ? { pattern: String(patternOrOpts.pattern ?? ''), ...(patternOrOpts.method ? { method: String(patternOrOpts.method) } : {}) }
+        : { pattern: String(patternOrOpts ?? '') };
+      const res = await call('route', spec);
+      routeHandlers.set(res.id, handler);
+      return Object.freeze({ ...res, unroute: () => lab.unroute(res.id) });
+    },
+    async unroute(idOrRoute) {
+      const id = String(idOrRoute?.id ?? idOrRoute ?? '');
+      routeHandlers.delete(id);
+      return call('unroute', { id });
+    },
+    routes: () => call('routes', {}),
+
+    tab: Object.freeze({
+      async open(options = {}) {
+        if (!tabSubscribed) {
+          tabSubscribed = true;
+          lab.on('tab-message', (ev) => { const t = tabsMap.get(ev?.id); if (t) for (const fn of t.message) fn(ev.data); });
+          lab.on('tab-closed', (ev) => { const t = tabsMap.get(ev?.id); if (t) { tabsMap.delete(ev.id); for (const fn of t.close) fn(); } });
+        }
+        const res = await call('tabOpen', { title: String(options?.title ?? 'Extension'), html: String(options?.html ?? ''), focus: options?.focus !== false });
+        const entry = { message: new Set(), close: new Set() };
+        tabsMap.set(res.id, entry);
+        return Object.freeze({
+          id: res.id,
+          postMessage: (data) => call('tabPost', { id: res.id, data }),
+          setTitle: (title) => call('tabSetTitle', { id: res.id, title: String(title ?? '') }),
+          close: () => { tabsMap.delete(res.id); return call('tabClose', { id: res.id }); },
+          onMessage: (fn) => { entry.message.add(fn); return () => entry.message.delete(fn); },
+          onClose: (fn) => { entry.close.add(fn); return () => entry.close.delete(fn); },
+        });
+      },
+      list: () => call('tabList', {}),
+    }),
+
+    overlay: Object.freeze({
+      async open(options = {}) {
+        if (!overlaySubscribed) {
+          overlaySubscribed = true;
+          lab.on('overlay-message', (ev) => { const o = overlaysMap.get(ev?.id); if (o) for (const fn of o.message) fn(ev.data); });
+          lab.on('overlay-closed', (ev) => { const o = overlaysMap.get(ev?.id); if (o) { overlaysMap.delete(ev.id); for (const fn of o.close) fn(); } });
+        }
+        const res = await call('overlayOpen', options ?? {});
+        const entry = { message: new Set(), close: new Set() };
+        overlaysMap.set(res.id, entry);
+        return Object.freeze({
+          ...res,
+          postMessage: (data) => call('overlayPost', { id: res.id, data }),
+          close: () => { overlaysMap.delete(res.id); return call('overlayClose', { id: res.id }); },
+          onMessage: (fn) => { entry.message.add(fn); return () => entry.message.delete(fn); },
+          onClose: (fn) => { entry.close.add(fn); return () => entry.close.delete(fn); },
+        });
+      },
+      list: () => call('overlayList', {}),
+    }),
+
+    async track(target, options = {}) {
+      const res = await call('trackStart', { target: targetArg(target), options: highlightOptions(options) });
+      return Object.freeze({ ...res, stop: () => call('trackStop', { id: res.id }) });
+    },
+    renderVariant: (variant = {}, options = {}) => call('renderVariant', { variant, timeoutMs: options?.timeoutMs }),
+
+    code: Object.freeze({
+      classes: (match = '', options = {}) => call('codeClasses', { match: String(match ?? ''), includeLibraries: options?.includeLibraries === true, limit: options?.limit }),
+      classInfo: (className, options = {}) => call('codeClassInfo', { className: String(className ?? ''), inherited: options?.inherited, limit: options?.limit }),
+      search: (query, options = {}) => call('codeSearch', { query: String(query ?? ''), kind: options?.kind, includeLibraries: options?.includeLibraries === true, limit: options?.limit }),
+      disassemble: (opts = {}) => call('codeDisassemble', opts ?? {}),
+      decompile: (className, method = null, signature = null) => call('codeDecompile', typeof className === 'object' ? className : { className: String(className ?? ''), ...(method ? { method: String(method) } : {}), ...(signature ? { signature: String(signature) } : {}) }),
+      files: (match = '', options = {}) => call('codeFiles', { match: String(match ?? ''), limit: options?.limit }),
+      readFile: (path, options = {}) => call('codeReadFile', { path: String(path ?? ''), encoding: options?.encoding, maxBytes: options?.maxBytes }),
+      editFile: (path, content, options = {}) => call('codeEditFile', { path: String(path ?? ''), content: String(content ?? ''), encoding: options?.encoding }),
+      revertFile: (path = null) => call('codeRevertFile', { ...(path ? { path: String(path) } : {}) }),
+      editMethod: (opts = {}) => call('codeEditMethod', opts ?? {}),
+    }),
+
+    debug: Object.freeze({
+      attach: () => call('debugAttach', {}),
+      detach: () => call('debugDetach', {}),
+      setBreakpoint: (spec = {}) => call('debugSetBreakpoint', spec ?? {}),
+      removeBreakpoint: (spec = {}) => call('debugRemoveBreakpoint', spec ?? {}),
+      breakpoints: () => call('debugBreakpoints', {}),
+      pause: () => call('debugPause', {}),
+      continue: () => call('debugContinue', {}),
+      stepInto: () => call('debugStep', { mode: 'into' }),
+      stepOver: () => call('debugStep', { mode: 'over' }),
+      stepOut: () => call('debugStep', { mode: 'out' }),
+      step: (mode = 'into') => call('debugStep', { mode }),
+      runTo: (address) => call('debugRunTo', { address }),
+      threads: () => call('debugThreads', {}),
+      stack: (opts = {}) => call('debugStack', opts ?? {}),
+      locals: (opts = {}) => call('debugLocals', opts ?? {}),
+      evaluate: (expr, opts = {}) => call('debugEvaluate', { expr: String(expr ?? ''), ...(opts ?? {}) }),
+      setLocal: (name, value, opts = {}) => call('debugSetLocal', { name: String(name ?? ''), value, ...(opts ?? {}) }),
+      on: (fn) => lab.on('debug', fn),
     }),
 
     async batch(items) {
@@ -302,12 +543,15 @@ export function pluginWorkerMain(scope) {
       const specs = items.slice(0, 50).map((item) => {
         const [name, a, b, c] = Array.isArray(item) ? item : [item];
         switch (name) {
-          case 'activity': case 'viewModels': case 'fragments': return { query: name, args: {} };
+          case 'activity': case 'viewModels': case 'fragments': case 'viewTree': return { query: name, args: {} };
+          case 'scrollState': return { query: name, args: { all: true } };
           case 'inspect': return { query: name, args: { handle: String(a?.$handle ?? a?.handle ?? a ?? ''), options: viewOptions(b ?? {}) } };
           case 'field': return { query: name, args: { handle: String(a?.$handle ?? a?.handle ?? a ?? ''), path: pathArg(b ?? ''), options: viewOptions(c ?? {}) } };
           case 'statics': return { query: name, args: { className: String(a ?? ''), options: viewOptions(b ?? {}) } };
           case 'staticField': return { query: name, args: { className: String(a ?? ''), path: pathArg(b ?? ''), options: viewOptions(c ?? {}) } };
           case 'classes': return { query: name, args: { match: String(a ?? ''), limit: b?.limit } };
+          case 'instances': return { query: name, args: { className: String(a ?? ''), limit: b?.limit } };
+          case 'referrers': return { query: name, args: { handle: String(a?.$handle ?? a?.handle ?? a ?? ''), limit: b?.limit } };
           case 'methods': return { query: name, args: { ...(typeof a === 'string' && !/^h[0-9a-f]+\./i.test(a) ? { className: a } : { handle: String(a?.$handle ?? a?.handle ?? a ?? '') }), match: b?.match === undefined ? undefined : String(b.match), limit: b?.limit } };
           default: throw new TypeError(`lab.batch: "${String(name).slice(0, 40)}" is not a batchable query`);
         }

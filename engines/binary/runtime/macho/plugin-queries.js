@@ -106,7 +106,7 @@ const SYSTEM_PREFIXES = ['/System/', '/usr/lib/', '/Library/'];
 const isSystemImage = (img) => !img || img.main !== true && SYSTEM_PREFIXES.some((p) => (img.path ?? '').startsWith(p));
 
 // ---- Safe memory reader helpers -----------------------------------------------------------------------------------
-function makeMem(process) {
+export function makeMem(process) {
   const mem = process.memory;
   const ok = (addr, len = 8) => Number.isSafeInteger(addr) && addr >= 0x10000000 && mem.contains(addr, len);
   const u8 = (addr) => (ok(addr, 1) ? mem.byte(addr) : 0);
@@ -153,7 +153,7 @@ function makeMem(process) {
 }
 
 // ---- ObjC + Swift Class & Reflection Metadata Index ---------------------------------------------------------------
-function getClassIndex(process) {
+export function getClassIndex(process) {
   const dyld = process.dyld;
   const imgCount = dyld?.images?.length ?? 0;
   if (process._pluginClassIndex && process._pluginClassIndex.imgCount === imgCount) {
@@ -249,20 +249,20 @@ function getClassIndex(process) {
   function resolveRo(clsAddr) {
     const bits = m.u64(clsAddr + 32);
     const dataPtr = Number(bits & FAST_DATA_MASK);
-    if (!m.ok(dataPtr, 32)) return { ro: 0, isSwift: false, bits };
+    if (!m.ok(dataPtr, 32)) return { ro: 0, rwe: 0, isSwift: false, bits };
     const isSwift = (bits & SWIFT_FLAG_MASK) !== 0n;
     const flags = m.u32(dataPtr);
     if ((flags & RW_REALIZED) !== 0) {
       const roOrRwe = m.u64(dataPtr + 8);
-      if (!roOrRwe) return { ro: 0, isSwift, bits };
+      if (!roOrRwe) return { ro: 0, rwe: 0, isSwift, bits };
       if ((roOrRwe & 1n) !== 0n) {
         const rwe = Number(roOrRwe & ~1n & 0x00ffffffffffffffn);
         const ro = m.ok(rwe, 8) ? m.ptr(rwe) : 0;
-        return { ro, isSwift, bits };
+        return { ro, rwe, isSwift, bits };
       }
-      return { ro: Number(roOrRwe & 0x00ffffffffffffffn), isSwift, bits };
+      return { ro: Number(roOrRwe & 0x00ffffffffffffffn), rwe: 0, isSwift, bits };
     }
-    return { ro: dataPtr, isSwift, bits };
+    return { ro: dataPtr, rwe: 0, isSwift, bits };
   }
 
   function readObjcIvars(ro) {
@@ -304,19 +304,18 @@ function getClassIndex(process) {
     return out;
   }
 
-  function readObjcMethods(ro) {
-    const listPtr = m.ptr(ro + 32);
+  function readMethodList(listPtr, isStatic = false) {
     if (!listPtr || !m.ok(listPtr, 8)) return [];
     const entsizeAndFlags = m.u32(listPtr);
     const isSmall = (entsizeAndFlags & 0x80000000) !== 0;
-    const entsize = entsizeAndFlags & 0xffff;
+    const entsize = entsizeAndFlags & 0xfffc;
     const count = m.u32(listPtr + 4);
     if (count > 2048 || entsize < 12 || entsize > 64) return [];
     const out = [];
     for (let i = 0; i < count; i++) {
       const e = listPtr + 8 + i * entsize;
       if (!m.ok(e, entsize)) break;
-      let name = '', types = '';
+      let name = '', types = '', imp = 0;
       if (isSmall) {
         const selRef = m.relPtr(e);
         // small method: relative offset to selref pointer or direct char*
@@ -326,27 +325,69 @@ function getClassIndex(process) {
         }
         const typesPtr = m.relPtr(e + 4);
         if (typesPtr) types = m.cstr(typesPtr, 120);
+        if (entsize >= 12) imp = m.relPtr(e + 8);
       } else {
         name = m.cstr(m.ptr(e), 160);
         types = m.cstr(m.ptr(e + 8), 120);
+        if (entsize >= 24) imp = m.ptr(e + 16);
       }
-      if (name && /^[\x20-\x7e]+$/.test(name)) out.push({ name, signature: types });
+      if (name && /^[\x20-\x7e]+$/.test(name)) out.push({ name, signature: types, imp, static: isStatic });
     }
     return out;
+  }
+
+  function readMethodArray(rwe, isStatic = false) {
+    if (!rwe || !m.ok(rwe + 8, 8)) return [];
+    const raw = m.u64(rwe + 8);
+    if (!raw) return [];
+    const tag = Number(raw & 3n);
+    const ptr = Number(raw & ~3n & 0x00ffffffffffffffn);
+    if (!ptr || !m.ok(ptr, 8)) return [];
+    if (tag === 0) return readMethodList(ptr, isStatic);
+    if (tag === 1) {
+      const count = m.u32(ptr);
+      if (!count || count > 256) return [];
+      const out = [];
+      for (let i = 0; i < count; i++) {
+        const listPtr = m.ptr(ptr + 8 + i * 8);
+        if (listPtr) out.push(...readMethodList(listPtr, isStatic));
+      }
+      return out;
+    }
+    return [];
+  }
+
+  function readObjcMethods(ro, rwe = 0, isStatic = false) {
+    const out = rwe ? readMethodArray(rwe, isStatic) : [];
+    const baseList = ro ? m.ptr(ro + 32) : 0;
+    if (baseList && !rwe) return readMethodList(baseList, isStatic);
+    if (baseList && rwe && !out.length) return readMethodList(baseList, isStatic);
+    return out;
+  }
+
+  function readMetaclassMethods(clsAddr) {
+    if (!clsAddr || !m.ok(clsAddr, 8)) return [];
+    const rawIsa = m.u64(clsAddr);
+    const metaAddr = Number(rawIsa & ISA_MASK);
+    if (!metaAddr || metaAddr === clsAddr || !m.ok(metaAddr, 40)) return [];
+    const { ro, rwe } = resolveRo(metaAddr);
+    if (!ro && !rwe) return [];
+    return readObjcMethods(ro, rwe, true);
   }
 
   function inspectClass(clsAddr) {
     if (!clsAddr || !m.ok(clsAddr, 40)) return null;
     if (byAddr.has(clsAddr)) return byAddr.get(clsAddr);
-    const { ro, isSwift } = resolveRo(clsAddr);
-    let rawName = '', instanceSize = 0, ivars = [], properties = [], methods = [], swiftDesc = null;
+    const { ro, rwe, isSwift } = resolveRo(clsAddr);
+    let rawName = '', instanceSize = 0, ivars = [], properties = [], methods = [], classMethods = [], swiftDesc = null;
     if (ro && m.ok(ro, 72)) {
       instanceSize = m.u32(ro + 8);
       const namePtr = m.ptr(ro + 24);
       if (namePtr) rawName = m.cstr(namePtr, 200);
       ivars = readObjcIvars(ro);
       properties = readObjcProperties(ro);
-      methods = readObjcMethods(ro);
+      methods = readObjcMethods(ro, rwe, false);
+      classMethods = readMetaclassMethods(clsAddr);
     }
     // Check Swift ClassMetadata descriptor at +64 (and fallback +80) on arm64 Darwin
     if (m.ok(clsAddr, 72)) {
@@ -395,6 +436,7 @@ function getClassIndex(process) {
       ivars,
       properties,
       methods,
+      classMethods,
       image: img?.shortName ?? null,
       imagePath: img?.path ?? null,
       library: isSystemImage(img),
@@ -475,7 +517,7 @@ function getClassIndex(process) {
 }
 
 // ---- Value Decoders (ObjC NSString/NSNumber/Collections + Swift String/Array/Wrappers) ----------------------------
-function createReader(process, { now = () => performance.now() } = {}) {
+export function createReader(process, { now = () => performance.now() } = {}) {
   const m = makeMem(process);
   const idx = getClassIndex(process);
 
@@ -1085,7 +1127,7 @@ function createReader(process, { now = () => performance.now() } = {}) {
 }
 
 // ---- Query Handlers (matching apk-browser-lab plugin-queries.js API) ----------------------------------------------
-function liveAddress(process, handle) {
+export function liveAddress(process, handle) {
   const addr = parseHandle(process, handle);
   const m = makeMem(process);
   if (m.isFreedHeap(addr)) {
@@ -1666,6 +1708,118 @@ export function listMethods(process, { handle = null, className = null, match = 
   return { className: cls.name, methods };
 }
 
+/**
+ * Reads live scrollables on the heap (UIKit UIScrollView subclasses and SwiftUI ScrollViewModel instances).
+ * Used uncached by lab.scrollInfo / lab.scrollTo / lab.scrollToPercent.
+ */
+export function readScrollState(process, args = {}, reader = createReader(process)) {
+  const { m, idx, scanHeap, readCollection } = reader;
+  const f64 = (addr) => (m.ok(addr, 8) ? bitsToF64(m.u64(addr)) : 0);
+  const ivarOf = (cls, names) => { const all = idx.allIvars(cls); for (const n of names) { const iv = all.find((x) => x.name === n); if (iv) return iv; } return null; };
+  const round2 = (x) => (Number.isFinite(x) ? Math.round(x * 100) / 100 : 0);
+
+  const readUiScrollView = (addr, cls) => {
+    const layerIv = ivarOf(cls, ['_layer']);
+    const layer = layerIv ? m.ptr(addr + layerIv.offset) : 0;
+    const lcls = layer ? idx.resolveIsa(m.u64(layer)) : null;
+    const bIv = lcls && ivarOf(lcls, ['_bounds']);
+    const ox = bIv ? f64(layer + bIv.offset) : 0;
+    const oy = bIv ? f64(layer + bIv.offset + 8) : 0;
+    const vw = bIv ? f64(layer + bIv.offset + 16) : 0;
+    const vh = bIv ? f64(layer + bIv.offset + 24) : 0;
+    const csIv = ivarOf(cls, ['_contentSize']);
+    const cw = csIv ? f64(addr + csIv.offset) : vw;
+    const ch = csIv ? f64(addr + csIv.offset + 8) : vh;
+    const adjIv = ivarOf(cls, ['_adjustedSeen', '_contentInset']);
+    const top = adjIv ? f64(addr + adjIv.offset) : 0;
+    const left = adjIv ? f64(addr + adjIv.offset + 8) : 0;
+    const bottom = adjIv ? f64(addr + adjIv.offset + 16) : 0;
+    const right = adjIv ? f64(addr + adjIv.offset + 24) : 0;
+    const minX = -left, minY = -top;
+    const maxX = Math.max(0, cw + left + right - vw);
+    const maxY = Math.max(0, ch + top + bottom - vh);
+    const x = Math.max(0, ox - minX);
+    const y = Math.max(0, oy - minY);
+    return {
+      handle: handleOf(process, addr),
+      kind: 'view',
+      className: cls.name,
+      x: round2(x),
+      y: round2(y),
+      maxX: round2(maxX),
+      maxY: round2(maxY),
+      viewport: { width: round2(vw), height: round2(vh) },
+      content: { width: round2(cw), height: round2(ch) },
+      horizontal: maxX > 0.5,
+      vertical: maxY > 0.5,
+      lazy: false,
+    };
+  };
+
+  const readSwiftUiScroll = (addr, cls) => {
+    const ivs = idx.allIvars(cls);
+    const readPair = (name) => {
+      const iv = ivs.find((x) => x.name === name);
+      if (!iv) return null;
+      return [f64(addr + iv.offset), f64(addr + iv.offset + 8)];
+    };
+    const vp = readPair('viewport') ?? [0, 0];
+    const ct = readPair('content') ?? [0, 0];
+    const cur = readPair('current') ?? readPair('layoutOverride') ?? readPair('displayedOffset') ?? [0, 0];
+    const insetsIv = ivs.find((x) => x.name === 'insets');
+    const top = insetsIv ? f64(addr + insetsIv.offset) : 0;
+    const leading = insetsIv ? f64(addr + insetsIv.offset + 8) : 0;
+    const bottom = insetsIv ? f64(addr + insetsIv.offset + 16) : 0;
+    const trailing = insetsIv ? f64(addr + insetsIv.offset + 24) : 0;
+    const axesIv = ivs.find((x) => x.name === 'axes');
+    const axesBits = axesIv ? m.u8(addr + axesIv.offset) : 2;
+    const lazyIv = ivs.find((x) => x.name === 'lazyCollections');
+    let lazy = false;
+    if (lazyIv) {
+      const lp = m.ptr(addr + lazyIv.offset);
+      const col = lp ? readCollection(lp, 8) : null;
+      if ((col?.size ?? 0) > 0) lazy = true;
+    }
+    const maxX = Math.max(0, ct[0] + leading + trailing - vp[0]);
+    const maxY = Math.max(0, ct[1] + top + bottom - vp[1]);
+    return {
+      handle: handleOf(process, addr),
+      kind: 'swiftui',
+      className: cls.name,
+      x: round2(Math.max(0, cur[0])),
+      y: round2(Math.max(0, cur[1])),
+      maxX: round2(maxX),
+      maxY: round2(maxY),
+      viewport: { width: round2(vp[0]), height: round2(vp[1]) },
+      content: { width: round2(ct[0]), height: round2(ct[1]) },
+      horizontal: (axesBits & 1) !== 0 || maxX > 0.5,
+      vertical: (axesBits & 2) !== 0 || maxY > 0.5,
+      lazy,
+    };
+  };
+
+  if (args?.handle) {
+    const addr = liveAddress(process, args.handle);
+    const cls = idx.resolveIsa(m.u64(addr));
+    if (!cls) return null;
+    if (idx.isSubclassOf(cls, 'UIScrollView')) return readUiScrollView(addr, cls);
+    if (cls.name.includes('ScrollViewModel')) return readSwiftUiScroll(addr, cls);
+    return null;
+  }
+
+  const scan = scanHeap({
+    match: (_addr, cls) => idx.isSubclassOf(cls, 'UIScrollView') || cls.name.includes('ScrollViewModel'),
+    limit: 32,
+    budgetMs: 40,
+  });
+  const items = [];
+  for (const { addr, cls } of scan.items) {
+    const info = idx.isSubclassOf(cls, 'UIScrollView') ? readUiScrollView(addr, cls) : readSwiftUiScroll(addr, cls);
+    if (info && (info.viewport.width > 0 || info.viewport.height > 0)) items.push(info);
+  }
+  return args?.all ? { items } : (items[0] ?? null);
+}
+
 /** Single entry point for all read-only plugin queries in the binary Worker. */
 export function runPluginQuery(process, query, args = {}, { budgetMs = 30 } = {}) {
   if (!process || !process.memory) {
@@ -1685,6 +1839,8 @@ export function runPluginQuery(process, query, args = {}, { budgetMs = 30 } = {}
       return listViewModels(process);
     case 'viewTree':
       return readViewTree(process, args);
+    case 'scrollState':
+      return readScrollState(process, args);
     case 'inspect': {
       const addr = liveAddress(process, args.handle);
       const res = createReader(process).viewObject(addr, args.options ?? {});
