@@ -5,7 +5,7 @@
 // device view sends them. A tool the page cannot serve is not in the list; one that needs something missing at the time of the call (no app running, no frame yet, no
 // text field focused, a query the engine in use does not have) fails with that reason. Nothing is synthesized. Results are MCP content: text (JSON, compact) and images
 // (base64). DOM-free except Blob reading; no process.*.
-import { blockValue, outputsOf } from '../plugins/plugin-host.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { blockValue, outputsOf } from '../plugins/plugin-host.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
 
 export const MAX_TEXT_CHARS = 400_000;
 /** The names the bridge must list, in the same order (tools/lab-mcp.mjs TOOLS). */
@@ -115,11 +115,21 @@ export function createMcpTools({ status = () => ({}), run = () => ({ running: fa
       r = run();
     }
     if (got(r) && settleMs > 0) {
+      const tracked = typeof r.sentInputSeq === 'number';
+      const settleDeadline = tracked ? Math.min(until, now() + Math.min(settleMs, 20)) : until;
       let last = r.frames, lastAt = now();
       while (now() < until && (r.running || r.busy)) {
-        const remainQuiet = settleMs - (now() - lastAt);
-        if (remainQuiet <= 0) break;
-        await waitSignal(onFrame ? Math.min(remainQuiet, until - now()) : 50);
+        if (tracked) {
+          if (r.guestIdle && !r.animating && now() - lastAt >= Math.min(settleMs, 4)) break;
+          if (now() >= settleDeadline) break;
+          const remain = settleDeadline - now();
+          if (remain <= 0) break;
+          await waitSignal(onFrame ? remain : 15);
+        } else {
+          const remainQuiet = settleMs - (now() - lastAt);
+          if (remainQuiet <= 0) break;
+          await waitSignal(onFrame ? Math.min(remainQuiet, until - now()) : 50);
+        }
         r = run();
         if (r.frames !== last) { last = r.frames; lastAt = now(); }
       }
@@ -149,15 +159,49 @@ export function createMcpTools({ status = () => ({}), run = () => ({ running: fa
   }
   /** After an input: waits until no new frame came for settle_ms (default 120 ms, at most wait_ms), then says how many frames the input produced and, when asked, shows the screen. */
   async function afterInput(result, before, args) {
-    const wait = bounded(args.wait_ms, 1500, 0, 20000), settle = bounded(args.settle_ms, 120, 0, 10000), until = now() + wait;
-    let last = run().frames, lastAt = now();
-    while (now() < until) {
-      const remainQuiet = settle - (now() - lastAt);
-      if (remainQuiet <= 0) break;
-      await waitSignal(onFrame ? Math.min(remainQuiet, until - now()) : 50);
-      const r = run();
-      if (!r.running) break;
-      if (r.frames !== last) { last = r.frames; lastAt = now(); }
+    const wait = bounded(args.wait_ms, 1500, 0, 20000), settle = bounded(args.settle_ms, 120, 0, 10000);
+    const startAt = now(), until = startAt + wait;
+    let r = run(), last = r.frames, lastAt = startAt;
+    if (typeof r.sentInputSeq === 'number' && wait > 0) {
+      const targetSeq = r.sentInputSeq;
+      const phase1Until = args.wait_ms !== undefined ? until : Math.min(until, startAt + settle);
+      // Phase 1: wait for the guest to consume the input and become idle after its response frame (or immediately if non-animating).
+      while (now() < phase1Until) {
+        r = run();
+        if (!r.running) break;
+        if (r.frames !== last) { last = r.frames; lastAt = now(); }
+        if (r.settledInputSeq >= targetSeq && r.guestIdle && ((r.framedInputSeq ?? 0) >= targetSeq || !r.animating)) break;
+        await waitSignal(onFrame ? Math.min(40, phase1Until - now()) : 15);
+      }
+      // Phase 2: micro-settle when idle; bounded cap on continuous passive animations so animations never stall input completion.
+      if (settle > 0 && now() < phase1Until) {
+        const phase1End = now();
+        const animDeadline = Math.min(phase1Until, phase1End + Math.min(settle, 16));
+        while (now() < phase1Until) {
+          r = run();
+          if (!r.running) break;
+          if (r.frames !== last) { last = r.frames; lastAt = now(); }
+          if (r.settledInputSeq >= targetSeq && r.guestIdle && !r.animating) {
+            const quietNeed = args.settle_ms === undefined ? Math.min(settle, 4) : Math.min(settle, 8);
+            const remainQuiet = quietNeed - (now() - lastAt);
+            if (remainQuiet <= 0) break;
+            await waitSignal(onFrame ? Math.min(remainQuiet, phase1Until - now()) : 8);
+          } else {
+            const remainAnim = animDeadline - now();
+            if (remainAnim <= 0) break;
+            await waitSignal(onFrame ? Math.min(remainAnim, phase1Until - now()) : 16);
+          }
+        }
+      }
+    } else {
+      while (now() < until) {
+        const remainQuiet = settle - (now() - lastAt);
+        if (remainQuiet <= 0) break;
+        await waitSignal(onFrame ? Math.min(remainQuiet, until - now()) : 50);
+        r = run();
+        if (!r.running) break;
+        if (r.frames !== last) { last = r.frames; lastAt = now(); }
+      }
     }
     const after = run(), content = [text(compact({ ...result, framesAfter: Math.max(0, after.frames - before), running: after.running, ...(after.running ? {} : { ended: after.ended ?? 'the app is not running any more' }) }))];
     if (args.screenshot && after.frame) { const shot = await query('screenshot', shotQueryArgs(args)); content.unshift(await image(shot)); }

@@ -3,12 +3,12 @@
 // Layout: the window starts 1 MiB below 0x100000000 (so everything below 4 GiB, __PAGEZERO, faults as on a device), images and regions are placed upward from
 // 0x100000000 (the main executable lands at its preferred address), the per-thread TSD block (what TPIDRRO_EL0 points at) sits above each thread's stack.
 // No process.* (Node) here: the module runs in a browser Worker too.
-import { missingLibSystemSymbol } from '../libsystem/unavailable.js?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { APKError } from '../engine/apk-error.js?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { Arm64Cpu, HOST_BASE, BLOCKED } from '../engine/cpu.js?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { Arm64Memory } from '../engine/memory.js?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { NativeThreads } from '../engine/threads.js?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { WASM_HOST_KIND, WASM_HEAP_MAX, HS, FREE_TAG_SHIFT, FREE_ADDR_MASK, wasmHostOn } from '../engine/wasm-host.js?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { missingLibSystemSymbol } from '../libsystem/unavailable.js?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { APKError } from '../engine/apk-error.js?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { Arm64Cpu, HOST_BASE, BLOCKED } from '../engine/cpu.js?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { Arm64Memory } from '../engine/memory.js?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { NativeThreads } from '../engine/threads.js?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { WASM_HOST_KIND, WASM_HEAP_MAX, HS, FREE_TAG_SHIFT, FREE_ADDR_MASK, wasmHostOn } from '../engine/wasm-host.js?b=9fc93b640592d33cac703937f20a4c8820e01310';
 
 export const WINDOW_BASE = 0x100000000 - 0x100000;
 export const IMAGE_BASE = 0x100000000;
@@ -31,11 +31,14 @@ export class MachProcess {
     this.fastHost = new Set(['malloc', 'calloc', 'realloc', 'reallocf', 'free', 'malloc_size', 'malloc_usable_size', 'malloc_good_size', 'posix_memalign', 'aligned_alloc', 'malloc_zone_malloc', 'malloc_zone_calloc', 'malloc_zone_free', 'malloc_zone_realloc', 'malloc_zone_malloc_with_options', 'malloc_zone_from_ptr', 'malloc_zone_valloc', 'malloc_zone_memalign', 'malloc_type_malloc', 'malloc_type_calloc', 'malloc_type_free', 'malloc_type_realloc', 'malloc_type_posix_memalign', 'malloc_type_aligned_alloc', 'malloc_zone.size', 'malloc_zone.malloc', 'malloc_zone.calloc', 'malloc_zone.free', 'malloc_zone.realloc', 'malloc_zone.free_definite_size', 'malloc_introspection.good_size',
       'memcpy', 'memmove', '__memcpy_chk', '__memmove_chk', 'bcopy', 'memset', '__memset_chk', 'bzero', '__bzero', 'memcmp', 'bcmp', 'memchr', 'strlen', 'strnlen', 'strcmp', 'strncmp', 'strcasecmp', 'strncasecmp', 'strchr', 'strrchr', 'strchrnul', 'strstr', 'strnstr', 'strcpy', '__strcpy_chk', 'stpcpy', 'strncpy', '__strncpy_chk', 'stpncpy', '__stpncpy_chk', 'strlcpy', '__strlcpy_chk', 'strcat', '__strcat_chk', 'strlcat', '__strlcat_chk', 'strdup', 'strndup', 'wcscmp', 'wcsncmp', 'wcslen',
       'snprintf', 'vsnprintf', 'sscanf', 'strtod', 'strtof', 'strtol', 'strtoll', 'strtoul', 'strtoull', 'atoi', 'atol', 'atoll',
-      'pthread_getspecific', 'pthread_setspecific', 'pthread_self', 'os_unfair_lock_lock', 'os_unfair_lock_unlock', 'os_unfair_lock_lock_with_options', 'os_unfair_lock_lock_with_flags', 'os_unfair_lock_trylock', 'pthread_mutex_lock', 'pthread_mutex_unlock', 'pthread_mutex_trylock',
+      'pthread_getspecific', '_pthread_getspecific_direct', 'pthread_setspecific', 'pthread_self', 'os_unfair_lock_lock', 'os_unfair_lock_unlock', 'os_unfair_lock_lock_with_options', 'os_unfair_lock_lock_with_flags', 'os_unfair_lock_trylock', 'pthread_mutex_lock', 'pthread_mutex_unlock', 'pthread_mutex_trylock',
       'os_unfair_recursive_lock_lock_with_options', 'os_unfair_recursive_lock_unlock', 'os_unfair_recursive_lock_tryunlock4objc', 'mach_absolute_time', '__error', 'arc4random', 'arc4random_buf', 'clock_gettime', 'clock_gettime_nsec_np', 'mach_continuous_time', 'tlv_get_addr', 'pthread_main_np',
       '_dyld_get_objc_selector', '_dyld_lab_register_selector', '_dyld_lab_selrefs_uniqued',
-      'swiftui-host _swiftui_host_measure_text', 'swiftui-host _swiftui_host_font_metrics', 'uikit-host _uikit_host_measure_text', 'uikit-host _uikit_host_screen',
-      '__chkstk_darwin', 'malloc_default_zone', 'wmemchr', 'os_signpost_enabled', 'os_signpost_id_generate', 'dyld_program_sdk_at_least']);   // __chkstk_darwin: every function with a frame over a page probes through it (64k calls in a push transition, tools/push-profile.mjs)
+      '_dyld_find_protocol_conformance_on_disk', '_dyld_find_foreign_type_protocol_conformance_on_disk', '_dyld_find_protocol_conformance', '_dyld_find_foreign_type_protocol_conformance', '_dyld_swift_optimizations_version', '_dyld_has_preoptimized_swift_protocol_conformances',
+      'swiftui-host _swiftui_host_measure_text', 'swiftui-host _swiftui_host_font_metrics', 'swiftui-host _swiftui_host_color_info', 'swiftui-host _swiftui_host_surface', 'uikit-host _uikit_host_measure_text', 'uikit-host _uikit_host_screen', 'uikit-host _uikit_host_car_color',
+      '__chkstk_darwin', 'malloc_default_zone', 'wmemchr', 'os_signpost_enabled', 'os_signpost_id_generate', 'os_log_type_enabled',
+      'dyld_program_sdk_at_least', 'dyld_program_minos_at_least', 'dyld_sdk_at_least', 'dyld_minos_at_least', 'dyld_get_program_sdk_version', 'dyld_get_program_min_os_version', 'dyld_get_active_platform', 'dyld_get_base_platform', 'dyld_is_simulator_platform', '_dyld_image_count', '_dyld_get_image_header', '_dyld_get_image_vmaddr_slide', '_dyld_get_image_slide', '_dyld_get_prog_image_header', 'dyld_image_header_containing_address', '_dyld_is_memory_immutable', '_dyld_find_unwind_sections',
+      'pow', 'powf', 'sin', 'sinf', 'cos', 'cosf', 'tan', 'tanf', 'asin', 'asinf', 'acos', 'acosf', 'atan', 'atanf', 'atan2', 'atan2f', 'exp', 'expf', 'exp2', 'exp2f', 'expm1', 'expm1f', 'log', 'logf', 'log2', 'log2f', 'log10', 'log10f', 'log1p', 'log1pf', 'fmod', 'fmodf', 'hypot', 'hypotf', 'cbrt', 'cbrtf', 'round', 'roundf', 'lround', 'lroundf', 'llround', 'llroundf', 'lrint', 'lrintf', 'llrint', 'llrintf', 'rint', 'rintf', 'nearbyint', 'nearbyintf', 'trunc', 'truncf', 'floor', 'floorf', 'ceil', 'ceilf', 'fabs', 'fabsf', 'fma', 'fmaf', 'ldexp', 'ldexpf', 'scalbn', 'scalbnf', 'frexp', 'frexpf', 'modf', 'modff', '__sincos_stret', '__sincosf_stret', '__exp10', '__exp10f']);   // __chkstk_darwin: every function with a frame over a page probes through it (64k calls in a push transition, tools/push-profile.mjs)
     this.fastIndex = [];
     this.wasmKinds = [];
     this.memory.hostFast = { hostBase: HOST_BASE, stubsBase: 0, BLOCKED, mainThreadPort: this.threadSelfPort(this.pid), safe: index => this.fastIndex[index] === true, wasmKinds: this.wasmKinds, dispatch: (cpu, index) => this.dispatchHost(cpu, index, true) };

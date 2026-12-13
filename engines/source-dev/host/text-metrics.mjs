@@ -154,8 +154,14 @@ export function canvasTextMetrics() {
       if (f?.family) for (const face of ownFaces) if (face.family === f.family || face.family === `"${f.family}"`) { fontSet.delete(face); ownFaces.delete(face); }
       unregisterFontAlias(names);
     },
-    // a new run: the fonts the previous one registered are gone
-    resetFonts() { widthCache.clear(); metricsCache.clear(); lastSpec = null; for (const face of ownFaces) fontSet?.delete(face); ownFaces.clear(); clearFontAliases(); },
+    // a new run: the fonts the previous one registered are gone (keep system font width/metrics caches across runs when no custom font was registered)
+    resetFonts() {
+      if (ownFaces.size > 0 || customFonts.size > 0) {
+        widthCache.clear(); metricsCache.clear(); lastSpec = null;
+        for (const face of ownFaces) fontSet?.delete(face);
+        ownFaces.clear(); clearFontAliases();
+      }
+    },
     metrics(spec) {
       const own = customMetrics(spec); if (own) return own;
       const hit = metricsCache.get(spec);

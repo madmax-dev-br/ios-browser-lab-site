@@ -29,13 +29,14 @@ function pathOf(d) {
 // Reusable scratch canvas for cutouts (filled enclosures, slashes, badges, translucent icons).
 let scratch = null;
 function getScratch(w, h) {
+  const mw = Math.max(256, w), mh = Math.max(256, h);
   if (!scratch) {
     scratch = typeof OffscreenCanvas !== 'undefined'
-      ? new OffscreenCanvas(w, h)
-      : Object.assign(document.createElement('canvas'), { width: w, height: h });
-  } else if (scratch.width < w || scratch.height < h) {
-    scratch.width = Math.max(scratch.width, w);
-    scratch.height = Math.max(scratch.height, h);
+      ? new OffscreenCanvas(mw, mh)
+      : Object.assign(document.createElement('canvas'), { width: mw, height: mh });
+  } else if (scratch.width < mw || scratch.height < mh) {
+    scratch.width = Math.max(scratch.width, mw);
+    scratch.height = Math.max(scratch.height, mh);
   }
   return scratch;
 }
@@ -832,11 +833,14 @@ export function paintSymbol(ctx, c, scale = 1) {
   const dpr = Math.max(1, scale);
   const pw = Math.max(1, Math.ceil(w * dpr));
   const ph = Math.max(1, Math.ceil(h * dpr));
-  const off = getScratch(pw, ph);
+  const off = getScratch(pw + 2, ph + 2);
   const octx = off.getContext('2d');
   octx.save();
   octx.setTransform(1, 0, 0, 1, 0, 0);
-  octx.clearRect(0, 0, pw, ph);
+  octx.clearRect(0, 0, pw + 2, ph + 2);
+  octx.beginPath();
+  octx.rect(0, 0, pw, ph);
+  octx.clip();
 
   // Uniform scale fitting the glyph's optical bounds inside pw x ph, centered
   const s = Math.min(pw / vbw, ph / vbh);

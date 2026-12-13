@@ -5,18 +5,18 @@
 // as `imagebitmap` events before the frame that names them.
 // Waiting for input needs no SharedArrayBuffer: with an empty queue `events` answers `{ kind: 'wait', ms }`, the guest's main thread idles on a timer (a resumable work item), the sliced launcher
 // returns to the Worker's message loop, and the page's messages fill the queue meanwhile. The frame timer the graph asks for (`nextUpdate` seconds) is a `frame` event once it is due.
-import { swiftuiHost } from './runtime/host/swiftui-host.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { createHostServices } from './runtime/host/host-services.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { createCarAssets } from './runtime/host/assets-car.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { installLibSystemAdditions } from './runtime/host/libsystem-additions.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { installFoundationHost } from './runtime/host/foundation-host.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { installNetworkHost } from './runtime/host/network-host.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { installWebSocketHost } from './runtime/libsystem/websocket.js?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { resolveDocument, toPath } from './web-files.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { takeCoalesced, frameBeforePhase } from './input-coalesce.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { swiftuiHost } from './runtime/host/swiftui-host.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { createHostServices } from './runtime/host/host-services.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { createCarAssets } from './runtime/host/assets-car.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { installLibSystemAdditions } from './runtime/host/libsystem-additions.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { installFoundationHost } from './runtime/host/foundation-host.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { installNetworkHost } from './runtime/host/network-host.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { installWebSocketHost } from './runtime/libsystem/websocket.js?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { resolveDocument, toPath } from './web-files.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { takeCoalesced, frameBeforePhase } from './input-coalesce.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
 // the UIKit host (../uikit/host-additions/uikit-host.mjs, copied by tools/sync-binary-engine.sh when that front has it): a UIKit-lifecycle app's main loop
 // (UIApplicationMain) asks it for events and presents through it; a SwiftUI-lifecycle app asks swiftui-host. Both read the one queue below.
-let uikitHle = null; try { ({ uikitHle } = await import('./runtime/host/uikit-host.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56')); } catch { /* not in this runtime: a UIKit-lifecycle app stops at its first uikit_host_* call, by name */ }
+let uikitHle = null; try { ({ uikitHle } = await import('./runtime/host/uikit-host.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310')); } catch { /* not in this runtime: a UIKit-lifecycle app stops at its first uikit_host_* call, by name */ }
 export const UIKIT_HOST_AVAILABLE = () => !!uikitHle;
 
 const IDLE_WAIT_MS = 16;
@@ -88,9 +88,12 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
   // process.inputActive): a touch is down, input waits in the queue, or input arrived in the last INPUT_HOLD_MS (the frame answering it, wheel momentum). Plain queue state: no SharedArrayBuffer.
   const INPUT_HOLD_MS = 250, INPUT_KINDS = { pointer: 1, wheel: 1, textInput: 1, key: 1 };
   const down = new Set(); let lastInputAt = -Infinity, pendingInputAt = Infinity; const latencies = [];
+  let pushedInputSeq = 0, deliveredInputSeq = 0, framedInputSeq = 0, framesAtInputSeq = 0, lastIdleSig = '';
   const noteInput = (event) => {
     if (!INPUT_KINDS[event.kind]) return;
     lastInputAt = performance.now();
+    pushedInputSeq = Number.isInteger(event.seq) ? Math.max(pushedInputSeq + 1, event.seq) : pushedInputSeq + 1;
+    event._seq = pushedInputSeq;
     if (event.kind === 'pointer') { if (event.phase === 'down') down.add(event.id ?? 0); else if (event.phase === 'up' || event.phase === 'cancel') down.delete(event.id ?? 0); }
   };
   const engineQuery = new URLSearchParams(globalThis.location?.search ?? '');
@@ -129,6 +132,11 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
     noteInput(event);
     if (tlOn && event.kind !== 'frame') tlNote(`pushed ${event.kind}${event.phase ? ` ${event.phase}` : ''} (page time ${event.timeMs !== undefined ? (performance.now() - t0 - event.timeMs).toFixed(1) + ' ago' : '?'})`);
     if (event.kind === 'frame' && queue.length && queue[queue.length - 1].kind === 'frame') { queue[queue.length - 1] = event; onWake(); return; }
+    // Headless UIKit tap: drop the intermediate down->frame before an immediate up/cancel so UIKit draws once after up instead of rendering a throwaway press highlight frame.
+    if (headlessRender && stats.lifecycle?.startsWith('UIKit') && event.kind === 'pointer' && (event.phase === 'up' || event.phase === 'cancel') && queue.length >= 2) {
+      const f = queue[queue.length - 1], d = queue[queue.length - 2];
+      if (f.kind === 'frame' && d.kind === 'pointer' && d.phase === 'down' && (d.id ?? 0) === (event.id ?? 0)) queue.pop();
+    }
     queue.push(event); stats.events[event.kind] = (stats.events[event.kind] ?? 0) + 1; if ((stats.lifecycle?.startsWith('UIKit') || event.kind === 'screen') && event.kind !== 'frame' && event.kind !== 'wait') queue.push({ kind: 'frame', timeMs: performance.now() - t0 }); wakeGuest('input'); onWake(); } };   // a resized screen is drawn at once (both lifecycles)
   // a display refresh of the page (its requestAnimationFrame time, in this Worker's performance.now() ms): the refresh interval is measured from them (a refresh the
   // page skipped counts as several), and a frame due by now begins at once (the guest's frame wait is ended at the refresh, not when its timer comes)
@@ -237,6 +245,15 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
   const pullEvent = ({ nextUpdate } = {}) => {
     const hold = phaseFrameOn && frameBeforePhase(queue[0], nextUpdate, touchSinceFrame);
     const head = queue[0], e = hold ? undefined : coalesced(); if (e && INPUT_KINDS[e.kind]) { const t = Math.min(head && INPUT_KINDS[head.kind] ? head.timeMs ?? Infinity : Infinity, e.timeMs ?? Infinity); if (t < pendingInputAt) pendingInputAt = t; }
+    if (e) {
+      const prevDelivered = deliveredInputSeq;
+      let minQueuedSeq = Infinity;
+      for (const q of queue) if (INPUT_KINDS[q.kind] && Number.isInteger(q._seq) && q._seq < minQueuedSeq) minQueuedSeq = q._seq;
+      if (minQueuedSeq === Infinity) deliveredInputSeq = pushedInputSeq;
+      else if (Number.isInteger(e._seq)) deliveredInputSeq = Math.max(deliveredInputSeq, e._seq);
+      else if (minQueuedSeq > 1) deliveredInputSeq = Math.max(deliveredInputSeq, minQueuedSeq - 1);
+      if (deliveredInputSeq !== prevDelivered) framesAtInputSeq = 0;
+    }
     if (tlOn) tlNote(e ? `${e.kind}${e.phase ? ` ${e.phase}` : ''}${e.kind === 'wheel' ? ` dy=${e.dy}` : ''} (asked nextUpdate ${nextUpdate})` : `none (nextUpdate ${nextUpdate}, queue ${queue.length}, hold ${hold})`);
     if (e) { deadline = undefined; if (e.kind === 'frame') { const now = performance.now(); lastFrameAt = now; frameStartAt = now; frameBeganAt = now; touchSinceFrame = false; } else if (e.kind === 'pointer') touchSinceFrame = true; return e; }
     if (closed) return { kind: 'quit' };
@@ -246,10 +263,15 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
     if (nextUpdate >= 0) {
       // Adaptive frame pacing for continuous passive animations (an update asked for sooner than one interval after the first frame: frameDeadline): stays at ~60 Hz when frames are fast (<= 35 ms),
       // and adds breathing room up to 80 ms when frames are heavy so pointer/scroll input is not starved behind back-to-back redraws.
-      const adaptiveInterval = headlessRender ? (userInteracting() ? FRAME_INTERVAL_MS : HEADLESS_FRAME_INTERVAL_MS) : (userInteracting() ? FRAME_INTERVAL_MS : Math.min(80, Math.max(FRAME_INTERVAL_MS, lastFrameDurMs * 0.45)));   // interactive input: one frame per display refresh (~60 Hz), no throttling
+      const adaptiveInterval = headlessRender
+        ? (deliveredInputSeq > framedInputSeq ? 0
+          : (down.size > 0 || queue.some((q) => INPUT_KINDS[q.kind]) || (framesAtInputSeq < 2 && now - lastInputAt < 80)) ? FRAME_INTERVAL_MS
+          : HEADLESS_FRAME_INTERVAL_MS)
+        : (userInteracting() ? FRAME_INTERVAL_MS : Math.min(80, Math.max(FRAME_INTERVAL_MS, lastFrameDurMs * 0.45)));   // interactive input: one frame per display refresh (~60 Hz), no throttling
       if (deadline === undefined) {
         const paced = !headlessRender && vsyncLive();
-        deadline = paced ? vsyncDeadline(now, nextUpdate, stats.frames, lastFrameAt, adaptiveInterval, vs.at, vs.interval) : frameDeadline(now, nextUpdate, stats.frames, lastFrameAt, adaptiveInterval);
+        deadline = paced ? vsyncDeadline(now, nextUpdate, stats.frames, lastFrameAt, adaptiveInterval, vs.at, vs.interval)
+          : (headlessRender && adaptiveInterval === 0 && nextUpdate * 1000 < 1 ? now : frameDeadline(now, nextUpdate, stats.frames, lastFrameAt, adaptiveInterval));
         // a frame waiting for a refresh is begun by that refresh's message (vsync(), posted after the page's animation-frame callbacks, so input they send comes
         // first); the guest's own timer is a fallback half a refresh later (a late or missing message). Only when an event can end the guest's wait (wakeable).
         deadlineSlack = paced && wakeable() && deadline > now + nextUpdate * 1000 ? vs.interval / 2 : 0;
@@ -259,6 +281,14 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
         if (hold) { if (!stats.phaseFrames) trace(`touch phases: the frame the app asks for after a touch event is drawn before the touch's next phase is delivered (?engine-query=phaseframe=0: queued phases first)`); stats.phaseFrames = (stats.phaseFrames ?? 0) + 1; }
         if (tlOn) tlNote('frame due');
         touchSinceFrame = false; deadline = undefined; lastFrameAt = now; frameStartAt = now; frameBeganAt = now; stats.events.frame++; return { kind: 'frame', timeMs: now - t0 }; }
+    }
+    if (!queue.some((q) => INPUT_KINDS[q.kind])) {
+      const animating = typeof nextUpdate === 'number' && nextUpdate >= 0 && nextUpdate < 0.25;
+      const sig = `${stats.frames}:${deliveredInputSeq}:${framedInputSeq}:${animating ? 1 : 0}:${stats.lifecycle ?? ''}`;
+      if (sig !== lastIdleSig) {
+        lastIdleSig = sig;
+        send('idle', { frames: stats.frames, inputSeq: deliveredInputSeq, framedInputSeq, animating, lifecycle: stats.lifecycle ?? null });
+      }
     }
     stats.events.wait++;
     // while input arrives the poll is short (INPUT_WAIT_MS) unless an event ends the guest's wait anyway (wakeable: the event wake runs and the host's loop polls on a
@@ -283,13 +313,15 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
     if (!stats.frames) { stats.firstFrameMs = performance.now() - t0; stats.firstFrameSteps = steps(p); onPhase('first frame', p); }
     sayForm('text', what); stats.frameFormat = 'text';
     stats.frames++; stats.lastFrameBytes = json.length;
+    framedInputSeq = deliveredInputSeq; framesAtInputSeq++;
     if (headlessRender) {
-      send('frame', { rawJson: json, headless: true, deferredBitmaps: hasDeferredBitmaps(), unsupported: [], nextUpdate: null, width: surface.width, height: surface.height, frameNumber: stats.frames, renderMs: 0, timeMs, steps: steps(p), inputAt: recordLatency() });
+      lastFrameAt = performance.now();
+      send('frame', { rawJson: json, headless: true, deferredBitmaps: hasDeferredBitmaps(), unsupported: [], nextUpdate: null, width: surface.width, height: surface.height, frameNumber: stats.frames, renderMs: 0, timeMs, steps: steps(p), inputAt: recordLatency(), inputSeq: deliveredInputSeq, framedInputSeq, lifecycle: stats.lifecycle ?? null });
       return false;
     }
     let frame; try { frame = JSON.parse(json); } catch (error) { throw new Error(`${what}: the op stream is not JSON (${error.message}): ${json.slice(0, 80)}`); }
     if (Array.isArray(frame)) frame = { commands: frame };
-    send('frame', { unsupported: [], nextUpdate: null, ...frame, width: surface.width, height: surface.height, frameNumber: stats.frames, renderMs: 0, timeMs, steps: steps(p), inputAt: recordLatency() });
+    send('frame', { unsupported: [], nextUpdate: null, ...frame, width: surface.width, height: surface.height, frameNumber: stats.frames, renderMs: 0, timeMs, steps: steps(p), inputAt: recordLatency(), inputSeq: deliveredInputSeq, framedInputSeq, lifecycle: stats.lifecycle ?? null });
     return false;
   };
   // the binary draw list: the bytes (a copy the host made) are transferred as they are; the page decodes them into the frame above
@@ -298,8 +330,10 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
     if (!stats.frames) { stats.firstFrameMs = performance.now() - t0; stats.firstFrameSteps = steps(p); onPhase('first frame', p); }
     sayForm('binary', what); stats.frameFormat = 'binary';
     stats.frames++; stats.lastFrameBytes = bytes.byteLength;
+    framedInputSeq = deliveredInputSeq; framesAtInputSeq++;
+    if (headlessRender) lastFrameAt = performance.now();
     const buffer = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength ? bytes.buffer : bytes.slice().buffer;
-    send('frame', { binary: buffer, ...(headlessRender ? { headless: true, deferredBitmaps: hasDeferredBitmaps() } : {}), width: surface.width, height: surface.height, frameNumber: stats.frames, renderMs: 0, timeMs, steps: steps(p), inputAt: recordLatency(), ...frameTimes() }, [buffer]);
+    send('frame', { binary: buffer, ...(headlessRender ? { headless: true, deferredBitmaps: hasDeferredBitmaps() } : {}), width: surface.width, height: surface.height, frameNumber: stats.frames, renderMs: 0, timeMs, steps: steps(p), inputAt: recordLatency(), inputSeq: deliveredInputSeq, framedInputSeq, lifecycle: stats.lifecycle ?? null, ...frameTimes() }, [buffer]);
     return false;
   };
   const binaryFrames = form === 'binary';

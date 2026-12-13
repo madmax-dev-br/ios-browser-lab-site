@@ -8,8 +8,8 @@ export function createCompilerPool({ count, query = '' } = {}) {
   if (typeof Worker !== 'function') return null;
   const hw = typeof navigator === 'object' && Number.isFinite(navigator.hardwareConcurrency) ? navigator.hardwareConcurrency : 4;
   const asked = Number(new URLSearchParams(query).get('tcompileworkers'));
-  const maxWorkers = Number.isInteger(asked) && asked > 0 ? Math.min(8, asked) : Math.max(1, Math.min(2, count ?? Math.max(1, hw - 1)));
-  const url = new URL('./compiler-worker.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56', import.meta.url);
+  const maxWorkers = Number.isInteger(asked) && asked > 0 ? Math.min(8, asked) : Math.max(1, Math.min(3, count ?? Math.max(1, hw - 1)));
+  const url = new URL('./compiler-worker.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310', import.meta.url);
   if (query) { for (const [k, v] of new URLSearchParams(query)) if (!url.searchParams.has(k)) url.searchParams.set(k, v); }
   const workers = [];
   const pending = new Map();
@@ -45,13 +45,14 @@ export function createCompilerPool({ count, query = '' } = {}) {
       const slot = { worker: w, inFlight: 0, ok: true };
       w.onmessage = ({ data }) => {
         const cb = pending.get(data?.id);
-        if (!cb) return;
-        pending.delete(data.id);
+        pending.delete(data?.id);
         slot.inFlight = Math.max(0, slot.inFlight - 1);
         totalInFlight = Math.max(0, totalInFlight - 1);
-        if (data.error) metrics.errors++;
-        else metrics.completed++;
-        cb(data);
+        if (cb) {
+          if (data.error) metrics.errors++;
+          else metrics.completed++;
+          cb(data);
+        }
         if (totalInFlight === 0) scheduleIdleReclaim();
       };
       w.onerror = () => {
@@ -107,6 +108,15 @@ export function createCompilerPool({ count, query = '' } = {}) {
         if (totalInFlight === 0) scheduleIdleReclaim();
         return false;
       }
+    },
+    warm(n = 1) {
+      if (!alive || spawnFailed) return 0;
+      const target = Math.min(n, maxWorkers);
+      while (workers.length < target && spawnWorker()) {}
+      return workers.length;
+    },
+    cancelPending() {
+      pending.clear();
     },
     stats() { return { ...metrics, alive: workers.filter((w) => w.ok).length, inFlight: totalInFlight }; },
     terminate() {

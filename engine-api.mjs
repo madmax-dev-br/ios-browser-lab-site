@@ -35,7 +35,7 @@
 //   worker -> page   { event, data }    the events above; the worker also answers { id } requests
 //   A Worker engine is a module Worker (type: 'module'); it may import anything under its own directory. It receives files as ArrayBuffers (transferred).
 
-import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
 
 export const PROTOCOL = 5;   // the page <-> Worker messages; the Worker answers `hello` with its own (worker.mjs PROTOCOL): a difference is a tab with an older copy of one of them
 export class EngineUnavailable extends Error {
@@ -59,7 +59,7 @@ export class Emitter {
 export class WorkerEngine extends Emitter {
   constructor({ id, label, url, kind, missingWhenAbsent = [] }) {
     super(); this.id = id; this.label = label; this.url = url; this.baseUrl = url; this.kind = kind; this.missingWhenAbsent = missingWhenAbsent;
-    this.worker = null; this.pending = new Map(); this.nextId = 1; this.headless = false;
+    this.worker = null; this.pending = new Map(); this.nextId = 1; this.headless = false; this.nextInputSeq = 0;
   }
   /**
    * Reads engines/manifest.json: { "<id>": { "worker": "<path under engines/>" | null, "missing": [...] } }. An engine front sets its "worker" path when its Worker
@@ -100,7 +100,7 @@ export class WorkerEngine extends Emitter {
   }
   #spawn() {
     if (this.worker) return;
-    this.spawnedUrl = `${this.url}${this.urlSearch ?? ''}`; this.kept = null; this.unfit = null;
+    this.spawnedUrl = `${this.url}${this.urlSearch ?? ''}`; this.kept = null; this.unfit = null; this.nextInputSeq = 0;
     this.worker = new Worker(this.spawnedUrl, { type: 'module', name: this.id });   // urlSearch: a dev switch such as ?disable=memory64 (page URL ?engine-query=)
     this.lastMessageAt = performance.now();   // the page's watchdog: a Worker that sends nothing for a long time while the app starts is reported, not waited for
     this.lastBeat = null; this.lastLoopAt = this.lastMessageAt;   // the heartbeat (stallOf): the last snapshot and the last one its message loop posted
@@ -163,9 +163,9 @@ export class WorkerEngine extends Emitter {
   }
   setDevice(deviceConfig) { this.post('setDevice', deviceConfig); }
   setEnvironment(env) { this.post('setEnvironment', env); }
-  pointer(kind, x, y, timeStamp, extra = {}) { this.post('pointer', { kind, x, y, timeStamp, origin: performance.timeOrigin, ...extra }); }   // timeStamp on the page's clock; origin lets the Worker convert it
-  wheel(x, y, dx, dy, timeStamp) { this.post('wheel', { x, y, dx, dy, timeStamp, origin: performance.timeOrigin }); }
-  textInput(message) { this.post('textInput', message); }   // the page's text input answering a `textinput` focus event: { id, input: 'text'|'submit'|'blur', text, selectionStart, selectionEnd }
+  pointer(kind, x, y, timeStamp, extra = {}) { this.post('pointer', { kind, x, y, timeStamp, origin: performance.timeOrigin, seq: ++this.nextInputSeq, ...extra }); }   // timeStamp on the page's clock; origin lets the Worker convert it
+  wheel(x, y, dx, dy, timeStamp) { this.post('wheel', { x, y, dx, dy, timeStamp, origin: performance.timeOrigin, seq: ++this.nextInputSeq }); }
+  textInput(message) { this.post('textInput', { ...message, seq: ++this.nextInputSeq }); }   // the page's text input answering a `textinput` focus event: { id, input: 'text'|'submit'|'blur', text, selectionStart, selectionEnd }
   permissionAnswer(message) { this.post('permissionAnswer', message); }   // the person's answer to a permission prompt: { id, value, once }
   setPermission(message) { this.post('setPermission', message); }   // an edit of a stored choice while the app runs: { service, value | null }
   notificationResponse(message) { this.post('notificationResponse', message); }   // the person's response to a presented notification: { id, action, text }
@@ -255,6 +255,7 @@ export class WorkerEngine extends Emitter {
   takePrewarmed() { return this.#takePrewarmed(`${this.url}${this.urlSearch ?? ''}`); }
   beginRun({ appKey }) {
     const url = `${this.url}${this.urlSearch ?? ''}`; let why = null;
+    this.nextInputSeq = 0;
     if (this.prewarmed && this.#takePrewarmed(url)) {   // the prewarmed Worker, never run: this Run's fresh Worker, said as for one spawned now
       why = this.freshWhy ?? 'the first Run with keepworker on';
       this.freshWhy = null; this.kept = null; this.appKey = appKey ?? null; this.keepRun = true; this.workerRuns = 1;

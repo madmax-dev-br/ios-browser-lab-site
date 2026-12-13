@@ -2,11 +2,11 @@
 // @rpath, @executable_path and @loader_path resolved inside the app bundle and the system image), applies chained fixups or the legacy rebase/bind opcodes, binds
 // two-level (flat fallback recorded), runs initializers and terminators, sets up thread-local variables, and answers the dyld API (macho/dyld-api.js).
 // Libraries the lab implements itself (libSystem) are "HLE images": their exports are lab functions and data objects.
-import { APKError } from '../engine/apk-error.js?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { parseMachO, LazyExports, symtabExports, cstr, decodeName, describeSlices, MH, S, EXPORT, VM_PROT } from './macho.js?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { chainedImports, walkChains, walkRebaseOpcodes, walkBindOpcodes, ORDINAL } from './fixups.js?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { PAGE, UNRESOLVED_BASE } from './process.js?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { tolerate } from '../libsystem/tolerant.js?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { APKError } from '../engine/apk-error.js?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { parseMachO, LazyExports, symtabExports, cstr, decodeName, describeSlices, MH, S, EXPORT, VM_PROT } from './macho.js?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { chainedImports, walkChains, walkRebaseOpcodes, walkBindOpcodes, ORDINAL } from './fixups.js?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { PAGE, UNRESOLVED_BASE } from './process.js?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { tolerate } from '../libsystem/tolerant.js?b=9fc93b640592d33cac703937f20a4c8820e01310';
 const COMPLEX_NAMES = new Set(['cabs', 'cacos', 'cacosh', 'carg', 'casin', 'casinh', 'catan', 'catanh', 'ccos', 'ccosh', 'cexp', 'cimag', 'clog', 'conj', 'cpow', 'cproj', 'creal', 'csin', 'csinh', 'csqrt', 'ctan', 'ctanh'].flatMap(n => [`_${n}`, `_${n}f`, `_${n}l`]));
 const UNRESOLVED_HI = Math.floor(UNRESOLVED_BASE / 4294967296);
 
@@ -116,11 +116,11 @@ export class Dyld {
    * `vfs(path)`: the bytes of a file of the virtual device (the app bundle and the system image), or null. `hle`: install name -> { name, lookup(symbol) -> address|null }
    * for libraries the lab implements. Paths are virtual: the app bundle is wherever the runner mounts it, the system image is the root.
    */
-  constructor(process, { vfs, hle = new Map(), log = null, libSystemFiles = ['/usr/lib/system/libunwind.dylib', '/usr/lib/system/libsystem_blocks.dylib', '/usr/lib/system/libcommonCrypto.dylib', '/usr/lib/system/liblab_tre.dylib', '/usr/lib/system/liblab_complex.dylib'], exists = null, release = () => {}, identity = null } = {}) {
+  constructor(process, { vfs, hle = new Map(), log = null, verbose = undefined, libSystemFiles = ['/usr/lib/system/libunwind.dylib', '/usr/lib/system/libsystem_blocks.dylib', '/usr/lib/system/libcommonCrypto.dylib', '/usr/lib/system/liblab_tre.dylib', '/usr/lib/system/liblab_complex.dylib'], exists = null, release = () => {}, identity = null } = {}) {
     this.identity = identity;   // identity(path): a key that is equal for two paths of one file (realpath), or null
     this.exists = exists ?? (path => !!vfs(path)); this.release = release;   // exists: is there such a file (without reading it); release: the loader no longer needs the file's bytes
     this.libSystemFiles = libSystemFiles;
-    this.process = process; process.dyld = this; this.vfs = vfs; this.hle = hle; this.verbose = typeof log === 'function' && log.length > 0; this.log = this.verbose ? log : () => {};
+    this.process = process; process.dyld = this; this.vfs = vfs; this.hle = hle; this.log = typeof log === 'function' && log.length > 0 ? log : () => {}; this.verbose = verbose !== undefined ? !!verbose : false;
     this.images = [];   // Mach-O images in load order (the main executable first)
     this.imageIndex = null; this.lastImageAt = null;   // imageAt's index: the images sorted by start address (rebuilt when one is added), and the last image it answered
     this.byPath = new Map(); this.addImageCallbacks = []; this.removeImageCallbacks = []; this.objcCallbacks = null;
@@ -523,7 +523,7 @@ export class Dyld {
       let v = m2.get(name); if (v === undefined) { v = this.bindValue(image, ordinal, name, weak); m2.set(name, v); }
       return v;
     };
-    const fast = !mem.decodeCache && !mem.watched && !mem.shared && mem.u8;
+    const fast = !mem.decodeCache && !mem.watched && mem.u8;
     const u32 = fast ? (mem._u32 && mem._u32.buffer === mem.u8.buffer && mem._u32.byteLength === mem.u8.byteLength ? mem._u32 : (mem._u32 = new Uint32Array(mem.u8.buffer, mem.u8.byteOffset, mem.u8.byteLength >>> 2))) : null;
     const memBase = mem.base, memSize = mem.size;
     let rebases = 0, binds = 0, hasComplex = false;

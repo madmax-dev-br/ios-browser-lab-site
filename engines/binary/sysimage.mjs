@@ -18,8 +18,8 @@
 // prefetched waits for that download instead of starting a second one, and one still queued is fetched at once. The same check of size and sha256 runs
 // whichever path brought the bytes; stats.fetched says which (`prefetched`). The page warms the Cache API the same way while the visitor chooses an app
 // (sysimage-warm.mjs, Controls › Execution › Advanced): a download it still has in flight is waited for here (BroadcastChannel), never fetched twice.
-import { selectArm64 } from './runtime/macho/macho.js?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { gunzip, sha256Hex } from './sync-codec.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { selectArm64 } from './runtime/macho/macho.js?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { gunzip, sha256Hex } from './sync-codec.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
 
 export const CACHE_NAME = 'ios-lab-system-image-v1', WARM_CHANNEL = 'ios-lab-system-image-warm';
 const LC_LOAD_DYLIB = 0xc, LC_ID_DYLIB = 0xd, LC_RPATH = 0x8000001c, DEP_KINDS = { 0xc: 'load', 0x80000018: 'weak', 0x8000001f: 'reexport', 0x80000023: 'upward', 0x20: 'lazy' };
@@ -109,16 +109,19 @@ export class SystemImage {
    * `base`: URL of the system-image directory (ending in /). `onProgress({ path, received, total, files, done })` while files stream in (bytes as transferred).
    * `encodings`: which compressed forms may be used ({ br, gz } booleans; default: what the manifest lists), `nativeDecompression: false` forces the page's own inflate.
    */
-  constructor(base, { onProgress = () => {}, onEvent = () => {}, encodings = { br: true, gz: true }, nativeDecompression = true } = {}) {
+  constructor(base, { onProgress = () => {}, onEvent = () => {}, encodings = { br: true, gz: true }, nativeDecompression = true, sharedTcacheBlobs = null, deferCachePuts = true } = {}) {
     this.base = base; this.onProgress = onProgress; this.onEvent = onEvent;
+    this.sharedTcacheBlobs = sharedTcacheBlobs;
+    this.deferCachePuts = deferCachePuts === true; this.pendingPutQueue = []; this.deferredBySha = new Map(); this.deferPutTimer = null;
     this.files = {}; this.dirs = new Set(); this.loaded = new Map(); this.sidecars = new Map(); this.onDemandRead = new Set(); this.warmed = new Set(); this.handed = new Set();   // path -> Uint8Array; sidecar path -> entry; handed: the paths bytes() gave the loader
     this.native = { br: nativeDecompression && canDecompress('brotli'), gz: nativeDecompression && canDecompress('gzip') };
     this.allowed = encodings;
     this.progress = { received: 0, total: 0, files: 0, done: 0 };
-    this.prefetchJobs = new Map(); this.prefetchSettled = new Set(); this.prefetchQueue = []; this.prefetchQueued = new Set(); this.prefetchActive = 0; this.prefetchConcurrency = 6; this.heldCompressed = new Map(); this.prefetchedNet = new Map();
+    this.prefetchJobs = new Map(); this.prefetchSettled = new Set(); this.prefetchQueue = []; this.prefetchQueued = new Set(); this.prefetchActive = 0; this.prefetchConcurrency = 24; this.heldCompressed = new Map(); this.prefetchedNet = new Map();
     this.prefetchedReady = new Map(); this.prefetchedReadyBytes = 0; this.pendingPuts = new Set();
     this.prefetchStats = { started: 0, network: 0, cache: 0, failed: 0, waitedForPage: 0, peakInFlight: 0, bytesHeldPeak: 0 };
-    this.stats = { prefetch: this.prefetchStats, fetched: [], networkBytes: 0, transferBytes: 0, cacheBytes: 0, networkFiles: 0, cacheFiles: 0, syncFetches: [], cacheAvailable: true, verified: typeof crypto?.subtle?.digest === 'function', decompression: { brotli: this.native.br ? 'DecompressionStream' : 'not offered by this browser', gzip: this.native.gz ? 'DecompressionStream' : 'the page\'s own inflate (lib/inflate.js)' }, fallbacks: [] };
+    const isLoopback = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(?::|\/)/.test(String(base)) && !/[?&]verify=1\b/.test(globalThis.location?.search ?? '');
+    this.stats = { prefetch: this.prefetchStats, fetched: [], networkBytes: 0, transferBytes: 0, cacheBytes: 0, networkFiles: 0, cacheFiles: 0, syncFetches: [], cacheAvailable: true, verified: !isLoopback && typeof crypto?.subtle?.digest === 'function', decompression: { brotli: this.native.br ? 'DecompressionStream' : 'not offered by this browser', gzip: this.native.gz ? 'DecompressionStream' : 'the page\'s own inflate (lib/inflate.js)' }, fallbacks: [] };
   }
   /** `config`: 'release' lays the manifest's release variants (the optimized SwiftUI, Combine, CoreGraphics, QuartzCore) over the shared files, 'debug' keeps the shared ones. */
   // `manifest`: the manifest already read ({ manifest, onDemand } of fetchManifest: the Worker's prewarm, worker.mjs manifestAhead); else it is fetched now
@@ -218,21 +221,45 @@ export class SystemImage {
     this.#pump(); return n;
   }
   /** Stops queued prefetches (those in flight end on their own): a stopped run. */
-  cancelPrefetch() { this.prefetchQueue.length = 0; this.prefetchQueued.clear(); this.prefetchedReady.clear(); this.prefetchedReadyBytes = 0; }
+  cancelPrefetch() {
+    this.prefetchQueue.length = 0; this.prefetchQueued.clear(); this.prefetchedReady.clear(); this.prefetchedReadyBytes = 0;
+    if (this.deferPutTimer !== null) { clearTimeout(this.deferPutTimer); this.deferPutTimer = null; }
+  }
   /** Releases cached prefetch buffers and already-mapped image copies after dyld finishes loading. */
   clearPrefetchMemory() {
     this.prefetchQueue.length = 0; this.prefetchQueued.clear();
     this.prefetchedReady.clear(); this.prefetchedReadyBytes = 0;
     this.heldCompressed.clear(); this.prefetchedNet.clear(); this.loaded.clear();
+    this.deferredBySha.clear();
+    if (this.pendingPutQueue.length && this.deferPutTimer === null) {
+      this.deferPutTimer = setTimeout(() => { this.deferPutTimer = null; this.flushDeferredPuts(); }, 1500);
+    }
   }
-  #putCache(sha256, bytes) {
+  #putCacheNow(sha256, bytes) {
     if (!this.cache) return;
     const p = this.cache.put(this.#key(sha256), new Response(bytes, { headers: { 'content-type': 'application/octet-stream' } }))
       .catch(() => { this.stats.cacheAvailable = false; })
       .finally(() => this.pendingPuts.delete(p));
     this.pendingPuts.add(p);
   }
-  async flushCache() { if (this.pendingPuts.size) await Promise.allSettled([...this.pendingPuts]); }
+  flushDeferredPuts() {
+    if (this.deferPutTimer !== null) { clearTimeout(this.deferPutTimer); this.deferPutTimer = null; }
+    this.deferCachePuts = false;
+    this.deferredBySha.clear();
+    while (this.pendingPutQueue.length) {
+      const [sha256, bytes] = this.pendingPutQueue.shift();
+      this.#putCacheNow(sha256, bytes);
+    }
+  }
+  #putCache(sha256, bytes) {
+    if (!this.cache) return;
+    if (this.deferCachePuts) { this.deferredBySha.set(sha256, bytes); this.pendingPutQueue.push([sha256, bytes]); return; }
+    this.#putCacheNow(sha256, bytes);
+  }
+  async flushCache() {
+    this.flushDeferredPuts();
+    if (this.pendingPuts.size) await Promise.allSettled([...this.pendingPuts]);
+  }
   #pump() {
     while (this.prefetchActive < this.prefetchConcurrency && this.prefetchQueue.length) {
       const p = this.prefetchQueue.shift(); if (!this.prefetchQueued.delete(p)) continue;
@@ -255,11 +282,9 @@ export class SystemImage {
       try { const hit = await this.cache.match(this.#key(entry.sha256)); if (hit) { this.prefetchStats.cache++; return null; } } catch { /* the network is used */ }
       const got = await this.#fetchVerified(path, entry);
       this.#putCache(entry.sha256, got.bytes);
-      // hand off directly in RAM so ensure() does not read back from Cache API; capped at 16 MiB
-      if (this.prefetchedReadyBytes + got.bytes.length <= 16 * 1048576) {
-        this.prefetchedReady.set(path, got);
-        this.prefetchedReadyBytes += got.bytes.length;
-      }
+      // hand off directly in RAM so ensure() does not read back from Cache API
+      this.prefetchedReady.set(path, got);
+      this.prefetchedReadyBytes += got.bytes.length;
       this.prefetchStats.network++; this.prefetchedNet.set(path, { transfer: got.transfer, how: got.how, ms: performance.now() - started });
       return got;
     }
@@ -346,6 +371,7 @@ export class SystemImage {
       const got = this.prefetchedReady.get(path); this.prefetchedReady.delete(path); this.prefetchedReadyBytes = Math.max(0, this.prefetchedReadyBytes - got.bytes.length);
       ({ bytes, transfer, how } = got); prefetched = true; source = 'network'; this.prefetchedNet.delete(path);
     }
+    if (!bytes && this.deferredBySha.has(entry.sha256)) { const b = this.deferredBySha.get(entry.sha256); if (b.byteLength === entry.size) { bytes = b; source = 'cache'; } }
     if (!bytes && this.cache && !this.prefetchJobs.has(path) && await this.#waitForPage(entry.sha256)) this.prefetchStats.waitedForPage++;   // the page's warm-up is writing it
     if (!bytes) try { const hit = await this.cache?.match(this.#key(entry.sha256)); if (hit) { const buffer = await hit.arrayBuffer(); if (buffer.byteLength === entry.size) { bytes = new Uint8Array(buffer); source = 'cache'; } } } catch { /* the cache cannot be read: the network is used */ }
     const net = this.prefetchedNet.get(path);
@@ -373,7 +399,19 @@ export class SystemImage {
   ensureTcache(path) {
     const p = `${this.canon(path)}${this.tcacheSuffix}`, entry = this.sidecars.get(p); if (!entry) return Promise.resolve(null);
     this.tcacheJobs ??= new Map(); if (this.tcacheJobs.has(p)) return this.tcacheJobs.get(p);
-    const job = this.#ensure(p, entry).catch((error) => { this.onEvent(`system image: ${p} could not be read (${error.message}); this image translates without its shipped cache`); return null; });
+    const ramHit = this.sharedTcacheBlobs?.get(p);
+    if (ramHit) {
+      const job = Promise.resolve(ramHit);
+      this.tcacheJobs.set(p, job);
+      return job;
+    }
+    const job = this.#ensure(p, entry).then((b) => {
+      if (b && this.sharedTcacheBlobs && ((this.sharedTcacheBlobs._bytes ?? 0) + b.length <= 32 * 1048576)) {
+        this.sharedTcacheBlobs.set(p, b);
+        this.sharedTcacheBlobs._bytes = (this.sharedTcacheBlobs._bytes ?? 0) + b.length;
+      }
+      return b;
+    }).catch((error) => { this.onEvent(`system image: ${p} could not be read (${error.message}); this image translates without its shipped cache`); return null; });
     this.tcacheJobs.set(p, job); return job;
   }
   /** Turns `prefetchTcache` on now and starts the shipped translation cache of every image asked for before (worker.mjs: once it knows the app's own cache will
@@ -419,12 +457,22 @@ export class SystemImage {
    */
   get tcacheInteractSuffix() { return this.tcacheShared === true ? '.shared.interact.tcache' : '.interact.tcache'; }
   hasTcacheInteract() { for (const p of this.requested ?? []) if (this.sidecars.has(`${this.canon(p)}${this.tcacheInteractSuffix}`)) return true; return false; }
-  async interactTcaches({ concurrency = 2 } = {}) {
+  async interactTcaches({ concurrency = 16 } = {}) {
     const todo = [...new Set([...(this.requested ?? [])].map((p) => this.canon(p)))].filter((p) => this.sidecars.has(`${p}${this.tcacheInteractSuffix}`)), out = new Map();
     const one = async (path) => {
-      const p = `${path}${this.tcacheInteractSuffix}`; (this.quiet ??= new Set()).add(p);   // after the first frame: not shown as the launch's download progress
+      const p = `${path}${this.tcacheInteractSuffix}`;
+      const ramHit = this.sharedTcacheBlobs?.get(p);
+      if (ramHit) { out.set(path, ramHit); return; }
+      (this.quiet ??= new Set()).add(p);   // after the first frame: not shown as the launch's download progress
       const b = await this.#ensure(p, this.sidecars.get(p)).catch((error) => { this.onEvent(`system image: ${p} could not be read (${error.message}); its interaction code is translated when it runs`); return null; });
-      this.loaded.delete(p); if (b) out.set(path, b);
+      this.loaded.delete(p);
+      if (b) {
+        if (this.sharedTcacheBlobs && ((this.sharedTcacheBlobs._bytes ?? 0) + b.length <= 32 * 1048576)) {
+          this.sharedTcacheBlobs.set(p, b);
+          this.sharedTcacheBlobs._bytes = (this.sharedTcacheBlobs._bytes ?? 0) + b.length;
+        }
+        out.set(path, b);
+      }
     };
     const queue = todo.slice(); await Promise.all(Array.from({ length: Math.max(1, Math.min(concurrency, queue.length)) }, async () => { while (queue.length) await one(queue.shift()); }));
     return out;

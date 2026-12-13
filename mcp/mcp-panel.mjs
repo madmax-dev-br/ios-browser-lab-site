@@ -5,13 +5,13 @@
 // computer, or a browser without that permission); where it would ask (a public page, Local Network Access), only once the user opens "Connect an agent" or presses
 // Connect, so a visitor who never uses MCP is never asked. A hidden tab looks again when it is shown. `autoWatch: false` (the page as an extra virtual device inside
 // another lab page): the link never looks or connects by itself, only the user's Connect does.
-import { createMcpTools, CONFIG_PARTS } from './mcp-tools.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { createMcpLink, readMcpSettings, mcpServeCommand, mcpAgentSetup, MCP_AGENTS, MCP_DEFAULT_ORIGINS, MCP_DEFAULT_PORT, mcpBridgePort, localNetworkAccess } from './mcp-link.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { runSimctl } from '../simctl.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { DEVICES, DEFAULT_SETTINGS, DYNAMIC_TYPE, sanitizeSettings, geometryFor, SYSTEM_VERSION } from '../devices.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { fetchViewTree, renderedHierarchyOf } from '../layout-panel.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { sanitizeHostMap } from '../lib/host-map.js?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { installKey } from '../installed-apps.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { createMcpTools, CONFIG_PARTS } from './mcp-tools.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { createMcpLink, readMcpSettings, mcpServeCommand, mcpAgentSetup, MCP_AGENTS, MCP_DEFAULT_ORIGINS, MCP_DEFAULT_PORT, mcpBridgePort, localNetworkAccess } from './mcp-link.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { runSimctl } from '../simctl.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { DEVICES, DEFAULT_SETTINGS, DYNAMIC_TYPE, sanitizeSettings, geometryFor, SYSTEM_VERSION } from '../devices.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { fetchViewTree, renderedHierarchyOf } from '../layout-panel.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { sanitizeHostMap } from '../lib/host-map.js?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { installKey } from '../installed-apps.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
 
 export const MCP_KEY = 'iosweb-mcp-v1';
 /** Device settings the app reads when it starts (app.mjs LAUNCH_SETTINGS, by setting name): changed while it runs, they apply at the next launch. */
@@ -29,7 +29,21 @@ export function createPageAdapter({ $, lab, doc = globalThis.document }) {
   const state = lab.state, note = (line) => lab.trace.append(line);
   const ended = () => (state.failure ? `failed (${state.failure.phase ?? 'run'}): ${state.failure.sentence ?? state.failure.message ?? 'see the execution log'}` : state.exited && state.lastExit ? `the app ended: ${state.lastExit.reason ?? 'exit'}${state.lastExit.code !== undefined && state.lastExit.code !== null ? ` (status ${state.lastExit.code})` : ''}` : null);
   const frameNow = () => (state.lastFrame && !state.lastFrame.launchScreen ? state.lastFrame : null);
-  const run = () => ({ running: !!state.running, busy: !!state.busy || !!state.opening, frame: state.running ? frameNow() : null, frames: state.realFrames ?? 0, ended: state.running ? null : ended() });
+  const run = () => ({
+    running: !!state.running,
+    busy: !!state.busy || !!state.opening,
+    frame: state.running ? frameNow() : null,
+    frames: state.realFrames ?? 0,
+    ended: state.running ? null : ended(),
+    ...(state.engine && typeof state.engine.nextInputSeq === 'number' ? {
+      sentInputSeq: state.engine.nextInputSeq,
+      settledInputSeq: state.guestIdle?.inputSeq ?? 0,
+      framedInputSeq: state.guestIdle?.framedInputSeq ?? 0,
+      guestIdle: !!state.guestIdle?.idle,
+      animating: !!state.guestIdle?.animating,
+      lifecycle: state.guestIdle?.lifecycle ?? null,
+    } : {}),
+  });
   const appState = () => ({ app: state.info ? installKey(state.info) : null, running: !!state.running, ...(state.running ? { frames: state.realFrames ?? 0 } : ended() ? { ended: ended() } : {}) });
   const engineNow = () => { if (!state.running || !state.engine) throw fail('No app is running.', 'no-app'); return state.engine; };
   const device = (choose = null) => lab.simctlDevice(choose);
@@ -47,7 +61,13 @@ export function createPageAdapter({ $, lab, doc = globalThis.document }) {
 
   // ---- input: the engine's own events, with the page's clock, as device-view.mjs sends a mouse or a finger ----
   const input = {
-    async tap(x, y, { holdMs = 60 } = {}) { const engine = engineNow(); engine.pointer('down', x, y, performance.now()); await sleep(holdMs); if (state.engine === engine && state.running) engine.pointer('up', x, y, performance.now()); },
+    async tap(x, y, { holdMs = 60 } = {}) {
+      const engine = engineNow(), t0 = performance.now();
+      const fastHeadless = !!(lab.headlessActive?.() && holdMs <= 80);
+      engine.pointer('down', x, y, t0);
+      if (!fastHeadless) await sleep(holdMs);
+      if (state.engine === engine && state.running) engine.pointer('up', x, y, fastHeadless ? t0 + holdMs : performance.now());
+    },
     async swipe(from, to, ms) {
       const engine = engineNow(), started = performance.now(), alive = () => state.engine === engine && state.running;
       engine.pointer('down', from.x, from.y, started);
@@ -181,14 +201,21 @@ export function createPageAdapter({ $, lab, doc = globalThis.document }) {
     },
   };
 
-  return {
-    status, run, onFrame: lab.onFrameSignal ?? null,
-    query: (method, args) => lab.pluginHost.query(method, method === 'screenshot' ? { preferDataUrl: true, ...args } : args),
-    async viewTree() {
-      const engine = engineNow();
-      if (typeof engine.pluginQuery !== 'function') throw fail('The engine in use has no view hierarchy reader: the tree is read by the binary engine.', 'unsupported');
-      return fetchViewTree((query, args) => engine.pluginQuery(query, args));
-    },
+    let cachedWindows = null, cachedRunSeq = -1;
+    return {
+      status, run, onFrame: lab.onFrameSignal ?? null,
+      query: (method, args) => lab.pluginHost.query(method, method === 'screenshot' ? { preferDataUrl: true, ...args } : args),
+      async viewTree() {
+        const engine = engineNow();
+        if (typeof engine.pluginQuery !== 'function') throw fail('The engine in use has no view hierarchy reader: the tree is read by the binary engine.', 'unsupported');
+        if (state.guestIdle?.lifecycle === 'SwiftUI (App.main)') {
+          return { windows: [], scan: { scanned: 0, done: true, pages: 0, ms: 0, reused: true }, truncated: false };
+        }
+        if (cachedRunSeq !== state.runSeq) { cachedRunSeq = state.runSeq; cachedWindows = null; }
+        const tree = await fetchViewTree((query, args) => engine.pluginQuery(query, args), { known: cachedWindows });
+        cachedWindows = (tree.windows ?? []).map((w) => w.handle).filter(Boolean);
+        return tree;
+      },
     rendered: (maxNodes) => renderedHierarchyOf(frameNow(), null, maxNodes),
     plugins: () => lab.pluginHost.list?.() ?? [],
     pluginStore: { list: () => lab.pluginsPanel?.list?.() ?? [], save: (spec) => { const saved = lab.pluginsPanel.save(spec); note(`MCP (save_plugin): extension "${saved.plugin.name}" ${saved.created ? 'created' : 'changed'}${saved.plugin.enabled ? '' : ' (off)'}`); return saved; } },

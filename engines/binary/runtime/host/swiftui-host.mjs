@@ -4,9 +4,9 @@
 // lifecycle of OpenUserlandAppHost.swift: surface, next_event, present.
 // Interface of a lab function: (process, cpu) => result, integer arguments in cpu.x[i], double arguments in
 // cpu.getD(i) (separately numbered), { double } for a double result.
-import { APKError } from '../engine/apk-error.js?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { BLOCKED } from '../engine/cpu.js?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { createHostServices, hostServiceImports } from './host-services.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { APKError } from '../engine/apk-error.js?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { BLOCKED } from '../engine/cpu.js?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { createHostServices, hostServiceImports } from './host-services.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
 
 const dec = new TextDecoder();
 export const FRAMES_KEPT = 16;   // presented frames kept on the process (ctx.swiftuiFrames): the last ones
@@ -41,7 +41,25 @@ export function swiftuiHost(process, ctx, libSystem, options = {}) {
   options.bindPost?.(e => { buffer.push(e); });
   const trace = options.trace ?? (() => {});
   const mem = () => process.memory;
-  const str = (ptr, len) => dec.decode(mem().bytes(Number(ptr), Number(len)).slice());
+  const str = (ptr, len) => {
+    const n = Number(len);
+    if (!n) return '';
+    const u8 = mem().bytes(Number(ptr), n);
+    if (n <= 96) {
+      let s = '';
+      for (let i = 0; i < n; i++) {
+        const b = u8[i];
+        if (b >= 0x80) {
+          const buf = u8.buffer;
+          return dec.decode(((typeof SharedArrayBuffer !== 'undefined' && buf instanceof SharedArrayBuffer) || buf.resizable === true) ? u8.slice() : u8);
+        }
+        s += String.fromCharCode(b);
+      }
+      return s;
+    }
+    const buf = u8.buffer;
+    return dec.decode(((typeof SharedArrayBuffer !== 'undefined' && buf instanceof SharedArrayBuffer) || buf.resizable === true) ? u8.slice() : u8);
+  };
   const out8 = (ptr, values) => values.forEach((v, i) => mem().setFloat64(Number(ptr) + 8 * i, v));
   const lib = Object.create(null);
   lib._swiftui_host_measure_text = (p, c) => {

@@ -1,44 +1,44 @@
 // The iOS Browser Lab page: wires the controls, the device view, the dock panels, input of an .ipa / .app / folder, and the engines (engine-api.mjs).
 // Structure and behaviour follow the Android lab's src/app.js; everything runs in this browser and the page makes no request beyond its own origin.
-import { initCollapsibleSections } from './lib/panel-sections.js?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { initHelpTips } from './lib/help-tips.js?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { initControlPanelUI } from './lib/control-panel-ui.js?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { DEFAULT_RELAY_ORIGIN, loopbackOrigin, probeLocalRelay, localNetworkAccess, watchLocalNetworkAccess } from './local-relay.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { createToolDock } from './lib/tool-dock.js?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { createDeviceZoom } from './lib/device-zoom.js?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { createModalHost } from './lib/lab-modal.js?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { DEVICES, deviceById, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor as deviceConfigOf, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { createDeviceView } from './device-view.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { createEngines, EngineUnavailable, PROTOCOL, stallSentence, stallLines } from './engine-api.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { runSimctl } from './simctl.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { createTerminal } from './terminal.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { createAnalysisClient } from './analysis-client.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { describeSymbol } from './engines/source-dev/host/sf-symbols.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { registerFontAlias, unregisterFontAlias, clearFontAliases, perEmMetrics } from './engines/source-dev/host/text-metrics.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { createLayoutPanel } from './layout-panel.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { diagnosticsSummary, diagnosticsSections, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import * as installedApps from './installed-apps.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { createHomeScreen } from './home-screen.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { createNetRulesPanel } from './net-rules-panel.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { createWebViews } from './web-views.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { createShareRequests } from './share-requests.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { createServicesUI } from './services-ui.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { createWebAuthSheet } from './web-auth-sheet.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { createLayoutBoundsOverlay } from './layout-bounds.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { createPluginHost, layoutBoundsFromFrame, matchFrameTargets } from './plugins/plugin-host.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { createPluginsPanel } from './plugins/plugins-panel.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { createExtensionStore } from './plugins/extension-store.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { createMcpPanel } from './mcp/mcp-panel.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { connectFleet } from './fleet.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
-import { SETTINGS_KEYS, KEPT, RESET_NOTE_KEY, resetStoredSettings, resetTraceLine } from './lab-settings-reset.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56';
+import { initCollapsibleSections } from './lib/panel-sections.js?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { initHelpTips } from './lib/help-tips.js?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { initControlPanelUI } from './lib/control-panel-ui.js?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { DEFAULT_RELAY_ORIGIN, loopbackOrigin, probeLocalRelay, localNetworkAccess, watchLocalNetworkAccess } from './local-relay.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { createToolDock } from './lib/tool-dock.js?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { createDeviceZoom } from './lib/device-zoom.js?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { createModalHost } from './lib/lab-modal.js?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { DEVICES, deviceById, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor as deviceConfigOf, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { createDeviceView } from './device-view.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { createEngines, EngineUnavailable, PROTOCOL, stallSentence, stallLines } from './engine-api.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { runSimctl } from './simctl.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { createTerminal } from './terminal.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { createAnalysisClient } from './analysis-client.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { describeSymbol } from './engines/source-dev/host/sf-symbols.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { registerFontAlias, unregisterFontAlias, clearFontAliases, perEmMetrics } from './engines/source-dev/host/text-metrics.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { createLayoutPanel } from './layout-panel.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { diagnosticsSummary, diagnosticsSections, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import * as installedApps from './installed-apps.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { createHomeScreen } from './home-screen.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { createNetRulesPanel } from './net-rules-panel.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { createWebViews } from './web-views.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { createShareRequests } from './share-requests.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { createServicesUI } from './services-ui.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { createWebAuthSheet } from './web-auth-sheet.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { createLayoutBoundsOverlay } from './layout-bounds.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { createPluginHost, layoutBoundsFromFrame, matchFrameTargets } from './plugins/plugin-host.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { createPluginsPanel } from './plugins/plugins-panel.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { createExtensionStore } from './plugins/extension-store.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { createMcpPanel } from './mcp/mcp-panel.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { connectFleet } from './fleet.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
+import { SETTINGS_KEYS, KEPT, RESET_NOTE_KEY, resetStoredSettings, resetTraceLine } from './lab-settings-reset.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310';
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = 'iosweb-lab', PERMS_KEY = 'iosweb-permissions';
@@ -665,7 +665,7 @@ async function openAppOnly(input, { label = null, ref = null, fromInstalled = nu
   try { await stopEngine({ keepOpening: true }); } catch { /* nothing running */ }
   clearStop();
   try {
-    const opened = await analysis.open(input), bundle = opened.bundle, info = opened.info; state.bundle = bundle; state.openInput = input;
+    const opened = await analysis.open(input, { skipVisuals: headlessForLoad() }), bundle = opened.bundle, info = opened.info; state.bundle = bundle; state.openInput = input;
     trace.append(`Opened ${bundle.source.name} (${bundle.kind}): ${bundle.name}, ${bundle.entries.size} files${opened.where === 'main thread' ? ' (read on the main thread: the helper Worker is not available)' : ''}`);
     for (const w of info.warnings) trace.append(`warning: ${w}`);
     for (const r of info.refusals) trace.append(`REFUSED ${r.code}: ${r.message}`);
@@ -929,6 +929,14 @@ function bindEngine(engine) {
       if (state.onLaunchScreen) { state.onLaunchScreen = false; state.realFrames = 0; trace.append(`launch screen: replaced by the app's first frame after ${state.launchFrames} launch screen frame${state.launchFrames === 1 ? '' : 's'}`); }
       if (!state.realFrames) { endOpening(); startRunClock(); }
       state.realFrames = (state.realFrames ?? 0) + 1; layoutPanel.frameArrived();
+      state.guestIdle = {
+        frames: state.realFrames,
+        inputSeq: Math.max(state.guestIdle?.inputSeq ?? 0, frame.inputSeq ?? 0),
+        framedInputSeq: Math.max(state.guestIdle?.framedInputSeq ?? 0, frame.framedInputSeq ?? frame.inputSeq ?? 0),
+        animating: typeof frame.nextUpdate === 'number' ? (frame.nextUpdate >= 0 && frame.nextUpdate < 0.25) : (state.guestIdle?.animating ?? false),
+        idle: false,
+        lifecycle: frame.lifecycle ?? state.guestIdle?.lifecycle ?? null,
+      };
     }
     if (frame.headless) {
       view.noteHeadlessFrame(frame);
@@ -943,6 +951,17 @@ function bindEngine(engine) {
     pluginHost?.snapshot?.(frame);
     labHighlights?.sync?.(); layoutBoundsOverlay.sync(frame); lbGeomKey = lbKey();
     if (!frame.launchScreen) notifyFrameWaiters();
+  });
+  on('idle', (info) => {
+    state.guestIdle = {
+      frames: state.realFrames ?? info.frames ?? 0,
+      inputSeq: Math.max(state.guestIdle?.inputSeq ?? 0, info.inputSeq ?? 0),
+      framedInputSeq: Math.max(state.guestIdle?.framedInputSeq ?? 0, info.framedInputSeq ?? 0),
+      animating: !!info.animating,
+      idle: true,
+      lifecycle: info.lifecycle ?? state.guestIdle?.lifecycle ?? null,
+    };
+    notifyFrameWaiters();
   });
   on('inflated', (file) => { keptInflated()?.add(file); });   // a file this Run inflated from the app's archive: kept for the next Run of the same app
   on('log', (entry) => { consolePanel.push(entry); pluginHost?.consoleLog?.(entry); });
@@ -1184,7 +1203,7 @@ async function stopEngine({ keepOpening = false } = {}) {
   stopRunClock();
   if (!keepOpening) endOpening();
   if (!state.engine) return;
-  const engine = state.engine; state.running = false; state.debugPaused = false; codePanel.setRunning(false); layoutPanel.setRunning(false);
+  const engine = state.engine; state.running = false; state.debugPaused = false; state.guestIdle = null; codePanel.setRunning(false); layoutPanel.setRunning(false);
   try { await engine.stop({ keep: engine === engines.binary && keepWorkerOn() }); } catch { /* already gone */ }   // events of the final report arrive before the answer: handlers stay bound until then
   state.engine = null; state.lastFrame = null; for (const off of offEvents) off(); offEvents = []; textEl?.remove(); textEl = null; webViews.clear(); shares.clear(); servicesUI.clear(); freeBitmaps(); for (const b of document.querySelectorAll('.open-url-request')) b.remove();
   renderFrameInFlight = null; restoreHeadlessAfterRecording({ skipWorker: true });
@@ -1195,8 +1214,9 @@ async function stopEngine({ keepOpening = false } = {}) {
 /** Run: starts the selected engine. The binary engine says what is missing instead of pretending; the development engine is marked everywhere as not being the app. */
 async function run(launchURL) {
   if (state.running || state.busy) return;
-  if (!relayOrigin && !relayUserDisconnected) await tryAutoConnectRelay({ force: true });
-  hideError(); stopRunClock(); state.runSeq = (state.runSeq ?? 0) + 1; lastHeadlessApplied = headlessForLoad(); state.runClockStartedAt = performance.now(); state.failure = null; state.watchdogFired = false; state.debugPaused = false; freeBitmaps(); freeFonts(); state.reports = []; state.thrown = null; state.sysfwEvents = []; state.importAnalysis = null; renderImports(); webAuth.reset(); state.launchFrames = 0; state.onLaunchScreen = false; state.realFrames = 0; state.swiftLoaded = null; state.steadyMemory = null; servicesUI.clear(); webViews.clear(); shares.reset(); state.sbNoted = false; view.resetStatus(); state.exited = false; state.lastReport = null; state.lastExit = null; trace.append(`Run: engine mode ${state.settings.tolerate === 'report' ? 'tolerant' : 'strict'}`); trace.append(rendererLine(view.renderer)); if (lastHeadlessApplied) trace.append('Headless rendering (on-demand) enabled'); diagnostics.setApp(state.info); consolePanel.clear(); clearStop(); codePanel.setLoaded(null); codePanel.setRunning(false);
+  const firstRelayProbe = lastAutoProbeAt === 0 && !headlessForLoad();
+  const relayJob = !relayOrigin && !relayUserDisconnected ? tryAutoConnectRelay({ force: true }) : null;
+  hideError(); stopRunClock(); state.runSeq = (state.runSeq ?? 0) + 1; state.guestIdle = { frames: 0, inputSeq: 0, animating: false, idle: false, lifecycle: null }; lastHeadlessApplied = headlessForLoad(); state.runClockStartedAt = performance.now(); state.failure = null; state.watchdogFired = false; state.debugPaused = false; freeBitmaps(); freeFonts(); state.reports = []; state.thrown = null; state.sysfwEvents = []; state.importAnalysis = null; renderImports(); webAuth.reset(); state.launchFrames = 0; state.onLaunchScreen = false; state.realFrames = 0; state.swiftLoaded = null; state.steadyMemory = null; servicesUI.clear(); webViews.clear(); shares.reset(); state.sbNoted = false; view.resetStatus(); state.exited = false; state.lastReport = null; state.lastExit = null; trace.append(`Run: engine mode ${state.settings.tolerate === 'report' ? 'tolerant' : 'strict'}`); trace.append(rendererLine(view.renderer)); if (lastHeadlessApplied) trace.append('Headless rendering (on-demand) enabled'); diagnostics.setApp(state.info); consolePanel.clear(); clearStop(); codePanel.setLoaded(null); codePanel.setRunning(false);
   $('engine-report').textContent = 'Which tier ran, how the stop works and what the browser committed are reported here after Run.';
   const choice = state.settings.engine, engine = engines[choice];
   diagnostics.setEngine(engine.label);
@@ -1206,10 +1226,11 @@ async function run(launchURL) {
     if (choice === 'binary' && (state.pageBuild ?? state.build?.revision)) state.buildInfoAsked = askBuildInfo();   // verifyBuild's read of the served build, asked now so its round trip overlaps the availability check
     // a versioned page (a published build) whose load-time check found the engine whole takes that answer: the Run's build check (verifyBuild, build-info.json
     // asked fresh) stops by name if the site now serves another build, and the same build serves the same files; this saves the two round trips of asking again
-    // (engines/manifest.json, then its HEAD requests). An unversioned (local) page asks again, as does ?engine-query=availcache=0.
-    const atLoad = choice === 'binary' && state.pageBuild && state.availableAtLoad?.ok && engine.manifestEntry?.worker && runQuery().get('availcache') !== '0' ? state.availableAtLoad : null;
+    // (engines/manifest.json, then its HEAD requests). On an unversioned local page reuse the recent load-time check within 60 s unless ?engine-query=availcache=0.
+    const freshAvail = state.availableAtLoad?.ok && engine.manifestEntry?.worker && runQuery().get('availcache') !== '0' && (state.pageBuild || (performance.now() - (state.availableAtLoadAt ?? 0) < 60000));
+    const atLoad = choice === 'binary' && freshAvail ? state.availableAtLoad : null;
     const avail = atLoad ?? await engine.available();
-    if (atLoad) trace.append(`Run: the engine's availability as checked at page load (build ${state.pageBuild}, checked again by build id)`);
+    if (atLoad) trace.append(`Run: the engine's availability as checked at page load (${state.pageBuild ? `build ${state.pageBuild}, checked again by build id` : 'local'})`);
     if (!avail.ok) throw new EngineUnavailable(engine.label, avail.missing, avail.unreachable);
     const keep = choice === 'binary' && keepWorkerOn(); state.engineWorker = null; if (!keep) engine.dropKept?.();
     if (choice === 'binary' && (!engine.worker || keep || engine.prewarmed)) { await state.tabs; const q = new URLSearchParams(new URLSearchParams(location.search).get('engine-query') ?? ''); if (state.pageBuild ?? state.build?.revision) q.set('b', state.pageBuild ?? state.build.revision); engine.urlSearch = q.toString() ? `?${q}` : ''; if (!keep && engine.prewarmed) engine.takePrewarmed(); }   // the Worker's URL carries the build it belongs to (a Worker started ahead of the Run for another URL is not used)
@@ -1217,6 +1238,7 @@ async function run(launchURL) {
     state.engine = engine; bindEngine(engine); if (choice === 'binary') watchStall(engine);
     // a Worker that sends nothing for a long time while the app starts is reported, not waited for (the page's own clock; state.watchdogMs, 45 s)
     clearTimeout(state.watchdog); const guard = () => { if (!state.busy || view.hasFrame) return; if (state.debugPaused) { state.watchdog = setTimeout(guard, 1000); return; } const quiet = performance.now() - (engine.lastMessageAt ?? performance.now()); if (quiet > (state.watchdogMs ?? 45000)) { state.watchdogFired = true; trace.append(`the engine sent nothing for ${(quiet / 1000).toFixed(0)} s while starting`); engine.stop().catch(() => {}); fail({ message: `The engine Worker sent nothing for ${(quiet / 1000).toFixed(0)} s while the app was starting (it died or never answered).`, phase: 'engine' }); state.busy = false; updateRunButton(); } else state.watchdog = setTimeout(guard, 1000); }; state.watchdog = setTimeout(guard, 1000);
+    if (firstRelayProbe && relayJob) await Promise.race([relayJob, new Promise((r) => setTimeout(r, 120))]);
     if (choice === 'source-dev') await runSourceDev(engine); else await runBinary(engine, launchURL);
     state.running = !state.exited; codePanel.setRunning(state.running); layoutPanel.setRunning(state.running);   // a short program may already have ended while start() was answering
   } catch (error) {
@@ -1386,7 +1408,7 @@ state.tabs = fetch(new URL('./build-info.json', location.href), { cache: 'no-sto
 state.pageBuild = document.querySelector('meta[name="lab-build"]')?.content ?? null;
 function checkPageBuild() { if (state.pageBuild && state.build?.revision && state.pageBuild !== state.build.revision) fail({ kind: 'skew', phase: 'start', message: `this page is build ${state.pageBuild} and the site now serves build ${state.build.revision}` }); }
 // the start-up check of the engine; opening an app waits for it, so the two never compete (a large bundle read while the manifest request is in flight)
-state.availability = engines.binary.available().then((a) => { state.availableAtLoad = a; trace.append(a.ok ? 'Binary engine module found.' : a.unreachable ? `Could not reach ${a.unreachable.url}: ${a.unreachable.reason} (Run asks again)` : `Binary engine not available yet: ${a.missing.length} pieces missing (see Run).`); return a; }).finally(() => { state.availability = null; });
+state.availability = engines.binary.available().then((a) => { state.availableAtLoad = a; state.availableAtLoadAt = performance.now(); trace.append(a.ok ? 'Binary engine module found.' : a.unreachable ? `Could not reach ${a.unreachable.url}: ${a.unreachable.reason} (Run asks again)` : `Binary engine not available yet: ${a.missing.length} pieces missing (see Run).`); return a; }).finally(() => { state.availability = null; });
 // what this site serves: a system image of the release configuration only (the public site) leaves the Debug SwiftUI option out (a debug run would fetch files that are
 // not there); a development engine that is not part of the site leaves its "Run source-built sample" control out
 state.availability?.then?.((a) => (a.ok ? fetch(new URL(`./engines/binary/runtime/system-image/${systemImageManifestName()}`, location.href), { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null)) : null)).then((m) => {
@@ -1797,7 +1819,7 @@ for (const id of ['ext-store-open', 'pl-store']) $(id)?.addEventListener('click'
       if (coiEl.checked) {
         store.set(COI_KEY, true);
         if (coiStatus) coiStatus.textContent = 'Enabling Cross-origin isolation (registering coi-sw.js)…';
-        const swUrl = new URL('./coi-sw.js?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56', import.meta.url);
+        const swUrl = new URL('./coi-sw.js?b=9fc93b640592d33cac703937f20a4c8820e01310', import.meta.url);
         const reg = await navigator.serviceWorker.register(swUrl.href, { scope: './' });
         const worker = reg.installing || reg.waiting || reg.active;
         if (worker && worker.state !== 'activated') {
@@ -1831,7 +1853,7 @@ const sysWarmQuery = new URLSearchParams(new URLSearchParams(location.search).ge
 const sysWarmOn = () => sysWarmQuery !== '0' && state.settings.systemImageWarm !== false && state.settings.engine === 'binary' && navigator.connection?.saveData !== true;
 function startSysWarm() {
   if (sysWarm || !sysWarmOn() || state.running || state.busy) return;
-  import('./engines/binary/sysimage-warm.mjs?b=66ef716e15b9eac8adf8576e8c30842ab3ee1f56').then(({ createSystemImageWarm }) => {
+  import('./engines/binary/sysimage-warm.mjs?b=9fc93b640592d33cac703937f20a4c8820e01310').then(({ createSystemImageWarm }) => {
     if (sysWarm || !sysWarmOn() || state.running || state.busy) return;
     sysWarm = createSystemImageWarm({ base: new URL('./engines/binary/runtime/system-image/', import.meta.url).href, manifestName: systemImageManifestName(), onEvent: (line) => trace.append(line), paused: () => !!state.opening || state.busy });
     sysWarm.start({ config: state.settings.swiftuiConfig === 'debug' ? 'debug' : 'release', tcache: state.settings.systemTranslationCache !== false });
@@ -1847,19 +1869,22 @@ async function prewarmEngine() {
   const engine = engines.binary;
   if (engineQuery.get('prewarm') === '0' || engineQuery.has('inject') || state.settings.engine !== 'binary' || state.running || state.busy || engine.worker) return;
   try {
+    const hl = headlessForLoad();
+    if (hl) analysis.warm();
     const avail = await (state.availability ?? engine.available()); if (!avail?.ok || state.running || state.busy || engine.worker) return;
     await state.tabs; if (state.running || state.busy || engine.worker) return;
     const q = new URLSearchParams(engineQuery); if (state.pageBuild ?? state.build?.revision) q.set('b', state.pageBuild ?? state.build.revision);
     engine.urlSearch = q.toString() ? `?${q}` : '';   // the URL a Run gives it (run(): the same query and build)
-    engine.prewarm({ systemImageManifest: systemImageManifestName() }); analysis.warm();   // and the analysis helper the open of an app starts with (analysis-client.mjs)
+    engine.prewarm({ systemImageManifest: systemImageManifestName(), headless: hl }); if (!hl) analysis.warm();   // and the analysis helper the open of an app starts with (analysis-client.mjs)
   } catch { /* the Run spawns it as before */ }
 }
 if (!fleet.instance) {
   const scheduleSysWarm = () => (typeof requestIdleCallback === 'function' ? requestIdleCallback(startSysWarm, { timeout: 4000 }) : setTimeout(startSysWarm, 1000));
   const schedule = () => setTimeout(() => { prewarmEngine().finally(scheduleSysWarm); }, 0);
-  if (document.readyState === 'complete') schedule(); else addEventListener('load', schedule, { once: true });
+  if (headlessForLoad()) prewarmEngine().finally(scheduleSysWarm);
+  else if (document.readyState === 'complete') schedule(); else addEventListener('load', schedule, { once: true });
 }
-tryAutoConnectRelay({ force: true });
+if (!headlessForLoad()) tryAutoConnectRelay({ force: true });
 window.addEventListener('focus', () => { tryAutoConnectRelay({ force: true }); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) tryAutoConnectRelay({ force: true }); });
 setInterval(() => { if (!document.hidden && !relayOrigin && !relayUserDisconnected) tryAutoConnectRelay(); }, 5000);
