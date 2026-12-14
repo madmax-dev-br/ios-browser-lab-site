@@ -11,7 +11,7 @@
 // decoder) runs it then. Checked by tests/number-registers.test.mjs (random words and random instruction streams against the decoder, the BigInt closures
 // and the translation tier).
 
-import { decodeBitMasks } from './cpu.js?b=69abfd5898a4c06fc6743a1a3726994b5657158a';
+import { decodeBitMasks } from './cpu.js?b=b9b890cbf2ec225963f79cc2e978bc28932a0f67';
 
 const bit = (word, n) => (word >>> n) & 1, field = (word, lo, width) => (word >>> lo) & ((1 << width) - 1);
 const signExtend = (value, bits) => (value << (32 - bits)) >> (32 - bits);
@@ -25,26 +25,26 @@ let H = 0;   // the high half of the last rd64
 /** `bytes` (1, 2 or 4) at `address`, zero-extended, as an unsigned Number. */
 function rdN(m, address, bytes) {
   const at = m.check(address, bytes, 'read');
-  if (bytes === 4) return m.shared === true && (at & 3) === 0 ? Atomics.load(m.u32Shared ??= new Uint32Array(m.resizable), at >> 2) : m.dv.getUint32(at, true);
+  if (bytes === 4) return m.shared === true && (at & 3) === 0 ? Atomics.load(m.u32Shared ??= new Uint32Array(m.resizable), at / 4) : m.dv.getUint32(at, true);
   if (bytes === 1) return m.u8[at];
-  return m.shared === true && (at & 1) === 0 ? Atomics.load(m.u16Shared ??= new Uint16Array(m.resizable), at >> 1) : m.dv.getUint16(at, true);
+  return m.shared === true && (at & 1) === 0 ? Atomics.load(m.u16Shared ??= new Uint16Array(m.resizable), at / 2) : m.dv.getUint16(at, true);
 }
 /** The 8 bytes at `address`: returns the low half (int32), the high half in H. */
 function rd64(m, address) {
   const at = m.check(address, 8, 'read');
-  if (m.shared === true && (at & 7) === 0) { const v = Atomics.load(m.u64Shared ??= new BigUint64Array(m.resizable), at >> 3); H = hi32(v); return lo32(v); }
+  if (m.shared === true && (at & 7) === 0) { const v = Atomics.load(m.u64Shared ??= new BigUint64Array(m.resizable), at / 8); H = hi32(v); return lo32(v); }
   const dv = m.dv; H = dv.getInt32(at + 4, true); return dv.getInt32(at, true);
 }
 function wrN(m, address, value, bytes) {
   const at = m.check(address, bytes, 'write'); if (m.decodeCache !== undefined) m.decodeCache.writtenAt(at, bytes);
-  if (bytes === 4) { if (m.shared === true && (at & 3) === 0) Atomics.store(m.u32Shared ??= new Uint32Array(m.resizable), at >> 2, value >>> 0); else m.dv.setInt32(at, value, true); }
+  if (bytes === 4) { if (m.shared === true && (at & 3) === 0) Atomics.store(m.u32Shared ??= new Uint32Array(m.resizable), at / 4, value >>> 0); else m.dv.setInt32(at, value, true); }
   else if (bytes === 1) m.u8[at] = value;
-  else if (m.shared === true && (at & 1) === 0) Atomics.store(m.u16Shared ??= new Uint16Array(m.resizable), at >> 1, value & 0xffff); else m.dv.setUint16(at, value & 0xffff, true);
+  else if (m.shared === true && (at & 1) === 0) Atomics.store(m.u16Shared ??= new Uint16Array(m.resizable), at / 2, value & 0xffff); else m.dv.setUint16(at, value & 0xffff, true);
   if (at < m.watchHigh && at + bytes > m.watchLow) m.watched(at, bytes);
 }
 function wr64(m, address, lo, hi) {
   const at = m.check(address, 8, 'write'); if (m.decodeCache !== undefined) m.decodeCache.writtenAt(at, 8);
-  if (m.shared === true && (at & 7) === 0) Atomics.store(m.u64Shared ??= new BigUint64Array(m.resizable), at >> 3, (BigInt(hi >>> 0) << 32n) | BigInt(lo >>> 0));
+  if (m.shared === true && (at & 7) === 0) Atomics.store(m.u64Shared ??= new BigUint64Array(m.resizable), at / 8, (BigInt(hi >>> 0) << 32n) | BigInt(lo >>> 0));
   else { const dv = m.dv; dv.setInt32(at, lo, true); dv.setInt32(at + 4, hi, true); }
   if (at < m.watchHigh && at + 8 > m.watchLow) m.watched(at, 8);
 }

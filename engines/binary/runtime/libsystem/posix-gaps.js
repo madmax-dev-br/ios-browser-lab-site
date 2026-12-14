@@ -2,12 +2,12 @@
 // (FreeBSD-derived) behavior: the exported ctype internals, the remaining OSAtomic operations and the atomic LIFO queue, pthread odds and ends, time
 // conversions, err.h, the wide string functions, stdlib extras, signal tables and pending set, stdio positions and lines, fmtcheck, scandir. Checked against
 // macOS by tests/src/posix-gaps.c. Also Mach semaphores, the floating-point environment, search.h, getopt and the BSD signal-mask calls.
-import { APKError } from '../engine/apk-error.js?b=69abfd5898a4c06fc6743a1a3726994b5657158a';
-import { BLOCKED } from '../engine/cpu.js?b=69abfd5898a4c06fc6743a1a3726994b5657158a';
-import { n, s32, u32, E, setErrno, ERRNO_TEXT, ProcessExit } from './libc.js?b=69abfd5898a4c06fc6743a1a3726994b5657158a';
-import { slots, varargs } from './format.js?b=69abfd5898a4c06fc6743a1a3726994b5657158a';
-import { tolerate } from './tolerant.js?b=69abfd5898a4c06fc6743a1a3726994b5657158a';
-import { C as CTYPE_C, UTF8 as CTYPE_UTF8 } from './ctype-tables.js?b=69abfd5898a4c06fc6743a1a3726994b5657158a';
+import { APKError } from '../engine/apk-error.js?b=b9b890cbf2ec225963f79cc2e978bc28932a0f67';
+import { BLOCKED } from '../engine/cpu.js?b=b9b890cbf2ec225963f79cc2e978bc28932a0f67';
+import { n, s32, u32, E, setErrno, ERRNO_TEXT, ProcessExit } from './libc.js?b=b9b890cbf2ec225963f79cc2e978bc28932a0f67';
+import { slots, varargs } from './format.js?b=b9b890cbf2ec225963f79cc2e978bc28932a0f67';
+import { tolerate } from './tolerant.js?b=b9b890cbf2ec225963f79cc2e978bc28932a0f67';
+import { C as CTYPE_C, UTF8 as CTYPE_UTF8 } from './ctype-tables.js?b=b9b890cbf2ec225963f79cc2e978bc28932a0f67';
 
 const enc = new TextEncoder();
 const SIGNAME = ['Signal 0', 'hup', 'int', 'quit', 'ill', 'trap', 'abrt', 'emt', 'fpe', 'kill', 'bus', 'segv', 'sys', 'pipe', 'alrm', 'term', 'urg', 'stop', 'tstp', 'cont', 'chld', 'ttin', 'ttou', 'io', 'xcpu', 'xfsz', 'vtalrm', 'prof', 'winch', 'info', 'usr1', 'usr2'];
