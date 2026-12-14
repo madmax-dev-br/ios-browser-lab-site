@@ -5,7 +5,10 @@
 // mutating guest memory, or calling any ObjC/Swift method.
 //
 // Handles: "h<hexAddr>.<epoch>" (e.g. "h1102a4000.k4f1z"). Keeping a handle does not retain the object; if the
-// address is freed (HEAP_FREE) or belongs to an earlier process epoch, queries reject with code 'collected'.
+// address is freed (HEAP_FREE) or belongs to an earlier process epoch, queries reject with code 'collected'. A heap
+// address freed and given to another object since the handle was made is rejected the same way when the new object's
+// class differs (the class word read when the handle was made, handleClasses below); a new object of the same class at
+// the same address is not told apart.
 
 const HEAP_USED = 0x4d42414c;
 const HEAP_FREE = 0x4642414c;
@@ -36,7 +39,31 @@ export function handleEpoch(process) {
   }
   return epoch;
 }
-export const handleOf = (process, addr) => `h${BigInt(addr).toString(16)}.${handleEpoch(process)}`;
+// The class word (isa & ISA_MASK) of each heap object a handle was made for, per process (the most recent HANDLE_CLASSES).
+const handleClasses = new WeakMap(), HANDLE_CLASSES = 1 << 16;
+const heapClassWord = (process, addr) => {
+  const mem = process.memory;
+  if (!mem || !Number.isSafeInteger(addr) || addr < 0x10000010 || (addr & 15) !== 0 || !mem.contains(addr - 16, 24)) return 0;
+  if (mem.readU32(addr - 8) !== HEAP_USED) return 0;
+  return Number(BigInt.asUintN(64, mem.read64(addr)) & ISA_MASK);
+};
+// the class an object has now against the one it had: the same, a subclass of it, or its superclass (an object whose class
+// is changed in place, as key-value observing does with a subclass it makes and later removes, is the same object)
+const superOf = (process, cls) => (process.memory.contains(cls + 8, 8) ? Number(BigInt.asUintN(64, process.memory.read64(cls + 8)) & ISA_MASK_WIDE) : 0);
+const sameObjectClass = (process, now, was) => {
+  if (!now) return false;
+  for (let c = now, i = 0; c && i < 64; i++, c = superOf(process, c)) if (c === was) return true;
+  return now === superOf(process, was);
+};
+export const handleOf = (process, addr) => {
+  const a = Number(addr), cls = heapClassWord(process, a);
+  if (cls) {
+    let m = handleClasses.get(process); if (!m) { m = new Map(); handleClasses.set(process, m); }
+    m.delete(a); m.set(a, cls);
+    if (m.size > HANDLE_CLASSES) m.delete(m.keys().next().value);
+  }
+  return `h${BigInt(addr).toString(16)}.${handleEpoch(process)}`;
+};
 export function parseHandle(process, handle) {
   const match = /^h([0-9a-f]{1,16})\.([0-9a-z]{1,8})$/i.exec(String(handle ?? ''));
   if (!match) throw new PluginQueryError('bad-handle', `Invalid handle: ${String(handle).slice(0, 40)}`);
@@ -1138,6 +1165,10 @@ export function liveAddress(process, handle) {
   }
   if (!m.ok(addr, 8)) {
     throw new PluginQueryError('bad-handle', `Address for handle ${handle} is not mapped`);
+  }
+  const was = handleClasses.get(process)?.get(addr);
+  if (was !== undefined && !sameObjectClass(process, heapClassWord(process, addr), was)) {
+    throw new PluginQueryError('collected', `object collected: ${handle} was freed and its memory now holds another object`);
   }
   return addr;
 }
