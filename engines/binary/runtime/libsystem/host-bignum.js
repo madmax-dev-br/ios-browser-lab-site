@@ -17,7 +17,7 @@
 // Layouts (LibTomMath 1.x, arm64): mp_int { int used; int alloc; mp_sign sign; mp_digit *dp; } at 0, 4, 8, 16; digits of digitBits (60) bits in uint64 words,
 // least significant first, the digits from used to alloc zero. ecc_point { void *x, *y, *z; } (mp_int pointers). Montgomery form (LibTomMath's): x * R mod p,
 // R = 2^(digitBits * p.used).
-import { n } from './libc.js?b=89afeaedd1d43a07495c33329d4e605b0be8d8c1';
+import { n } from './libc.js?b=c2254059b864d56ce6bac5c74aa856e996b93f08';
 
 function readMp(mem, at, bits) {
   const used = mem.readU32(at) | 0, sign = mem.readU32(at + 8), dp = mem.readPtr(at + 16);
