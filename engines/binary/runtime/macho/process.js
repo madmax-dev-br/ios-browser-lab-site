@@ -3,12 +3,12 @@
 // Layout: the window starts 1 MiB below 0x100000000 (so everything below 4 GiB, __PAGEZERO, faults as on a device), images and regions are placed upward from
 // 0x100000000 (the main executable lands at its preferred address), the per-thread TSD block (what TPIDRRO_EL0 points at) sits above each thread's stack.
 // No process.* (Node) here: the module runs in a browser Worker too.
-import { missingLibSystemSymbol } from '../libsystem/unavailable.js?b=b9b890cbf2ec225963f79cc2e978bc28932a0f67';
-import { APKError } from '../engine/apk-error.js?b=b9b890cbf2ec225963f79cc2e978bc28932a0f67';
-import { Arm64Cpu, HOST_BASE, BLOCKED } from '../engine/cpu.js?b=b9b890cbf2ec225963f79cc2e978bc28932a0f67';
-import { Arm64Memory } from '../engine/memory.js?b=b9b890cbf2ec225963f79cc2e978bc28932a0f67';
-import { NativeThreads } from '../engine/threads.js?b=b9b890cbf2ec225963f79cc2e978bc28932a0f67';
-import { WASM_HOST_KIND, WASM_HEAP_MAX, HS, FREE_TAG_SHIFT, FREE_ADDR_MASK, wasmHostOn } from '../engine/wasm-host.js?b=b9b890cbf2ec225963f79cc2e978bc28932a0f67';
+import { missingLibSystemSymbol } from '../libsystem/unavailable.js?b=89afeaedd1d43a07495c33329d4e605b0be8d8c1';
+import { APKError } from '../engine/apk-error.js?b=89afeaedd1d43a07495c33329d4e605b0be8d8c1';
+import { Arm64Cpu, HOST_BASE, BLOCKED } from '../engine/cpu.js?b=89afeaedd1d43a07495c33329d4e605b0be8d8c1';
+import { Arm64Memory } from '../engine/memory.js?b=89afeaedd1d43a07495c33329d4e605b0be8d8c1';
+import { NativeThreads } from '../engine/threads.js?b=89afeaedd1d43a07495c33329d4e605b0be8d8c1';
+import { WASM_HOST_KIND, WASM_HEAP_MAX, HS, FREE_TAG_SHIFT, FREE_ADDR_MASK, wasmHostOn } from '../engine/wasm-host.js?b=89afeaedd1d43a07495c33329d4e605b0be8d8c1';
 
 export const WINDOW_BASE = 0x100000000 - 0x100000;
 export const IMAGE_BASE = 0x100000000;
@@ -18,6 +18,10 @@ const HOST_STUBS = 65536, STUB_BYTES = 32;
 // or a lock owner), never block and never call guest code
 const DIRECT_KINDS = new Uint8Array(64); for (const k of [2, 3, 4, 5, 6, 7, 12, 15, 16, 18, 19, 20, 21, 22, 23, 24, 25, 29, 30, 37, 38, 39, 40, 41]) DIRECT_KINDS[k] = 1;
 const HEAP_LARGE = 256 * 1024, HEAP_USED = 0x4d42414c, HEAP_FREE = 0x4642414c;   // 'LABM' / 'LABF' marks in a block's header
+const LARGE_CACHE_MAX = 32 * 1048576;   // freed large blocks (>= HEAP_LARGE) kept mapped for instant reuse: at most one per size bucket and this many bytes in all
+/** The size class of a medium block (above the Wasm host's small classes, below HEAP_LARGE): geometric, 8 classes per doubling (multiples of an eighth of the power of two below the size),
+ *  so a freed block serves every request of its class and the slack of a block stays under 1/8. `down`: the largest class that fits in `size` instead of the smallest that holds it. */
+const mediumClass = (size, down = false) => { const step = 1 << (28 - Math.clz32(size - 1)); return (down ? Math.floor(size / step) : Math.ceil(size / step)) * step; };
 export const TSD_SLOTS = 768, TSD_BYTES = TSD_SLOTS * 8;
 export const ADDRESS_LIMIT = 0xFC0000000;   // objc4's isa masks keep 36 address bits: every guest address stays below 63 GiB (asserted)
 const MISSING_HITS = 64, TOLERANT_STUBS = 2000;   // the report's bounds: hits kept in order, distinct tolerant stubs (counts go on past it)
@@ -84,7 +88,7 @@ export class MachProcess {
   tidOfThreadPort(name) { return name >= 0x100000 && (name & 3) === 0 ? (name - 0x100000) / 4 : -1; }
   setThreadSelf(tp, tid) { this.memory.write64(tp + 0x18, BigInt(this.threadSelfPort(tid))); }
   // ---- address space
-  mapRegion(size, align = PAGE, name = '', prot = 3, { reusable = false } = {}) {
+  mapRegion(size, align = PAGE, name = '', prot = 3, { reusable = false, zero = true } = {}) {   // zero: false for a caller that writes every byte it reads, or zeroes what it hands out (malloc's blocks); a mapping is zeroed otherwise
     const rounded = Math.ceil(size / PAGE) * PAGE;
     align = Math.max(PAGE, align);
     // Reuse a previously unmapped (munmap / vm_deallocate) range when one fits: avoids monotonic WebAssembly.Memory growth on large apps with heavy mmap/munmap churn.
@@ -104,7 +108,7 @@ export class MachProcess {
       else if (before) this.freeRegions[bestIdx] = before;
       else if (after) this.freeRegions[bestIdx] = after;
       else this.freeRegions.splice(bestIdx, 1);
-      this.memory.zero(at, rounded);
+      if (zero) this.memory.zero(at, rounded);
       this.lastReservationFresh = false;
       this.regions.push({ start: at, end, name, prot, reusable });
       return at;
@@ -240,7 +244,7 @@ export class MachProcess {
     if (hs) {
       const big = tier.big, iLive = (hs + HS.LIVE) >> 3, iPeak = (hs + HS.PEAK) >> 3, iBlocks = (hs + HS.BLOCKS) >> 3, iArena = (hs + HS.ARENA) >> 3, iEnd = (hs + HS.ARENA_END) >> 3;
       this.heap = {
-        classes: [], large: new Map(), largeRegions: new Map(), aligned: new Map(), alignedOf: new Map(),
+        classes: [], large: new Map(), largeCached: 0, largeRegions: new Map(), aligned: new Map(), alignedOf: new Map(),
         get arena() { return Number(big[iArena]); }, set arena(v) { big[iArena] = BigInt(v); },
         get arenaEnd() { return Number(big[iEnd]); }, set arenaEnd(v) { big[iEnd] = BigInt(v); },
         get live() { return Number(big[iLive]); }, set live(v) { big[iLive] = BigInt(Math.max(0, v)); },
@@ -248,7 +252,7 @@ export class MachProcess {
         get blocks() { return Number(big[iBlocks]); }, set blocks(v) { big[iBlocks] = BigInt(Math.max(0, v)); },
       };
     } else {
-      this.heap = { classes: [], large: new Map(), largeRegions: new Map(), aligned: new Map(), alignedOf: new Map(), arena: 0, arenaEnd: 0, live: 0, peak: 0, blocks: 0 };
+      this.heap = { classes: [], large: new Map(), largeCached: 0, largeRegions: new Map(), aligned: new Map(), alignedOf: new Map(), arena: 0, arenaEnd: 0, live: 0, peak: 0, blocks: 0 };
     }
     return this.heap;
   }
@@ -283,6 +287,8 @@ export class MachProcess {
   _mallocUnlocked(size, align = 16) {
     size = Math.max(16, Math.ceil(Number(size) / 16) * 16);
     align = Math.max(16, Number(align) || 16);
+    // Medium blocks are allocated in geometric size classes (mediumClass): the header's size is the class's, malloc_size reports it, and a freed block serves any request of its class.
+    if (size > WASM_HEAP_MAX && size < HEAP_LARGE) size = mediumClass(size);
     // Bucket large allocations (>= 256 KiB) to a 1/4-power-of-two step (at least PAGE) so varying large buffers reuse freed regions instead of growing WebAssembly.Memory forever.
     const isLarge = size >= HEAP_LARGE;
     if (isLarge) {
@@ -293,7 +299,7 @@ export class MachProcess {
     let block, specialFlag = 0;
     if (isLarge) {
       // Every large block placed with align <= PAGE is PAGE-aligned, so any align <= PAGE request reuses the same bucket.
-      if (align <= PAGE) block = heap.large.get(size)?.pop();
+      if (align <= PAGE) { block = heap.large.get(size)?.pop(); if (block !== undefined) heap.largeCached -= size; }
       else { block = heap.aligned.get(`${align}:${size}`)?.pop(); specialFlag = 1; }
     } else if (align <= 16) {
       if (hs && size <= WASM_HEAP_MAX) {
@@ -310,13 +316,13 @@ export class MachProcess {
     if (block === undefined) {
       if (isLarge || align > 16) {
         const effAlign = isLarge ? Math.max(PAGE, align) : align;
-        const rawSize = size + effAlign + 32, reclaimable = isLarge && align <= PAGE && size >= (1 << 20);
-        const region = this.mapRegion(rawSize, Math.max(PAGE, effAlign), 'malloc (large)', 3, { reusable: reclaimable });
+        const rawSize = size + effAlign + 32, reclaimable = isLarge && align <= PAGE;   // every large block is returned to freeRegions when it is not cached (_pushFree)
+        const region = this.mapRegion(rawSize, Math.max(PAGE, effAlign), 'malloc (large)', 3, { reusable: reclaimable, zero: false });   // malloc promises no zeroed memory (a cached or listed block is dirty too); calloc, malloc_type_calloc and the zone calloc clear what they return
         block = Math.ceil((region + 16) / effAlign) * effAlign;
         if (reclaimable) heap.largeRegions.set(block, [region, Math.ceil(rawSize / PAGE) * PAGE]);
         if (!isLarge || align > PAGE) { heap.alignedOf.set(block, `${align}:${size}`); specialFlag = 1; }
       } else {
-        if (heap.arena + size + 16 > heap.arenaEnd) { heap.arena = this.mapRegion(1 << 20, PAGE, 'malloc (arena)'); heap.arenaEnd = heap.arena + (1 << 20); }
+        if (heap.arena + size + 16 > heap.arenaEnd) { this._carveArenaTail(heap); heap.arena = this.mapRegion(1 << 20, PAGE, 'malloc (arena)'); heap.arenaEnd = heap.arena + (1 << 20); }
         block = heap.arena + 16; heap.arena += size + 16;
       }
     }
@@ -339,6 +345,12 @@ export class MachProcess {
     if (this._heapHistoryOn) this.heapEvent('free', ptr, size);
     const alignKey = heap.alignedOf?.get(ptr);
     if (alignKey !== undefined) { (heap.aligned.get(alignKey) ?? heap.aligned.set(alignKey, []).get(alignKey)).push(ptr); return; }
+    this._pushFree(ptr, size);
+  }
+  /** Puts a free block (header already marked HEAP_FREE) on the list of its size: the Wasm host's free list of a small class (lock-free in a shared memory), the list of its medium class,
+   *  or the large cache, which keeps at most one block per size bucket and LARGE_CACHE_MAX bytes in all and returns the rest to freeRegions (mmap and other large blocks reuse the pages). */
+  _pushFree(ptr, size) {
+    const heap = this.heap, mem = this.memory, tier = mem.tier, hs = tier?.heapStateAt;
     if (hs && size <= WASM_HEAP_MAX) {
       const slot = ((hs + HS.FREELISTS) >> 3) + ((size >> 4) - 1);
       if (mem.shared) { this._pushShared(slot, ptr); return; }
@@ -346,12 +358,19 @@ export class MachProcess {
       tier.big[slot] = BigInt(ptr);
       return;
     }
-    if (size < HEAP_LARGE) (heap.classes[size >> 4] ??= []).push(ptr);
-    else {
-      const bucket = heap.large.get(size), reg = heap.largeRegions?.get(ptr);
-      // Keep up to 2 cached multi-MiB blocks per size bucket for instant reuse; return excess >= 1 MiB blocks to freeRegions so mmap / other large allocations can reuse the pages.
-      if (reg && bucket && bucket.length >= 2) { heap.largeRegions.delete(ptr); this.unmapRegion(reg[0], reg[1]); }
-      else (bucket ?? heap.large.set(size, []).get(size)).push(ptr);
+    if (size < HEAP_LARGE) { (heap.classes[size >> 4] ??= []).push(ptr); return; }
+    const bucket = heap.large.get(size), reg = heap.largeRegions.get(ptr);
+    if (reg && (bucket?.length > 0 || heap.largeCached + size > LARGE_CACHE_MAX)) { heap.largeRegions.delete(ptr); this.unmapRegion(reg[0], reg[1]); return; }
+    (bucket ?? heap.large.set(size, []).get(size)).push(ptr); heap.largeCached += size;
+  }
+  /** The unused end of an arena that is given up (the next block does not fit) becomes free blocks, each of the largest size class that fits (headers as malloc writes them, marked free;
+   *  not counted in live or blocks), instead of being lost. Under the heap lock, like malloc. Blocks above the small classes are medium classes, below HEAP_LARGE. */
+  _carveArenaTail(heap) {
+    const mem = this.memory; let at = heap.arena; const end = heap.arenaEnd;
+    for (let c; at && end - at >= 32; at += c + 16) {
+      c = end - at - 16; c = c > WASM_HEAP_MAX ? Math.min(mediumClass(c, true), HEAP_LARGE - (HEAP_LARGE >> 4)) : Math.floor(c / 16) * 16;
+      mem.writeU32(at, c); mem.writeU32(at + 4, 0); mem.writeU32(at + 8, HEAP_FREE); mem.writeU32(at + 12, 0);
+      heap.arena = at + c + 16; this._pushFree(at + 16, c);
     }
   }
   usableSize(ptr) { ptr = Number(ptr); const mem = this.memory; if (!this.heap || !mem.contains(ptr - 16, 16) || mem.readU32(ptr - 8) !== HEAP_USED) return 0; return mem.readU32(ptr - 16) + mem.readU32(ptr - 12) * 4294967296; }
