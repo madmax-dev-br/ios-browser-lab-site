@@ -6,8 +6,8 @@
 // The answers follow the setting, at the time of the call; a change of the setting (ctx.network.onChange) is delivered to every scheduled callback and
 // started monitor, as the system delivers a change of the device's network. Swift's NWPathMonitor (Network's Swift API) is not here: a call into it is
 // an unresolved symbol, named.
-import { APKError } from '../engine/apk-error.js?b=5396df18c217ad0eb60facb26dbf8aaaab5016a9';
-import { n, s32, u32 } from './libc.js?b=5396df18c217ad0eb60facb26dbf8aaaab5016a9';
+import { APKError } from '../engine/apk-error.js?b=e00e0f9d6dbfd9c47f8a37440a105e64b5bee245';
+import { n, s32, u32 } from './libc.js?b=e00e0f9d6dbfd9c47f8a37440a105e64b5bee245';
 
 export const SYSTEM_CONFIGURATION = '/System/Library/Frameworks/SystemConfiguration.framework/SystemConfiguration';
 export const NETWORK = '/System/Library/Frameworks/Network.framework/Network';
@@ -70,6 +70,7 @@ export function createSystemConfiguration(process, ctx) {
   lib.SCNetworkReachabilitySetDispatchQueue = (p, c) => {
     const a = n(c, 0), t = targets.get(a), queue = n(c, 1);
     if (!t || t.source || (queue && t.queue) || (!queue && !t.queue)) return invalid(p);
+    if (queue) ctx.dispatchHooks.holdQueue(p, queue); else ctx.dispatchHooks.unholdQueue(p, t.queue);   // the target holds the queue it is scheduled on
     t.queue = queue;
     if (queue) watch(p, a, t);
     else unwatch(t);
@@ -154,7 +155,7 @@ export function createNetwork(process, ctx) {
   lib.nw_path_monitor_create_with_type = (p, c) => { const a = lib.nw_path_monitor_create(p); monitors.get(a).type = u32(c, 0); return a; };
   lib.nw_path_monitor_set_update_handler = (p, c) => { const m = monitorOf(p, n(c, 0)); m.handler = n(c, 1) ? ctx.dispatchHooks.keepBlock(p, n(c, 1)) : null; };
   lib.nw_path_monitor_set_cancel_handler = (p, c) => { const m = monitorOf(p, n(c, 0)); m.cancelHandler = n(c, 1) ? ctx.dispatchHooks.keepBlock(p, n(c, 1)) : null; };
-  lib.nw_path_monitor_set_queue = (p, c) => { monitorOf(p, n(c, 0)).queue = n(c, 1); };
+  lib.nw_path_monitor_set_queue = (p, c) => { const m = monitorOf(p, n(c, 0)); ctx.dispatchHooks.holdQueue(p, n(c, 1)); ctx.dispatchHooks.unholdQueue(p, m.queue); m.queue = n(c, 1); };   // the monitor holds its queue
   const update = (p, a, m) => { if (!m.handler || m.cancelled) return; ctx.dispatchHooks.async(p, m.queue || ctx.dispatchHooks.globalQueue(p, 0), m.handler.fn, [m.handler.copy, makePath(p, m)]); };
   lib.nw_path_monitor_start = (p, c) => { const a = n(c, 0), m = monitorOf(p, a); if (m.started) return; m.started = true; if (!m.queue) throw new APKError('nw_path_monitor_start without nw_path_monitor_set_queue (an API misuse that crashes on a device)', { kind: 'process-abort' });
     const s0 = state(ctx); m.last = `${s0.online}/${s0.cellular}`; m.watcher = () => { const s = state(ctx), k = `${s.online}/${s.cellular}`; if (k !== m.last) { m.last = k; update(p, a, m); } }; watchers(ctx).add(m.watcher); update(p, a, m); };
@@ -169,6 +170,6 @@ export function createNetwork(process, ctx) {
   lib.nw_path_has_dns = (p, c) => pathOf(p, n(c, 0)).online ? 1 : 0;
   lib.nw_path_get_unsatisfied_reason = (p, c) => { const x = pathOf(p, n(c, 0)); return satisfied(x) ? 0 : 1; };   // nw_path_unsatisfied_reason_not_available
   lib.nw_path_is_equal = (p, c) => { const a = pathOf(p, n(c, 0)), b = pathOf(p, n(c, 1)); return a.online === b.online && a.cellular === b.cellular ? 1 : 0; };
-  lib.nw_retain = (p, c) => c.x[0]; lib.nw_release = () => {};   // OS objects of the lab live as long as the process (TOLERANT-ANSWERS.md, dispatch lifetimes)
+  lib.nw_retain = (p, c) => c.x[0]; lib.nw_release = () => {};   // the lab's Network objects live as long as the process (they hold little: a path is a few words)
   return imageOf(lib, NETWORK, process);
 }

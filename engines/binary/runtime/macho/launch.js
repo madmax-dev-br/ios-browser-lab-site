@@ -5,25 +5,25 @@
 //   launchSliced(options)    async: main runs in slices of instructions with the embedder's turn between them (a browser Worker handles messages there); the
 //                            main thread is suspendable, so its waits (dispatch_main, a mutex, a join) return to the embedder, which runs the other threads
 //                            and sleeps (a timer, not a spin) until the wait can end. Same start-up code, same result record.
-import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=5396df18c217ad0eb60facb26dbf8aaaab5016a9';
+import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=e00e0f9d6dbfd9c47f8a37440a105e64b5bee245';
 export { formatInstructionScan };
-import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=5396df18c217ad0eb60facb26dbf8aaaab5016a9';
-import { APKError } from '../engine/apk-error.js?b=5396df18c217ad0eb60facb26dbf8aaaab5016a9';
-import { RETURN_SENTINEL } from '../engine/cpu.js?b=5396df18c217ad0eb60facb26dbf8aaaab5016a9';
-import { schedRuns, schedWoken } from '../engine/threads.js?b=5396df18c217ad0eb60facb26dbf8aaaab5016a9';
-import { MachProcess } from './process.js?b=5396df18c217ad0eb60facb26dbf8aaaab5016a9';
-import { VirtualClock } from '../engine/clock.js?b=5396df18c217ad0eb60facb26dbf8aaaab5016a9';
-import { Dyld, asBytes } from './dyld.js?b=5396df18c217ad0eb60facb26dbf8aaaab5016a9';
-import { parseMachO } from './macho.js?b=5396df18c217ad0eb60facb26dbf8aaaab5016a9';
-import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=5396df18c217ad0eb60facb26dbf8aaaab5016a9';
-import { ProcessExit } from '../libsystem/libc.js?b=5396df18c217ad0eb60facb26dbf8aaaab5016a9';
-import { provenance, decode, threadsReport, threadsLines, weakSymbolicReference } from './provenance.js?b=5396df18c217ad0eb60facb26dbf8aaaab5016a9';
-import { sampleProgress, recentRate, stallReport } from './stall.js?b=5396df18c217ad0eb60facb26dbf8aaaab5016a9';
-import { Profiler, profileReport, profileLines } from './profile.js?b=5396df18c217ad0eb60facb26dbf8aaaab5016a9';
-import { ApiAccounts, apiAccountsReport, apiAccountsLines } from './api-accounts.js?b=5396df18c217ad0eb60facb26dbf8aaaab5016a9';
-import { memoryCensus } from './memory-census.js?b=5396df18c217ad0eb60facb26dbf8aaaab5016a9';
-import { cgRasterOption, cgRasterReport, cgRasterLines } from '../libsystem/cg-raster.js?b=5396df18c217ad0eb60facb26dbf8aaaab5016a9';
-import { ThrownErrors } from './thrown-errors.js?b=5396df18c217ad0eb60facb26dbf8aaaab5016a9';
+import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=e00e0f9d6dbfd9c47f8a37440a105e64b5bee245';
+import { APKError } from '../engine/apk-error.js?b=e00e0f9d6dbfd9c47f8a37440a105e64b5bee245';
+import { RETURN_SENTINEL } from '../engine/cpu.js?b=e00e0f9d6dbfd9c47f8a37440a105e64b5bee245';
+import { schedRuns, schedWoken } from '../engine/threads.js?b=e00e0f9d6dbfd9c47f8a37440a105e64b5bee245';
+import { MachProcess } from './process.js?b=e00e0f9d6dbfd9c47f8a37440a105e64b5bee245';
+import { VirtualClock } from '../engine/clock.js?b=e00e0f9d6dbfd9c47f8a37440a105e64b5bee245';
+import { Dyld, asBytes } from './dyld.js?b=e00e0f9d6dbfd9c47f8a37440a105e64b5bee245';
+import { parseMachO } from './macho.js?b=e00e0f9d6dbfd9c47f8a37440a105e64b5bee245';
+import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=e00e0f9d6dbfd9c47f8a37440a105e64b5bee245';
+import { ProcessExit } from '../libsystem/libc.js?b=e00e0f9d6dbfd9c47f8a37440a105e64b5bee245';
+import { provenance, decode, threadsReport, threadsLines, weakSymbolicReference } from './provenance.js?b=e00e0f9d6dbfd9c47f8a37440a105e64b5bee245';
+import { sampleProgress, recentRate, stallReport } from './stall.js?b=e00e0f9d6dbfd9c47f8a37440a105e64b5bee245';
+import { Profiler, profileReport, profileLines } from './profile.js?b=e00e0f9d6dbfd9c47f8a37440a105e64b5bee245';
+import { ApiAccounts, apiAccountsReport, apiAccountsLines } from './api-accounts.js?b=e00e0f9d6dbfd9c47f8a37440a105e64b5bee245';
+import { memoryCensus } from './memory-census.js?b=e00e0f9d6dbfd9c47f8a37440a105e64b5bee245';
+import { cgRasterOption, cgRasterReport, cgRasterLines } from '../libsystem/cg-raster.js?b=e00e0f9d6dbfd9c47f8a37440a105e64b5bee245';
+import { ThrownErrors } from './thrown-errors.js?b=e00e0f9d6dbfd9c47f8a37440a105e64b5bee245';
 export { threadsLines, profileLines };
 
 /** The persistent translation cache provider for runs that do not pass one: { load(executable) -> Uint8Array | null, save(executable, Uint8Array) }. */

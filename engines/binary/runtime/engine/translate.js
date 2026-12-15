@@ -20,12 +20,12 @@
 //  - Invalidation: a page's translations and decoded instructions go when the page is written by the interpreter or a lab function (src/arm64/decode-cache.js), when it is
 //    mprotect'ed or unmapped, and translated stores to such a page leave the translated code before storing, so the interpreter's write drops them first. Code written or
 //    unpacked at run time is decoded again before it runs.
-import { decodeBitMasks } from './cpu.js?b=5396df18c217ad0eb60facb26dbf8aaaab5016a9';
-import { DecodeCache } from './decode-cache.js?b=5396df18c217ad0eb60facb26dbf8aaaab5016a9';
-import { ATOMIC, Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF, VX, uleb } from './wasm-emit.js?b=5396df18c217ad0eb60facb26dbf8aaaab5016a9';
-import { buildWasmHost, WASM_HEAP_BYTES, HS, WASM_COUNT_AT, WASM_COUNTED_KINDS } from './wasm-host.js?b=5396df18c217ad0eb60facb26dbf8aaaab5016a9';
-import { fma as fmaJs, fmaf as fmafJs } from './fma.js?b=5396df18c217ad0eb60facb26dbf8aaaab5016a9';
-import { APKError } from './apk-error.js?b=5396df18c217ad0eb60facb26dbf8aaaab5016a9';
+import { decodeBitMasks } from './cpu.js?b=e00e0f9d6dbfd9c47f8a37440a105e64b5bee245';
+import { DecodeCache } from './decode-cache.js?b=e00e0f9d6dbfd9c47f8a37440a105e64b5bee245';
+import { ATOMIC, Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF, VX, uleb } from './wasm-emit.js?b=e00e0f9d6dbfd9c47f8a37440a105e64b5bee245';
+import { buildWasmHost, WASM_HEAP_BYTES, HS, WASM_COUNT_AT, WASM_COUNTED_KINDS } from './wasm-host.js?b=e00e0f9d6dbfd9c47f8a37440a105e64b5bee245';
+import { fma as fmaJs, fmaf as fmafJs } from './fma.js?b=e00e0f9d6dbfd9c47f8a37440a105e64b5bee245';
+import { APKError } from './apk-error.js?b=e00e0f9d6dbfd9c47f8a37440a105e64b5bee245';
 
 const PAGE = 4096, SLOT = 1024, MAX_SLOTS = 256, HEAT_ENTRIES = 1 << 19;
 // tierTuning.sweepEvict (Arm64Tier.maybeCompact): the sweep is armed at this share of the caps, armed again after this long under them, needs this long between

@@ -4,8 +4,8 @@
 // INVALID_PORT 3, INVALID_FILE 4, INVALID_SIGNAL 5, INVALID_REQUEST 6, NOT_AUTHORIZED 7, FAILED 1000000), behavior as macOS shows it
 // (tests/src/launch-monitors.c). The device's own system notifications (the ones the OS posts: low power mode, time zone, ...) are never posted: no other
 // process exists. Registering for delivery by Mach port, file descriptor or signal stops the run by name.
-import { APKError } from '../engine/apk-error.js?b=5396df18c217ad0eb60facb26dbf8aaaab5016a9';
-import { n, s32 } from './libc.js?b=5396df18c217ad0eb60facb26dbf8aaaab5016a9';
+import { APKError } from '../engine/apk-error.js?b=e00e0f9d6dbfd9c47f8a37440a105e64b5bee245';
+import { n, s32 } from './libc.js?b=e00e0f9d6dbfd9c47f8a37440a105e64b5bee245';
 
 const OK = 0, INVALID_TOKEN = 2;
 
@@ -18,6 +18,7 @@ export function addNotify(lib, data, ctx) {
   lib.notify_register_check = (p, c) => { const t = register(p, nameOf(p, n(c, 0)), 'check'); p.memory.writeU32(n(c, 1), t); return OK; };
   lib.notify_register_dispatch = (p, c) => {
     const block = ctx.dispatchHooks.keepBlock(p, n(c, 3)), t = register(p, nameOf(p, n(c, 0)), 'dispatch', { queue: n(c, 2), block });
+    ctx.dispatchHooks.holdQueue(p, n(c, 2));   // the registration holds its queue until notify_cancel, as libnotify's retains it
     p.memory.writeU32(n(c, 1), t); return OK;
   };
   for (const [fn, how] of [['notify_register_mach_port', 'a Mach port'], ['notify_register_file_descriptor', 'a file descriptor'], ['notify_register_signal', 'a signal']])
@@ -30,7 +31,7 @@ export function addNotify(lib, data, ctx) {
   };
   lib.notify_set_state = (p, c) => { const rec = tokens.get(s32(c, 0)); if (!rec) return INVALID_TOKEN; entry(rec.name).state = BigInt.asUintN(64, c.x[1]); return OK; };
   lib.notify_get_state = (p, c) => { const rec = tokens.get(s32(c, 0)); if (!rec) return INVALID_TOKEN; p.memory.write64(n(c, 1), entry(rec.name).state); return OK; };
-  lib.notify_cancel = (p, c) => { const t = s32(c, 0), rec = tokens.get(t); if (!rec) return INVALID_TOKEN; tokens.delete(t); names.get(rec.name)?.tokens.delete(t); return OK; };
+  lib.notify_cancel = (p, c) => { const t = s32(c, 0), rec = tokens.get(t); if (!rec) return INVALID_TOKEN; tokens.delete(t); names.get(rec.name)?.tokens.delete(t); if (rec.kind === 'dispatch') ctx.dispatchHooks.unholdQueue(p, rec.queue); return OK; };
   lib.notify_is_valid_token = (p, c) => tokens.has(s32(c, 0)) ? 1 : 0;
   lib.notify_suspend = (p, c) => { const rec = tokens.get(s32(c, 0)); if (!rec) return INVALID_TOKEN; rec.suspended = (rec.suspended ?? 0) + 1; return OK; };
   lib.notify_resume = (p, c) => { const t = s32(c, 0), rec = tokens.get(t); if (!rec) return INVALID_TOKEN; if (rec.suspended) rec.suspended--; if (!rec.suspended && rec.pending) { rec.pending = false; deliver(p, t, rec); } return OK; };

@@ -3,7 +3,7 @@
 // whose view it is). Nothing runs in the app to make it. Every state where there is no tree says why by name: no app, an engine without the
 // query, an app that has ended, no UIWindow in memory (a SwiftUI App drawn by the lab's SwiftUI host has none), a scan that stopped at its budget,
 // a query error. Hovering a row outlines the view on the device.
-import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=5396df18c217ad0eb60facb26dbf8aaaab5016a9';
+import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=e00e0f9d6dbfd9c47f8a37440a105e64b5bee245';
 
 const el = (tag, className, text) => { const n = document.createElement(tag); if (className) n.className = className; if (text !== undefined) n.textContent = text; return n; };
 const fmt = (v) => (Number.isInteger(v) ? String(v) : v.toFixed(2).replace(/0+$/, '').replace(/\.$/, ''));
