@@ -6,8 +6,8 @@
 // The answers follow the setting, at the time of the call; a change of the setting (ctx.network.onChange) is delivered to every scheduled callback and
 // started monitor, as the system delivers a change of the device's network. Swift's NWPathMonitor (Network's Swift API) is not here: a call into it is
 // an unresolved symbol, named.
-import { APKError } from '../engine/apk-error.js?b=e00e0f9d6dbfd9c47f8a37440a105e64b5bee245';
-import { n, s32, u32 } from './libc.js?b=e00e0f9d6dbfd9c47f8a37440a105e64b5bee245';
+import { APKError } from '../engine/apk-error.js?b=077671604fcc039381ca24997f08801d94c7d9e1';
+import { n, s32, u32 } from './libc.js?b=077671604fcc039381ca24997f08801d94c7d9e1';
 
 export const SYSTEM_CONFIGURATION = '/System/Library/Frameworks/SystemConfiguration.framework/SystemConfiguration';
 export const NETWORK = '/System/Library/Frameworks/Network.framework/Network';

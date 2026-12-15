@@ -3,8 +3,8 @@
 // everything it reports is labelled "source-built module".
 //
 // Speaks the Worker protocol of ../../engine-api.mjs. The host files in ./host are copies of ios-swiftui/web/*.mjs (tools/sync-source-dev.sh).
-import { loadSwiftUI } from './host/swiftui-runtime.mjs?b=e00e0f9d6dbfd9c47f8a37440a105e64b5bee245';
-import { canvasTextMetrics } from './host/text-metrics.mjs?b=e00e0f9d6dbfd9c47f8a37440a105e64b5bee245';
+import { loadSwiftUI } from './host/swiftui-runtime.mjs?b=077671604fcc039381ca24997f08801d94c7d9e1';
+import { canvasTextMetrics } from './host/text-metrics.mjs?b=077671604fcc039381ca24997f08801d94c7d9e1';
 
 const emit = (event, data) => self.postMessage({ event, data });
 const log = (stream) => (message) => emit('log', { stream, level: stream === 'stderr' ? 'error' : 'default', message: String(message), time: performance.now(), subsystem: 'source-built module' });

@@ -2,11 +2,11 @@
 // @rpath, @executable_path and @loader_path resolved inside the app bundle and the system image), applies chained fixups or the legacy rebase/bind opcodes, binds
 // two-level (flat fallback recorded), runs initializers and terminators, sets up thread-local variables, and answers the dyld API (macho/dyld-api.js).
 // Libraries the lab implements itself (libSystem) are "HLE images": their exports are lab functions and data objects.
-import { APKError } from '../engine/apk-error.js?b=e00e0f9d6dbfd9c47f8a37440a105e64b5bee245';
-import { parseMachO, LazyExports, symtabExports, cstr, decodeName, describeSlices, MH, S, EXPORT, VM_PROT } from './macho.js?b=e00e0f9d6dbfd9c47f8a37440a105e64b5bee245';
-import { chainedImports, walkChains, walkRebaseOpcodes, walkBindOpcodes, ORDINAL } from './fixups.js?b=e00e0f9d6dbfd9c47f8a37440a105e64b5bee245';
-import { PAGE, UNRESOLVED_BASE } from './process.js?b=e00e0f9d6dbfd9c47f8a37440a105e64b5bee245';
-import { tolerate } from '../libsystem/tolerant.js?b=e00e0f9d6dbfd9c47f8a37440a105e64b5bee245';
+import { APKError } from '../engine/apk-error.js?b=077671604fcc039381ca24997f08801d94c7d9e1';
+import { parseMachO, LazyExports, symtabExports, cstr, decodeName, describeSlices, MH, S, EXPORT, VM_PROT } from './macho.js?b=077671604fcc039381ca24997f08801d94c7d9e1';
+import { chainedImports, walkChains, walkRebaseOpcodes, walkBindOpcodes, ORDINAL } from './fixups.js?b=077671604fcc039381ca24997f08801d94c7d9e1';
+import { PAGE, UNRESOLVED_BASE } from './process.js?b=077671604fcc039381ca24997f08801d94c7d9e1';
+import { tolerate } from '../libsystem/tolerant.js?b=077671604fcc039381ca24997f08801d94c7d9e1';
 const COMPLEX_NAMES = new Set(['cabs', 'cacos', 'cacosh', 'carg', 'casin', 'casinh', 'catan', 'catanh', 'ccos', 'ccosh', 'cexp', 'cimag', 'clog', 'conj', 'cpow', 'cproj', 'creal', 'csin', 'csinh', 'csqrt', 'ctan', 'ctanh'].flatMap(n => [`_${n}`, `_${n}f`, `_${n}l`]));
 const UNRESOLVED_HI = Math.floor(UNRESOLVED_BASE / 4294967296);
 
