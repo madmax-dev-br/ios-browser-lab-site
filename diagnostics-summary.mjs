@@ -1,10 +1,11 @@
 // The text of Controls › Execution › Diagnostics summary: what the last run did and where it stopped, in one text the visitor copies and sends.
 // It names nothing of the visitor's machine beyond the browser's name and version, and any host path that reaches it is cut (scrubPaths).
 
-import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=77e538f03d2631b79c4e49c3c5be7ec4ee8ab13d';
-import { stallSentence, stallLines, stallThreadLines } from './engine-api.mjs?b=77e538f03d2631b79c4e49c3c5be7ec4ee8ab13d';
-import { shortSymbol, shortSwiftNamesIn } from './swift-names.mjs?b=77e538f03d2631b79c4e49c3c5be7ec4ee8ab13d';
-import { thrownPriorityLine, thrownSectionLines } from './thrown-errors.mjs?b=77e538f03d2631b79c4e49c3c5be7ec4ee8ab13d';
+import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=524a681261abee27af99a25cf959746a284f8d89';
+import { stallSentence, stallLines, stallThreadLines } from './engine-api.mjs?b=524a681261abee27af99a25cf959746a284f8d89';
+import { shortSymbol, shortSwiftNamesIn } from './swift-names.mjs?b=524a681261abee27af99a25cf959746a284f8d89';
+import { thrownPriorityLine, thrownSectionLines } from './thrown-errors.mjs?b=524a681261abee27af99a25cf959746a284f8d89';
+import { memorySectionLines } from './memory-section.mjs?b=524a681261abee27af99a25cf959746a284f8d89';
 
 /** What an end message adds to the stop it repeats (the last line the app wrote to stderr before abort(), as the Worker appends it):
  *  printed after 'as in "stopped at" above', so the reason of an uncaught exception is never hidden. */
@@ -117,6 +118,7 @@ export const SECTIONS = Object.freeze({
   tolerated: 'Tolerated, approximated and refused',
   app: 'App',
   run: 'Run',
+  memory: 'Guest memory',
   lab: 'Lab and environment',
   imports: 'What the app imports that the lab lacks',
   libraries: 'Libraries',
@@ -396,6 +398,7 @@ export function diagnosticsSummary({ rules = null, installed = null, info, repor
     if (dg?.stop && isDataStop(dg.stop)) L.push('note: the run stopped on a missing DATA symbol (a variable or constant, not a function). Tolerant mode cannot help with data imports: there is no neutral value for an arbitrary object, so the first read faults in both modes. The library that defines it is what is missing.');
     if (dg?.stop?.cause && likelyCause(dg) !== dg.stop.cause) L.push(`cause: ${dg.stop.cause}`);   // when it is RESULT's likely cause, it is printed there once
     if (exit) L.push(`end: ${exit.reason}${exit.code !== undefined && exit.code !== null ? ` (status ${exit.code})` : ''}${exit.message ? `: ${dg?.stop?.message && exit.message.includes(dg.stop.message.slice(0, 80)) ? `as in "stopped at" above${exitExtra(exit.message, dg.stop.message)}` : exit.message}` : ''}${exit.where ? ` at ${exit.where}` : ''}`);
+    if (dg?.memory && /out-of-memory/.test(dg?.stop?.kind ?? '')) L.push(`memory: the guest memory ran out; where it went is under "${SECTIONS.memory}"`);
     for (const line of dg?.profileLines ?? []) S.time.push(line);
     for (const line of dg?.apiLines ?? []) S.time.push(line);   // the expensive library calls and their work (macho/api-accounts.js)   // where the instructions went, at any end (macho/profile.js): the top functions, the top call stacks, instructions per thread
     if (dg?.stall?.stalled) for (const line of dg.stall.lines) S.threads.push(line);   // a stall: the main thread's chain of waits (macho/stall.js), before every thread
@@ -522,6 +525,8 @@ export function diagnosticsSummary({ rules = null, installed = null, info, repor
       if (httpErrors) L.push(`recorded HTTP error responses: ${httpErrors}`);
     }
   }
+  // 7b. Guest memory: where the guest's address buffer went (the engine's census, made when its report was built)
+  S.memory.push(...memorySectionLines(dg?.memory));
   // 8. Lab and environment: the lab build and its check, the engine settings, the Swift runtime, the device identity, the browser and its features
   { const L = S.lab;
     L.push(`lab build: ${build?.revision ? `${build.revision}${build.built ? ` (${build.built})` : ''}` : 'local (no build-info.json)'}; browser: ${browserName()}; engine: ${settings?.engine ?? '—'}; mode: ${mode}`);

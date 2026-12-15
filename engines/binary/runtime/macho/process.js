@@ -3,12 +3,12 @@
 // Layout: the window starts 1 MiB below 0x100000000 (so everything below 4 GiB, __PAGEZERO, faults as on a device), images and regions are placed upward from
 // 0x100000000 (the main executable lands at its preferred address), the per-thread TSD block (what TPIDRRO_EL0 points at) sits above each thread's stack.
 // No process.* (Node) here: the module runs in a browser Worker too.
-import { missingLibSystemSymbol } from '../libsystem/unavailable.js?b=77e538f03d2631b79c4e49c3c5be7ec4ee8ab13d';
-import { APKError } from '../engine/apk-error.js?b=77e538f03d2631b79c4e49c3c5be7ec4ee8ab13d';
-import { Arm64Cpu, HOST_BASE, BLOCKED } from '../engine/cpu.js?b=77e538f03d2631b79c4e49c3c5be7ec4ee8ab13d';
-import { Arm64Memory } from '../engine/memory.js?b=77e538f03d2631b79c4e49c3c5be7ec4ee8ab13d';
-import { NativeThreads } from '../engine/threads.js?b=77e538f03d2631b79c4e49c3c5be7ec4ee8ab13d';
-import { WASM_HOST_KIND, WASM_HEAP_MAX, HS, FREE_TAG_SHIFT, FREE_ADDR_MASK, wasmHostOn } from '../engine/wasm-host.js?b=77e538f03d2631b79c4e49c3c5be7ec4ee8ab13d';
+import { missingLibSystemSymbol } from '../libsystem/unavailable.js?b=524a681261abee27af99a25cf959746a284f8d89';
+import { APKError } from '../engine/apk-error.js?b=524a681261abee27af99a25cf959746a284f8d89';
+import { Arm64Cpu, HOST_BASE, BLOCKED } from '../engine/cpu.js?b=524a681261abee27af99a25cf959746a284f8d89';
+import { Arm64Memory } from '../engine/memory.js?b=524a681261abee27af99a25cf959746a284f8d89';
+import { NativeThreads } from '../engine/threads.js?b=524a681261abee27af99a25cf959746a284f8d89';
+import { WASM_HOST_KIND, WASM_HEAP_MAX, HS, FREE_TAG_SHIFT, FREE_ADDR_MASK, wasmHostOn } from '../engine/wasm-host.js?b=524a681261abee27af99a25cf959746a284f8d89';
 
 export const WINDOW_BASE = 0x100000000 - 0x100000;
 export const IMAGE_BASE = 0x100000000;
@@ -17,7 +17,7 @@ const HOST_STUBS = 65536, STUB_BYTES = 32;
 // the Wasm host's kinds (engine/wasm-host.js) the interpreter may hand to it (process.dispatchHost): they read only X0-X3 and memory (not the thread's TSD
 // or a lock owner), never block and never call guest code
 const DIRECT_KINDS = new Uint8Array(64); for (const k of [2, 3, 4, 5, 6, 7, 12, 15, 16, 18, 19, 20, 21, 22, 23, 24, 25, 29, 30, 37, 38, 39, 40, 41]) DIRECT_KINDS[k] = 1;
-const HEAP_LARGE = 256 * 1024, HEAP_USED = 0x4d42414c, HEAP_FREE = 0x4642414c;   // 'LABM' / 'LABF' marks in a block's header
+export const HEAP_LARGE = 256 * 1024, HEAP_USED = 0x4d42414c, HEAP_FREE = 0x4642414c;   // 'LABM' / 'LABF' marks in a block's header
 const LARGE_CACHE_MAX = 32 * 1048576;   // freed large blocks (>= HEAP_LARGE) kept mapped for instant reuse: at most one per size bucket and this many bytes in all
 /** The size class of a medium block (above the Wasm host's small classes, below HEAP_LARGE): geometric, 8 classes per doubling (multiples of an eighth of the power of two below the size),
  *  so a freed block serves every request of its class and the slack of a block stays under 1/8. `down`: the largest class that fits in `size` instead of the smallest that holds it. */

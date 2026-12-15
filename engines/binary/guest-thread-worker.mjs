@@ -3,8 +3,8 @@
 // for background guest threads (pthread_create / libdispatch) truly in parallel on separate CPU cores over
 // the process's shared WebAssembly.Memory (guestMemory + stateMemory).
 // Any non-Wasm JS host call, cold untranslated address, or bail exits cleanly back to the owning engine Worker.
-import { buildWasmHost } from './runtime/engine/wasm-host.js?b=77e538f03d2631b79c4e49c3c5be7ec4ee8ab13d';
-import { fma as fmaJs, fmaf as fmafJs } from './runtime/engine/fma.js?b=77e538f03d2631b79c4e49c3c5be7ec4ee8ab13d';
+import { buildWasmHost } from './runtime/engine/wasm-host.js?b=524a681261abee27af99a25cf959746a284f8d89';
+import { fma as fmaJs, fmaf as fmafJs } from './runtime/engine/fma.js?b=524a681261abee27af99a25cf959746a284f8d89';
 
 const SCNT = 784, SREASON = 788, SDIRTY = 840, SNEXT = 1008;   // SNEXT: the pc a region is entered at (engine/translate.js budgetEdges: a refused entry returns it)
 // Mailbox layout (SharedArrayBuffer of MAILBOX_BYTES, guest-thread-pool.mjs):

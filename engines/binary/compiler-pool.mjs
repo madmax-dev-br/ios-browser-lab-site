@@ -9,7 +9,7 @@ export function createCompilerPool({ count, query = '' } = {}) {
   const hw = typeof navigator === 'object' && Number.isFinite(navigator.hardwareConcurrency) ? navigator.hardwareConcurrency : 4;
   const asked = Number(new URLSearchParams(query).get('tcompileworkers'));
   const maxWorkers = Number.isInteger(asked) && asked > 0 ? Math.min(8, asked) : Math.max(1, Math.min(3, count ?? Math.max(1, hw - 1)));
-  const url = new URL('./compiler-worker.mjs?b=77e538f03d2631b79c4e49c3c5be7ec4ee8ab13d', import.meta.url);
+  const url = new URL('./compiler-worker.mjs?b=524a681261abee27af99a25cf959746a284f8d89', import.meta.url);
   if (query) { for (const [k, v] of new URLSearchParams(query)) if (!url.searchParams.has(k)) url.searchParams.set(k, v); }
   const workers = [];
   const pending = new Map();

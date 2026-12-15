@@ -13,9 +13,9 @@ import {
   getClassIndex,
   createReader,
   liveAddress,
-} from './plugin-queries.js?b=77e538f03d2631b79c4e49c3c5be7ec4ee8ab13d';
-import { RETURN_SENTINEL } from '../engine/cpu.js?b=77e538f03d2631b79c4e49c3c5be7ec4ee8ab13d';
-import { utf8 } from '../engine/text.js?b=77e538f03d2631b79c4e49c3c5be7ec4ee8ab13d';
+} from './plugin-queries.js?b=524a681261abee27af99a25cf959746a284f8d89';
+import { RETURN_SENTINEL } from '../engine/cpu.js?b=524a681261abee27af99a25cf959746a284f8d89';
+import { utf8 } from '../engine/text.js?b=524a681261abee27af99a25cf959746a284f8d89';
 
 export const INVOKE_LIMITS = Object.freeze({ methods: 200, maxMethods: 2000, args: 32, string: 100_000 });
 const fail = (code, message) => new PluginQueryError(code, message);

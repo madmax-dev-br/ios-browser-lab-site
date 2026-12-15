@@ -1,10 +1,10 @@
 // The dock panels and the App summary: the iOS counterparts of the Android page's Execution log, Logcat, Network, Code and Examples tools.
-import { readContainer, parseMachO, readSymbols, libraryShortName } from './ios/macho.mjs?b=77e538f03d2631b79c4e49c3c5be7ec4ee8ab13d';
-import { readClassMetadata, classRows } from './ios/objc-classes.mjs?b=77e538f03d2631b79c4e49c3c5be7ec4ee8ab13d';
-import { formatBytes } from './ios/analyze.mjs?b=77e538f03d2631b79c4e49c3c5be7ec4ee8ab13d';
-import { scrubPaths } from './diagnostics-summary.mjs?b=77e538f03d2631b79c4e49c3c5be7ec4ee8ab13d';
-import { renderRequestDetails } from './lib/netlog-details.js?b=77e538f03d2631b79c4e49c3c5be7ec4ee8ab13d';
-import { REASONS } from './lib/http-reasons.js?b=77e538f03d2631b79c4e49c3c5be7ec4ee8ab13d';
+import { readContainer, parseMachO, readSymbols, libraryShortName } from './ios/macho.mjs?b=524a681261abee27af99a25cf959746a284f8d89';
+import { readClassMetadata, classRows } from './ios/objc-classes.mjs?b=524a681261abee27af99a25cf959746a284f8d89';
+import { formatBytes } from './ios/analyze.mjs?b=524a681261abee27af99a25cf959746a284f8d89';
+import { scrubPaths } from './diagnostics-summary.mjs?b=524a681261abee27af99a25cf959746a284f8d89';
+import { renderRequestDetails } from './lib/netlog-details.js?b=524a681261abee27af99a25cf959746a284f8d89';
+import { REASONS } from './lib/http-reasons.js?b=524a681261abee27af99a25cf959746a284f8d89';
 
 const el = (tag, className, text) => { const n = document.createElement(tag); if (className) n.className = className; if (text !== undefined) n.textContent = text; return n; };
 const pad = (n, w = 2) => String(n).padStart(w, '0');
