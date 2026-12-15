@@ -5,18 +5,18 @@
 // as `imagebitmap` events before the frame that names them.
 // Waiting for input needs no SharedArrayBuffer: with an empty queue `events` answers `{ kind: 'wait', ms }`, the guest's main thread idles on a timer (a resumable work item), the sliced launcher
 // returns to the Worker's message loop, and the page's messages fill the queue meanwhile. The frame timer the graph asks for (`nextUpdate` seconds) is a `frame` event once it is due.
-import { swiftuiHost } from './runtime/host/swiftui-host.mjs?b=077671604fcc039381ca24997f08801d94c7d9e1';
-import { createHostServices } from './runtime/host/host-services.mjs?b=077671604fcc039381ca24997f08801d94c7d9e1';
-import { createCarAssets } from './runtime/host/assets-car.mjs?b=077671604fcc039381ca24997f08801d94c7d9e1';
-import { installLibSystemAdditions } from './runtime/host/libsystem-additions.mjs?b=077671604fcc039381ca24997f08801d94c7d9e1';
-import { installFoundationHost } from './runtime/host/foundation-host.mjs?b=077671604fcc039381ca24997f08801d94c7d9e1';
-import { installNetworkHost } from './runtime/host/network-host.mjs?b=077671604fcc039381ca24997f08801d94c7d9e1';
-import { installWebSocketHost } from './runtime/libsystem/websocket.js?b=077671604fcc039381ca24997f08801d94c7d9e1';
-import { resolveDocument, toPath } from './web-files.mjs?b=077671604fcc039381ca24997f08801d94c7d9e1';
-import { takeCoalesced, frameBeforePhase } from './input-coalesce.mjs?b=077671604fcc039381ca24997f08801d94c7d9e1';
+import { swiftuiHost } from './runtime/host/swiftui-host.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+import { createHostServices } from './runtime/host/host-services.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+import { createCarAssets } from './runtime/host/assets-car.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+import { installLibSystemAdditions } from './runtime/host/libsystem-additions.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+import { installFoundationHost } from './runtime/host/foundation-host.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+import { installNetworkHost } from './runtime/host/network-host.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+import { installWebSocketHost } from './runtime/libsystem/websocket.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+import { resolveDocument, toPath } from './web-files.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+import { takeCoalesced, frameBeforePhase } from './input-coalesce.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
 // the UIKit host (../uikit/host-additions/uikit-host.mjs, copied by tools/sync-binary-engine.sh when that front has it): a UIKit-lifecycle app's main loop
 // (UIApplicationMain) asks it for events and presents through it; a SwiftUI-lifecycle app asks swiftui-host. Both read the one queue below.
-let uikitHle = null; try { ({ uikitHle } = await import('./runtime/host/uikit-host.mjs?b=077671604fcc039381ca24997f08801d94c7d9e1')); } catch { /* not in this runtime: a UIKit-lifecycle app stops at its first uikit_host_* call, by name */ }
+let uikitHle = null; try { ({ uikitHle } = await import('./runtime/host/uikit-host.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4')); } catch { /* not in this runtime: a UIKit-lifecycle app stops at its first uikit_host_* call, by name */ }
 export const UIKIT_HOST_AVAILABLE = () => !!uikitHle;
 
 const IDLE_WAIT_MS = 16;
@@ -269,8 +269,10 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
           : HEADLESS_FRAME_INTERVAL_MS)
         : (userInteracting() ? FRAME_INTERVAL_MS : Math.min(80, Math.max(FRAME_INTERVAL_MS, lastFrameDurMs * 0.45)));   // interactive input: one frame per display refresh (~60 Hz), no throttling
       if (deadline === undefined) {
-        const paced = !headlessRender && vsyncLive();
-        deadline = paced ? vsyncDeadline(now, nextUpdate, stats.frames, lastFrameAt, adaptiveInterval, vs.at, vs.interval)
+        const freshInputFrame = !headlessRender && deliveredInputSeq > framedInputSeq && nextUpdate * 1000 < 1 && now - lastFrameAt >= 8;
+        const paced = !headlessRender && !freshInputFrame && vsyncLive();
+        deadline = freshInputFrame ? now
+          : paced ? vsyncDeadline(now, nextUpdate, stats.frames, lastFrameAt, adaptiveInterval, vs.at, vs.interval)
           : (headlessRender && adaptiveInterval === 0 && nextUpdate * 1000 < 1 ? now : frameDeadline(now, nextUpdate, stats.frames, lastFrameAt, adaptiveInterval));
         // a frame waiting for a refresh is begun by that refresh's message (vsync(), posted after the page's animation-frame callbacks, so input they send comes
         // first); the guest's own timer is a fallback half a refresh later (a late or missing message). Only when an event can end the guest's wait (wakeable).
@@ -341,7 +343,7 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
   const hle = {
     name: '/lab/swiftui-host',
     create(p, ctx, libSystem) {
-      process = p; p.inputActive = inputActive; if (tlOn) p.schedTrace = tlNote;
+      process = p; p.inputActive = inputActive; p.userInteracting = userInteracting; if (tlOn) p.schedTrace = tlNote;
       // what abi/host/roots.mjs hostAdditions() installs before the bridge: libSystem functions the open CoreFoundation / SwiftUI call (where libSystem lacks them), the foundation front's
       // NSURLSession's transport (foundation/host-additions/network-host.mjs) over the Worker's fetch transport (net-transport.mjs); installed before installFoundationHost, which
       // then keeps it. Each event of a request wakes the sliced launcher (a dispatch worker of the app waits for it in lab_net_next).
@@ -452,5 +454,6 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
     },   // the app asked to rotate (requestGeometryUpdate): the page rotates its device
   }) : [])];
   Object.defineProperty(stats, 'heif', { enumerable: true, get: heifStats });   // the main catalog's HEIF images: decoded, failed, by which decoder (the run's report)
-  return { hle, hles, uikitEvents, push, vsync, get networkLog() { return networkCtx?.labNetworkLog ?? []; }, close() { closed = true; pendingCarBitmaps.clear(); pendingRuntimeBitmaps.clear(); wake?.(); onWake(); }, stats, timeMs: () => (process ? process.now() : performance.now()) - t0, setWake(fn) { wake = fn; }, setAppFiles(f) { appFiles = f; }, flushBitmaps, get headless() { return headlessRender; }, setHeadless(enabled) { headlessRender = enabled === true; const flushedBitmaps = headlessRender ? 0 : flushBitmaps(); return { headlessRender, flushedBitmaps }; } };
+  const isAnimating = () => !closed && ((performance.now() - lastFrameAt < 600) || (deadline !== undefined));
+  return { hle, hles, uikitEvents, push, vsync, userInteracting, isAnimating, get networkLog() { return networkCtx?.labNetworkLog ?? []; }, close() { closed = true; pendingCarBitmaps.clear(); pendingRuntimeBitmaps.clear(); wake?.(); onWake(); }, stats, timeMs: () => (process ? process.now() : performance.now()) - t0, setWake(fn) { wake = fn; }, setAppFiles(f) { appFiles = f; }, flushBitmaps, get headless() { return headlessRender; }, setHeadless(enabled) { headlessRender = enabled === true; const flushedBitmaps = headlessRender ? 0 : flushBitmaps(); return { headlessRender, flushedBitmaps }; } };
 }

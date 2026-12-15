@@ -11,7 +11,7 @@ const ORDERED_AFTER_TRACE = new Set(['frame', 'exit', 'report', 'diagnostics', '
 // again bounded, then with its essential fields. What is left out is named in the message (omitted, postError) and in a trace line posted just before it.
 const BOUNDED_EVENTS = new Set(['report', 'diagnostics', 'exit', 'importAnalysis']);
 const noteOmitted = (event, omitted, error) => { try { postMessage({ event: 'trace', data: `worker: the '${event}' message ${error ? `could not be posted as it was (${error}); posted again with` : 'was posted with'} ${omitted.length} part(s) left out: ${omittedText(omitted)}` }); } catch { /* the message itself says it */ } };
-const send = (event, data, transfer) => { if (flushPending && ORDERED_AFTER_TRACE.has(event)) flushPending(); return postBounded((m, t) => postMessage(m, t), event, data, transfer, { bounded: BOUNDED_EVENTS.has(event), onOmit: noteOmitted }); };
+const send = (event, data, transfer) => { if (event === 'frame' && run) run.lastFrameAt = performance.now(); if (flushPending && ORDERED_AFTER_TRACE.has(event)) flushPending(); return postBounded((m, t) => postMessage(m, t), event, data, transfer, { bounded: BOUNDED_EVENTS.has(event), onOmit: noteOmitted }); };
 const options = new URLSearchParams(self.location.search), disabled = (options.get('disable') ?? '').split(',').filter(Boolean);   // dev switches: disable=memory64,resizable,wasm (tests of the fallbacks)
 if (disabled.includes('memory64')) { const Memory = WebAssembly.Memory; WebAssembly.Memory = new Proxy(Memory, { construct(target, args) { if (args[0]?.address === 'i64' || args[0]?.index === 'i64') throw new TypeError('memory64 disabled by ?disable=memory64'); return Reflect.construct(target, args); } }); }
 if (disabled.includes('resizable')) delete WebAssembly.Memory.prototype.toResizableBuffer;
@@ -33,20 +33,20 @@ const orientationOf = (c, bridge) => {
   return asked === 2 ? 2 : 1;
 };
 const clockOf = (timeStamp, origin) => (origin + timeStamp) - performance.timeOrigin;   // the page's event time on this Worker's clock
-import { loadContainer, saveContainer, persistable, treeOf, loadKV, saveKV, kvNode, loadAllForLaunch } from './container-store.mjs?b=077671604fcc039381ca24997f08801d94c7d9e1';
-import { createFetchTransport } from './net-transport.mjs?b=077671604fcc039381ca24997f08801d94c7d9e1';
-import { createWebSocketTransport } from './ws-transport.mjs?b=077671604fcc039381ca24997f08801d94c7d9e1';
-import { webAuthenticationHle } from './web-auth-host.mjs?b=077671604fcc039381ca24997f08801d94c7d9e1';
-import { groupByReason } from './import-reasons.mjs?b=077671604fcc039381ca24997f08801d94c7d9e1';
-import { loadSystemChecked, saveSystem, emptySystem, loadContainerChecked, FORMAT, storageStatus } from './container-store.mjs?b=077671604fcc039381ca24997f08801d94c7d9e1';
-import { ArchiveFiles, BlobFiles } from './archive-files.mjs?b=077671604fcc039381ca24997f08801d94c7d9e1';
-import { postBounded, omittedText } from './post-bounded.mjs?b=077671604fcc039381ca24997f08801d94c7d9e1';
-import { createCompilerPool } from './compiler-pool.mjs?b=077671604fcc039381ca24997f08801d94c7d9e1';
-import { createGuestThreadPool } from './guest-thread-pool.mjs?b=077671604fcc039381ca24997f08801d94c7d9e1';
-import { createStreamingScan, appImages } from './scan-client.mjs?b=077671604fcc039381ca24997f08801d94c7d9e1';
-import { createInflatePool } from './inflate-pool.mjs?b=077671604fcc039381ca24997f08801d94c7d9e1';
-import { sanitizePower, powerParams, planPluginServe, withScanDefaults } from '../../plugins/plugin-power.mjs?b=077671604fcc039381ca24997f08801d94c7d9e1';
-import { createNetworkRoutes } from '../../network-routes.mjs?b=077671604fcc039381ca24997f08801d94c7d9e1';
+import { loadContainer, saveContainer, persistable, treeOf, loadKV, saveKV, kvNode, loadAllForLaunch } from './container-store.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+import { createFetchTransport } from './net-transport.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+import { createWebSocketTransport } from './ws-transport.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+import { webAuthenticationHle } from './web-auth-host.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+import { groupByReason } from './import-reasons.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+import { loadSystemChecked, saveSystem, emptySystem, loadContainerChecked, FORMAT, storageStatus } from './container-store.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+import { ArchiveFiles, BlobFiles } from './archive-files.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+import { postBounded, omittedText } from './post-bounded.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+import { createCompilerPool } from './compiler-pool.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+import { createGuestThreadPool } from './guest-thread-pool.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+import { createStreamingScan, appImages } from './scan-client.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+import { createInflatePool } from './inflate-pool.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+import { sanitizePower, powerParams, planPluginServe, withScanDefaults } from '../../plugins/plugin-power.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+import { createNetworkRoutes } from '../../network-routes.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
 let lastStderr = '', ignoredKeys = 0, phase = 'loading images';
 let step = 'idle';   // the last step the Worker reached: every failure report names it
 const at = (name) => { step = name; };
@@ -144,53 +144,174 @@ function manifestAhead(core = null) {
     if (options.get('b') || performance.now() - manifestAheadAt < 30000) return manifestAheadJob;
   }
   manifestAheadCore = core ?? null; manifestAheadAt = performance.now();
-  manifestAheadJob = import('./sysimage.mjs?b=077671604fcc039381ca24997f08801d94c7d9e1').then((m) => m.fetchManifest(new URL('./runtime/system-image/', import.meta.url).href, core)).catch(() => null);
+  manifestAheadJob = import('./sysimage.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4').then((m) => m.fetchManifest(new URL('./runtime/system-image/', import.meta.url).href, core)).catch(() => null);
   return manifestAheadJob;
 }
 // Kept-Worker bounded caches (survive reset(); zero guest-process or heap references retained):
-const workerCompiledModules = { byBatch: new Map(), byPc: new Map() };
+const workerCompiledModules = { byBatch: new Map(), byPc: new Map(), bodies: new WeakMap(), tiered: new WeakSet(), byModMeta: new WeakMap(), verifiedBatches: new Set() };
+const workerSharedDecode = { mode: '', blocks: new Map() };
 const workerTcacheBlobs = new Map();
+const workerSystemBytes = new Map();
 const workerAppTcache = new Map();
 const workerImportsMemo = new Map();
+const workerHotModules = [];
+let workerIdleTierTimer = null;
+let workerIdleTierInFlight = 0;
+let workerRecycledMemory = null;
+let workerSysLayout = null;
+let warmAbort = false;
+let warmRunning = false;
+let warmLibSystemDone = false;
+let workerIdleEvictTimer = null;
 let workerCgRasterBytes = null;
 let workerCompilerPool = null;
+let workerPrewarmPool = null;
 let workerTextMetrics = null;
+let workerPreopenedCache = null;
+function stopIdleTierUp() {
+  if (workerIdleTierTimer !== null) { clearTimeout(workerIdleTierTimer); workerIdleTierTimer = null; }
+  workerPrewarmPool?.cancelTierUp?.();
+}
+function pumpIdleTierUp() {
+  workerIdleTierTimer = null;
+  if (warmAbort || run || starting || self.crossOriginIsolated || !workerPrewarmPool?.tierUp) return;
+  const maxPar = Math.min(6, Math.max(2, (self.navigator?.hardwareConcurrency || 4) - 1));
+  while (workerIdleTierInFlight < maxPar && workerHotModules.length > 0) {
+    const item = workerHotModules.shift();
+    if (!item?.mod || workerCompiledModules.tiered.has(item.mod)) continue;
+    workerIdleTierInFlight++;
+    const ok = workerPrewarmPool.tierUp(
+      { mod: item.mod, count: item.count, indices: item.indices, shared: false, tierIters: 115000 },
+      (res) => {
+        workerIdleTierInFlight = Math.max(0, workerIdleTierInFlight - 1);
+        if (res?.cancelled) {
+          if (!workerCompiledModules.tiered.has(item.mod)) workerHotModules.unshift(item);
+        } else if (res?.tiered > 0) {
+          workerCompiledModules.tiered.add(item.mod);
+        }
+        if (!warmAbort && !run && !starting && workerHotModules.length > 0 && workerIdleTierTimer === null) {
+          workerIdleTierTimer = setTimeout(pumpIdleTierUp, 0);
+        }
+      },
+    );
+    if (!ok) {
+      workerIdleTierInFlight = Math.max(0, workerIdleTierInFlight - 1);
+      workerHotModules.unshift(item);
+      break;
+    }
+  }
+}
+function scheduleIdleTierUp(delay = 15) {
+  if (warmAbort || run || starting || self.crossOriginIsolated || !workerHotModules.length || !workerPrewarmPool?.tierUp) return;
+  if (workerIdleTierTimer !== null) clearTimeout(workerIdleTierTimer);
+  workerIdleTierTimer = setTimeout(pumpIdleTierUp, delay);
+}
+const CANON_SYS_BASE = 0x102800000;
+function buildSysImageLayoutFromFiles(files, commonRoots, config, rt) {
+  if (!files || !Array.isArray(commonRoots) || !commonRoots.length || !rt?.closureOf) return null;
+  const closure = rt.closureOf(files, commonRoots);
+  const items = [];
+  for (const p of closure) {
+    const e = files[p];
+    if (!e || e.link || e.notPublished || e.onDemand || !(e.size > 0)) continue;
+    items.push({ path: p, size: e.size });
+  }
+  const small = items.filter((x) => x.size < 24 * 1048576).sort((a, b) => a.path.localeCompare(b.path));
+  const large = items.filter((x) => x.size >= 24 * 1048576).sort((a, b) => a.size - b.size || a.path.localeCompare(b.path));
+  const ordered = [...small, ...large];
+  const byPath = new Map(), slots = [];
+  let cur = CANON_SYS_BASE;
+  for (const x of ordered) {
+    const slot = Math.ceil((x.size < 16 * 1048576 ? Math.max(x.size * 1.5, x.size + 256 * 1024) : x.size + 3 * 1048576) / 0x100000) * 0x100000;
+    byPath.set(x.path, cur);
+    slots.push([cur, cur + slot]);
+    cur += slot;
+  }
+  return { config, byPath, slots, end: cur };
+}
+function ensurePrewarmedMemory() {
+  if (workerRecycledMemory || self.crossOriginIsolated || disabled.includes('memory64') || disabled.includes('wasm') || disabled.includes('resizable')) return workerRecycledMemory;
+  try {
+    const maxBytes = 4 * 1024 * 1024 * 1024;
+    const wasmMemory = new WebAssembly.Memory({ address: 'i64', initial: 1024n, maximum: BigInt(maxBytes / 65536) });
+    if (typeof wasmMemory.toResizableBuffer !== 'function') return null;
+    wasmMemory.toResizableBuffer();
+    workerRecycledMemory = { wasmMemory, maxBytes, usedEnd: 0, dirtyRanges: [], preservedRO: [] };
+  } catch { workerRecycledMemory = null; }
+  return workerRecycledMemory;
+}
+function preCopyRoText(rec, info, bytes, canonBase) {
+  if (!rec?.wasmMemory || rec.usedEnd !== 0 || !info?.roText?.length || !(canonBase >= 0x100000000)) return;
+  const slide = canonBase - info.low;
+  const buf = rec.wasmMemory.toResizableBuffer();
+  let need = 0;
+  for (const seg of info.roText) {
+    const end = (seg.vmaddr + slide - 0xfff00000) + seg.vmsize;
+    if (end > need) need = end;
+  }
+  if (need <= 0 || need > rec.maxBytes) return;
+  if (need > buf.byteLength) {
+    try { rec.wasmMemory.grow(BigInt(Math.ceil((need - buf.byteLength) / 65536))); } catch { return; }
+  }
+  const u8 = new Uint8Array(buf), fatOff = info.fatOffset ?? 0;
+  for (const seg of info.roText) {
+    const at = seg.vmaddr + slide - 0xfff00000;
+    if (at < 0 || at + seg.vmsize > u8.length) continue;
+    if (rec.preservedRO.some((r) => r.at === at && r.len === seg.vmsize && r.sig === seg.sig)) continue;
+    const srcOff = fatOff + seg.fileoff, copyLen = Math.min(seg.filesize, seg.vmsize);
+    if (copyLen > 0 && srcOff + copyLen <= bytes.length) u8.set(bytes.subarray(srcOff, srcOff + copyLen), at);
+    rec.preservedRO.push({ at, len: seg.vmsize, sig: seg.sig });
+  }
+}
+const cancelIdleEvict = () => { if (workerIdleEvictTimer !== null) { clearTimeout(workerIdleEvictTimer); workerIdleEvictTimer = null; } };
+const scheduleIdleEvict = () => {
+  cancelIdleEvict();
+  workerIdleEvictTimer = setTimeout(() => {
+    workerIdleEvictTimer = null;
+    if (!run && !starting) {
+      workerRecycledMemory = null;
+      workerSystemBytes.clear(); workerSystemBytes._bytes = 0;
+      workerSharedDecode.blocks.clear();
+    }
+  }, 15000);
+};
 async function loadRuntime() {
   if (runtime) return runtime;
   try {
     const [launch, sysimage, translate, bridge, metrics, tcache, libsys, heartbeat, pluginQueries, appInvoke, methodHooks, codeService, unavailable, hostServices, servicesMod, securityMod, sysfwMod] = await Promise.all([
-      import('./runtime/macho/launch.js?b=077671604fcc039381ca24997f08801d94c7d9e1'),
-      import('./sysimage.mjs?b=077671604fcc039381ca24997f08801d94c7d9e1'),
-      import('./runtime/engine/translate.js?b=077671604fcc039381ca24997f08801d94c7d9e1'),
-      import('./bridge.mjs?b=077671604fcc039381ca24997f08801d94c7d9e1'),
-      import('../source-dev/host/text-metrics.mjs?b=077671604fcc039381ca24997f08801d94c7d9e1'),
-      import('./runtime/macho/tcache-browser.js?b=077671604fcc039381ca24997f08801d94c7d9e1'),
-      import('./runtime/libsystem/index.js?b=077671604fcc039381ca24997f08801d94c7d9e1'),
-      import('./runtime/macho/heartbeat.js?b=077671604fcc039381ca24997f08801d94c7d9e1').catch(() => null),
-      import('./runtime/macho/plugin-queries.js?b=077671604fcc039381ca24997f08801d94c7d9e1').catch(() => null),
-      import('./runtime/macho/app-invoke.js?b=077671604fcc039381ca24997f08801d94c7d9e1').catch(() => null),
-      import('./runtime/macho/method-hooks.js?b=077671604fcc039381ca24997f08801d94c7d9e1').catch(() => null),
-      import('./runtime/macho/code-service.js?b=077671604fcc039381ca24997f08801d94c7d9e1').catch(() => null),
-      import('./runtime/libsystem/unavailable.js?b=077671604fcc039381ca24997f08801d94c7d9e1').catch(() => null),
-      import('./runtime/host/host-services.mjs?b=077671604fcc039381ca24997f08801d94c7d9e1'),
-      import('./runtime/host/services-host.mjs?b=077671604fcc039381ca24997f08801d94c7d9e1'),
-      import('./runtime/host/security-host.mjs?b=077671604fcc039381ca24997f08801d94c7d9e1'),
-      import('./runtime/host/sysframeworks-host.mjs?b=077671604fcc039381ca24997f08801d94c7d9e1').catch(() => null),
+      import('./runtime/macho/launch.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4'),
+      import('./sysimage.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4'),
+      import('./runtime/engine/translate.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4'),
+      import('./bridge.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4'),
+      import('../source-dev/host/text-metrics.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4'),
+      import('./runtime/macho/tcache-browser.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4'),
+      import('./runtime/libsystem/index.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4'),
+      import('./runtime/macho/heartbeat.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4').catch(() => null),
+      import('./runtime/macho/plugin-queries.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4').catch(() => null),
+      import('./runtime/macho/app-invoke.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4').catch(() => null),
+      import('./runtime/macho/method-hooks.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4').catch(() => null),
+      import('./runtime/macho/code-service.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4').catch(() => null),
+      import('./runtime/libsystem/unavailable.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4').catch(() => null),
+      import('./runtime/host/host-services.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4'),
+      import('./runtime/host/services-host.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4'),
+      import('./runtime/host/security-host.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4'),
+      import('./runtime/host/sysframeworks-host.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4').catch(() => null),
     ]);
     const rt0 = { launchSliced: launch.launchSliced, createBridge: bridge.createBridge, openBrowserTranslationCache: tcache.openBrowserTranslationCache, tierSupported: translate.tierSupported, fetchDependencies: sysimage.fetchDependencies, SystemImage: sysimage.SystemImage };
     for (const [name, v] of Object.entries(rt0)) if (typeof v !== 'function') throw Object.assign(new Error(`the engine modules disagree: ${name} is not exported by the copy of its module this Worker loaded (a module from another build of the lab, probably an older cached copy): reload the page`), { kind: 'skew', phase: 'start' });
     const reqExport = (mod, path, name) => { const f = mod?.[name]; if (typeof f !== 'function') throw Object.assign(new Error(`the engine modules disagree: ${path} does not export ${name} (a module from another build of the lab, probably an older cached copy): reload the page`), { kind: 'skew', phase: 'start' }); return f; };
     return (runtime = {
       heartbeat, pluginQueries, appInvoke, methodHooks, codeService, missingLibSystemSymbol: unavailable?.missingLibSystemSymbol ?? null,
-      launchSliced: launch.launchSliced, importSystemCachePart: launch.importSystemCachePart ?? null,
+      launchSliced: launch.launchSliced, importSystemCachePart: launch.importSystemCachePart ?? null, prewarmMacho: launch.prewarmMacho ?? null,
       analyzeImports: launch.analyzeImports, analyzeLoadedImports: launch.analyzeLoadedImports ?? null,
       formatImportAnalysis: launch.formatImportAnalysis, formatInstructionScan: launch.formatInstructionScan,
       ...sysimage, createBridge: bridge.createBridge, tierTuning: translate.tierTuning ?? null, metrics,
+      readTierBlob: translate.readTierBlob ?? null, defaultSystemTierLayout: translate.defaultSystemTierLayout ?? null, computeSystemBatchKey: translate.computeSystemBatchKey ?? null,
       openBrowserTranslationCache: tcache.openBrowserTranslationCache, memoryStorage: hostServices.memoryStorage,
-      servicesHle: reqExport(servicesMod, './runtime/host/services-host.mjs?b=077671604fcc039381ca24997f08801d94c7d9e1', 'servicesHle'),
-      securityHle: reqExport(securityMod, './runtime/host/security-host.mjs?b=077671604fcc039381ca24997f08801d94c7d9e1', 'securityHle'),
+      servicesHle: reqExport(servicesMod, './runtime/host/services-host.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4', 'servicesHle'),
+      securityHle: reqExport(securityMod, './runtime/host/security-host.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4', 'securityHle'),
       sysframeworksHle: typeof sysfwMod?.sysframeworksHle === 'function' ? sysfwMod.sysframeworksHle : null,
-      tierSupported: translate.tierSupported, LIBSYSTEM: libsys.LIBSYSTEM,
+      tierSupported: translate.tierSupported, LIBSYSTEM: libsys.LIBSYSTEM, createLibSystem: libsys.createLibSystem ?? null,
     });
   } catch (error) {
     throw Object.assign(new Error(`the engine modules are not in the page (${error.message}): run lab-ui/tools/sync-binary-engine.sh`), { missing: ['page/engines/binary/runtime (tools/sync-binary-engine.sh)'] });
@@ -259,6 +380,8 @@ const ops = {
   /** The page's analysed bundle: { info, files: [{ path, bytes }] } or { info, archive: { bytes, prefix } } (an .ipa / zipped .app posted once, read per file on
    *  demand: archive-files.mjs); the files become the app directory of the virtual device. */
   async loadApp({ info, files, archive, blobs }) {
+    warmAbort = true;
+    stopIdleTierUp();
     const bundleDir = info?.bundleDir ?? 'App.app', appDir = `${BUNDLE_ROOT}/${bundleDir}`;
     let map;
     if (blobs) { map = new BlobFiles(blobs, appDir); files = { length: map.size }; }   // a folder: each File is read here, when asked for, off the page's thread
@@ -278,6 +401,8 @@ const ops = {
   async start(deviceConfig) {
     if (!app) throw new Error('no app is loaded');
     if ((run && !run.finished) || starting) throw new Error('a program is already running');
+    warmAbort = true;
+    stopIdleTierUp();
     at('start: settings'); device = deviceConfig; environment = null; starting = true; abortStart = false;
     const headlessRender = deviceConfig?.headlessRender === true;
     const t0 = performance.now(); firstOutputAt = null; runStartedAt = t0;
@@ -304,8 +429,10 @@ const ops = {
     // module, the code-cache caps, how many cached batches are compiled ahead), to measure the time to the first frame on the owner's side; the emitted code is the
     // same, so both caches stay valid. Recorded in the trace. A Worker serves one query (a kept Worker is reused only with the same one).
     // keepAcrossReset and sweepEvict take 0 or 1 (off / on).
-    if (rt.tierTuning) { rt.tierTuning.sysLateWarm = 8; rt.tierTuning.sysLateWarmAhead = 4; }
-    const TUNE_KNOBS = ['warmThreshold', 'batch', 'maxRegions', 'maxCompiledBytes', 'maxKeptBytes', 'prefetchBatches', 'bootPrefetchBatches', 'resetBackoff', 'sysLateWarm', 'sysLateWarmAhead', 'idleWarm'], TUNE_FLAGS = ['keepAcrossReset', 'sweepEvict', 'exitHist'], tuned = [];
+    if (rt.tierTuning) { rt.tierTuning.warmThreshold = 28; rt.tierTuning.sysLateWarm = 1; rt.tierTuning.sysLateWarmAhead = 0; rt.tierTuning.idleWarm = 4; }
+    const userSetWarmThreshold = (options.get('tune') ?? '').split(',').some((kv) => kv.trim().startsWith('warmThreshold:'));
+    const userSetIdleWarm = (options.get('tune') ?? '').split(',').some((kv) => kv.trim().startsWith('idleWarm:'));
+    const TUNE_KNOBS = ['warmThreshold', 'batch', 'syncBatch', 'maxRegions', 'maxCompiledBytes', 'maxKeptBytes', 'prefetchBatches', 'bootPrefetchBatches', 'resetBackoff', 'sysLateWarm', 'sysLateWarmAhead', 'idleWarm'], TUNE_FLAGS = ['keepAcrossReset', 'sweepEvict', 'exitHist'], tuned = [];
     for (const kv of (options.get('tune') ?? '').split(',').map((s) => s.trim()).filter(Boolean)) {
       const [k, v] = kv.split(':'), n = Number(v);
       if (rt.tierTuning && TUNE_KNOBS.includes(k) && Number.isInteger(n) && n >= 0) { rt.tierTuning[k] = n; tuned.push(`${k} ${n}`); }
@@ -321,7 +448,7 @@ const ops = {
     if (rt.tierTuning) trace(rt.tierTuning.idleWarm > 0 ? `translation tier idle warm-up: on (code reached ${rt.tierTuning.idleWarm} times is translated while every guest thread waits; ?engine-query=tune=idleWarm:0 turns it off)` : 'translation tier idle warm-up: off (?engine-query=tune=idleWarm:0): code is translated at the hot threshold only');
     // ?engine-query=regs=big runs the interpreter's hot forms on BigInt register values (the decode cache's BigInt closures) instead of on the registers' 32-bit
     // halves (engine/decode-num.js, the default: DESIGN-NUMBER-REGISTERS.md), for an A/B on the owner's side; the same registers either way. Recorded in the trace.
-    const regsQuery = options.get('regs'), decode = await import('./runtime/engine/decode-cache.js?b=077671604fcc039381ca24997f08801d94c7d9e1');
+    const regsQuery = options.get('regs'), decode = await import('./runtime/engine/decode-cache.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4');
     if (regsQuery === 'big' || regsQuery === 'num') decode.decodeTuning.numRegs = regsQuery === 'num';
     else if (regsQuery !== null) trace(`?engine-query=regs=${regsQuery}: unknown (big or num); the default runs`);
     trace(`interpreted instructions: registers as ${decode.decodeTuning.numRegs ? '32-bit halves (number closures)' : 'BigInt values'}${regsQuery === 'big' || regsQuery === 'num' ? ` (?engine-query=regs=${regsQuery})` : ' (default)'}`);
@@ -329,7 +456,7 @@ const ops = {
     // (engine/wasm-host.js wasmHostOff), to compare the two on the owner's side; the names are listed in the trace
     const wasmLabOff = disabled.filter((d) => d === 'wasmlab' || d.startsWith('wasmlab-')).map((d) => (d === 'wasmlab' ? 'all' : d.slice(8)));
     if (wasmLabOff.length) {
-      const wh = await import('./runtime/engine/wasm-host.js?b=077671604fcc039381ca24997f08801d94c7d9e1').catch(() => null);
+      const wh = await import('./runtime/engine/wasm-host.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4').catch(() => null);
       if (wh?.wasmHostOff) { wh.wasmHostOff.clear(); for (const n of wasmLabOff) wh.wasmHostOff.add(n); trace(`lab functions in WebAssembly: off for ${wasmLabOff.join(', ')} (?engine-query=disable=wasmlab...): their JavaScript twins answer`); }
       else trace('?engine-query=disable=wasmlab...: this engine build has no per-function switch; the default runs');
     }
@@ -340,7 +467,13 @@ const ops = {
     // the system image: the dependency walk of the app decides what is fetched
     const base = new URL('./runtime/system-image/', import.meta.url).href;
     const encodings = { br: !disabled.includes('br'), gz: !disabled.includes('gz') }, nativeDecompression = !disabled.includes('decompression');   // dev switches: the plain paths
-    const image = new rt.SystemImage(base, { encodings, nativeDecompression, sharedTcacheBlobs: workerTcacheBlobs, onEvent: trace, onProgress: (p) => { send('download', p); send('state', { state: 'starting', text: `Downloading the system image · ${mib(p.received)} of ${mib(p.total)} (${p.done} of ${p.files} files)` }); } });
+    cancelIdleEvict();
+    const prewarmWorkersOn = translate && features.nestedWorkers && !disabled.includes('compilerworkers') && options.get('tprewarm') !== '0';
+    const prewarmCount = Math.min(6, Math.max(2, (self.navigator?.hardwareConcurrency || 4) - 1));
+    if (prewarmWorkersOn) (workerPrewarmPool ??= createCompilerPool({ count: prewarmCount, query: self.location.search }))?.warm?.(prewarmCount);
+    const preopenedCache = workerPreopenedCache; workerPreopenedCache = null;
+    const isBusy = () => !!(run?.bridge?.userInteracting?.() || run?.bridge?.isAnimating?.() || performance.now() - pluginServe.lastInputAt < 2500);
+    const image = new rt.SystemImage(base, { encodings, nativeDecompression, sharedTcacheBlobs: workerTcacheBlobs, sharedSystemBytes: workerSystemBytes, deferCachePuts: true, preopenedCache, isBusy, onEvent: trace, onProgress: (p) => { send('download', p); send('state', { state: 'starting', text: `Downloading the system image · ${mib(p.received)} of ${mib(p.total)} (${p.done} of ${p.files} files)` }); } });
     at('start: system image manifest'); send('state', { state: 'starting', text: 'Reading the system image manifest…' }); const smCore = typeof deviceConfig?.systemImageManifest === 'string' && options.get('manifestsplit') !== '0' ? deviceConfig.systemImageManifest : null, ahead = await manifestAhead(smCore);
     await image.init(deviceConfig?.swiftuiConfig === 'debug' ? 'debug' : 'release', { manifest: ahead, core: smCore });
     trace(`system image manifest: ${image.manifestHow}${ahead ? ', read while the Worker was prewarmed (this build\'s: the site\'s build was checked before the Run)' : ''}`);
@@ -500,7 +633,50 @@ const ops = {
       launchURL: deviceConfig?.launchURL,
       onSwiftUILaunchURL: (url) => { pageEvents.openURL++; trace(`device: ${url} queued at launch (onOpenURL)`); },
       transport, wsTransport: wsWake, onWake: runWake, carBytes, storage, surface: (({ widthPt, heightPt, scale, safeArea, orientation }) => ({ width: widthPt, height: heightPt, scale, scheme: g.appearance, safe: safeOf({ safeArea }), orientation: orientation === 'landscape' ? 3 : undefined }))(device?.widthPt ? device : g), textMetrics, send, trace: (l) => trace(l), languages: [g.language ?? 'en'],   // surface: the latest screen (a device change during the start is the screen the app starts with)
-      steps: (p) => [...p.threads.threads.values()].reduce((a, t) => a + t.cpu.steps, 0), onPhase: (name, p) => { phase = name; const steps = [...p.threads.threads.values()].reduce((a, t) => a + t.cpu.steps, 0); trace(`boot: ${name} at ${steps} instructions, ${(performance.now() - t0).toFixed(0)} ms after Run`); send('state', { state: 'running', text: `${name} · ${(steps / 1e6).toFixed(1)} M instructions` }); if (name === 'first frame') run?.onFirstFrameForInteract?.(); } });
+      steps: (p) => [...p.threads.threads.values()].reduce((a, t) => a + t.cpu.steps, 0), onPhase: (name, p) => {
+        phase = name; const steps = [...p.threads.threads.values()].reduce((a, t) => a + t.cpu.steps, 0); trace(`boot: ${name} at ${steps} instructions, ${(performance.now() - t0).toFixed(0)} ms after Run`); send('state', { state: 'running', text: `${name} · ${(steps / 1e6).toFixed(1)} M instructions` });
+        if (name === 'first frame') {
+          if (rt.tierTuning && !userSetWarmThreshold && !headlessRender) rt.tierTuning.warmThreshold = 14;
+          if (rt.tierTuning && !userSetIdleWarm && !headlessRender) rt.tierTuning.idleWarm = 4;
+          run?.onFirstFrameForImports?.();
+          run?.onFirstFrameForInteract?.();
+          const st = run, tier = p?.memory?.tier;
+          if (st && tier?.tierUpOneHotModule) {
+            let sent = 0, inFlight = 0; const MAX_TIER = 320;
+            const hw = self.navigator?.hardwareConcurrency || 4;
+            const pump = () => {
+              st.tierUpTimer = null;
+              if (!scope.live || st.finished || st.stopRequested || sent >= MAX_TIER) return;
+              const now = performance.now();
+              if (bridge.userInteracting?.() || now - pluginServe.lastInputAt < 350 || (pluginServe.lastInputAt > 0 && now - pluginServe.lastInputAt < 2500 && now - (st.lastFrameAt ?? 0) < 250)) {
+                st.tierUpTimer = setTimeout(pump, 150); return;
+              }
+              const maxPar = now - pluginServe.lastInputAt >= 1000 ? Math.min(6, Math.max(2, hw - 1)) : Math.min(4, Math.max(2, hw >> 1));
+              while (inFlight < maxPar && sent < MAX_TIER) {
+                const ok = tier.tierUpOneHotModule((res) => {
+                  inFlight = Math.max(0, inFlight - 1);
+                  if (res?.cancelled) sent = Math.max(0, sent - 1);
+                  if (scope.live && !st.finished && !st.stopRequested && sent < MAX_TIER && st.tierUpTimer === null) {
+                    st.tierUpTimer = setTimeout(pump, 0);
+                  }
+                });
+                if (!ok) break;
+                inFlight++; sent++;
+              }
+            };
+            st.pauseTierUp = () => {
+              if (st.tierUpTimer !== null) { clearTimeout(st.tierUpTimer); st.tierUpTimer = null; }
+              st.prewarmPool?.cancelTierUp?.();
+            };
+            st.scheduleTierUp = (delay = 200) => {
+              if (!scope.live || st.finished || st.stopRequested || sent >= MAX_TIER) return;
+              if (st.tierUpTimer !== null) clearTimeout(st.tierUpTimer);
+              st.tierUpTimer = setTimeout(pump, delay);
+            };
+            st.tierUpTimer = setTimeout(pump, 0);
+          }
+        }
+      } });
     // the app's data container (IndexedDB, per bundle id) and the persistent translation cache (Cache API, per executable): both are read before the launch, which is synchronous
     const bundleId = app.info?.bundleId ?? null, keep = deviceConfig?.keepContainer !== false && bundleId;
     at('start: app data container'); const containerLoaded = await containerEarly, snapshot = containerLoaded.snapshot; for (const n of containerLoaded.notes) trace(`stored data: ${n}`);
@@ -528,13 +704,14 @@ const ops = {
     // or ?engine-query=tcompile=worker; the query wins: tcompile=<anything else> or compilerworkers=0 keeps them off): the tier still finds each hot region's blocks on
     // this thread, and a Worker makes the bodies and the module (the same bytes; engine/translate.js compileBlocksBatch). Off: everything is translated here.
     const warmAppCache = (tcacheOpened?.bytes ?? 0) > 0;
+    if (rt.tierTuning && warmAppCache && !userSetWarmThreshold && !headlessRender) rt.tierTuning.warmThreshold = 20;
     const tcompileQuery = options.get('tcompile'), tcompileWorker = tcompileQuery === 'worker' || (tcompileQuery === null && ((headlessRender && !warmAppCache) || deviceConfig?.translateOnWorkers === true));
     const tcompileWhy = tcompileQuery !== null ? `?engine-query=tcompile=${tcompileQuery}` : (headlessRender && deviceConfig?.translateOnWorkers !== true ? (warmAppCache ? 'headless warm cache' : 'headless default') : 'the setting');
     const compilerWorkersOn = translate && tcompileWorker && features.nestedWorkers && !disabled.includes('compilerworkers') && options.get('compilerworkers') !== '0';
     if (compilerWorkersOn) (workerCompilerPool ??= createCompilerPool({ query: self.location.search }))?.warm?.(2);
     trace(options.get('swiftuicull') === '0' ? 'SwiftUI paint: every leaf is painted, also off-screen ones (?engine-query=swiftuicull=0)' : 'SwiftUI paint: off-screen leaves are left out of the frames (on by default; ?engine-query=swiftuicull=0 paints them all)');
     trace(`multithreading: compiler Workers ${compilerWorkersOn ? `on (${tcompileWhy}: regions emitted and compiled in them)` : `off (${!tcompileWorker ? `translation on this thread (${tcompileWhy}; Translate on compiler Workers or ?engine-query=tcompile=worker moves emitting and compiling to them)` : !translate ? 'translation is off' : !features.nestedWorkers ? 'no nested Workers' : 'disabled'})`}; parallel guest threads ${parallelThreadsOn ? 'on (SharedArrayBuffer + crossOriginIsolated)' : `off (${!features.crossOriginIsolated ? 'no COOP/COEP' : !features.sharedMemory64 ? 'no shared memory64' : deviceConfig?.parallelThreads === false ? 'disabled in Controls' : 'disabled'})`}`);
-    const state = { tierTuningText, engineWorker, scope, faultReport, thrownErrors, fatalTrapMode, servicesHles, clock: clockMode, network, networkRoutes, tolerant, bundleId, keep, snapshot, storage, kv0, translationCache, systemTcache, warmed, cgRasterBytes, args, stopRequested: false, finished: false, image, features, translate, fetched, fetchMs, startedAt: t0, stopFlag, bridge: bridge, metricsKind, textMetrics, compilerWorkersOn, compilerWorkersWhy: tcompileWhy, cgRaster, parallelThreadsOn, headlessRender, compilerPool: null, guestPool: null };
+    const state = { tierTuningText, engineWorker, scope, faultReport, thrownErrors, fatalTrapMode, servicesHles, clock: clockMode, network, networkRoutes, tolerant, bundleId, keep, snapshot, storage, kv0, translationCache, systemTcache, warmed, cgRasterBytes, args, stopRequested: false, finished: false, image, features, translate, fetched, fetchMs, startedAt: t0, stopFlag, bridge: bridge, metricsKind, textMetrics, compilerWorkersOn, compilerWorkersWhy: tcompileWhy, prewarmWorkersOn, cgRaster, parallelThreadsOn, headlessRender, compilerPool: null, prewarmPool: null, guestPool: null };
     at('start: handing over to the run'); run = state; starting = false;
     state.done = execute(state, rt, features, translate, image, stopFlag, stopPath);
     return { fetched: fetched.length, networkBytes: image.stats.networkBytes, cacheBytes: image.stats.cacheBytes };
@@ -597,6 +774,8 @@ const ops = {
   /** `id` is the touch's index (0 the primary; 1 and up the further fingers of a multi-touch gesture). Only a UIKit-lifecycle app has a use for more than one touch: a further touch sent to a SwiftUI app (one pointer) is dropped and counted, never delivered as a second primary. */
   pointer({ kind, x, y, timeStamp, origin, id = 0, seq }) {
     pluginServe.lastInputAt = performance.now();
+    if (kind === 'down') run?.pauseTierUp?.();
+    else if (kind === 'up' || kind === 'cancel') run?.scheduleTierUp?.(400);
     const b = run?.bridge; if (!b) { ignoredInput++; return; }
     if (id > 0 && !b.stats.lifecycle?.startsWith('UIKit')) { ignoredTouches++; return; }
     b.push({ kind: 'pointer', phase: kind, x, y, timeMs: clockOf(timeStamp, origin), ...(id > 0 ? { id } : {}), ...(seq !== undefined ? { seq } : {}) });
@@ -616,7 +795,7 @@ const ops = {
     const flushedBitmaps = run.bridge?.flushBitmaps?.() ?? 0;
     return { flushedBitmaps, frameNumber: run.bridge?.stats?.frames ?? 0, headless: false };
   },
-  wheel({ x, y, dx, dy, timeStamp, origin, seq }) { pluginServe.lastInputAt = performance.now(); const b = run?.bridge; if (b) b.push({ kind: 'wheel', x, y, dx, dy, timeMs: clockOf(timeStamp, origin), ...(seq !== undefined ? { seq } : {}) }); else ignoredInput++; },
+  wheel({ x, y, dx, dy, timeStamp, origin, seq }) { pluginServe.lastInputAt = performance.now(); run?.pauseTierUp?.(); run?.scheduleTierUp?.(400); const b = run?.bridge; if (b) b.push({ kind: 'wheel', x, y, dx, dy, timeMs: clockOf(timeStamp, origin), ...(seq !== undefined ? { seq } : {}) }); else ignoredInput++; },
   key() { ignoredKeys++; },
   /** The page's text input (the DOM element over the focused field) answering textinput focus: { id, input: 'text'|'submit'|'blur', text, selectionStart, selectionEnd }. */
   textInput(msg) { pluginServe.lastInputAt = performance.now(); run?.bridge?.push({ kind: 'textInput', ...msg }); },
@@ -629,6 +808,11 @@ const ops = {
       if (typeof OffscreenCanvas !== 'undefined') try { workerTextMetrics ??= rt?.metrics?.canvasTextMetrics?.() ?? null; } catch {}
     }).catch(() => {});
     manifestAhead(systemImageManifest);
+    if (!workerPreopenedCache && typeof caches === 'object' && !disabled.includes('caches')) {
+      workerPreopenedCache = caches.open('ios-lab-system-image-v1').then(async (cache) => {
+        try { const keys = await cache.keys(); return { cache, keys: new Set(keys.map((r) => r.url)) }; } catch { return { cache, keys: null }; }
+      }).catch(() => null);
+    }
     if (headless && !workerCgRasterBytes && !disabled.includes('cgwasm') && options.get('cgwasm') !== '0') {
       fetch(new URL('./runtime/cg-raster.wasm', import.meta.url))
         .then((r) => (r.ok ? r.arrayBuffer() : null))
@@ -638,6 +822,283 @@ const ops = {
     const tq = options.get('tcompile');
     if (headless && typeof Worker === 'function' && (tq === 'worker' || tq === null) && !disabled.includes('compilerworkers') && options.get('compilerworkers') !== '0') {
       try { (workerCompilerPool ??= createCompilerPool({ query: self.location.search }))?.warm?.(1); } catch {}
+    } else if (typeof Worker === 'function' && options.get('tprewarm') !== '0' && !disabled.includes('compilerworkers') && options.get('compilerworkers') !== '0') {
+      const n = Math.min(6, Math.max(2, (self.navigator?.hardwareConcurrency || 4) - 1));
+      try { (workerPrewarmPool ??= createCompilerPool({ count: n, query: self.location.search }))?.warm?.(n); } catch {}
+    }
+    if (!headless) ensurePrewarmedMemory();
+  },
+  stopWarm() {
+    warmAbort = true;
+    stopIdleTierUp();
+  },
+  async warmSystem({ config = 'release', tcache = true, systemImageManifest = null } = {}) {
+    if (warmRunning || run || starting) return;
+    if (options.get('syswarm') === '0' || options.get('prewarm') === '0' || options.get('translate') === '0' || options.get('tier') || options.get('tieroff') || disabled.includes('wasm')) return;
+    warmAbort = false;
+    warmRunning = true;
+    try {
+      const [rt, ahead, cacheInfo] = await Promise.all([
+        loadRuntime().catch(() => null),
+        (manifestAhead(systemImageManifest) ?? Promise.resolve(null)).catch(() => null),
+        (workerPreopenedCache ?? Promise.resolve(null)).catch(() => null),
+      ]);
+      if (warmAbort || run || starting || !rt || !ahead?.manifest) return;
+      const manifest = ahead.manifest;
+      const effConfig = rt.releaseOnly?.(manifest) ? 'release' : (config === 'debug' ? 'debug' : 'release');
+      const files = rt.configFiles(manifest, effConfig);
+      if (!Array.isArray(manifest.common) || !Object.values(manifest.files ?? {}).some((e) => Array.isArray(e?.deps))) return;
+      const layout = buildSysImageLayoutFromFiles(files, manifest.common, effConfig, rt);
+      if (!layout) return;
+      workerSysLayout = layout;
+      const base = new URL('./runtime/system-image/', import.meta.url).href;
+      const releaseBase = new URL('../system-image-release/', base).href;
+      const urlOf = (p, e) => new URL(p.slice(1), e?.variant === 'release' ? releaseBase : base).href;
+      const cache = cacheInfo?.cache ?? null, cacheKeys = cacheInfo?.keys ?? null;
+      const canDecomp = (fmt) => { try { new DecompressionStream(fmt); return true; } catch { return false; } };
+      const nativeBr = !disabled.includes('br') && !disabled.includes('decompression') && canDecomp('brotli');
+      const nativeGz = !disabled.includes('gz') && !disabled.includes('decompression') && canDecomp('gzip');
+      const isLoopback = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(?::|\/)/.test(base) && !/[?&]verify=1\b/.test(self.location?.search ?? '');
+      const verifySha = !isLoopback && typeof crypto?.subtle?.digest === 'function';
+      const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+      const pendingPuts = [];
+      const flushWarmPuts = () => {
+        if (!cache || !pendingPuts.length || warmAbort || run || starting) return;
+        const step = () => {
+          if (warmAbort || run || starting || !pendingPuts.length) return;
+          for (let k = 0; k < 2 && pendingPuts.length; k++) {
+            const [key, bytes] = pendingPuts.shift();
+            cacheKeys?.add(key.url);
+            cache.put(key, new Response(bytes, { headers: { 'content-type': 'application/octet-stream' } })).catch(() => {});
+          }
+          if (pendingPuts.length && !warmAbort && !run && !starting) setTimeout(step, 120);
+        };
+        setTimeout(step, 250);
+      };
+      const fetchOne = async (p, e, url, priority = 'low') => {
+        if (warmAbort || run || starting || !e?.sha256) return null;
+        if (cache) {
+          const key = rt.cacheKeyOf(base, e.sha256);
+          if (!cacheKeys || cacheKeys.has(key.url)) {
+            try {
+              const hit = await cache.match(key);
+              if (hit) { const buf = await hit.arrayBuffer(); if (buf.byteLength === e.size) return new Uint8Array(buf); }
+            } catch {}
+          }
+        }
+        if (warmAbort || run || starting) return null;
+        const forms = [];
+        if (e.brSize && nativeBr) forms.push({ suffix: '.br', fmt: 'brotli' });
+        if (e.gzSize && nativeGz) forms.push({ suffix: '.gz', fmt: 'gzip' });
+        forms.push({ suffix: '', fmt: null });
+        for (const form of forms) {
+          if (warmAbort || run || starting) return null;
+          try {
+            const resp = await fetch(url + form.suffix, { priority });
+            if (!resp.ok) continue;
+            let bytes;
+            if (!form.fmt) {
+              bytes = new Uint8Array(await resp.arrayBuffer());
+            } else {
+              const raw = new Uint8Array(await resp.arrayBuffer());
+              const hostDecoded = form.fmt === 'gzip' && !(raw.length >= 2 && raw[0] === 0x1f && raw[1] === 0x8b);
+              bytes = hostDecoded ? raw : new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream(form.fmt))).arrayBuffer());
+            }
+            if (bytes.length !== e.size) continue;
+            if (verifySha) { const d = hex(await crypto.subtle.digest('SHA-256', bytes)); if (d !== e.sha256) continue; }
+            if (cache && !warmAbort) pendingPuts.push([rt.cacheKeyOf(base, e.sha256), bytes]);
+            return bytes;
+          } catch {}
+        }
+        return null;
+      };
+      const closure = rt.closureOf(files, manifest.common);
+      const wantTcache = tcache && options.get('systcache') !== '0' && !self.crossOriginIsolated && typeof Worker === 'function' && options.get('tprewarm') !== '0' && !disabled.includes('compilerworkers') && options.get('compilerworkers') !== '0';
+      const recMem = ensurePrewarmedMemory();
+      const prewarmCount = Math.min(6, Math.max(2, (self.navigator?.hardwareConcurrency || 4) - 1));
+      const pool = wantTcache ? (workerPrewarmPool ??= createCompilerPool({ count: prewarmCount, query: self.location.search })) : null;
+      pool?.warm?.(prewarmCount);
+      const tierLayout = wantTcache && rt.defaultSystemTierLayout && rt.readTierBlob && rt.computeSystemBatchKey
+        ? rt.defaultSystemTierLayout(recMem?.maxBytes ?? 4 * 1024 * 1024 * 1024)
+        : null;
+      // Two-stage streaming pipeline:
+      // Stage 1 (~60ms across 6 Workers): Liftoff-compile ALL launch .tcache batches first (hot libraries first, then rest) so 100% of system batches hit compiledModules.byBatch with 0ms COLD compile.
+      // Stage 2 (remaining idle window across all 6 Workers): TurboFan-tier hot functions (code >= 220, ~40ms/batch -> ~150 batches/sec!) on hot batches first, then top up remaining functions.
+      const hotCompileQueue = [], restCompileQueue = [], hotTierQueue = [], restTierQueue = [], fullTierQueue = [];
+      let compileInFlight = 0, totalCompiled = 0, tierInFlight = 0, tcacheDone = false;
+      const MAX_COMPILE_BATCHES = 180, MAX_COMPILE_PAR = prewarmCount * 2;
+      const dispatchCompileJob = (job, isHot) => {
+        const existing = workerCompiledModules.byBatch.get(job.batchKey);
+        if (existing) {
+          if (!workerCompiledModules.tiered.has(existing)) (isHot ? hotTierQueue : restTierQueue).push({ mod: existing, count: job.count, indices: job.hotIndices, full: !job.hotIndices || job.hotIndices.length >= job.count });
+          return true;
+        }
+        let totalBytes = 0;
+        for (let i = 0; i < job.bodies.length; i++) totalBytes += job.bodies[i].length;
+        const packed = new Uint8Array(totalBytes), meta = new Array(job.bodies.length);
+        for (let i = 0, off = 0; i < job.bodies.length; i++) {
+          const b = job.bodies[i], r = job.regions[i];
+          packed.set(b, off);
+          meta[i] = [off, b.length, r.code, r.spans[0][0], job.imageBase];
+          off += b.length;
+        }
+        compileInFlight++; totalCompiled++;
+        const ok = pool.submitSystemBatch(
+          { packed, meta, shared: false, prewarm: true, config: { stubsBase: tierLayout.stubsBase, hashAt: tierLayout.hashAt, moduleOptions: tierLayout.moduleOptions, keepBodies: false } },
+          [packed.buffer],
+          (res) => {
+            compileInFlight = Math.max(0, compileInFlight - 1);
+            if (res?.mod) {
+              workerCompiledModules.byBatch.set(job.batchKey, res.mod);
+              if (!workerCompiledModules.tiered.has(res.mod)) (isHot ? hotTierQueue : restTierQueue).push({ mod: res.mod, count: job.count, indices: job.hotIndices, full: !job.hotIndices || job.hotIndices.length >= job.count });
+            }
+            if (!warmAbort && !run && !starting) pumpWarmWork();
+          },
+        );
+        if (!ok) { compileInFlight = Math.max(0, compileInFlight - 1); totalCompiled--; return false; }
+        return true;
+      };
+      const dispatchTierQueue = (queue, cap) => {
+        while (tierInFlight < cap && queue.length > 0) {
+          const item = queue.shift();
+          if (!item?.mod || workerCompiledModules.tiered.has(item.mod)) continue;
+          tierInFlight++;
+          const ok = pool.tierUp({ mod: item.mod, count: item.count, indices: item.indices ?? null, shared: false, tierIters: 115000 }, (res) => {
+            tierInFlight = Math.max(0, tierInFlight - 1);
+            if (res && !res.cancelled) {
+              if (item.full) workerCompiledModules.tiered.add(item.mod);
+              else fullTierQueue.push({ mod: item.mod, count: item.count, indices: null, full: true });
+            }
+            if (!warmAbort && !run && !starting) pumpWarmWork();
+          });
+          if (!ok) { tierInFlight = Math.max(0, tierInFlight - 1); queue.unshift(item); break; }
+        }
+      };
+      const pumpWarmWork = () => {
+        if (warmAbort || run || starting || !pool || !tierLayout) return;
+        // Stage 1: finish ALL fast Liftoff compiles first (hot batches, then rest batches) across all Workers (~60ms total for all ~145 launch batches!).
+        while (compileInFlight < MAX_COMPILE_PAR && totalCompiled < MAX_COMPILE_BATCHES && hotCompileQueue.length > 0) {
+          const job = hotCompileQueue.shift();
+          if (!dispatchCompileJob(job, true)) { hotCompileQueue.unshift(job); break; }
+        }
+        while (compileInFlight < MAX_COMPILE_PAR && totalCompiled < MAX_COMPILE_BATCHES && hotCompileQueue.length === 0 && restCompileQueue.length > 0) {
+          const job = restCompileQueue.shift();
+          if (!dispatchCompileJob(job, false)) { restCompileQueue.unshift(job); break; }
+        }
+        // Stage 2: wait until all Stage-1 Liftoff compiles have been dispatched so slow TurboFan jobs never starve fast Liftoff compiles of SwiftUI/libswiftCore.
+        const allCompiled = tcacheDone && hotCompileQueue.length === 0 && restCompileQueue.length === 0;
+        const tierCap = allCompiled ? Math.max(0, prewarmCount - compileInFlight) : 0;
+        if (tierCap > 0) dispatchTierQueue(hotTierQueue, tierCap);
+        if (allCompiled && hotTierQueue.length === 0 && tierCap > 0) dispatchTierQueue(restTierQueue, tierCap);
+        if (allCompiled && hotTierQueue.length === 0 && restTierQueue.length === 0 && tierCap > 0) dispatchTierQueue(fullTierQueue, tierCap);
+      };
+      // Phase 1: stream launch .tcache blobs FIRST (uncontested HTTP for ~4.2 MiB so all 6 compiler Workers start Stage-1 Liftoff + Stage-2 TurboFan immediately).
+      await (async () => {
+        if (!wantTcache || !tierLayout) return;
+        const tcItems = [];
+        for (const p of closure) {
+          const e = files[p];
+          if (!e || e.link || e.notPublished || !e.tcache) continue;
+          const canonBase = layout.byPath.get(p);
+          if (canonBase === undefined) continue;
+          tcItems.push({ path: p, tpath: `${p}.tcache`, entry: { ...e.tcache, variant: e.variant }, url: `${urlOf(p, e)}.tcache`, canonBase, regions: e.tcache.regions ?? 0 });
+        }
+        tcItems.sort((a, b) => b.regions - a.regions);
+        const perLibRest = [];
+        const B = tierLayout.batch;
+        const fetchTcOne = async (item) => {
+          if (warmAbort || run || starting) return;
+          let blob = workerTcacheBlobs.get(item.tpath) ?? null;
+          if (!blob) {
+            blob = await fetchOne(item.tpath, item.entry, item.url, 'high');
+            if (!blob || warmAbort || run || starting) return;
+            if ((workerTcacheBlobs._bytes ?? 0) + blob.length <= 32 * 1048576) {
+              workerTcacheBlobs.set(item.tpath, blob);
+              workerTcacheBlobs._bytes = (workerTcacheBlobs._bytes ?? 0) + blob.length;
+            }
+          }
+          const read = rt.readTierBlob(blob);
+          if (read.error || read.head?.format !== 'lab-system-tcache-1' || read.head?.key !== tierLayout.systemKey) return;
+          const regions = read.head.regions, bodies = read.bodies, chunks = [];
+          for (let start = 0, ci = 0; start < regions.length; start += B, ci++) {
+            const end = Math.min(regions.length, start + B);
+            const sliceR = regions.slice(start, end), sliceB = bodies.slice(start, end);
+            const keyGroup = sliceR.map((r) => ({ imageBase: item.canonBase, relSpans: r.spans, sum: r.sum }));
+            const batchKey = rt.computeSystemBatchKey(tierLayout.systemKey, tierLayout.hashAt, tierLayout.stubsBase, tierLayout.lazy, keyGroup);
+            const hotScored = [];
+            for (let k = 0; k < sliceR.length; k++) if ((sliceR[k].code ?? 0) >= 220) hotScored.push([sliceR[k].code ?? 0, k]);
+            hotScored.sort((a, b) => b[0] - a[0]);
+            const hotIndices = hotScored.length > 0 && hotScored.length < sliceR.length ? hotScored.slice(0, 24).map((x) => x[1]) : (sliceR.length > 24 ? hotScored.slice(0, 24).map((x) => x[1]) : null);
+            chunks.push({ batchKey, regions: sliceR, bodies: sliceB, imageBase: item.canonBase, count: sliceR.length, hotIndices });
+          }
+          if (!chunks.length) return;
+          // Hottest batches per library go straight into hotCompileQueue so Stage-2 prioritizes top-24 hot functions across every core batch first.
+          const hotQuota = chunks.length >= 40 ? 16 : chunks.length >= 15 ? 8 : chunks.length >= 5 ? 4 : Math.min(2, chunks.length);
+          for (let i = 0; i < Math.min(hotQuota, chunks.length); i++) hotCompileQueue.push(chunks[i]);
+          if (chunks.length > hotQuota) perLibRest.push({ chunks, idx: hotQuota, weight: chunks.length >= 40 ? 2 : 1 });
+          pumpWarmWork();
+        };
+        const tcQueue = tcItems.slice();
+        await Promise.all(Array.from({ length: Math.min(6, tcQueue.length) }, async () => {
+          while (!warmAbort && !run && !starting && tcQueue.length) await fetchTcOne(tcQueue.shift());
+        }));
+        if (warmAbort || run || starting) return;
+        perLibRest.sort((a, b) => b.chunks.length - a.chunks.length);
+        for (let active = true; active && hotCompileQueue.length + restCompileQueue.length < MAX_COMPILE_BATCHES; ) {
+          active = false;
+          for (const lib of perLibRest) {
+            for (let w = 0; w < lib.weight && lib.idx < lib.chunks.length && hotCompileQueue.length + restCompileQueue.length < MAX_COMPILE_BATCHES; w++) {
+              restCompileQueue.push(lib.chunks[lib.idx++]);
+              active = true;
+            }
+          }
+        }
+        tcacheDone = true;
+        pumpWarmWork();
+      })();
+      // Phase 2: while the 6 background compiler Workers finish Stage-1/Stage-2 TurboFan compiles on other cores, use the otherwise-idle main Worker to warm libSystem V8 JIT, fetch common binaries, pre-parse Mach-O headers, and pre-copy immutable __TEXT into workerRecycledMemory.
+      if (!warmAbort && !run && !starting) {
+        if (!warmLibSystemDone && rt.createLibSystem) {
+          warmLibSystemDone = true;
+          try { rt.createLibSystem({ cpu: {} }, { env: {} }); } catch {}
+        }
+        const allBins = closure.filter((p) => { const e = files[p]; return e && !e.link && !e.notPublished && !e.onDemand && e.sha256; });
+        const byHot = (a, b) => (files[b]?.tcache?.regions ?? 0) - (files[a]?.tcache?.regions ?? 0) || (files[a]?.size ?? 0) - (files[b]?.size ?? 0);
+        const largeQueue = allBins.filter((p) => (files[p]?.size ?? 0) > 4 * 1048576).sort(byHot);
+        const smallQueue = allBins.filter((p) => (files[p]?.size ?? 0) <= 4 * 1048576).sort(byHot);
+        const fetchBinOne = async (p) => {
+          if (warmAbort || run || starting) return;
+          const e = files[p];
+          let bytes = workerSystemBytes.get(e.sha256) ?? null;
+          if (!bytes || bytes.byteLength !== e.size) {
+            bytes = await fetchOne(p, e, urlOf(p, e), 'low');
+            if (!bytes || warmAbort || run || starting) return;
+            if (e.size <= 64 * 1048576 && ((workerSystemBytes._bytes ?? 0) + bytes.length <= 180 * 1048576)) {
+              workerSystemBytes.set(e.sha256, bytes);
+              workerSystemBytes._bytes = (workerSystemBytes._bytes ?? 0) + bytes.length;
+            }
+          }
+          if (warmAbort || run || starting) return;
+          const canonBase = layout.byPath.get(p);
+          if (canonBase !== undefined && rt.prewarmMacho) {
+            try {
+              const info = rt.prewarmMacho(bytes, p);
+              if (info && workerRecycledMemory && !warmAbort && !run && !starting) preCopyRoText(workerRecycledMemory, info, bytes, canonBase);
+            } catch {}
+          }
+        };
+        const drainLanes = async (primary, secondary) => {
+          while (!warmAbort && !run && !starting) {
+            const p = primary.length ? primary.shift() : secondary.shift();
+            if (!p) break;
+            await fetchBinOne(p);
+          }
+        };
+        await Promise.all([drainLanes(largeQueue, smallQueue), drainLanes(smallQueue, largeQueue)]);
+      }
+      flushWarmPuts();
+    } finally {
+      warmRunning = false;
     }
   },
   /** The person's answer to a permission prompt the Worker sent (`permission-prompt`): { id, value (a code or { code, options }), once }. */
@@ -665,17 +1126,57 @@ const ops = {
     flushPartial(); flush();   // the ended run's last output goes out before the release
     if (ended) {
       const sc = ended.scope; if (sc) { sc.live = false; released.timers = sc.timers.size; for (const t of sc.timers) clearTimeout(t); sc.timers.clear(); released.requests = sc.fetchIds.size; released.sockets = sc.wsIds.size; sc.cancelNetwork?.(); sc.fetchIds.clear(); sc.wsIds.clear(); }
-      clearInterval(ended.memSampler); clearTimeout(ended.memTimer); clearInterval(ended.beatTimer); try { ended.bridge?.close(); } catch { /* already closed */ }
+      clearInterval(ended.memSampler); clearTimeout(ended.memTimer); clearInterval(ended.beatTimer); clearTimeout(ended.tierUpTimer); clearTimeout(ended.importFallbackTimer); try { ended.bridge?.close(); } catch { /* already closed */ }
       try { ended.networkRoutes?.cancelAll?.(); } catch { /* already closed */ }
       if (ended.compilerPool && ended.compilerPool === workerCompilerPool) { try { workerCompilerPool.cancelPending?.(); } catch {} }
       else { try { ended.compilerPool?.terminate(); } catch { /* already stopped */ } }
+      if (ended.prewarmPool && ended.prewarmPool === workerPrewarmPool) { try { workerPrewarmPool.cancelPending?.(); } catch {} }
       try { ended.guestPool?.terminate(); } catch { /* already stopped */ }
       try { ended.textMetrics?.resetFonts?.(); } catch { /* no font set */ }   // the fonts the app registered (this Worker's font set and the measuring aliases) are gone for the next run
       // the ended process is cut from what it holds (guest memory, threads, tier, libSystem context, images): V8 may keep a closure of the ended run alive for a while (measured: the
       // accessors libsystem/stdio.js makeFile defines per FILE stay in an allocation site's object shape until the next run replaces it, and they reach the process), which kept
       // a whole previous run (~565 MiB on 10-realistic) alive; an empty process costs nothing
-      const proc = ended.loaded?.process; if (proc) { sever(ended.loaded?.dyld); severProcess(proc, ended.libSystem); released.process = true; }
-      for (const k of ['libSystem', 'textMetrics', 'loaded', 'bridge', 'snapshot', 'saved', 'storage', 'kv0', 'translationCache', 'systemTcache', 'image', 'stopFlag', 'servicesHles', 'network', 'networkRoutes', 'fetched', 'done', 'compilerPool', 'guestPool']) ended[k] = null;
+      const proc = ended.loaded?.process;
+      if (proc) {
+        // Capture untiered hot WebAssembly.Modules (plain Wasm modules only, zero guest/process refs) so idle background Workers can finish TurboFan tier-up between runs.
+        try {
+          const cands = proc.memory?.tier?.collectHotTierUpCandidates?.(160) ?? [];
+          if (cands.length) {
+            const seen = new Set(workerHotModules.map((x) => x.mod));
+            const fresh = [];
+            for (const c of cands) {
+              if (!c?.mod || workerCompiledModules.tiered.has(c.mod) || seen.has(c.mod)) continue;
+              seen.add(c.mod);
+              fresh.push({ mod: c.mod, count: c.count, indices: c.indices });
+            }
+            if (fresh.length) {
+              workerHotModules.unshift(...fresh);
+              if (workerHotModules.length > 200) workerHotModules.length = 200;
+            }
+          }
+        } catch {}
+        if (!proc.memory?.shared && proc.memory?.wasmMemory && !ended.faultReport && proc.memory.size <= 768 * 1048576) {
+          try { proc.memory.decodeCache?.exportToShared?.(); } catch {}
+          const base = proc.memory.base, usedEnd = (proc.reservedHigh ?? base + proc.memory.size) - base;
+          const raw = [];
+          for (const r of proc.regions ?? []) raw.push([Math.max(0, r.start - base), Math.min(usedEnd, r.end - base + 0x10000)]);
+          for (const r of proc.freeRegions ?? []) raw.push([Math.max(0, r.start - base), Math.min(usedEnd, r.end - base + 0x10000)]);
+          raw.sort((a, b) => a[0] - b[0]);
+          const dirtyRanges = [];
+          for (let i = 0; i < raw.length; i++) {
+            const [s, e] = raw[i];
+            if (e <= s) continue;
+            if (dirtyRanges.length && s <= dirtyRanges[dirtyRanges.length - 1][1]) dirtyRanges[dirtyRanges.length - 1][1] = Math.max(dirtyRanges[dirtyRanges.length - 1][1], e);
+            else dirtyRanges.push([s, e]);
+          }
+          workerRecycledMemory = proc.memory.detachForRecycle(usedEnd, dirtyRanges);
+        } else {
+          workerRecycledMemory = null;
+        }
+        sever(ended.loaded?.dyld); severProcess(proc, ended.libSystem); released.process = true;
+      }
+      scheduleIdleEvict();
+      for (const k of ['libSystem', 'textMetrics', 'loaded', 'bridge', 'snapshot', 'saved', 'storage', 'kv0', 'translationCache', 'systemTcache', 'image', 'stopFlag', 'servicesHles', 'network', 'networkRoutes', 'fetched', 'done', 'compilerPool', 'prewarmPool', 'guestPool']) ended[k] = null;
     }
     if (pendingWrites.size) await Promise.race([Promise.allSettled([...pendingWrites]), new Promise((r) => setTimeout(r, 1000))]);
     run = null; app = null; device = null; environment = null; wakeResolve = null; notifyNetworkChange = null;
@@ -691,6 +1192,8 @@ const ops = {
     decoders[1] = new TextDecoder('utf-8'); decoders[2] = new TextDecoder('utf-8'); partial[1] = ''; partial[2] = ''; pendingLogs = []; pendingTrace = []; if (flushTimer !== null) { clearTimeout(flushTimer); flushTimer = null; }
     try { runtime?.metrics?.clearFontAliases?.(); } catch { /* an older text-metrics module */ }
     storageStatus.ok = true; storageStatus.error = null;   // read again by the next run (a context where storage failed fails again, by name)
+    warmAbort = false;
+    scheduleIdleTierUp(15);
     return { ok: true, released };
   },
 
@@ -1179,22 +1682,33 @@ function interactPart(state, image, rt) {
     sys.interactPart = { ...counts, files: rep.offered, bytes, fetchMs, after: framed ? 'the first frame' : '5 s without a frame', atMs: performance.now() - (state.startedAt ?? t0), compiledAhead: 0 };
     if (typeof prefetch === 'function' && options.get('systcacheahead') !== '0') {
       let last = -1, still = 0, total = null; sys.interactPart.compiledAhead = 0;
-      setTimeout(() => {
-        if (state.finished || state.stopRequested) return;
+      const stepPrefetch = () => {
+        if (state.finished || state.stopRequested) return true;
+        if (state.bridge?.userInteracting?.() || performance.now() - pluginServe.lastInputAt < 250 || (pluginServe.lastInputAt > 0 && performance.now() - pluginServe.lastInputAt < 2500 && performance.now() - (state.lastFrameAt ?? 0) < 250)) return false;
+        const left = prefetch();
+        if (total === null) total = left;
+        sys.interactPart.compiledAhead = Math.max(0, total - left);
+        if ((left === 0 && !(state.loaded?.process?.memory?.tier?.prefetchInFlight > 0)) || (left === last ? ++still : (still = 0)) >= 80) {
+          prefetch();
+          sys.interactPart.aheadMs = performance.now() - started - fetchMs;
+          const tr = state.loaded?.process?.memory?.tier;
+          if (tr) tr._tierUpQueue = null;
+          state.scheduleTierUp?.(0);
+          return true;
+        }
+        last = left;
+        return false;
+      };
+      if (!stepPrefetch()) {
         const pump = setInterval(() => {
-          if (state.finished || state.stopRequested) { clearInterval(pump); return; }
-          if (performance.now() - pluginServe.lastInputAt < 250) return;
-          const left = prefetch();
-          if (total === null) total = left;
-          sys.interactPart.compiledAhead = Math.max(0, total - left);
-          if ((left === 0 && !(state.loaded?.process?.memory?.tier?.prefetchInFlight > 0)) || (left === last ? ++still : (still = 0)) >= 50) { prefetch(); clearInterval(pump); sys.interactPart.aheadMs = performance.now() - started - fetchMs; } last = left;
-        }, 15);
-      }, 120);
+          if (stepPrefetch()) clearInterval(pump);
+        }, 4);
+      }
     }
     const short = (p) => p.slice(p.lastIndexOf('/') + 1);
     trace(`system translation cache: interaction part: ${rep.regions} regions imported for ${rep.images} images after ${sys.interactPart.after} (${rep.offered} files, ${mib(bytes)}, fetched in ${fetchMs.toFixed(0)} ms, imported in ${rep.loadMs.toFixed(0)} ms)${rep.rejected.length ? `; ${rep.rejected.length} rejected: ${rep.rejected.map((r) => `${short(r.path)}: ${r.reason}`).join('; ')}` : ''}`);
   };
-  state.onFirstFrameForInteract = () => { setTimeout(runImport, 16); };
+  state.onFirstFrameForInteract = () => { setTimeout(runImport, 0); };
   const poll = setInterval(() => {
     if (state.finished || state.stopRequested) { clearInterval(poll); state.onFirstFrameForInteract = null; return; }
     if (state.bridge?.stats?.frames > 0 || performance.now() - t0 >= 5000) runImport();
@@ -1242,7 +1756,7 @@ at('execute: virtual file system over the app files'); if (options.get('inject')
   vfs.exists = (path) => workerVfsOverrides.has(path) || files.has(path) || image.has(path);
   vfs.symbolHints = (path) => (image.symbolHintsOn ? image.symbolHints(path) : null);   // a sidecar's answers for the addresses named at start (macho/dyld.js sidecarHint)
   vfs.ready = (path) => files.has(path) || !image.has(path) || image.isLoaded(path);   // in memory: a read of it makes no request (macho/dyld.js namingReady)
-  vfs.sizeOf = (path) => (workerVfsOverrides.has(path) ? workerVfsOverrides.get(path).bytes.length : (files.has(path) ? (files.sizeOf?.(path) ?? 0) : (image.files?.[image.canon(path)]?.size ?? 0)));
+  vfs.sizeOf = (path) => (workerVfsOverrides.has(path) ? workerVfsOverrides.get(path).bytes.length : (files.has(path) ? (typeof files.sizeOf === 'function' ? files.sizeOf(path) : (files.get(path)?.length ?? 0)) : (image.files?.[image.canon(path)]?.size ?? 0)));
   vfs.release = (path) => { if (files.has(path)) { if (path === app.executable) { if (files.cache && (files.sizeOf?.(path) ?? 0) > 8 * 1048576) files.cache.delete(path); } else if (files.drop && !released.has(path)) { const n = files.drop(path); if (n) { releasedBytes += n; released.add(path); } } } else image.release(path); };   // dyld asks without reading, and hands bytes back once an image is mapped
   const isDir = (path) => dirs.has(path) || image.isDir(path);
   let loaded = null, report = null;
@@ -1266,8 +1780,9 @@ at('execute: virtual file system over the app files'); if (options.get('inject')
   if ((rt.analyzeLoadedImports || rt.analyzeImports) && options.get('noimports') === null) {
     const t0i = performance.now(), exeSize = files.sizeOf?.(app.executable) ?? 0;
     const maxMib = Number(options.get('importsmax') ?? 1024);   // ?engine-query=importsmax=<MiB> raises the limit for a measurement
-    if (files instanceof ArchiveFiles) {
-      const parts = [options.get('b') ?? 'local', app.executable];
+    const allowImportsMemo = !!(options.get('b') && !disabled.includes('importsmemo'));
+    if (allowImportsMemo && files instanceof ArchiveFiles) {
+      const parts = [options.get('b'), app.executable];
       for (const path of [...files.keys()].sort()) { const e = files.zip.entries.get(files.names.get(path)); if (e) parts.push(`${path}:${e.crc}:${e.size}`); }
       localImportSig = parts.join('\n');
     }
@@ -1326,11 +1841,17 @@ at('execute: virtual file system over the app files'); if (options.get('inject')
     settled: async () => {
       // before guest code: the on-demand entries of a manifest in two parts, and the on-demand files earlier runs read (from the Cache API)
       await image.onDemandReady; state.warmed = await state.warmed;
-      if (image.prefetchSymbols === 'late') {   // after the first frame (or 3 s), so they share neither the network nor this thread with what it needs
-        const t0 = performance.now(), poll = setInterval(() => {
-          if (!(state.bridge?.stats?.frames > 0) && !state.finished && performance.now() - t0 < 3000) return;
-          clearInterval(poll); if (state.finished) return; const n = image.startSymbols(); if (n) trace(`system image: ${n} symbol sidecars started ${state.bridge?.stats?.frames > 0 ? 'after the first frame' : '3 s after the images'} (not awaited)`);
-        }, 50);
+      if (image.prefetchSymbols === 'late') {   // after the app settles past initial interactions (or 5 s), so sidecar fetches and 250k-symbol sorts never stall first frames or early taps
+        const t0 = performance.now();
+        let firstFrameAt = null;
+        const poll = setInterval(() => {
+          if (state.finished || state.stopRequested) { clearInterval(poll); return; }
+          const now = performance.now();
+          if (firstFrameAt === null && state.bridge?.stats?.frames > 0) firstFrameAt = now;
+          const settled = firstFrameAt !== null ? (now - firstFrameAt >= 4000) : (now - t0 >= 5000);
+          if (!settled || state.bridge?.userInteracting?.()) return;
+          clearInterval(poll); if (state.finished) return; const n = image.startSymbols(); if (n) trace(`system image: ${n} symbol sidecars started ${firstFrameAt !== null ? 'after initial settle' : '5 s after the images'} (not awaited)`);
+        }, 250);
         return;
       }
       if (image.prefetchSymbols !== true) return; const t = performance.now(), n = await image.symbolsReady(); if (n) trace(`system image: ${n} symbol sidecars read beside their images (${(performance.now() - t).toFixed(0)} ms waited for them after the last image)`);
@@ -1380,7 +1901,9 @@ at('execute: virtual file system over the app files'); if (options.get('inject')
   };
   const postBeat = (cpu, via) => { beatAt = performance.now(); try { send('heartbeat', snapshot(cpu, via)); } catch { /* a snapshot that cannot be cloned: the next one */ } };
   const beat = (cpu, via) => {
-    if (performance.now() - beatAt < BEAT_MS) return;
+    const now = performance.now();
+    if (now - beatAt < BEAT_MS) return;
+    if (!stallHook && (bridge.userInteracting?.() || now - pluginServe.lastInputAt < 2500) && now - beatAt < 5000) return;
     postBeat(cpu, via);
     if (stallHook && via === 'guest' && !stalled && performance.now() - beatT0 > 1500) {   // test hook: this Worker never returns to its message loop from here (a synchronous path that does not end)
       stalled = true; trace(`test hook ?engine-query=inject=${stallHook}: the Worker now spins without returning to its message loop${stallHook === 'stall' ? ' (the heartbeat still posts)' : ' (nothing posts)'}`); flush();
@@ -1388,7 +1911,11 @@ at('execute: virtual file system over the app files'); if (options.get('inject')
     }
   };
   image.onSyncFetch = (path, size, doneMs) => { beatAt = performance.now(); try { send('heartbeat', { ...snapshot(null, 'fetch'), ...(doneMs === undefined ? { fetching: { path, size } } : { fetched: { path, size, ms: Math.round(doneMs) } }) }); } catch { /* not cloneable */ } };   // a synchronous fetch blocks this Worker until it answers: the page knows what it waited for
-  const loopBeat = setInterval(() => postBeat(null, 'loop'), BEAT_MS); state.beatTimer = loopBeat;
+  const loopBeat = setInterval(() => {
+    const now = performance.now();
+    if ((bridge.userInteracting?.() || now - pluginServe.lastInputAt < 2500) && now - beatAt < 5000) return;
+    postBeat(null, 'loop');
+  }, BEAT_MS); state.beatTimer = loopBeat;
   let result;
   at('execute: launch (launchSliced: mapping images, running)');
   debugState.onPause = (snap) => new Promise((resolve) => {
@@ -1408,7 +1935,16 @@ at('execute: virtual file system over the app files'); if (options.get('inject')
   });
   try {
     if (options.get('inject') === 'run') throw new Error('injected internal error (?engine-query=inject=run: a test hook that throws inside the Worker while the app runs)');
+    const prewarmCount = Math.min(6, Math.max(2, (self.navigator?.hardwareConcurrency || 4) - 1));
     state.compilerPool = state.compilerWorkersOn ? (workerCompilerPool ??= createCompilerPool({ query: self.location.search })) : null;
+    state.prewarmPool = !state.parallelThreadsOn && state.prewarmWorkersOn ? (state.compilerPool ?? (workerPrewarmPool ??= createCompilerPool({ count: prewarmCount, query: self.location.search }))) : null;
+    const recycledMemory = !state.parallelThreadsOn && !state.faultReport ? workerRecycledMemory : null;
+    workerRecycledMemory = null;
+    const exeSizeForLayout = vfs.sizeOf(app.executable) ?? 0;
+    const fitsCanonReserve = exeSizeForLayout > 0 && Math.ceil((exeSizeForLayout * 1.35 + 16 * 1048576) / (16 * 1048576)) === 2;
+    const sysImageLayout = !state.parallelThreadsOn && fitsCanonReserve && image.hasGraph
+      ? (workerSysLayout?.config === image.config ? workerSysLayout : (workerSysLayout = buildSysImageLayoutFromFiles(image.files, image.commonRoots, image.config, rt)))
+      : null;
     // the dependency walk's inflate Workers (inflate-pool.mjs): spawned lazily only when a large (>512 KiB) deflated binary is expanded; ?disable=inflatepool keeps them on this thread
     if (files instanceof ArchiveFiles && files.native && !disabled.includes('inflatepool')) { files.poolFactory = () => (state.inflatePool ??= createInflatePool({ query: self.location.search })); }
     // the instruction scan's helper Worker, fed image by image during the walk (scan-client.mjs), when the import analysis will run and scan (not read from its memo)
@@ -1418,14 +1954,14 @@ at('execute: virtual file system over the app files'); if (options.get('inject')
       clock: state.clock === 'host' ? undefined : state.clock,   // hybrid by default (decided 2026-11-28); Controls › Execution › Guest clock, or ?engine-query=clock=host to go back (macho/NOTES-FOR-LAB-UI.md)
       executable: app.executable, args: state.args, waitForEmbedder, tolerant: state.tolerant, faultReport: state.faultReport, fatalTrapMode: state.fatalTrapMode, debugger: debugState,
       thrownErrors: state.thrownErrors, onThrow: state.thrownErrors ? thrownSink : undefined,
-      sharedMemory: state.parallelThreadsOn, compilerPool: state.compilerPool, compiledModules: workerCompiledModules, onImageMapped: state.scanStream ? (image, dyld) => state.scanStream?.onMapped(image, dyld) : undefined,
+      sharedMemory: state.parallelThreadsOn, recycledMemory, sysImageLayout, compilerPool: state.compilerPool, prewarmPool: state.prewarmPool, compiledModules: workerCompiledModules, sharedDecode: !state.parallelThreadsOn ? workerSharedDecode : null, onImageMapped: state.scanStream ? (image, dyld) => state.scanStream?.onMapped(image, dyld) : undefined,
       onTrapParked: (info) => {
         const msg = `fatal trap (BRK #${info.imm ?? '?'}) parked on thread ${info.tid}${info.threadName ? ` "${info.threadName}"` : ''} at ${info.where}${info.caller ? ` (called from ${info.caller})` : ''}${lastStderr ? ` — last stderr: ${lastStderr.slice(0, 200)}` : ''}`;
         trace(msg);
         logLine({ stream: 'stderr', level: 'fault', message: `[lab] ${msg}` });
         send('debug-trap-parked', info);
       },
-      timeProfile: !disabled.includes('timeprofile') && (!state.headlessRender || options.get('timeprofile') === '1') /* ?disable=timeprofile: the run's time profile off, the instruction samples only (macho/profile.js; to measure its cost) */, cgRasterWasm: state.cgRasterBytes instanceof Uint8Array ? state.cgRasterBytes : false /* Controls or ?engine-query=cgwasm=1: CoreGraphics' fills as native WebAssembly (runtime/libsystem/cg-raster.js) */, hostCrypto: !disabled.includes('hostcrypto') /* ?disable=hostcrypto: PBKDF2 and SecKey's big numbers run in the guest's own code (libsystem/host-crypto.js, host-bignum.js) */, fetchImage, translationCache: state.translationCache, ...(state.systemTcache ? { systemTranslationCache: { ready: async ({ appCacheRegions = 0 } = {}) => {
+      timeProfile: !disabled.includes('timeprofile') && (!state.headlessRender || options.get('timeprofile') === '1') /* ?disable=timeprofile: the run's time profile off, the instruction samples only (macho/profile.js; to measure its cost) */, cgRasterWasm: state.cgRasterBytes instanceof Uint8Array ? state.cgRasterBytes : false /* Controls or ?engine-query=cgwasm=1: CoreGraphics' fills as native WebAssembly (runtime/libsystem/cg-raster.js) */, hostCrypto: !disabled.includes('hostcrypto') /* ?disable=hostcrypto: PBKDF2 and SecKey's big numbers run in the guest's own code (libsystem/host-crypto.js, host-bignum.js) */, fetchImage, translationCache: state.translationCache, ...(state.systemTcache ? { systemTranslationCache: { warm: state.systemTcache.warm, canon: (p) => image.canon(p), loadNow: (i) => image.tcacheBlobNow(i.path), onBlob: (fn) => { image.onTcacheBlob = fn; }, ready: async ({ appCacheRegions = 0 } = {}) => {
         if (appCacheRegions > 0 && !state.systemTcache.warm) { state.systemTcache.skipped = `the app's own translation cache is warm (${appCacheRegions} regions), which holds what its last run translated, the shipped regions it used among them; ?engine-query=systcachewarm=1 imports it anyway`; return { skipped: state.systemTcache.skipped }; }
         image.startTcaches(); const blobs = state.systemTcache.blobs = await image.tcacheReady(); state.systemTcache.files = blobs.size; state.systemTcache.bytes = [...blobs.values()].reduce((n, b) => n + b.length, 0);   // a cold start (or a stored cache that brought nothing): the ones not started yet are fetched now
         interactPart(state, image, rt); return null;
@@ -1435,33 +1971,38 @@ at('execute: virtual file system over the app files'); if (options.get('inject')
       onLoaded: ({ process, dyld, loadMs }) => {
         finishDownloadReport(); image.clearPrefetchMemory?.(); endInflatePool(state, files);
         if (wantImportAnalysis && rt.analyzeLoadedImports) {
-          wantImportAnalysis = false;
-          const t0i = performance.now();
-          try {
-            at('execute: analysing the imports the lab lacks (no guest code)');
-            const exeSize = files.sizeOf?.(app.executable) ?? 0;
-            const doInsnScan = !disabled.includes('insnscan') && exeSize <= 32 * 1048576;
-            // the instruction scan of the app's code sections: on its helper Worker, fed each image as the loader mapped it (scan-client.mjs: the same function over the same
-            // mapped bytes, checked unchanged now), finishing while the app starts; on this thread, before the run, without one (?disable=scanworker)
-            const aside = doInsnScan && state.scanStream ? state.scanStream.finish(process, appImages(dyld)) : null; state.scanStream = null;
-            const a = rt.analyzeLoadedImports(process, dyld, { executable: app.executable, scanInstructions: doInsnScan && !aside });
-            if (!doInsnScan && !disabled.includes('insnscan')) trace(`instruction scan skipped on boot for large executable (${mib(exeSize)} > 32 MiB) to keep startup fast`);
-            const importMs = Math.round(performance.now() - t0i);
-            const publish = (scanWhere) => {
-              const analysis = importAnalysisMessage(rt, a, importMs + (scanWhere ? a.instructions?.ms ?? 0 : 0));
-              send('importAnalysis', analysis);
-              if (localImportSig) { if (workerImportsMemo.size >= 4) workerImportsMemo.delete(workerImportsMemo.keys().next().value); workerImportsMemo.set(localImportSig, analysis); }
-              if (importMemoKey) importsMemoWrite(importMemoKey, analysis);
-              trace(`imports analysed before the run in ${importMs} ms: ${a.total} the lab does not provide in the app's own images`);
-              if (scanWhere) trace(`instruction scan: on ${scanWhere}; ${a.instructions?.ms ?? 0} ms of scanning there, finished while the app started (the code sections as mapped, before any app code ran, checked unchanged after the fixups)`);
-              for (const line of analysis.instructionLines.slice(0, 1)) trace(line);
-            };
-            if (!aside) publish(null);
-            else state.importScan = aside.then(({ scan, where }) => { a.instructions = scan; publish(where); }).catch((error) => { trace(`imports not analysed before the run: ${error?.message ?? error}`); send('importAnalysis', { skipped: String(error?.message ?? error).split('\n')[0], ms: Math.round(performance.now() - t0i) }); });
-          } catch (error) {
-            trace(`imports not analysed before the run: ${error?.message ?? error}`);
-            send('importAnalysis', { skipped: String(error?.message ?? error).split('\n')[0], ms: Math.round(performance.now() - t0i) });
-          }
+          const runDeferredImports = () => {
+            if (!wantImportAnalysis) return;
+            wantImportAnalysis = false;
+            if (state.importFallbackTimer !== null && state.importFallbackTimer !== undefined) { clearTimeout(state.importFallbackTimer); state.importFallbackTimer = null; }
+            state.onFirstFrameForImports = null;
+            const t0i = performance.now();
+            try {
+              const exeSize = files.sizeOf?.(app.executable) ?? 0;
+              const doInsnScan = !disabled.includes('insnscan') && exeSize <= 32 * 1048576;
+              const aside = doInsnScan && state.scanStream ? state.scanStream.finish(process, appImages(dyld)) : null; state.scanStream = null;
+              const a = rt.analyzeLoadedImports(process, dyld, { executable: app.executable, scanInstructions: doInsnScan && !aside });
+              if (!doInsnScan && !disabled.includes('insnscan')) trace(`instruction scan skipped on boot for large executable (${mib(exeSize)} > 32 MiB) to keep startup fast`);
+              const importMs = Math.round(performance.now() - t0i);
+              const publish = (scanWhere) => {
+                const analysis = importAnalysisMessage(rt, a, importMs + (scanWhere ? a.instructions?.ms ?? 0 : 0));
+                send('importAnalysis', analysis);
+                if (localImportSig) { if (workerImportsMemo.size >= 4) workerImportsMemo.delete(workerImportsMemo.keys().next().value); workerImportsMemo.set(localImportSig, analysis); }
+                if (importMemoKey) importsMemoWrite(importMemoKey, analysis);
+                trace(`imports analysed before the run in ${importMs} ms: ${a.total} the lab does not provide in the app's own images`);
+                if (scanWhere) trace(`instruction scan: on ${scanWhere}; ${a.instructions?.ms ?? 0} ms of scanning there, finished while the app started (the code sections as mapped, before any app code ran, checked unchanged after the fixups)`);
+                for (const line of analysis.instructionLines.slice(0, 1)) trace(line);
+              };
+              if (!aside) publish(null);
+              else state.importScan = aside.then(({ scan, where }) => { a.instructions = scan; publish(where); }).catch((error) => { trace(`imports not analysed before the run: ${error?.message ?? error}`); send('importAnalysis', { skipped: String(error?.message ?? error).split('\n')[0], ms: Math.round(performance.now() - t0i) }); });
+            } catch (error) {
+              trace(`imports not analysed before the run: ${error?.message ?? error}`);
+              send('importAnalysis', { skipped: String(error?.message ?? error).split('\n')[0], ms: Math.round(performance.now() - t0i) });
+            }
+          };
+          state.runDeferredImports = runDeferredImports;
+          state.onFirstFrameForImports = () => { setTimeout(() => { if (!state.finished && !state.stopRequested) runDeferredImports(); }, 0); };
+          state.importFallbackTimer = setTimeout(() => { state.importFallbackTimer = null; if (!state.finished && !state.stopRequested) runDeferredImports(); }, 1500);
         }
         at('execute: images mapped, initializers running');
         loaded = { process, dyld }; state.loaded = loaded; phase = 'initializers'; send('state', { state: 'running', text: `Images mapped (${dyld.images.length}); running initializers` });
@@ -1479,6 +2020,8 @@ at('execute: virtual file system over the app files'); if (options.get('inject')
       onProgress: ({ steps, wallMs }) => send('state', { state: 'running', text: `${bridge.stats.frames ? 'Running' : phase} ${exeName} · ${(steps / 1e6).toFixed(1)} M instructions · ${(wallMs / 1000).toFixed(1)} s` }),
     });
   } catch (error) { result = { error, status: null, steps: 0, wallMs: performance.now() - state.startedAt, loadMs: 0, slices: 0, maxSliceMs: 0, waits: 0, idleMs: 0, unresolved: [], notes: { flat: [], weak: [] }, events: [], tolerated: [], sysctlMisses: [] }; }
+  if (state.importFallbackTimer !== null && state.importFallbackTimer !== undefined) { clearTimeout(state.importFallbackTimer); state.importFallbackTimer = null; }
+  if (state.runDeferredImports && !result.stopped) { try { state.runDeferredImports(); } catch {} }
   if (state.scanStream) { state.scanStream.terminate(); state.scanStream = null; }   // the images were never all mapped
   if (state.importScan) { at('execute: the instruction scan finishing on its helper Worker'); await state.importScan; }   // the report carries it
   endInflatePool(state, files);
@@ -1487,7 +2030,7 @@ at('execute: virtual file system over the app files'); if (options.get('inject')
   const guestPoolStats = state.guestPool?.stats?.() ?? null;
   if (state.compilerPool && state.compilerPool !== workerCompilerPool) try { state.compilerPool.terminate(); } catch { /* already stopped */ }
   try { state.guestPool?.terminate(); } catch { /* already stopped */ }
-  clearInterval(state.memSampler); clearTimeout(state.memTimer); clearInterval(loopBeat);
+  clearInterval(state.memSampler); clearTimeout(state.memTimer); clearInterval(loopBeat); clearTimeout(state.tierUpTimer);
   flushPartial(); flush();
   // memory and tier numbers at the end of the run
   let extra = [], memoryReport = null;
@@ -1519,7 +2062,7 @@ at('execute: virtual file system over the app files'); if (options.get('inject')
   extra.push(sysTc ? `${sysTc.text}; ${sysStats?.sysCacheHits ?? 0} regions used when first reached (${(sysStats?.sysCacheMs ?? 0).toFixed(0)} ms compiling them), ${sysStats?.sysCacheMisses ?? 0} refused by the instruction check, ${sysStats?.sysCacheOverlaps ?? 0} already translated${loaded?.process?.memory?.tier?.sysCacheRejected ? `; dropped: ${loaded.process.memory.tier.sysCacheRejected}` : ''}` : `system translation cache: ${state.systemTcache ? 'on, but the launch did not reach the images' : 'off'}`);
   { const ip = state.systemTcache?.interactPart; if (ip) extra.push(ip.off ? `system translation cache, interaction part: not fetched (${ip.off})` : `system translation cache, interaction part: ${ip.regions} regions imported for ${ip.images} images after ${ip.after} (${mib(ip.bytes)}, fetched in ${ip.fetchMs.toFixed(0)} ms; ${ip.compiledAhead ?? 0} compiled ahead of need or reached${options.get('systcacheahead') === '0' ? ', ?engine-query=systcacheahead=0' : ''})${ip.rejected.length ? `, ${ip.rejected.length} rejected` : ''}`); else if (state.systemTcache && !state.systemTcache.skipped && image.hasTcacheInteract?.()) extra.push('system translation cache, interaction part: not imported (the run ended before it arrived)'); }
   extra.push(`translation cache: ${state.translationCache ? (tcn ? `warm (${tcn} regions imported${result.translationCacheLoadMs ? ` in ${result.translationCacheLoadMs.toFixed(0)} ms` : ''})` : 'cold (nothing to import; written back after this run)') : 'off'}`);
-  let deviceIdentity = null; try { const d = (await import('./runtime/libsystem/device.js?b=077671604fcc039381ca24997f08801d94c7d9e1')).DEFAULT_DEVICE; deviceIdentity = { osVersion: d.osVersion, osBuild: d.osBuild, machine: d.machine, cpuCount: d.cpuCount, memoryBytes: Number(d.memoryBytes), appMemoryLimitBytes: Number(d.appMemoryLimitBytes), pageSize: d.pageSize, diskBytes: Number(d.diskBytes), diskFreeBytes: Number(d.diskFreeBytes) }; } catch { /* a runtime without device.js */ }   // the ONE device identity (macho/libsystem/device.js), as the app sees it
+  let deviceIdentity = null; try { const d = (await import('./runtime/libsystem/device.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4')).DEFAULT_DEVICE; deviceIdentity = { osVersion: d.osVersion, osBuild: d.osBuild, machine: d.machine, cpuCount: d.cpuCount, memoryBytes: Number(d.memoryBytes), appMemoryLimitBytes: Number(d.appMemoryLimitBytes), pageSize: d.pageSize, diskBytes: Number(d.diskBytes), diskFreeBytes: Number(d.diskFreeBytes) }; } catch { /* a runtime without device.js */ }   // the ONE device identity (macho/libsystem/device.js), as the app sees it
   if (deviceIdentity) extra.push(`device identity: iOS ${deviceIdentity.osVersion} (${deviceIdentity.osBuild}), ${deviceIdentity.machine}, ${deviceIdentity.cpuCount} CPUs, memory ${(deviceIdentity.memoryBytes / 1073741824).toFixed(2)} GiB, app memory limit ${(deviceIdentity.appMemoryLimitBytes / 1073741824).toFixed(2)} GiB (appMemoryLimitBytes ${deviceIdentity.appMemoryLimitBytes})`);
   if (releasedBytes) extra.push(`app files released after mapping: ${mib(releasedBytes)} (${released.size} images)${files.stats?.rereads ? `; read again afterwards: ${files.stats.rereads} (${mib(files.stats.bytesReread)})` : ''}`);
   if (files.stats) extra.push(`app files read from the archive on demand: ${files.stats.stored} stored (views, no copy), ${files.stats.inflated} expanded (${mib(files.stats.bytesExpanded)}${files.stats.inflatedNative ? `; ${files.stats.inflatedNative} by the browser's deflate${files.stats.inflated > files.stats.inflatedNative ? `, ${files.stats.inflated - files.stats.inflatedNative} by the page's inflate` : ''}` : files.native === false ? '; by the page\'s inflate (?disable=appinflate)' : ''}) of ${files.size}`);
@@ -1543,7 +2086,7 @@ at('execute: virtual file system over the app files'); if (options.get('inject')
   if (state.engineWorker) extra.push(`engine Worker: ${state.engineWorker.text}`);
   // every UIImage/UIColor lookup by name that answered nil (UIKit's imageLookupNil reports): counted, the last ones kept with their reasons
   // the guest memory census (made by the engine when it built its diagnostics) learns the sizes of the lists this Worker keeps for the page: counts only, the ones that grew large (macho/memory-census.js addHostLists)
-  try { const mc = result.diagnostics?.memory; if (mc && !mc.error) (await import('./runtime/macho/memory-census.js?b=077671604fcc039381ca24997f08801d94c7d9e1')).addHostLists(mc, { 'page event list (uikitEvents)': state.bridge.uikitEvents?.length ?? 0, 'network log': state.bridge.networkLog?.length ?? 0 }); } catch { /* an older runtime copy: the census keeps the engine's own lists */ }
+  try { const mc = result.diagnostics?.memory; if (mc && !mc.error) (await import('./runtime/macho/memory-census.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4')).addHostLists(mc, { 'page event list (uikitEvents)': state.bridge.uikitEvents?.length ?? 0, 'network log': state.bridge.networkLog?.length ?? 0 }); } catch { /* an older runtime copy: the census keeps the engine's own lists */ }
   const nilLookups = (state.bridge.uikitEvents ?? []).filter((e) => e.kind === 'imageLookupNil').map((e) => e.detail ?? {});
   if (nilLookups.length) extra.push(`asset lookups that answered nil: ${nilLookups.length}; last: ${nilLookups.slice(-4).map((d) => `${d.api} "${d.name}" in ${d.bundle}: ${d.reason}`).join(' | ')}`);
   const hookLines = rt.methodHooks?.methodHookSummaryLines?.(loaded?.process) ?? [];

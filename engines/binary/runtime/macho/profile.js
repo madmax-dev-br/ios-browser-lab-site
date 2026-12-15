@@ -3,7 +3,7 @@
 // runs past the instruction where the heartbeat falls (engine/translate.js enter), so the heartbeat lands in the interpreter with the exact pc and the registers
 // written back, whichever tier ran the code before it. A sample is that pc, x30 and up to three return addresses of the frame chain (x29): integers in two Maps,
 // nothing symbolized while the app runs. Names (image+symbol, process.describe) are made once, at the report. No guest code runs and nothing the guest sees changes.
-import { WASM_HOST_KIND, WASM_COUNTED_KINDS } from '../engine/wasm-host.js?b=077671604fcc039381ca24997f08801d94c7d9e1';
+import { WASM_HOST_KIND, WASM_COUNTED_KINDS } from '../engine/wasm-host.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
 export const PROFILE_INTERVAL = 0x100000;   // 2^20: the heartbeat's interval (engine/cpu.js)
 const CALLERS = 3;
 // The time profile (macho adaptation, on by default; launch option timeProfile: false turns it off): the wall time (performance.now) of the run is cut at a few
@@ -30,6 +30,7 @@ export class Profiler {
     // the time ledger: the context stack (kind, the thread's record, the lab function's entry), the clock of the last cut, the time outside any thread
     this.t0 = this.t = this.now(); this.base = 'loading'; this.outside = new Map(); this.recs = new Map();
     this.kinds = []; this.recsAt = []; this.hostAt = []; this.depth = 0; this.counters = null; this.compileSeen = 0;
+    this._lastCpu = null; this._lastRec = null;
   }
   /** One sample of the thread whose cpu reached the heartbeat. */
   sample(cpu) {
@@ -54,24 +55,29 @@ export class Profiler {
   }
   /** The record of the thread that runs on `cpu` (made at its first time). */
   rec(cpu) {
+    if (cpu === this._lastCpu) return this._lastRec;
     let r = this.recs.get(cpu);
     if (r === undefined) {
       let thread = null; for (const t of this.process.threads?.threads?.values() ?? []) if (t.cpu === cpu) { thread = t; break; }
-      r = { cpu, thread, pending: 0, guestMs: 0, sampledMs: 0, hostMs: 0, compileMs: 0, samples: 0, pcs: new Map(), stacks: new Map(), host: new Map(), parallelMs: 0, parallelSlices: 0, parallelSteps: 0 };
+      r = { cpu, thread, pending: 0, guestMs: 0, sampledMs: 0, hostMs: 0, compileMs: 0, samples: 0, pcs: new Map(), stacks: new Map(), host: new Map(), hostArr: [], parallelMs: 0, parallelSlices: 0, parallelSteps: 0 };
       this.recs.set(cpu, r);
     }
+    this._lastCpu = cpu; this._lastRec = r;
     return r;
   }
   add(what, ms) { if (ms > 0) this.outside.set(what, (this.outside.get(what) ?? 0) + ms); }
   /** Charges the time since the last cut to the context on top (translation's own clock first, out of it). */
   charge(now) {
     let dt = now - this.t; this.t = now; if (!(dt > 0)) return;
-    const d = this.depth, r = d > 0 ? this.recsAt[d - 1] : null, c = this.process.memory?.tier?.counters;
-    if (c !== undefined && c !== null) {
-      const seen = c.compileMs + (c.cacheMs ?? 0) + (c.sysCacheMs ?? 0);
-      if (c !== this.counters) { this.counters = c; this.compileSeen = seen; }   // a tier seen for the first time: its clock so far was before this profile's cuts
-      let dc = seen - this.compileSeen; this.compileSeen = seen;
-      if (dc > 0) { if (dc > dt) dc = dt; dt -= dc; if (r !== null) r.compileMs += dc; else this.add(OUTSIDE.translation, dc); }
+    const d = this.depth, r = d > 0 ? this.recsAt[d - 1] : null;
+    let c = this.counters;
+    if (c === null) { c = this.process.memory?.tier?.counters ?? null; if (c !== null) { this.counters = c; this.compileSeen = (c.compileMs || 0) + (c.cacheMs || 0) + (c.sysCacheMs || 0); } }
+    if (c !== null) {
+      const seen = (c.compileMs || 0) + (c.cacheMs || 0) + (c.sysCacheMs || 0);
+      if (seen !== this.compileSeen) {
+        let dc = seen - this.compileSeen; this.compileSeen = seen;
+        if (dc > 0) { if (dc > dt) dc = dt; dt -= dc; if (r !== null) r.compileMs += dc; else this.add(OUTSIDE.translation, dc); }
+      }
     }
     if (d === 0) this.add(OUTSIDE[this.base] ?? this.base, dt);
     else if (this.kinds[d - 1] === GUEST) { r.pending += dt; r.guestMs += dt; }
@@ -82,7 +88,14 @@ export class Profiler {
   /** The lab function `index` starts on `cpu` (process.dispatchHost). */
   enterHost(cpu, index) {
     this.charge(this.now()); const d = this.depth, r = this.rec(cpu);
-    let e = r.host.get(index); if (e === undefined) r.host.set(index, e = [0, 0]); e[1]++;
+    let e;
+    if (typeof index === 'number' && index >= 0 && index < 65536) {
+      e = r.hostArr[index];
+      if (e === undefined) { e = r.host.get(index); if (e === undefined) r.host.set(index, e = [0, 0]); r.hostArr[index] = e; }
+    } else {
+      e = r.host.get(index); if (e === undefined) r.host.set(index, e = [0, 0]);
+    }
+    e[1]++;
     this.kinds[d] = HOST; this.recsAt[d] = r; this.hostAt[d] = e; this.depth = d + 1; return d;
   }
   /** Back to the context below `depth` (an exception that skipped inner leaves is mended here too). */

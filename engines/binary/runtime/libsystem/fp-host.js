@@ -3,8 +3,8 @@
 // thread's flags as not counted (a later test of them stops by name), and under a directed rounding mode or flush-to-zero it stops by name, since the
 // device's function would round differently. A function whose result is exact in every mode and that raises no flag on macOS (measured: fabs, copysign,
 // floor, ceil, fmod, frexp, fmax, fmin) passes.
-import { APKError } from '../engine/apk-error.js?b=077671604fcc039381ca24997f08801d94c7d9e1';
-import { ALL_FLAGS } from '../engine/fp-precise.js?b=077671604fcc039381ca24997f08801d94c7d9e1';
+import { APKError } from '../engine/apk-error.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+import { ALL_FLAGS } from '../engine/fp-precise.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
 
 export const FP_EXACT = new Set(['fabs', 'copysign', 'floor', 'ceil', 'fmod', 'frexp', 'fmax', 'fmin'].flatMap(n => [n, n + 'f', n + 'l']));
 export function fpHostCall(cpu, name) {

@@ -5,8 +5,8 @@
 // or sleeps in host time). The embedder throttles; nothing here runs guest code, writes guest memory or changes what the guest sees.
 // Naming: an address in an image whose symbol table the run already read is named "symbol (image)"; the symbols of at most one more image are read per snapshot
 // (the first read of an image scans its table and may read its symbol sidecar, as the CPU profile does at the report), the rest are "image+0xoffset".
-import { HOST_BASE } from '../engine/cpu.js?b=077671604fcc039381ca24997f08801d94c7d9e1';
-import { functionOf } from './profile.js?b=077671604fcc039381ca24997f08801d94c7d9e1';
+import { HOST_BASE } from '../engine/cpu.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+import { functionOf } from './profile.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
 
 const MAX_THREADS = 12, TOP = 5;
 /** A namer with a cache per process (names never change for a mapped address) and a budget of new images per snapshot. */
@@ -21,8 +21,16 @@ export function heartbeatNamer(process) {
       if (budget <= 0 || dyld.namingReady?.(image) === false) return `${image.shortName}+0x${(address - image.base).toString(16)}`;
       budget--;
     }
-    let t; try { t = process.describe(address); } catch { t = `0x${address.toString(16)}`; }
-    if (image && !image.sorted) { try { dyld.symbols(image); } catch { /* the table could not be read: named by offset from now on */ } }   // the next query of this image is a lookup
+    let t;
+    try {
+      if (image && !image.sorted && typeof dyld.symbolsAtScan === 'function') {
+        const found = dyld.symbolsAtScan(image, [address])[0];
+        t = process.describe(address, found);
+      } else {
+        t = process.describe(address);
+        if (image && !image.sorted) { try { dyld.symbols(image); } catch { /* the table could not be read: named by offset from now on */ } }   // the next query of this image is a lookup
+      }
+    } catch { t = `0x${address.toString(16)}`; }
     n = functionOf(t); if (cache.size > 4096) cache.clear(); cache.set(address, n); return n;
   };
   name.refill = () => { budget = 1; };

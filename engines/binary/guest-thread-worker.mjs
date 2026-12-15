@@ -3,10 +3,10 @@
 // for background guest threads (pthread_create / libdispatch) truly in parallel on separate CPU cores over
 // the process's shared WebAssembly.Memory (guestMemory + stateMemory).
 // Any non-Wasm JS host call, cold untranslated address, or bail exits cleanly back to the owning engine Worker.
-import { buildWasmHost } from './runtime/engine/wasm-host.js?b=077671604fcc039381ca24997f08801d94c7d9e1';
-import { fma as fmaJs, fmaf as fmafJs } from './runtime/engine/fma.js?b=077671604fcc039381ca24997f08801d94c7d9e1';
+import { buildWasmHost } from './runtime/engine/wasm-host.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+import { fma as fmaJs, fmaf as fmafJs } from './runtime/engine/fma.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
 
-const SCNT = 784, SREASON = 788, SDIRTY = 840, SNEXT = 1008;   // SNEXT: the pc a region is entered at (engine/translate.js budgetEdges: a refused entry returns it)
+const SCNT = 784, SREASON = 788, SDIRTY = 840, SALLOW0 = 852, SNEXT = 1008;   // SNEXT: the pc a region is entered at (engine/translate.js budgetEdges: a refused entry returns it)
 // Mailbox layout (SharedArrayBuffer of MAILBOX_BYTES, guest-thread-pool.mjs):
 //   i32[0] = status (0 = idle, 1 = running, 2 = done)
 //   i32[1] = steps executed
@@ -111,13 +111,13 @@ function handle(op, data) {
 
 function run(slot, startPc, budget, memSize) {
   sizeGlobal.value = BigInt(memSize);
-  const cntAt = (slot + SCNT) >> 2, reasonAt = (slot + SREASON) >> 2, dirtyAt = (slot + SDIRTY) >> 2;
+  const cntAt = (slot + SCNT) >> 2, allow0At = (slot + SALLOW0) >> 2, reasonAt = (slot + SREASON) >> 2, dirtyAt = (slot + SDIRTY) >> 2;
   let pc = startPc, total = 0, mask = 0, reason = 0;
   try {
     let e = entries.get(pc - baseN);
     while (e && total < budget && Atomics.load(mailboxI32, EPOCH) === seenEpoch) {
       const allowed = budget - total;
-      stateI32[cntAt] = 0; stateF64[(slot + SNEXT) >> 3] = pc;
+      stateI32[cntAt] = 0; stateI32[allow0At] = allowed; stateF64[(slot + SNEXT) >> 3] = pc;
       const npc = e.fn(slot, e.index, allowed);
       const n = stateI32[cntAt];
       total += n;

@@ -5,25 +5,26 @@
 //   launchSliced(options)    async: main runs in slices of instructions with the embedder's turn between them (a browser Worker handles messages there); the
 //                            main thread is suspendable, so its waits (dispatch_main, a mutex, a join) return to the embedder, which runs the other threads
 //                            and sleeps (a timer, not a spin) until the wait can end. Same start-up code, same result record.
-import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=077671604fcc039381ca24997f08801d94c7d9e1';
+import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
 export { formatInstructionScan };
-import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=077671604fcc039381ca24997f08801d94c7d9e1';
-import { APKError } from '../engine/apk-error.js?b=077671604fcc039381ca24997f08801d94c7d9e1';
-import { RETURN_SENTINEL } from '../engine/cpu.js?b=077671604fcc039381ca24997f08801d94c7d9e1';
-import { schedRuns, schedWoken } from '../engine/threads.js?b=077671604fcc039381ca24997f08801d94c7d9e1';
-import { MachProcess } from './process.js?b=077671604fcc039381ca24997f08801d94c7d9e1';
-import { VirtualClock } from '../engine/clock.js?b=077671604fcc039381ca24997f08801d94c7d9e1';
-import { Dyld, asBytes } from './dyld.js?b=077671604fcc039381ca24997f08801d94c7d9e1';
-import { parseMachO } from './macho.js?b=077671604fcc039381ca24997f08801d94c7d9e1';
-import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=077671604fcc039381ca24997f08801d94c7d9e1';
-import { ProcessExit } from '../libsystem/libc.js?b=077671604fcc039381ca24997f08801d94c7d9e1';
-import { provenance, decode, threadsReport, threadsLines, weakSymbolicReference } from './provenance.js?b=077671604fcc039381ca24997f08801d94c7d9e1';
-import { sampleProgress, recentRate, stallReport } from './stall.js?b=077671604fcc039381ca24997f08801d94c7d9e1';
-import { Profiler, profileReport, profileLines } from './profile.js?b=077671604fcc039381ca24997f08801d94c7d9e1';
-import { ApiAccounts, apiAccountsReport, apiAccountsLines } from './api-accounts.js?b=077671604fcc039381ca24997f08801d94c7d9e1';
-import { memoryCensus } from './memory-census.js?b=077671604fcc039381ca24997f08801d94c7d9e1';
-import { cgRasterOption, cgRasterReport, cgRasterLines } from '../libsystem/cg-raster.js?b=077671604fcc039381ca24997f08801d94c7d9e1';
-import { ThrownErrors } from './thrown-errors.js?b=077671604fcc039381ca24997f08801d94c7d9e1';
+import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+import { APKError } from '../engine/apk-error.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+import { RETURN_SENTINEL } from '../engine/cpu.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+import { schedRuns, schedWoken } from '../engine/threads.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+import { MachProcess } from './process.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+import { VirtualClock } from '../engine/clock.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+import { Dyld, asBytes, prewarmMacho } from './dyld.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+export { prewarmMacho };
+import { parseMachO } from './macho.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+import { ProcessExit } from '../libsystem/libc.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+import { provenance, decode, threadsReport, threadsLines, weakSymbolicReference } from './provenance.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+import { sampleProgress, recentRate, stallReport } from './stall.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+import { Profiler, profileReport, profileLines } from './profile.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+import { ApiAccounts, apiAccountsReport, apiAccountsLines } from './api-accounts.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+import { memoryCensus } from './memory-census.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+import { cgRasterOption, cgRasterReport, cgRasterLines } from '../libsystem/cg-raster.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+import { ThrownErrors } from './thrown-errors.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
 export { threadsLines, profileLines };
 
 /** The persistent translation cache provider for runs that do not pass one: { load(executable) -> Uint8Array | null, save(executable, Uint8Array) }. */
@@ -57,7 +58,7 @@ export function metadataVfs(vfs) {
   rec.meta = path => seen.get(path) ?? own?.(path) ?? null; rec.meta.labRecorder = true;
   return rec;
 }
-function prepare({ executable, args = [], env = {}, vfs, exists = null, release = () => {}, identity = null, isDir = () => false, write = () => {}, osLog = () => {}, osSignpost = null, log = () => {}, translate = true, extraHle = [], home = null, stopFlag = null, onLoaded = null, translationCache = defaultTranslationCache, systemTranslationCache = null, compiledModules = null, verbose = false, container = null, tolerant = false, network = null, clock = defaultClock, device = null, faultReport = false, apiAccounts = true, hostCrypto = true, cgRasterWasm = undefined, heartbeat = null, fatalTrapMode = 'stop', debugger: dbg = null, onTrapParked = null, sharedMemory = false, compilerPool = null, timeProfile = true, onImageMapped = null, thrownErrors = true, onThrow = null }, result) {
+function prepare({ executable, args = [], env = {}, vfs, exists = null, release = () => {}, identity = null, isDir = () => false, write = () => {}, osLog = () => {}, osSignpost = null, log = () => {}, translate = true, extraHle = [], home = null, stopFlag = null, onLoaded = null, translationCache = defaultTranslationCache, systemTranslationCache = null, compiledModules = null, recycledMemory = null, sharedDecode = null, sysImageLayout = null, verbose = false, container = null, tolerant = false, network = null, clock = defaultClock, device = null, faultReport = false, apiAccounts = true, hostCrypto = true, cgRasterWasm = undefined, heartbeat = null, fatalTrapMode = 'stop', debugger: dbg = null, onTrapParked = null, sharedMemory = false, compilerPool = null, prewarmPool = null, timeProfile = true, onImageMapped = null, thrownErrors = true, onThrow = null }, result) {
   // clock: 'virtual' (or { nsPerInstruction, readNs, startEpochMs }): guest time from the instructions run and the waits, not the host's (engine/clock.js);
   // a scripted run (tests, an embedder replaying events) is then the same at any host speed. Default: the host's clocks.
   // clock: 'hybrid': the same while a thread can run, host time 1:1 while every thread waits (engine/clock.js): proposed for a live app, not the default
@@ -69,8 +70,11 @@ function prepare({ executable, args = [], env = {}, vfs, exists = null, release 
   // Size the preferred-address reservation below the main stack to the executable: avoids colliding with the stack (and wasting 256 MiB) on >256 MiB executables, and shrinks initial WebAssembly.Memory on small apps.
   const exeBytes = (typeof vfs.sizeOf === 'function' ? vfs.sizeOf(executable) : vfs.meta?.(executable)?.size) ?? 0;
   const mainReserve = exeBytes > 0 ? Math.max(16 * 1024 * 1024, Math.min(2 * 1024 * 1024 * 1024, Math.ceil((exeBytes * 1.35 + 16 * 1024 * 1024) / (16 * 1024 * 1024)) * 16 * 1024 * 1024)) : 0x10000000;
-  const process = new MachProcess({ translate, log, clock: vclock, mainReserve, shared: sharedMemory === true }); vclock?.attach(process);
+  const process = new MachProcess({ translate, log, clock: vclock, mainReserve, shared: sharedMemory === true, recycledMemory: sharedMemory ? null : recycledMemory }); vclock?.attach(process);
+  if (sharedDecode && !process.memory.shared) process.memory.sharedDecode = sharedDecode;
+  if (translate) process.ensureStubs();
   if (translate && compilerPool) process.memory.translationTier?.()?.setCompilerPool?.(compilerPool);
+  if (translate && prewarmPool) process.memory.translationTier?.()?.setPrewarmPool?.(prewarmPool);
   // a run that builds the shipped system translation cache (tools/build-system-tcache.mjs: systemTranslationCache { record: true }): every region records its
   // relocations and keeps its body from the first one on (engine/translate.js exportSystemCache); nothing the guest sees changes
   if (translate && systemTranslationCache?.record === true) { const tier = process.memory.translationTier?.(); if (tier) { tier.recordRelocs = true; tier.keepBytes = true; } }
@@ -105,7 +109,7 @@ function prepare({ executable, args = [], env = {}, vfs, exists = null, release 
   for (const image of services) for (const [k, f] of Object.entries(image.lib)) libSystem.lib[`services_engine_${k}`] ??= f;
   let pathMonitor = 0;   // the device's current path, for objects that carry one (a connection's): one monitor of the engine's, never started
   libSystem.lib.services_engine_current_path ??= p => { const nw = services[1].lib; if (!pathMonitor) pathMonitor = nw.nw_path_monitor_create(p); return nw.nw_path_monitor_copy_current_path(p, { x: [BigInt(pathMonitor)] }); };
-  const dyld = new Dyld(process, { vfs, hle, log, verbose, exists: exists ?? vfs.exists ?? null, release: vfs.release ?? release, identity: identity ?? vfs.identity ?? null });
+  const dyld = new Dyld(process, { vfs, hle, log, verbose, exists: exists ?? vfs.exists ?? null, release: vfs.release ?? release, identity: identity ?? vfs.identity ?? null, sysImageLayout });
   if (typeof onImageMapped === 'function') dyld.onMapped = onImageMapped;   // the embedder hears each image once it is in guest memory (before its fixups and any code), e.g. to scan its code meanwhile
   Object.assign(result, { process, dyld, ctx });
   const t0 = result.t0;
@@ -139,18 +143,29 @@ function finishStart(s, main, result) {
     result.systemTranslationCache = { mapped, offered: 0, images: 0, regions: 0, rejected: [], skipped: s.systemSkipped, loadMs: 0, text: `system translation cache: not imported (${s.systemSkipped}); ${mapped} mapped system images` };
     log(result.systemTranslationCache.text);
   } else if (systemTranslationCache?.load) {   // the shipped translation cache of the system libraries (engine/translate.js importSystemCache)
-    const t1 = performance.now(), images = systemImagesOf(dyld).map(i => { let blob = null; try { blob = systemTranslationCache.load(i) ?? null; } catch { blob = null; } return { ...i, blob }; });
-    const offered = images.filter(i => i.blob).length;
-    const rep = tier ? tier.importSystemCache(images) : { images: 0, regions: 0, rejected: offered ? [{ path: 'all', reason: 'translation is off' }] : [] };
+    const t1 = performance.now(), early = s.earlySysCache ?? null, allSys = systemImagesOf(dyld);
+    const remaining = allSys.filter(i => !early?.paths.has(i.path)).map(i => { let blob = null; try { blob = systemTranslationCache.load(i) ?? null; } catch { blob = null; } return { ...i, blob }; });
+    const offeredNow = remaining.filter(i => i.blob).length;
+    const rep = tier ? tier.importSystemCache(remaining) : { images: 0, regions: 0, rejected: offeredNow ? [{ path: 'all', reason: 'translation is off' }] : [] };
+    const offered = (early?.offered ?? 0) + offeredNow;
+    const images = (early?.images ?? 0) + rep.images;
+    const regions = (early?.regions ?? 0) + rep.regions;
+    const rejected = [...(early?.rejected ?? []), ...rep.rejected];
+    const loadMs = (early?.loadMs ?? 0) + (performance.now() - t1);
     const short = p => p.slice(p.lastIndexOf('/') + 1);
-    result.systemTranslationCache = { mapped: images.length, offered, images: rep.images, regions: rep.regions, rejected: rep.rejected, loadMs: performance.now() - t1,
-      text: `system translation cache: ${rep.regions} regions imported for ${rep.images} images${rep.rejected.length ? ` (${rep.rejected.length} rejected: ${rep.rejected.map(r => `${short(r.path)}: ${r.reason}`).join('; ')})` : ''}; ${offered} of ${images.length} mapped system images had one` };
+    result.systemTranslationCache = { mapped: allSys.length, offered, images, regions, rejected, loadMs,
+      text: `system translation cache: ${regions} regions imported for ${images} images${rejected.length ? ` (${rejected.length} rejected: ${rejected.map(r => `${short(r.path)}: ${r.reason}`).join('; ')})` : ''}; ${offered} of ${allSys.length} mapped system images had one` };
     log(result.systemTranslationCache.text);
   }
   if (tier && systemTranslationCache?.record === true) result.exportSystemTranslationCache = () => tier.exportSystemCache(systemImagesOf(dyld));
+  mem.finalizeRecycled?.();
   process.thrown?.attachSwift(dyld);   // libswiftCore's will-throw hooks (macho/thrown-errors.js), before any initializer can throw
+  if (tier && s.sliced && !process.memory.shared) {
+    tier.bootPrefetchActive = true;
+    tier.enableAsyncCompile?.();
+  }
   onLoaded?.({ process, dyld, loadMs: result.loadMs });
-  if (tier && s.sliced) {
+  if (tier && s.sliced && process.memory.shared) {
     tier.bootPrefetchActive = true;
     tier.enableAsyncCompile?.();
   }
@@ -526,8 +541,45 @@ async function launchSlicedInner(options) {
       earlyTier.moduleCache = options.translationCache?.moduleCache ?? null;
       earlyTier.compiledModules = options.compiledModules ?? options.translationCache?.compiledModules ?? null;
       if (options.compilerPool) earlyTier.setCompilerPool?.(options.compilerPool);
+      if (options.prewarmPool) earlyTier.setPrewarmPool?.(options.prewarmPool);
+    }
+    if (typeof options.systemTranslationCache?.ready === 'function') importAppCache(s, result);
+    if (options.systemTranslationCache?.loadNow && earlyTier && !s.process.memory.shared && !(result.translationCacheRegions > 0 && !options.systemTranslationCache.warm)) {
+      const bundleDir = options.executable.slice(0, options.executable.lastIndexOf('/'));
+      const early = s.earlySysCache = { paths: new Set(), mapped: new Map(), offered: 0, images: 0, regions: 0, rejected: [], loadMs: 0, active: true, batches: 0 };
+      const tryEarly = (img, blob) => {
+        if (!early.active || !blob || !img?.m?.uuid || img.main || early.paths.has(img.path)) return;
+        const ex = (img.segments ?? []).filter(sg => (sg.initprot & 4) !== 0 && (sg.initprot & 2) === 0 && sg.address !== undefined);
+        if (!ex.length) return;
+        early.paths.add(img.path); early.offered++;
+        const t1 = performance.now(), startOrder = earlyTier.sysOrder?.length ?? 0;
+        const rep = earlyTier.importSystemCache([{ uuid: img.m.uuid, path: img.path, base: img.base, textStart: Math.min(...ex.map(sg => sg.address)), textEnd: Math.max(...ex.map(sg => sg.address + sg.vmsize)), blob }]);
+        early.loadMs += performance.now() - t1;
+        early.images += rep.images; early.regions += rep.regions;
+        if (rep.rejected.length) early.rejected.push(...rep.rejected);
+        if (rep.regions > 0 && early.batches < 8) {
+          const want = rep.regions >= 2000 ? 3 : rep.regions >= 1000 ? 2 : 1;
+          const b = Math.min(want, 8 - early.batches);
+          early.batches += b;
+          earlyTier.prefetchEarlySystem?.(startOrder, b);
+        }
+      };
+      const prevOnMapped = s.dyld.onMapped;
+      s.dyld.onMapped = (img, dyld) => {
+        prevOnMapped?.(img, dyld);
+        if (!early.active || img.main || !img.m?.uuid || (bundleDir && img.path.startsWith(bundleDir + '/'))) return;
+        const canon = options.systemTranslationCache.canon ? options.systemTranslationCache.canon(img.path) : img.path;
+        early.mapped.set(canon, img);
+        let blob = null; try { blob = options.systemTranslationCache.loadNow(img) ?? null; } catch { blob = null; }
+        if (blob) tryEarly(img, blob);
+      };
+      options.systemTranslationCache.onBlob?.((canonPath, blob) => {
+        const img = early.mapped.get(canonPath);
+        if (img) tryEarly(img, blob);
+      });
     }
     const main = options.fetchImage ? await s.dyld.loadMainStreaming(options.executable, options.fetchImage) : s.dyld.loadMain(options.executable);
+    if (s.earlySysCache) { s.earlySysCache.active = false; options.systemTranslationCache?.onBlob?.(null); }
     // fetchImage.settled?.(): the embedder's reads started beside the images that the loader reads synchronously once guest code runs (the page: each image's
     // symbol sidecar, which dladdr and the traced initializer names read), awaited here so none of them becomes a synchronous read
     if (typeof options.fetchImage?.settled === 'function') await options.fetchImage.settled();
@@ -714,7 +766,7 @@ async function launchSlicedInner(options) {
             if (wakeable && tier?.bootPrefetchActive) tier.bootPrefetchActive = false;
             if (wakeable && tier?.idleArm !== undefined && tier.idleWarmOn === false) tier.idleArm();
             if (timer === Infinity && embedder) {
-              if (tier?.idleQueue?.length > 0 && tier.idleWarmOn === true) { idleWarm(4); await turn(); continue; }
+              if (!process.userInteracting?.() && !process.inputActive?.() && tier?.idleQueue?.length > 0 && tier.idleWarmOn === true) { idleWarm(8); await turn(); continue; }
               const t2 = performance.now(); await idle(options.waitForEmbedder ? options.waitForEmbedder() : new Promise(r => setTimeout(r, sliceMs))); result.idleMs += performance.now() - t2;
               if (process.clock?.hybrid) process.clock.idle(performance.now() - t2);   // idle: host time passes for the guest too
               if (shouldStop()) throw new StopRequested('message'); continue;
@@ -734,11 +786,13 @@ async function launchSlicedInner(options) {
               throw new APKError(`ARM64 native code waits (${what}) and no other native thread can make progress (deadlock: every wait is one only another guest thread could end)`, { kind: 'arm64-threads', wait: what });
             }
             if (process.clock?.hybrid) {   // hybrid: every thread waits for a time, so the host's time passes for the guest until the timer (or an embedder event)
-              const ms = Math.max(0, Math.min(timer - process.clock.peek(), sliceMs));
-              if (ms >= 6 && tier?.idleQueue?.length > 0 && tier.idleWarmOn === true) { idleWarm(Math.min(4, ms / 3)); await turn(); continue; }
-              const t2 = performance.now(), sleep = new Promise(r => setTimeout(r, ms));
+              const rem = timer - process.clock.peek(), ms = Math.max(0, Math.min(rem, sliceMs));
+              if (rem >= 60 && !process.userInteracting?.() && !process.inputActive?.() && tier?.idleQueue?.length > 0 && tier.idleWarmOn === true) { const tw = performance.now(); idleWarm(Math.min(6, ms / 2)); process.clock.idle(performance.now() - tw); await turn(); continue; }
+              const t2 = performance.now();
+              let tid = null;
+              const sleep = new Promise(r => { tid = setTimeout(() => { tid = null; r(); }, ms); });
               if (process.schedTrace) process.schedTrace(`idle ${ms.toFixed(1)} ms: ${[...threads.threads.values()].filter(t => t.state === 'waiting').map(t => `${t.main ? 'main' : `thread ${t.tid}`}: ${typeof t.what === 'function' ? t.what() : t.what}`).join('; ').slice(0, 300)} (wakeable ${wakeable})`);   // a debugging embedder's timeline (lab-ui bridge.mjs ?engine-query=frametl=1)
-              await idle(wakeable && options.waitForEmbedder ? Promise.race([sleep, options.waitForEmbedder()]) : sleep); const dt = performance.now() - t2; result.idleMs += dt;
+              await idle(wakeable && options.waitForEmbedder ? Promise.race([sleep, options.waitForEmbedder()]).finally(() => { if (tid !== null) { clearTimeout(tid); tid = null; } }) : sleep); const dt = performance.now() - t2; result.idleMs += dt;
               // the whole host time slept passes for the guest, also past the timer: a browser's timer comes late (4 ms at least once nested, more in a busy page),
               // and cutting the idle time at the timer lost that lateness at every wait. With threads that wait a millisecond or two at a time (a runtime's
               // timer and helper threads) the guest's clock then ran several times slower than the host's: a 16 ms frame timer took 120 ms, and every
@@ -747,8 +801,9 @@ async function launchSlicedInner(options) {
             }
             if (process.clock) { process.clock.advanceTo(timer); if (performance.now() - lastYield >= sliceNow()) await turn(); continue; }   // a virtual clock jumps to the timer (the host does not sleep)
             const ms = Math.max(0, Math.min(timer - threads.now(), sliceMs)), t3 = performance.now();
-            const sleep = new Promise(r => setTimeout(r, ms));
-            await idle(wakeable && options.waitForEmbedder ? Promise.race([sleep, options.waitForEmbedder()]) : sleep); result.idleMs += Math.min(ms, performance.now() - t3); if (shouldStop()) throw new StopRequested('message');
+            let tid = null;
+            const sleep = new Promise(r => { tid = setTimeout(() => { tid = null; r(); }, ms); });
+            await idle(wakeable && options.waitForEmbedder ? Promise.race([sleep, options.waitForEmbedder()]).finally(() => { if (tid !== null) { clearTimeout(tid); tid = null; } }) : sleep); result.idleMs += Math.min(ms, performance.now() - t3); if (shouldStop()) throw new StopRequested('message');
           } else if (performance.now() - lastYield >= sliceNow()) await turn();
         }
         mainRecord.state = 'running'; mainRecord.embedderWait = false; result.idle = null; schedWoken(mainRecord);

@@ -5,7 +5,7 @@
 // over guest memory (m.g) and state memory (m.s) with zero Wasm->JS crossing. Any out-of-bounds access,
 // code/watched page write, overflow, recursive lock, or lock contention falls back to the JS fastHost `m.j`.
 // Casts / helpers used below: V = { ... } for SIMD opcodes
-import { ATOMIC, Code, OP, SIMD, T, V, uleb } from './wasm-emit.js?b=077671604fcc039381ca24997f08801d94c7d9e1';
+import { ATOMIC, Code, OP, SIMD, T, V, uleb } from './wasm-emit.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
 
 export const WASM_HOST_KIND = {
   __chkstk_darwin: 1,
@@ -50,6 +50,10 @@ export const WASM_HOST_KIND = {
   strnlen: 40,
   strchr: 41,
   __error: 42,
+  pthread_once: 43,
+  dispatch_once: 44, dispatch_once_f: 44, _dispatch_once: 44, _dispatch_once_f: 44,
+  flsl: 45, flsll: 45,
+  posix_memalign: 46, malloc_type_posix_memalign: 46,
 };
 
 // Shared heap state layout in state memory (at `heapStateAt`, 2120 bytes):
@@ -234,8 +238,17 @@ export function buildWasmHost({ guestMemory, stateMemory, sizeGlobal, jsFallback
   c.i32(0).op(OP.return);
   c.end();
 
+  // Kind 45: flsl / flsll(mask=X0) -> 64 - clz(X0) (no memory needed)
+  c.get(KIND).i32(45).op(OP.i32_eq).open(OP.if);
+  c.get(P_S).i64(64).get(P_S).mem(OP.i64_load, 1, SX).op(OP.i64_clz, OP.i64_sub).mem(OP.i64_store, 1, SX);
+  c.i32(0).op(OP.return);
+  c.end();
+
   // Load current guest memory size into SZ once for all memory-touching kinds.
   c.global(0).set(SZ);
+
+  // Range split 1: KIND <= 19 (memory/string ops, TSD, os_unfair_lock, malloc_size/good_size/default_zone)
+  c.get(KIND).i32(19).op(OP.i32_le_u).open(OP.if);
 
   // Kind 2 & 3: memcpy / memmove / __memcpy_chk / __memmove_chk
   c.get(KIND).i32(3).op(OP.i32_le_u).open(OP.if);
@@ -357,7 +370,7 @@ export function buildWasmHost({ guestMemory, stateMemory, sizeGlobal, jsFallback
 
   // Kind 9, 10, 11: os_unfair_lock_{lock, trylock, unlock}(lock=X0)
   c.get(KIND).i32(11).op(OP.i32_le_u).open(OP.if);
-  c.get(P_S).mem(OP.i64_load, 1, SX).i64(base).op(OP.i64_sub).set(A0);
+  c.get(P_S).mem(OP.i64_load, 1, SX).i64(0x00ffffffffffffffn).op(OP.i64_and).i64(base).op(OP.i64_sub).set(A0);
   c.i64(4).set(A2);
   checkAlign4(A0, fb);
   checkRange(A0, A2, fb);
@@ -533,19 +546,37 @@ export function buildWasmHost({ guestMemory, stateMemory, sizeGlobal, jsFallback
   c.get(P_S).get(T0).mem(OP.i64_store, 1, SX);
   c.i32(0).op(OP.return);
   c.end();
+  c.op(OP.br, c.level - 1 - fb);
+  c.end();   // end KIND <= 19
 
-  // Kind 20, 21, 23, 24, 38: malloc / calloc / malloc_zone_malloc / malloc_zone_calloc / malloc_zone_malloc_with_options (<= 4096 B)
+  // Kind 20, 21, 23, 24, 38, 46 (posix_memalign align<=16), and 37 (realloc(NULL, size)): small heap alloc (<= 4096 B)
   if (heapStateAt) {
+    const emitMallocReturn = () => {
+      c.get(KIND).i32(46).op(OP.i32_eq).open(OP.if);
+      if (shared) c.get(T3).get(T0).atomic(ATOMIC.i64_store, 0, 0, 3);
+      else c.get(T3).get(T0).mem(OP.i64_store, 0, 0);
+      c.get(P_S).i64(0).mem(OP.i64_store, 1, SX);
+      c.else();
+      c.get(P_S).get(T0).mem(OP.i64_store, 1, SX);
+      c.end();
+      c.i32(0).op(OP.return);
+    };
     c.get(KIND).i32(20).op(OP.i32_eq)
       .get(KIND).i32(21).op(OP.i32_eq, OP.i32_or)
       .get(KIND).i32(23).op(OP.i32_eq, OP.i32_or)
       .get(KIND).i32(24).op(OP.i32_eq, OP.i32_or)
       .get(KIND).i32(38).op(OP.i32_eq, OP.i32_or)
+      .get(KIND).i32(46).op(OP.i32_eq, OP.i32_or)
+      .get(KIND).i32(37).op(OP.i32_eq)
+      .get(P_S).mem(OP.i64_load, 1, SX).i64(0x00ffffffffffffffn).op(OP.i64_and, OP.i64_eqz, OP.i32_and, OP.i32_or)
       .open(OP.if);
     // Disable fast path when LAB_HEAP_HISTORY is enabled
     c.i32(heapStateAt + HS.HISTORY).mem(OP.i32_load, 1, 0).op(OP.br_if, c.level - 1 - fb);
     // Zone variants (23, 24, 38): require zone === 0 || zone === defaultZone || zone === heapZone
-    c.get(KIND).i32(23).op(OP.i32_ge_u).open(OP.if);
+    c.get(KIND).i32(23).op(OP.i32_eq)
+      .get(KIND).i32(24).op(OP.i32_eq, OP.i32_or)
+      .get(KIND).i32(38).op(OP.i32_eq, OP.i32_or)
+      .open(OP.if);
     c.i32(heapStateAt + HS.DEFAULT_ZONE).mem(OP.i64_load, 1, 0).tee(T0).op(OP.i64_eqz).op(OP.br_if, c.level - 1 - fb);
     c.get(P_S).mem(OP.i64_load, 1, SX).i64(0x00ffffffffffffffn).op(OP.i64_and).tee(T1).op(OP.i64_eqz).op(OP.i32_eqz).open(OP.if);
     c.get(T1).get(T0).op(OP.i64_ne)
@@ -558,8 +589,20 @@ export function buildWasmHost({ guestMemory, stateMemory, sizeGlobal, jsFallback
     c.get(P_S).mem(OP.i64_load, 1, SX).i64(0x00ffffffffffffffn).op(OP.i64_and).set(A2);
     c.i32(0).set(ME);
     c.else();
-    c.get(KIND).i32(23).op(OP.i32_eq).open(OP.if);
+    c.get(KIND).i32(23).op(OP.i32_eq).get(KIND).i32(37).op(OP.i32_eq, OP.i32_or).open(OP.if);
+    // malloc_zone_malloc(zone, size) or realloc(NULL, size): size is X1
     c.get(P_S).mem(OP.i64_load, 1, SX + 8).i64(0x00ffffffffffffffn).op(OP.i64_and).set(A2);
+    c.i32(0).set(ME);
+    c.else();
+    c.get(KIND).i32(46).op(OP.i32_eq).open(OP.if);
+    // posix_memalign(memptr=X0, align=X1, size=X2): require align == 8 || align == 16 and writable memptr
+    c.get(P_S).mem(OP.i64_load, 1, SX + 8).tee(A1).i64(8).op(OP.i64_ne).get(A1).i64(16).op(OP.i64_ne, OP.i32_and).op(OP.br_if, c.level - 1 - fb);
+    c.get(P_S).mem(OP.i64_load, 1, SX).i64(0x00ffffffffffffffn).op(OP.i64_and).i64(base).op(OP.i64_sub).set(T3);
+    if (shared) c.get(T3).i64(7).op(OP.i64_and, OP.i64_eqz, OP.i32_eqz).op(OP.br_if, c.level - 1 - fb);
+    c.i64(8).set(A0);
+    checkRange(T3, A0, fb);
+    checkWritablePages(T3, A0, fb);
+    c.get(P_S).mem(OP.i64_load, 1, SX + 16).i64(0x00ffffffffffffffn).op(OP.i64_and).set(A2);
     c.i32(0).set(ME);
     c.else();
     c.get(KIND).i32(38).op(OP.i32_eq).open(OP.if);
@@ -583,6 +626,7 @@ export function buildWasmHost({ guestMemory, stateMemory, sizeGlobal, jsFallback
     c.end();
     c.end();
     c.end();
+    c.end();
     // Large allocations (> 4096 B) fall back to JS
     c.get(A2).i64(WASM_HEAP_MAX).op(OP.i64_gt_u).op(OP.br_if, c.level - 1 - fb);
     // Round up to 16-byte class (min 16)
@@ -602,8 +646,7 @@ export function buildWasmHost({ guestMemory, stateMemory, sizeGlobal, jsFallback
       c.get(T1).i32(0).mem(OP.i32_store, 0, 12);
       statsAlloc(A2);
       c.get(ME).open(OP.if); c.get(A0).i32(0).get(A2).op(0xfc, 0x0b, 0x00); c.end();
-      c.get(P_S).get(T0).mem(OP.i64_store, 1, SX);
-      c.i32(0).op(OP.return);
+      emitMallocReturn();
       c.end();
     }
     // Lock shared heap state while popping freelist or bumping arena
@@ -642,9 +685,8 @@ export function buildWasmHost({ guestMemory, stateMemory, sizeGlobal, jsFallback
     c.get(ME).open(OP.if);
     c.get(A0).i32(0).get(A2).op(0xfc, 0x0b, 0x00);
     c.end();
-    // Return payload address in X0
-    c.get(P_S).get(T0).mem(OP.i64_store, 1, SX);
-    c.i32(0).op(OP.return);
+    // Return payload address in X0 (or store into *memptr and return 0 for posix_memalign)
+    emitMallocReturn();
     if (shared) { c.end(); unlockHeap(); c.op(OP.br, c.level - 1 - fb); }
     c.end();
 
@@ -1078,6 +1120,31 @@ export function buildWasmHost({ guestMemory, stateMemory, sizeGlobal, jsFallback
   c.i64(4).set(A2);
   checkRange(A0, A2, fb);
   c.get(P_S).get(T0).mem(OP.i64_store, 1, SX);
+  c.i32(0).op(OP.return);
+  c.end();
+
+  // Kind 43: pthread_once(once=X0, fn=X1): fast path when *(u32*)(once + 8) == 2 (done) -> return 0
+  c.get(KIND).i32(43).op(OP.i32_eq).open(OP.if);
+  c.get(P_S).mem(OP.i64_load, 1, SX).i64(0x00ffffffffffffffn).op(OP.i64_and).i64(base).op(OP.i64_sub).i64(8).op(OP.i64_add).set(A0);
+  c.i64(4).set(A2);
+  checkAlign4(A0, fb);
+  checkRange(A0, A2, fb);
+  if (shared) c.get(A0).atomic(ATOMIC.i32_load, 0, 0, 2);
+  else c.get(A0).mem(OP.i32_load, 0, 0);
+  c.i32(2).op(OP.i32_ne).op(OP.br_if, c.level - 1 - fb);
+  c.get(P_S).i64(0).mem(OP.i64_store, 1, SX);
+  c.i32(0).op(OP.return);
+  c.end();
+
+  // Kind 44: dispatch_once / dispatch_once_f(pred=X0, ...): fast path when *(i64*)pred == -1 (done) -> return void
+  c.get(KIND).i32(44).op(OP.i32_eq).open(OP.if);
+  c.get(P_S).mem(OP.i64_load, 1, SX).i64(0x00ffffffffffffffn).op(OP.i64_and).i64(base).op(OP.i64_sub).set(A0);
+  c.i64(8).set(A2);
+  if (shared) c.get(A0).i64(7).op(OP.i64_and, OP.i64_eqz, OP.i32_eqz).op(OP.br_if, c.level - 1 - fb);
+  checkRange(A0, A2, fb);
+  if (shared) c.get(A0).atomic(ATOMIC.i64_load, 0, 0, 3);
+  else c.get(A0).mem(OP.i64_load, 0, 0);
+  c.i64(-1).op(OP.i64_ne).op(OP.br_if, c.level - 1 - fb);
   c.i32(0).op(OP.return);
   c.end();
 

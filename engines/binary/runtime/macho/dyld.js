@@ -2,11 +2,11 @@
 // @rpath, @executable_path and @loader_path resolved inside the app bundle and the system image), applies chained fixups or the legacy rebase/bind opcodes, binds
 // two-level (flat fallback recorded), runs initializers and terminators, sets up thread-local variables, and answers the dyld API (macho/dyld-api.js).
 // Libraries the lab implements itself (libSystem) are "HLE images": their exports are lab functions and data objects.
-import { APKError } from '../engine/apk-error.js?b=077671604fcc039381ca24997f08801d94c7d9e1';
-import { parseMachO, LazyExports, symtabExports, cstr, decodeName, describeSlices, MH, S, EXPORT, VM_PROT } from './macho.js?b=077671604fcc039381ca24997f08801d94c7d9e1';
-import { chainedImports, walkChains, walkRebaseOpcodes, walkBindOpcodes, ORDINAL } from './fixups.js?b=077671604fcc039381ca24997f08801d94c7d9e1';
-import { PAGE, UNRESOLVED_BASE } from './process.js?b=077671604fcc039381ca24997f08801d94c7d9e1';
-import { tolerate } from '../libsystem/tolerant.js?b=077671604fcc039381ca24997f08801d94c7d9e1';
+import { APKError } from '../engine/apk-error.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+import { parseMachO, LazyExports, symtabExports, cstr, decodeName, describeSlices, MH, S, EXPORT, VM_PROT } from './macho.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+import { chainedImports, walkChains, walkRebaseOpcodes, walkBindOpcodes, ORDINAL } from './fixups.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+import { PAGE, UNRESOLVED_BASE } from './process.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+import { tolerate } from '../libsystem/tolerant.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
 const COMPLEX_NAMES = new Set(['cabs', 'cacos', 'cacosh', 'carg', 'casin', 'casinh', 'catan', 'catanh', 'ccos', 'ccosh', 'cexp', 'cimag', 'clog', 'conj', 'cpow', 'cproj', 'creal', 'csin', 'csinh', 'csqrt', 'ctan', 'ctanh'].flatMap(n => [`_${n}`, `_${n}f`, `_${n}l`]));
 const UNRESOLVED_HI = Math.floor(UNRESOLVED_BASE / 4294967296);
 
@@ -84,6 +84,54 @@ export function asBytes(value, path) {
  * name's, so the scan allocates nothing per entry whatever the size of the tables (tests/loader-stress.test.mjs bounds its heap).
  */
 const SYS_SELECTOR_CACHE = new Map();
+const SYS_EXPORT_CACHE = new Map();
+const SYS_HEADER_SYM_CACHE = new Map();
+const SYS_MACHO_CACHE = new Map();
+const SYS_CHAINED_IMPORTS_CACHE = new Map();
+function quickMachoUuidKey(path, bytes) {
+  if (!(path.startsWith('/usr/') || path.startsWith('/System/')) || bytes.length < 64) return null;
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, Math.min(bytes.length, 16384));
+  if (dv.getUint32(0, true) !== 0xfeedfacf) return null;
+  const ncmds = dv.getUint32(16, true), sizeofcmds = dv.getUint32(20, true);
+  if (32 + sizeofcmds > dv.byteLength) return null;
+  for (let i = 0, o = 32; i < ncmds && o + 8 <= 32 + sizeofcmds; i++) {
+    const cmd = dv.getUint32(o, true), sz = dv.getUint32(o + 4, true);
+    if (sz < 8) return null;
+    if (cmd === 0x1b && sz >= 24) {
+      let hex = `${bytes.length}|`;
+      for (let k = 0; k < 16; k++) hex += bytes[o + 8 + k].toString(16).padStart(2, '0');
+      return hex;
+    }
+    o += sz;
+  }
+  return null;
+}
+/** Pre-parses a system Mach-O into SYS_MACHO_CACHE during idle warm-up and returns its immutable __TEXT segments for pre-copying into recycled memory. */
+export function prewarmMacho(bytes, path) {
+  if (!bytes || bytes.length < 64) return null;
+  const machoKey = quickMachoUuidKey(path, bytes);
+  let m = machoKey ? SYS_MACHO_CACHE.get(machoKey) : null;
+  if (!m) {
+    m = parseMachO(bytes, path);
+    if (machoKey && m.fatOffset === 0 && !m.slice) {
+      if (SYS_MACHO_CACHE.size >= 128) SYS_MACHO_CACHE.clear();
+      SYS_MACHO_CACHE.set(machoKey, { ...m, bytes: null, segments: m.segments.map(s => ({ ...s })) });
+    }
+  }
+  if (!m?.uuid) return null;
+  const segs = m.segments.filter(s => s.name !== '__PAGEZERO' && s.vmsize > 0);
+  if (!segs.length) return null;
+  const low = Math.min(...segs.map(s => s.vmaddr)), high = Math.max(...segs.map(s => s.vmaddr + s.vmsize));
+  const text = m.segments.find(s => s.name === '__TEXT' && s.fileoff === 0) ?? segs[0];
+  const size = Math.ceil((high - low) / PAGE) * PAGE;
+  const roText = [];
+  for (const seg of segs) {
+    if ((seg.initprot & VM_PROT.EXECUTE) !== 0 && (seg.initprot & VM_PROT.WRITE) === 0) {
+      roText.push({ vmaddr: seg.vmaddr, fileoff: seg.fileoff, filesize: seg.filesize, vmsize: seg.vmsize, sig: `${m.uuid}|${seg.fileoff}|${seg.filesize}|${seg.vmsize}` });
+    }
+  }
+  return { uuid: m.uuid, fatOffset: m.fatOffset ?? 0, low, high, size, textVmaddr: text.vmaddr, roText };
+}
 export function scanSymbolTables(images, names) {
   const fnv = bytes => { let h = 0x811c9dc5; for (const c of bytes) h = Math.imul(h ^ c, 0x01000193); return h >>> 0; };
   const enc = new TextEncoder(), wanted = new Map(), by = new Map();
@@ -116,8 +164,9 @@ export class Dyld {
    * `vfs(path)`: the bytes of a file of the virtual device (the app bundle and the system image), or null. `hle`: install name -> { name, lookup(symbol) -> address|null }
    * for libraries the lab implements. Paths are virtual: the app bundle is wherever the runner mounts it, the system image is the root.
    */
-  constructor(process, { vfs, hle = new Map(), log = null, verbose = undefined, libSystemFiles = ['/usr/lib/system/libunwind.dylib', '/usr/lib/system/libsystem_blocks.dylib', '/usr/lib/system/libcommonCrypto.dylib', '/usr/lib/system/liblab_tre.dylib', '/usr/lib/system/liblab_complex.dylib'], exists = null, release = () => {}, identity = null } = {}) {
+  constructor(process, { vfs, hle = new Map(), log = null, verbose = undefined, libSystemFiles = ['/usr/lib/system/libunwind.dylib', '/usr/lib/system/libsystem_blocks.dylib', '/usr/lib/system/libcommonCrypto.dylib', '/usr/lib/system/liblab_tre.dylib', '/usr/lib/system/liblab_complex.dylib'], exists = null, release = () => {}, identity = null, sysImageLayout = null } = {}) {
     this.identity = identity;   // identity(path): a key that is equal for two paths of one file (realpath), or null
+    this.sysImageLayout = sysImageLayout;
     this.exists = exists ?? (path => !!vfs(path)); this.release = release;   // exists: is there such a file (without reading it); release: the loader no longer needs the file's bytes
     this.libSystemFiles = libSystemFiles;
     this.process = process; process.dyld = this; this.vfs = vfs; this.hle = hle; this.log = typeof log === 'function' && log.length > 0 ? log : () => {}; this.verbose = verbose !== undefined ? !!verbose : false;
@@ -129,16 +178,21 @@ export class Dyld {
   }
   // ---- loading
   loadMain(path) {
-    const main = this.loadImage(path, { main: true });
-    // libSystem's sub-libraries that exist as real Mach-O files in the system image (an open libunwind): loaded with the program, searched after the lab's functions
-    this.libSystemImages = [];
-    for (const sub of this.libSystemFiles ?? []) if (this.exists(sub)) { const img = this.loadImage(sub); this.libSystemImages.push(img); this.loadDependencies(img); }
-    this.main = main;
-    this.loadDependencies(main);
-    const before = this.images.filter(i => i.fixed).length;
-    for (const image of this.images) if (!image.fixed) this.applyFixups(image);
-    this.deferMissingSuperclasses(this.images);
-    return main;
+    if (this.sysImageLayout?.slots) this.process.sysLayoutSlots = this.sysImageLayout.slots;
+    try {
+      const main = this.loadImage(path, { main: true });
+      // libSystem's sub-libraries that exist as real Mach-O files in the system image (an open libunwind): loaded with the program, searched after the lab's functions
+      this.libSystemImages = [];
+      for (const sub of this.libSystemFiles ?? []) if (this.exists(sub)) { const img = this.loadImage(sub); this.libSystemImages.push(img); this.loadDependencies(img); }
+      this.main = main;
+      this.loadDependencies(main);
+      const before = this.images.filter(i => i.fixed).length;
+      for (const image of this.images) if (!image.fixed) this.applyFixups(image);
+      this.deferMissingSuperclasses(this.images);
+      return main;
+    } finally {
+      this.process.sysLayoutSlots = null;
+    }
   }
   /**
    * loadMain with the files brought as the loader reaches them: `fetch(path)` resolves once vfs(path) answers (the embedder fetches it then), and
@@ -146,19 +200,24 @@ export class Dyld {
    * it is mapped and fixed up, as in loadMain, so at most the files being fetched and the one being mapped are held. Same order, same images, same result.
    */
   async loadMainStreaming(path, fetch) {
-    await fetch(path);
-    const main = this.loadImage(path, { main: true });
-    this.libSystemImages = [];
-    const subs = (this.libSystemFiles ?? []).filter(sub => this.exists(sub));
-    // libSystem's sub-libraries and the main executable's own dependents: the embedder hears them all at once, before the first sub-library is mapped (it may fetch
-    // their whole closure ahead); nothing is loaded here, the walk below resolves and loads each one in dyld's order
-    if (fetch.prefetch) { const mainDeps = main.m.dylibs.flatMap(d => { try { const r = this.resolveInstallName(d.name, main, []); return r?.path ? [r.path, ...(r.also ?? []).map(a => a.path).filter(Boolean)] : []; } catch { return []; } }); if (subs.length || mainDeps.length) fetch.prefetch([...subs, ...mainDeps]); }
-    for (const sub of subs) { await fetch(sub); const img = this.loadImage(sub); this.libSystemImages.push(img); await this.loadDependenciesStreaming(img, fetch); }
-    this.main = main;
-    await this.loadDependenciesStreaming(main, fetch);
-    for (const image of this.images) if (!image.fixed) this.applyFixups(image);
-    this.deferMissingSuperclasses(this.images);
-    return main;
+    if (this.sysImageLayout?.slots) this.process.sysLayoutSlots = this.sysImageLayout.slots;
+    try {
+      await fetch(path);
+      const main = this.loadImage(path, { main: true });
+      this.libSystemImages = [];
+      const subs = (this.libSystemFiles ?? []).filter(sub => this.exists(sub));
+      // libSystem's sub-libraries and the main executable's own dependents: the embedder hears them all at once, before the first sub-library is mapped (it may fetch
+      // their whole closure ahead); nothing is loaded here, the walk below resolves and loads each one in dyld's order
+      if (fetch.prefetch) { const mainDeps = main.m.dylibs.flatMap(d => { try { const r = this.resolveInstallName(d.name, main, []); return r?.path ? [r.path, ...(r.also ?? []).map(a => a.path).filter(Boolean)] : []; } catch { return []; } }); if (subs.length || mainDeps.length) fetch.prefetch([...subs, ...mainDeps]); }
+      for (const sub of subs) { await fetch(sub); const img = this.loadImage(sub); this.libSystemImages.push(img); await this.loadDependenciesStreaming(img, fetch); }
+      this.main = main;
+      await this.loadDependenciesStreaming(main, fetch);
+      for (const image of this.images) if (!image.fixed) this.applyFixups(image);
+      this.deferMissingSuperclasses(this.images);
+      return main;
+    } finally {
+      this.process.sysLayoutSlots = null;
+    }
   }
   async loadDependenciesStreaming(root, fetch) {
     // dyld's order (JustInTimeLoader::loadDependents): an image's direct dependents are all found first, then each one's own, depth first in load-command order
@@ -244,7 +303,18 @@ export class Dyld {
     if (real) { const same = this.images.find(i => i.identity === real); if (same) return this.alias(path, same, 'the same file'); }
     const bytes = asBytes(this.vfs(path), path);
     if (!bytes || bytes.length === 0) throw new APKError(`dyld: cannot read ${path}${bytes ? ' (the file is empty)' : ''}`, { kind: 'dyld-missing' });
-    const m = parseMachO(bytes, path);
+    const machoKey = !main ? quickMachoUuidKey(path, bytes) : null;
+    const cachedM = machoKey ? SYS_MACHO_CACHE.get(machoKey) : null;
+    let m;
+    if (cachedM) {
+      m = { ...cachedM, path, bytes, compacted: false, inPlace: false, segments: cachedM.segments.map(s => ({ ...s })) };
+    } else {
+      m = parseMachO(bytes, path);
+      if (machoKey && m.fatOffset === 0 && !m.slice) {
+        if (SYS_MACHO_CACHE.size >= 128) SYS_MACHO_CACHE.clear();
+        SYS_MACHO_CACHE.set(machoKey, { ...m, bytes: null, segments: m.segments.map(s => ({ ...s })) });
+      }
+    }
     const bundleDir = this.main ? this.main.path.slice(0, this.main.path.lastIndexOf('/')) : null, inBundle = x => !!bundleDir && x.startsWith(bundleDir + '/');
     if (m.uuid && !main && !inBundle(path)) { const same = this.images.find(i => i.m.uuid === m.uuid && !i.main && !inBundle(i.path)); if (same) { (this.sameUuidAliases ??= []).push({ path, image: same.path, uuid: m.uuid }); return this.alias(path, same, `a second copy (LC_UUID ${m.uuid}) of`); } }
     if (m.encryption && m.encryption.cryptid !== 0) throw new APKError(`dyld: ${path} is encrypted (LC_ENCRYPTION_INFO_64 cryptid ${m.encryption.cryptid}: an App Store FairPlay binary); the lab runs only unencrypted developer builds and never decrypts`, { kind: 'macho-encrypted' });
@@ -255,19 +325,62 @@ export class Dyld {
     const low = Math.min(...segs.map(s => s.vmaddr)), high = Math.max(...segs.map(s => s.vmaddr + s.vmsize));
     const text = m.segments.find(s => s.name === '__TEXT' && s.fileoff === 0) ?? segs[0];
     const p = this.process, size = Math.ceil((high - low) / PAGE) * PAGE;
-    // the main executable at its preferred address when it is free (the window starts there); every other image wherever the address space has room (a slide)
+    // the main executable at its preferred address when it is free (the window starts there); common system libraries at their canonical shared-cache slot when available; every other image wherever the address space has room (a slide)
+    const prefSys = !main && this.sysImageLayout?.byPath ? this.sysImageLayout.byPath.get(real ?? path) : undefined;
     let start = low;
-    if (!p.mapFixed(low, size, basename(path))) start = p.mapRegion(size, PAGE, basename(path));
+    if (prefSys !== undefined && p.mapFixed(prefSys, size, basename(path), 3, { preservePending: true })) {
+      start = prefSys;
+    } else if (!p.mapFixed(low, size, basename(path), 3, { preservePending: true })) {
+      start = p.mapRegion(size, PAGE, basename(path), 3, { preservePending: true });
+    }
     const slide = start - low, base = text.vmaddr + slide, fresh = p.lastReservationFresh === true;
+    const isImmutableSys = !main && m.uuid && (path.startsWith('/usr/') || path.startsWith('/System/'));
+    const textFingerprint = (bytes) => {
+      let h = 2166136261 >>> 0;
+      const n = bytes.length;
+      if (n >= 4) {
+        const step = Math.max(4, ((n >>> 2) / 32 | 0) * 4);
+        for (let off = 0; off + 4 <= n; off += step) {
+          h = Math.imul(h ^ (bytes[off] | (bytes[off + 1] << 8) | (bytes[off + 2] << 16) | (bytes[off + 3] << 24)), 16777619) >>> 0;
+        }
+        const tail = n - 4;
+        h = Math.imul(h ^ (bytes[tail] | (bytes[tail + 1] << 8) | (bytes[tail + 2] << 16) | (bytes[tail + 3] << 24)), 16777619) >>> 0;
+      }
+      return h.toString(16);
+    };
+    const appTextSigs = [];
     for (const seg of segs) {
       const at = seg.vmaddr + slide;
-      if (seg.filesize) { const bytes = m.bytes.subarray(seg.fileoff, seg.fileoff + Math.min(seg.filesize, seg.vmsize)); if (fresh) p.memory.copyInFresh(at, bytes, { skipZeroScan: (seg.initprot & 2) === 0 }); else p.memory.copyIn(at, bytes); }   // into a fresh reservation the file's zero chunks are not written (engine/memory.js copyInFresh)
+      const isRoExec = m.uuid && (seg.initprot & VM_PROT.EXECUTE) !== 0 && (seg.initprot & VM_PROT.WRITE) === 0;
+      const bytes = seg.filesize ? m.bytes.subarray(seg.fileoff, seg.fileoff + Math.min(seg.filesize, seg.vmsize)) : null;
+      const roSig = isRoExec ? (isImmutableSys ? `${m.uuid}|${seg.fileoff}|${seg.filesize}|${seg.vmsize}` : (bytes ? `app|${m.uuid}|${seg.fileoff}|${seg.filesize}|${seg.vmsize}|${textFingerprint(bytes)}` : null)) : null;
+      if (roSig && p.memory.claimPreservedRO?.(at, seg.vmsize, roSig)) {
+        // exact immutable __TEXT bytes already in recycled WebAssembly.Memory
+      } else {
+        if (p.memory.pendingPreserved !== null) p.memory.clearPendingPreserved(at, seg.vmsize);
+        if (bytes) { if (fresh) p.memory.copyInFresh(at, bytes, { skipZeroScan: (seg.initprot & 2) === 0 }); else p.memory.copyIn(at, bytes); }   // into a fresh reservation the file's zero chunks are not written (engine/memory.js copyInFresh)
+        if (roSig) p.memory.notePreservedRO?.(at, seg.vmsize, roSig);
+      }
+      if (!isImmutableSys && roSig) appTextSigs.push([at, at + seg.vmsize, `${roSig}|${base.toString(16)}`]);
       seg.address = at; seg.protection = prot(seg.initprot);
     }
     const image = { path, identity: real ?? null, shortName: basename(path), m, base, slide, start, end: start + size, installName: m.installName ?? path, main, deps: [], segments: segs, initialized: false, fixed: false, refs: 1 };
+    if (isImmutableSys && p.memory.tier?.registerImmutableSpan) {
+      const immSig = `${m.uuid}|${base.toString(16)}`;
+      for (const seg of segs) {
+        if ((seg.initprot & VM_PROT.EXECUTE) !== 0 && (seg.initprot & VM_PROT.WRITE) === 0 && seg.address !== undefined) {
+          p.memory.tier.registerImmutableSpan(seg.address, seg.address + seg.vmsize, immSig);
+        }
+      }
+    } else if (appTextSigs.length && p.memory.tier?.registerImmutableSpan) {
+      for (let i = 0; i < appTextSigs.length; i++) p.memory.tier.registerImmutableSpan(appTextSigs[i][0], appTextSigs[i][1], appTextSigs[i][2]);
+    }
     // the trie dyld reads (macho.js m.exports: the last of LC_DYLD_INFO's export area and LC_DYLD_EXPORTS_TRIE, even an empty one); only an image with
     // neither is searched through its symbol table
-    image.exports = m.exports.range ? new LazyExports(m.bytes, m.exports.range[0], m.exports.range[1]) : this.exportsFromSymtab(image);
+    const expCacheKey = !main && m.uuid && m.exports.range && (path.startsWith('/usr/') || path.startsWith('/System/')) ? `${path}|${m.uuid}|${m.exports.range[0]}|${m.exports.range[1]}` : null;
+    let sharedExp = expCacheKey ? SYS_EXPORT_CACHE.get(expCacheKey) : null;
+    if (expCacheKey && !sharedExp) { if (SYS_EXPORT_CACHE.size >= 128) SYS_EXPORT_CACHE.clear(); SYS_EXPORT_CACHE.set(expCacheKey, sharedExp = new Map()); }
+    image.exports = m.exports.range ? new LazyExports(m.bytes, m.exports.range[0], m.exports.range[1], sharedExp) : this.exportsFromSymtab(image);
     image.exportsFrom = m.exports.range ? `${m.exports.from}, ${m.exports.range[1]} bytes` : m.exports.from;
     if (m.slice && !m.slice.graded) this.events.push(`${path}: a universal file whose arm64 slice has CPU subtype ${m.slice.subtype}, which dyld's arm64 grading does not list (it takes ARM64_ALL, then ARM64_V8); the lab maps it`);
     this.images.push(image); this.byPath.set(path, image);
@@ -523,12 +636,22 @@ export class Dyld {
       let v = m2.get(name); if (v === undefined) { v = this.bindValue(image, ordinal, name, weak); m2.set(name, v); }
       return v;
     };
-    const fast = !mem.decodeCache && !mem.watched && mem.u8;
-    const u32 = fast ? (mem._u32 && mem._u32.buffer === mem.u8.buffer && mem._u32.byteLength === mem.u8.byteLength ? mem._u32 : (mem._u32 = new Uint32Array(mem.u8.buffer, mem.u8.byteOffset, mem.u8.byteLength >>> 2))) : null;
+    const fast = !mem.decodeCache && !mem.watchedPages?.length && mem.u32;
+    const u32 = fast ? mem.u32 : null;
     const memBase = mem.base, memSize = mem.size;
     let rebases = 0, binds = 0, hasComplex = false;
     if (m.chainedFixups) {
-      const { imports, startsOffset } = chainedImports(m), resolved = new Array(imports.length).fill(null);
+      const ciKey = !image.main && m.uuid && (image.path.startsWith('/usr/') || image.path.startsWith('/System/'))
+        ? `${image.path}|${m.uuid}|${m.chainedFixups[0]}|${m.chainedFixups[1]}` : null;
+      let ci = ciKey ? SYS_CHAINED_IMPORTS_CACHE.get(ciKey) : null;
+      if (!ci) {
+        ci = chainedImports(m);
+        if (ciKey) {
+          if (SYS_CHAINED_IMPORTS_CACHE.size >= 128) SYS_CHAINED_IMPORTS_CACHE.clear();
+          SYS_CHAINED_IMPORTS_CACHE.set(ciKey, ci);
+        }
+      }
+      const { imports, startsOffset } = ci, resolved = new Array(imports.length).fill(null);
       for (let i = 0; i < imports.length; i++) if (COMPLEX_NAMES.has(imports[i].name)) { hasComplex = true; break; }
       image.pointerFormats = walkChains(m, mem, image.base, unslidBase, {
         rebase: (at, target, high8) => {
@@ -662,16 +785,78 @@ export class Dyld {
   eachSymbol(image, visit) { this.eachTableSymbol(image, visit); this.eachSidecarSymbol(image, visit); }
   eachTableSymbol(image, visit) {
     const m = image.m, st = m.symtab;
-    if (st) {
-      const b = m.bytes;
-      if (m._dvBytes !== b) { m._dv = new DataView(b.buffer, b.byteOffset, b.byteLength); m._dvBytes = b; }
-      const dv = m._dv, slide = image.slide;
-      for (let i = 0; i < st.nsyms; i++) {
-        const o = st.symoff + 16 * i, type = b[o + 4], strx = dv.getUint32(o, true), hi = dv.getUint32(o + 12, true);
-        if ((type & 0x0e) !== 0x0e || (type & 0xe0) || !strx || hi >= 0x200000 || strx >= st.strsize || b[st.stroff + strx] === 0) continue;   // N_SECT, not a debugging entry, named, an exact Number
-        visit(hi * 4294967296 + dv.getUint32(o + 8, true) + slide, st.stroff + strx);
+    if (!st) return;
+    const b = m.bytes, nsyms = st.nsyms, stroff = st.stroff, strsize = st.strsize, slide = image.slide;
+    if (((b.byteOffset + st.symoff) & 3) === 0 && st.symoff + 16 * nsyms <= b.byteLength) {
+      if (m._symU32Bytes !== b) { m._symU32 = new Uint32Array(b.buffer, b.byteOffset + st.symoff, nsyms * 4); m._symU32Bytes = b; }
+      const u32 = m._symU32;
+      for (let i = 0, idx = 0; i < nsyms; i++, idx += 4) {
+        const w1 = u32[idx + 1];
+        if ((w1 & 0xee) !== 0x0e) continue;
+        const strx = u32[idx], hi = u32[idx + 3];
+        if (!strx || hi >= 0x200000 || strx >= strsize || b[stroff + strx] === 0) continue;
+        visit(hi * 4294967296 + u32[idx + 2] + slide, stroff + strx);
       }
+      return;
     }
+    if (m._dvBytes !== b) { m._dv = new DataView(b.buffer, b.byteOffset, b.byteLength); m._dvBytes = b; }
+    const dv = m._dv;
+    for (let i = 0; i < nsyms; i++) {
+      const o = st.symoff + 16 * i, type = b[o + 4], strx = dv.getUint32(o, true), hi = dv.getUint32(o + 12, true);
+      if ((type & 0xee) !== 0x0e || !strx || hi >= 0x200000 || strx >= strsize || b[stroff + strx] === 0) continue;   // N_SECT, not a debugging entry, named, an exact Number
+      visit(hi * 4294967296 + dv.getUint32(o + 8, true) + slide, stroff + strx);
+    }
+  }
+  /** Fast single-address symbol table scan (no per-entry JS closure, early-rejects addresses > target). */
+  scanTableBestOne(image, address) {
+    const m = image.m, st = m.symtab;
+    if (!st) return null;
+    const slide = image.slide, target = address - slide;
+    const isSysImg = !image.main && m.uuid && (image.path.startsWith('/usr/') || image.path.startsWith('/System/'));
+    const hKey = isSysImg ? `${image.path}|${m.uuid}|${target}` : null;
+    if (hKey && SYS_HEADER_SYM_CACHE.has(hKey)) {
+      const c = SYS_HEADER_SYM_CACHE.get(hKey);
+      return c ? { a: c.a + slide, r: c.r } : null;
+    }
+    const b = m.bytes, nsyms = st.nsyms, stroff = st.stroff, strsize = st.strsize;
+    let bestU = -1, bestR = 0;
+    if (target >= 0 && ((b.byteOffset + st.symoff) & 3) === 0 && st.symoff + 16 * nsyms <= b.byteLength) {
+      if (m._symU32Bytes !== b) { m._symU32 = new Uint32Array(b.buffer, b.byteOffset + st.symoff, nsyms * 4); m._symU32Bytes = b; }
+      const u32 = m._symU32, tHi = Math.floor(target / 4294967296), tLo = target >>> 0;
+      let bHi = -1, bLo = 0;
+      if (tHi === 0) {
+        for (let i = 0, idx = 0; i < nsyms; i++, idx += 4) {
+          if (u32[idx + 3] !== 0) continue;
+          const lo = u32[idx + 2];
+          if (lo > tLo || (bHi === 0 && lo < bLo)) continue;
+          if ((u32[idx + 1] & 0xee) !== 0x0e) continue;
+          const strx = u32[idx];
+          if (!strx || strx >= strsize || b[stroff + strx] === 0) continue;
+          bHi = 0; bLo = lo; bestR = stroff + strx;
+        }
+      } else {
+        for (let i = 0, idx = 0; i < nsyms; i++, idx += 4) {
+          const hi = u32[idx + 3];
+          if (hi > tHi || hi >= 0x200000) continue;
+          const lo = u32[idx + 2];
+          if (hi === tHi && lo > tLo) continue;
+          if (hi < bHi || (hi === bHi && lo < bLo)) continue;
+          const w1 = u32[idx + 1];
+          if ((w1 & 0xee) !== 0x0e) continue;
+          const strx = u32[idx];
+          if (!strx || strx >= strsize || b[stroff + strx] === 0) continue;
+          bHi = hi; bLo = lo; bestR = stroff + strx;
+        }
+      }
+      if (bHi >= 0) bestU = bHi * 4294967296 + bLo;
+    } else {
+      this.eachTableSymbol(image, (a, r) => { if (a <= address && a >= (bestU < 0 ? -1 : bestU + slide)) { bestU = a - slide; bestR = r; } });
+    }
+    if (hKey) {
+      if (SYS_HEADER_SYM_CACHE.size >= 4096) SYS_HEADER_SYM_CACHE.clear();
+      SYS_HEADER_SYM_CACHE.set(hKey, bestU >= 0 ? { a: bestU, r: bestR } : null);
+    }
+    return bestU >= 0 ? { a: bestU + slide, r: bestR } : null;
   }
   // a served image strips local symbols (strip -x) into a sidecar next to the file (tools/build-served-image.mjs): "<vmaddr hex> <name>" per line, read
   // only here, when an address is named, never to run. Its bytes are kept (names are decoded from them on demand); a ref below 0 points into them.
@@ -713,7 +898,12 @@ export class Dyld {
     const hints = addresses.map(a => a >= image.start && a < image.end ? this.sidecarHint(image, a) : null);
     if (hints.some(h => h === undefined)) return false;
     const n = addresses.length;
-    this.eachTableSymbol(image, (a, r) => { for (let k = 0; k < n; k++) if (a <= addresses[k] && a >= bestA[k]) { bestA[k] = a; bestR[k] = r; } });
+    if (n === 1) {
+      const hit = this.scanTableBestOne(image, addresses[0]);
+      if (hit) { bestA[0] = hit.a; bestR[0] = hit.r; }
+    } else {
+      this.eachTableSymbol(image, (a, r) => { for (let k = 0; k < n; k++) if (a <= addresses[k] && a >= bestA[k]) { bestA[k] = a; bestR[k] = r; } });
+    }
     for (let k = 0; k < n; k++) { const h = hints[k]; if (h && h.address <= addresses[k] && h.address >= bestA[k]) { bestA[k] = h.address; bestR[k] = h.ref; (image.hintNames ??= new Map()).set(h.ref, h.name); } }
     image.sidecarDeferred = true; return true;
   }
@@ -746,31 +936,68 @@ export class Dyld {
   // query, as long as the sidecar is unread: the table is then built only when another address is named. Every answer is kept in `scanned` (one object per
   // symbol: the table hands out the same one later, so dladdr's namePtr stays cached on it).
   symbolAt(image, address) {
+    if (!image.scanned && !image.sorted) { image.addrCache = undefined; image.scanCount = 0; }
+    if (image.addrCache !== undefined) {
+      const cached = image.addrCache.get(address);
+      if (cached !== undefined) return cached;
+    }
     if (!image.sorted && image.symbolSide === undefined) {
       const bA = new Float64Array([-1]), bR = new Int32Array(1);
       if (this.scanWithHints(image, [address], bA, bR)) {
         image.scanned ??= new Map(); if (bA[0] < 0) return null;
         let sym = image.scanned.get(bR[0]); if (!sym) { sym = { name: this.symbolName(image, bR[0]), address: bA[0] }; image.scanned.set(bR[0], sym); }
+        (image.addrCache ??= new Map()).set(address, sym);
         return sym;
       }
     }
     const scanCount = image.scanned ? (image.scanCount ?? 0) : 0;
-    if (!image.sorted && scanCount < 3) {
+    const scanLimit = (image.m?.symtab?.nsyms ?? 0) > 20000 ? 2 : 4;
+    if (!image.sorted && scanCount < scanLimit) {
       let bestA = -1, bestR = 0;
-      this.eachSymbol(image, (a, r) => { if (a <= address && a >= bestA) { bestA = a; bestR = r; } });
+      const hit = this.scanTableBestOne(image, address);
+      if (hit) { bestA = hit.a; bestR = hit.r; }
+      this.eachSidecarSymbol(image, (a, r) => { if (a <= address && a >= bestA) { bestA = a; bestR = r; } });
       image.scanned ??= new Map(); image.scanCount = scanCount + 1;
-      if (bestA < 0) return null;
-      let sym = image.scanned.get(bestR);
-      if (!sym) { sym = { name: this.symbolName(image, bestR), address: bestA }; image.scanned.set(bestR, sym); }
+      const sym = bestA < 0 ? null : (image.scanned.get(bestR) ?? (() => { const s = { name: this.symbolName(image, bestR), address: bestA }; image.scanned.set(bestR, s); return s; })());
+      (image.addrCache ??= new Map()).set(address, sym);
       return sym;
     }
-    return this.symbolAtSorted(image, address);
+    const sym = this.symbolAtSorted(image, address);
+    if ((image.addrCache ??= new Map()).size < 4096) image.addrCache.set(address, sym);
+    return sym;
   }
   // The symbols at or before several addresses of one image, in one pass over its symbols, without the sorted table and without changing what later
   // symbolAt calls do (the same answer as symbolAt for each: the highest address at or below, the later one in table-then-sidecar order on equal addresses).
   // An address outside the image answers undefined (describe then looks it up itself).
   symbolsAtScan(image, addresses) {
-    const n = addresses.length, bestA = new Float64Array(n).fill(-1), bestR = new Int32Array(n), inside = addresses.map(a => a >= image.start && a < image.end);
+    const n = addresses.length;
+    if (n === 1) {
+      const addr = addresses[0];
+      if (!(addr >= image.start && addr < image.end)) return [undefined];
+      if (image.addrCache !== undefined) {
+        const cached = image.addrCache.get(addr);
+        if (cached !== undefined) return [cached];
+      }
+      if (image.sorted) {
+        const sym = this.symbolAtSorted(image, addr);
+        if ((image.addrCache ??= new Map()).size < 4096) image.addrCache.set(addr, sym);
+        return [sym];
+      }
+      const bA = new Float64Array([-1]), bR = new Int32Array(1);
+      if (this.scanWithHints(image, addresses, bA, bR)) {
+        const sym = bA[0] < 0 ? null : (image.scanned?.get(bR[0]) ?? { name: this.symbolName(image, bR[0]), address: bA[0] });
+        if ((image.addrCache ??= new Map()).size < 4096) image.addrCache.set(addr, sym);
+        return [sym];
+      }
+      let bestA = -1, bestR = 0;
+      const hit = this.scanTableBestOne(image, addr);
+      if (hit) { bestA = hit.a; bestR = hit.r; }
+      this.eachSidecarSymbol(image, (a, r) => { if (a <= addr && a >= bestA) { bestA = a; bestR = r; } });
+      const sym = bestA < 0 ? null : (image.scanned?.get(bestR) ?? { name: this.symbolName(image, bestR), address: bestA });
+      if ((image.addrCache ??= new Map()).size < 4096) image.addrCache.set(addr, sym);
+      return [sym];
+    }
+    const bestA = new Float64Array(n).fill(-1), bestR = new Int32Array(n), inside = addresses.map(a => a >= image.start && a < image.end);
     if (!inside.some(Boolean)) return addresses.map(() => undefined);
     if (image.sorted) return addresses.map((a, k) => inside[k] ? this.symbolAtSorted(image, a) : undefined);
     if (!this.scanWithHints(image, addresses, bestA, bestR)) this.eachSymbol(image, (a, r) => { for (let k = 0; k < n; k++) if (a <= addresses[k] && a >= bestA[k]) { bestA[k] = a; bestR[k] = r; } });   // the hints answer an image's initializers without its sidecar

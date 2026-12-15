@@ -6,16 +6,16 @@
 // entry (a libc or JNI function the lab provides, src/arm64/libc.js, src/arm64/jni.js; code reaches it through the 16-byte stub src/arm64/process.js gives each one): branching there calls the JavaScript body with the AAPCS64 argument
 // registers and returns to X30. An encoding this interpreter does not implement stops the run with an Arm64Unsupported error naming the encoding: nothing is
 // emulated by approximation.
-import { APKError } from './apk-error.js?b=077671604fcc039381ca24997f08801d94c7d9e1';
-import { executeNeon } from './neon.js?b=077671604fcc039381ca24997f08801d94c7d9e1';
-import { fma, fmaf } from './fma.js?b=077671604fcc039381ca24997f08801d94c7d9e1';
-import { halfToNumber, numberToHalf, convertNaN } from './half.js?b=077671604fcc039381ca24997f08801d94c7d9e1';
+import { APKError } from './apk-error.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+import { executeNeon } from './neon.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+import { fma, fmaf } from './fma.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+import { halfToNumber, numberToHalf, convertNaN } from './half.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
 const nudgeView = new DataView(new ArrayBuffer(8));
 /** the double next to v towards the sign of `toward` (one ulp: it cannot cross a single-precision boundary, only break a tie the way the exact value would) */
 const nudge = (v, toward) => { nudgeView.setFloat64(0, v); const b = nudgeView.getBigUint64(0); nudgeView.setBigUint64(0, (toward > 0) === (v > 0) ? b + 1n : b - 1n); return nudgeView.getFloat64(0); };
-import { executePrecise } from './fp-precise-exec.js?b=077671604fcc039381ca24997f08801d94c7d9e1';
-import { ALL_FLAGS, FMT, FpState, minmax, fma as fmaBits } from './fp-precise.js?b=077671604fcc039381ca24997f08801d94c7d9e1';
-import { DecodeCache, decodeTuning } from './decode-cache.js?b=077671604fcc039381ca24997f08801d94c7d9e1';
+import { executePrecise } from './fp-precise-exec.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+import { ALL_FLAGS, FMT, FpState, minmax, fma as fmaBits } from './fp-precise.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+import { DecodeCache, decodeTuning } from './decode-cache.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
 
 export const M64 = (1n << 64n) - 1n, M32 = 0xffffffffn;
 // Top Byte Ignore (macho adaptation): Darwin arm64 user space runs with TCR_EL1.TBI0 set and, on the PAC hardware every iOS 17/18 device has, TBID0 (TBI for data
@@ -62,7 +62,7 @@ export class Arm64Cpu {
     this.xw = new Int32Array(this.x.buffer, this.x.byteOffset, 64);   // the same registers as 32-bit halves (engine/decode-num.js): xw[2n] bits 0-31 of Xn, xw[2n + 1] bits 32-63
     this.vbuf = new Uint8Array(32 * 16); this.vview = new DataView(this.vbuf.buffer);
     this.n = false; this.z = false; this.c = false; this.v = false;
-    this.pc = 0; this.tpidr = 0n; this.fpcr = 0n; this.fpsr = 0n; this.fpUnknown = memory?.fpPrecise === true ? 0 : ALL_FLAGS; this.steps = 0; this.exclusive = null; this.tierResume = -1; this.tierHold = 0;
+    this.pc = 0; this.tpidr = 0n; this.fpcr = 0n; this.fpsr = 0n; this.fpUnknown = memory?.fpPrecise === true ? 0 : ALL_FLAGS; this.steps = 0; this.exclusive = null; this.tierResume = -1; this.tierHold = 0; this.engineDepth = 0;
     // The runaway guard (runaway()): a device has no instruction budget. Code that can be preempted (a native thread in its slices, a Java thread's native call that parks
     // between quanta: src/arm64/threads.js) is never stopped by an instruction count; a call made synchronously from JavaScript (nested > 0: the main thread's native
     // methods, JNI_OnLoad, a call nested in a JNI callback) cannot be preempted, and when no wall-clock limit watches it (`watched()`, the operation monitor: the main
@@ -159,13 +159,19 @@ export class Arm64Cpu {
   // JavaScript stack; either case stops by name instead of running on.
   run(stopAt, budget = Infinity) {
     if (this.onWorker) throw new APKError(`ARM64 engine: thread ${this.onWorker.tid}'s registers are on parallel guest Worker ${this.onWorker.worker} and the engine was asked to run the same thread at once (pc 0x${this.pc.toString(16)}); one thread runs on one executor at a time`, { kind: 'arm64-threads', pc: this.pc });
-    const tp = this.mem.timeProfile, outer = !((this.engineDepth ?? 0) > 0); this.engineDepth = (this.engineDepth ?? 0) + 1;
-    if (outer) { this.stepsMark = this.steps; (this.mem.runningCpus ??= new Set()).add(this); }   // the steps ledger the guest clock reads (engine/clock.js steps): settled when the outermost run ends
+    const mem = this.mem, tp = mem.timeProfile, outer = this.engineDepth === 0; this.engineDepth++;
+    if (outer) { this.stepsMark = this.steps; mem.runningCpus.add(this); }   // the steps ledger the guest clock reads (engine/clock.js steps): settled when the outermost run ends
+    const depth = tp !== undefined ? tp.enterGuest(this) : -1;
     try {
-      if (tp === undefined) { try { return this.runInner(stopAt, budget); } catch (error) { this.mem.onCrash?.(error, this); throw error; } }
-      const depth = tp.enterGuest(this);
-      try { return this.runInner(stopAt, budget); } catch (error) { this.mem.onCrash?.(error, this); throw error; } finally { tp.leave(depth); }
-    } finally { this.engineDepth--; if (outer) { this.mem.stepsSettled = (this.mem.stepsSettled ?? 0) + (this.steps - this.stepsMark); this.mem.runningCpus.delete(this); } }
+      return this.runInner(stopAt, budget);
+    } catch (error) {
+      mem.onCrash?.(error, this);
+      throw error;
+    } finally {
+      if (depth >= 0) tp.leave(depth);
+      this.engineDepth--;
+      if (outer) { mem.stepsSettled += this.steps - this.stepsMark; mem.runningCpus.delete(this); }
+    }
   }
   /** Steps a thread ran outside run() (a slice on a parallel guest Worker, lab-ui guest-thread-pool.mjs): counted on the CPU and in the steps ledger. */
   addSteps(n) { this.steps += n; this.mem.stepsSettled = (this.mem.stepsSettled ?? 0) + n; }
@@ -173,6 +179,7 @@ export class Arm64Cpu {
     if (this.tierWanted === true && this.tier === undefined && this.exited !== true) { const t = this.mem.translationTier?.(); if (t && t.free.length) this.attachTier(t); }
     this.syncRegisterView();
     const mem = this.mem, cache = mem.decodeCache ??= new DecodeCache(mem), tier = this.tier, blocks = decodeTuning.blocks, dbg = mem.debugger ?? null; let left = budget;
+    const base = cache.base, frontKeys = cache.frontKeys, frontGens = cache.frontGens, frontBlocks = cache.frontBlocks, frontMask = cache.frontMask, useFront = decodeTuning.blockFront;
     // a hop (engine/threads.js slice): the scheduler gives this thread to a parallel guest Worker as soon as its pc is code the Workers run (hopAt(pc), lab-ui
     // guest-thread-pool.mjs takes): the run yields there, before translated code would run it on the engine. Only the outermost run of this CPU: a guest call
     // made by a lab function (a nested run) returns to that function as always.
@@ -186,19 +193,34 @@ export class Arm64Cpu {
         continue;
       }
       if (!dbgActive && blocks) {   // macho adaptation: one lookup per straight-line block (decode-cache.js block), each instruction with the same budget, heartbeat and pc as below
-        const steps = cache.block(this, this.pc), epoch = cache.epoch, len = steps.length, n = left < len ? left : len, from = left;   // the budget checked once per block
+        const pc0 = this.pc, key0 = pc0 - base, h0 = (key0 >>> 2) & frontMask;
+        const steps = useFront && frontKeys[h0] === key0 && frontGens[h0] === cache.flips ? frontBlocks[h0] : cache.block(this, pc0);
+        const epoch = cache.epoch, len = steps.length, n = left < len ? left : len, from = left;   // the budget checked once per block
         if (n <= 0) return 'yield';
+        const toHb = 0x100000 - (this.steps & 0xfffff);
         let i = 0, early = false;   // the budget left is computed only when the block is left (early, or at its end)
-        for (let at = this.pc; i < n; i++, at += 4) {
-          if ((++this.steps & 0xfffff) === 0) {
-            if (this.progress !== undefined) this.progress(this);
-            if (this.steps - this.budgetFrom > this.maxSteps && (this.nested ?? 0) > 0 && this.watched?.() !== true) this.runaway();
+        if (n < toHb && this.tierResume === -1) {
+          for (let at = pc0; i < n; i++, at += 4) {
+            this.steps++;
+            const nextPc = at + 4;
+            this.pc = nextPc;
+            steps[i](this);
+            if (this.pc !== nextPc) { left = from - i - 1; early = true; if (this.svcBlocked) { this.svcBlocked = false; return 'blocked'; } if (tier !== undefined && this.pc < HOST_BASE && this.pc !== stopAt) { if (hopAt !== undefined && hopAt(this.pc)) return 'yield'; left -= tier.enter(this, stopAt, left); } break; }
+            if (cache.epoch !== epoch || nextPc === stopAt) { left = from - i - 1; early = true; break; }
           }
-          this.pc = at + 4;
-          steps[i](this);
-          if (this.pc !== at + 4) { left = from - i - 1; early = true; if (this.svcBlocked) { this.svcBlocked = false; return 'blocked'; } if (tier !== undefined && this.pc < HOST_BASE && this.pc !== stopAt) { if (hopAt !== undefined && hopAt(this.pc)) return 'yield'; left -= tier.enter(this, stopAt, left); } break; }
-          if (at === this.tierResume) { this.tierResume = -1; if (tier !== undefined && this.pc !== stopAt) { const k = tier.enter(this, stopAt, from - i - 1); if (k > 0) { left = from - i - 1 - k; early = true; break; } } }   // after an instruction the tier refused (translate.js resume)
-          if (cache.epoch !== epoch || this.pc === stopAt) { left = from - i - 1; early = true; break; }   // the block's page was written (its code may have changed), or the caller's stop address
+        } else {
+          for (let at = pc0; i < n; i++, at += 4) {
+            if ((++this.steps & 0xfffff) === 0) {
+              if (this.progress !== undefined) this.progress(this);
+              if (this.steps - this.budgetFrom > this.maxSteps && (this.nested ?? 0) > 0 && this.watched?.() !== true) this.runaway();
+            }
+            const nextPc = at + 4;
+            this.pc = nextPc;
+            steps[i](this);
+            if (this.pc !== nextPc) { left = from - i - 1; early = true; if (this.svcBlocked) { this.svcBlocked = false; return 'blocked'; } if (tier !== undefined && this.pc < HOST_BASE && this.pc !== stopAt) { if (hopAt !== undefined && hopAt(this.pc)) return 'yield'; left -= tier.enter(this, stopAt, left); } break; }
+            if (at === this.tierResume) { this.tierResume = -1; if (tier !== undefined && nextPc !== stopAt) { const k = tier.enter(this, stopAt, from - i - 1); if (k > 0) { left = from - i - 1 - k; early = true; break; } } }   // after an instruction the tier refused (translate.js resume)
+            if (cache.epoch !== epoch || nextPc === stopAt) { left = from - i - 1; early = true; break; }   // the block's page was written (its code may have changed), or the caller's stop address
+          }
         }
         if (!early) { left = from - n; if (n < len) return 'yield'; }   // the budget ran out inside the block: the same instruction yields as with a check per instruction
         continue;

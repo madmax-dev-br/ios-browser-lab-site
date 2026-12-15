@@ -107,14 +107,14 @@ const pushF64 = (out, value) => { f64View.setFloat64(0, value, true); for (let i
 
 /** A function body under construction: bytes, plus the open structured blocks (for br depths). */
 export class Code {
-  constructor() { this.b = []; this.level = 0; }
+  constructor() { this.b = []; this.level = 0; this.localRefs = null; }
   op(...codes) { for (const c of codes) this.b.push(c); return this; }
   i32(value) { this.b.push(OP.i32_const); sleb(this.b, typeof value === 'number' && Number.isInteger(value) ? value | 0 : BigInt.asIntN(32, BigInt(value))); return this; }
   i64(value) { this.b.push(OP.i64_const); sleb(this.b, i64Of(value)); return this; }
   f64(value) { this.b.push(OP.f64_const); pushF64(this.b, value); return this; }
-  get(local) { if (local < 0x80) this.b.push(OP.local_get, local); else { this.b.push(OP.local_get); uleb(this.b, local); } return this; }   // a local below 128 is its own uleb
-  set(local) { if (local < 0x80) this.b.push(OP.local_set, local); else { this.b.push(OP.local_set); uleb(this.b, local); } return this; }
-  tee(local) { if (local < 0x80) this.b.push(OP.local_tee, local); else { this.b.push(OP.local_tee); uleb(this.b, local); } return this; }
+  get(local) { if (local < 0x80) { if (this.localRefs !== null && local >= 3) this.localRefs.push(this.b.length + 1); this.b.push(OP.local_get, local); } else { this.b.push(OP.local_get); uleb(this.b, local); } return this; }   // a local below 128 is its own uleb
+  set(local) { if (local < 0x80) { if (this.localRefs !== null && local >= 3) this.localRefs.push(this.b.length + 1); this.b.push(OP.local_set, local); } else { this.b.push(OP.local_set); uleb(this.b, local); } return this; }
+  tee(local) { if (local < 0x80) { if (this.localRefs !== null && local >= 3) this.localRefs.push(this.b.length + 1); this.b.push(OP.local_tee, local); } else { this.b.push(OP.local_tee); uleb(this.b, local); } return this; }
   /** i64.const of a constant used again and again (the guest base of every memory access): its encoding made once, then copied. */
   i64c(value) { let bytes = i64Const.get(value); if (bytes === undefined) { bytes = [OP.i64_const]; sleb(bytes, i64Of(value)); if (i64Const.size < 1024) i64Const.set(value, bytes); } for (let i = 0; i < bytes.length; i++) this.b.push(bytes[i]); return this; }
   global(index) { this.b.push(OP.global_get); uleb(this.b, index); return this; }
@@ -134,14 +134,18 @@ export class Code {
   br(position) { this.b.push(OP.br); uleb(this.b, this.level - 1 - position); return this; }
   brTable(depths, fallback) { this.b.push(OP.br_table); uleb(this.b, depths.length); for (const d of depths) uleb(this.b, d); uleb(this.b, fallback); return this; }
   get length() { return this.b.length; }
-  truncate(length, level) { this.b.length = length; this.level = level; }
+  truncate(length, level) { this.b.length = length; this.level = level; if (this.localRefs !== null) while (this.localRefs.length && this.localRefs[this.localRefs.length - 1] >= length) this.localRefs.pop(); }
 }
 
-const ENC = new TextEncoder();
+const ENC = new TextEncoder(), EMPTY_HEAD = new Uint8Array(0);
 const ulebLen = (v) => { let n = 1; while (v >= 0x80) { v >>>= 7; n++; } return n; };
 const writeUleb = (buf, at, v) => { do { let b = v & 0x7f; v >>>= 7; buf[at++] = v ? b | 0x80 : b; } while (v); return at; };
 const section = (out, id, content) => { out.push(id); uleb(out, content.length); for (let i = 0; i < content.length; i++) out.push(content[i]); };
-const name = (out, text) => { const bytes = ENC.encode(text); uleb(out, bytes.length); for (let i = 0; i < bytes.length; i++) out.push(bytes[i]); };
+const STATIC_NAMES = Object.create(null);
+for (const s of ['m', 'g', 's', 'z', 't', 'h', 'fm', 'ff', 'f', 'h0']) STATIC_NAMES[s] = ENC.encode(s);
+const EXPORT_F = Array.from({ length: 256 }, (_, i) => ENC.encode(`f${i}`));
+const name = (out, text) => { const bytes = STATIC_NAMES[text] ?? ENC.encode(text); uleb(out, bytes.length); for (let i = 0; i < bytes.length; i++) out.push(bytes[i]); };
+const exportFName = (out, i) => { const bytes = i < EXPORT_F.length ? EXPORT_F[i] : ENC.encode(`f${i}`); out.push(bytes.length); for (let j = 0; j < bytes.length; j++) out.push(bytes[j]); };
 
 /**
  * One module: imports m.g (the guest memory, memory64), m.s (the tier's state memory, memory32), m.z (the guest size, mutable i64 global), and one exported function `f`
@@ -173,11 +177,18 @@ function modulesOf(locals, bodies, { table = false, host = false, fma = false, s
   if (fma) { name(imports, 'm'); name(imports, 'fm'); imports.push(0x00, 0x02); name(imports, 'm'); name(imports, 'ff'); imports.push(0x00, 0x02); }   // functions of type 2
   section(prefix, 2, imports);
   const funcs = []; uleb(funcs, helpers.length + bodies.length); for (let i = 0; i < helpers.length; i++) funcs.push(3 + i); for (let i = 0; i < bodies.length; i++) funcs.push(0); section(prefix, 3, funcs);
-  const exports = []; uleb(exports, bodies.length); const baseIdx = importedFunctions({ host, fma }) + helpers.length;
-  for (let i = 0; i < bodies.length; i++) { name(exports, many ? `f${i}` : 'f'); exports.push(0x00); uleb(exports, baseIdx + i); }
+  const impCount = importedFunctions({ host, fma }), exportExit = many && helpers.length > 0;
+  const exports = []; uleb(exports, bodies.length + (exportExit ? 1 : 0)); const baseIdx = impCount + helpers.length;
+  for (let i = 0; i < bodies.length; i++) { if (many) exportFName(exports, i); else name(exports, 'f'); exports.push(0x00); uleb(exports, baseIdx + i); }
+  if (exportExit) { name(exports, 'h0'); exports.push(0x00); uleb(exports, impCount); }
   section(prefix, 7, exports);
-  const headArr = []; uleb(headArr, locals.length); for (const [count, type] of locals) { uleb(headArr, count); headArr.push(type); }
-  const head = new Uint8Array(headArr);
+  let head;
+  if (locals === null) {
+    head = EMPTY_HEAD;
+  } else {
+    const headArr = []; uleb(headArr, locals.length); for (const [count, type] of locals) { uleb(headArr, count); headArr.push(type); }
+    head = new Uint8Array(headArr);
+  }
   // Pre-compute code section size and write directly into one Uint8Array with .set() (avoids 2x byte-by-byte JS Array copies of every region body).
   const helperCode = [];
   for (const h of helpers) { const hb = []; uleb(hb, h.locals.length); for (const [count, type] of h.locals) { uleb(hb, count); hb.push(type); } const b = h.body instanceof Code ? h.body.b : h.body; for (let i = 0; i < b.length; i++) hb.push(b[i]); hb.push(OP.end); uleb(helperCode, hb.length); for (let i = 0; i < hb.length; i++) helperCode.push(hb[i]); }

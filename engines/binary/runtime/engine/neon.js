@@ -1,7 +1,7 @@
 // Advanced SIMD (NEON) for the ARM64 interpreter (src/arm64/cpu.js): the integer and floating-point vector groups compilers emit for copies, string scans,
 // hashing, image and math code. Lanes are read and written as BigInt (integers) or numbers (floats) over the 16-byte registers; each instruction is computed
 // lane by lane as the Arm ARM pseudocode defines it. An encoding outside these groups stops the run naming it (Arm64Unsupported), never an approximation.
-import { fma, fmaf } from './fma.js?b=077671604fcc039381ca24997f08801d94c7d9e1';   // FMLA / FMLS round once, as the instructions do
+import { fma, fmaf } from './fma.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';   // FMLA / FMLS round once, as the instructions do
 const ONES = Array.from({ length: 129 }, (_, n) => (1n << BigInt(n)) - 1n);   // the lane masks, made once: every vector instruction asks for one
 const ones = n => ONES[n] ?? (1n << BigInt(n)) - 1n;
 const sx = (v, bits) => BigInt.asIntN(bits, v), ux = (v, bits) => BigInt.asUintN(bits, v);
@@ -10,11 +10,14 @@ const bit = (word, n) => (word >>> n) & 1, field = (word, lo, width) => (word >>
 // Lanes of 8, 16, 32 and 64 bits are read and written whole through the register file's DataView (little-endian, as the register bytes are laid out) instead of byte by
 // byte through BigInt shifts; a 128-bit lane (PMULL's) keeps the byte loop. Same values, same bytes: only the cost of moving them changes.
 const logicalWords = new Int32Array(4);   // the result of a vector logical operation before it is written (the destination may be a source)
+const neonF64A = new Float64Array(2), neonF64B = new Float64Array(2), neonF64R = new Float64Array(2);
+const neonF32A = new Float32Array(4), neonF32B = new Float32Array(4), neonF32R = new Float32Array(4);
+const neonU32R = new Uint32Array(4);
 const lanesBytewise =(cpu, o, eb, count, out) => { for (let i = 0; i < count; i++) { let v = 0n; for (let b = eb - 1; b >= 0; b--) v = (v << 8n) | BigInt(cpu.vbuf[o + i * eb + b]); out[i] = v; } return out; };
-import { tbiAddr } from './cpu.js?b=077671604fcc039381ca24997f08801d94c7d9e1';
-import { threeSameFp16, twoRegMiscFp16, byElementFp16, acrossLanesFp16, scalarPairwiseFp16, shiftFixedFp16 } from './neon-fp16.js?b=077671604fcc039381ca24997f08801d94c7d9e1';   // the half-precision groups (FEAT_FP16)
-import { executeCrypto, inCryptoSpace } from './neon-crypto.js?b=077671604fcc039381ca24997f08801d94c7d9e1';   // AES, SHA-1, SHA-256, SHA-512, SHA-3 (the Cryptographic Extension)
-import { PreciseUnsupported, FpState, FMT, MODE, convert, mulx, minmax, recipEstimate, rsqrtEstimate, recpX, stepFused, recipEstimateInt, rsqrtEstimateInt } from './fp-precise.js?b=077671604fcc039381ca24997f08801d94c7d9e1';
+import { tbiAddr } from './cpu.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+import { threeSameFp16, twoRegMiscFp16, byElementFp16, acrossLanesFp16, scalarPairwiseFp16, shiftFixedFp16 } from './neon-fp16.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';   // the half-precision groups (FEAT_FP16)
+import { executeCrypto, inCryptoSpace } from './neon-crypto.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';   // AES, SHA-1, SHA-256, SHA-512, SHA-3 (the Cryptographic Extension)
+import { PreciseUnsupported, FpState, FMT, MODE, convert, mulx, minmax, recipEstimate, rsqrtEstimate, recpX, stepFused, recipEstimateInt, rsqrtEstimateInt } from './fp-precise.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
 export function lanes(cpu, reg, esize, count) {
   const out = new Array(count), o = reg * 16, view = cpu.vview, buf = cpu.vbuf;
   switch (esize) {
@@ -117,12 +120,70 @@ export function executeNeon(cpu, word, at) {
 function threeSame(cpu, word, scalar) {
   const q = bit(word, 30) || scalar, u = bit(word, 29), size = field(word, 22, 2), opcode = field(word, 11, 5), rd = word & 31, rn = field(word, 5, 5), rm = field(word, 16, 5);
   if (opcode >= 0b11000) {   // floating point three same
-    const esize = size & 1 ? 64 : 32, count = scalar ? 1 : (q ? 128 : 64) / esize, hi = size >> 1, key = `${u}${hi}${opcode.toString(2)}`;
-    let a, b; const operands = () => { a = flanes(cpu, rn, esize, count); b = flanes(cpu, rm, esize, count); };
-    const fr = esize === 32 ? Math.fround : x => x, mask = esize === 64 ? ones(64) : ones(32), t = mask, f = 0n;
-    const ops = {
-      '0011010': (x, y) => x + y, '0111010': (x, y) => x - y, '1011011': (x, y) => x * y, '1011111': (x, y) => x / y, '1111010': (x, y) => Math.abs(x - y),
-    };
+    const esize = size & 1 ? 64 : 32, count = scalar ? 1 : (q ? 128 : 64) / esize, hi = size >> 1;
+    const code = (u << 6) | (hi << 5) | opcode;
+    // Fast zero-allocation paths for the hot arithmetic, FMA, FADDP and compare forms (no BigInt/array/object allocations).
+    if (code === 0b0011010 || code === 0b0111010 || code === 0b1011011 || code === 0b1011111 || code === 0b1111010 ||
+        code === 0b0011001 || code === 0b0111001 || code === 0b1011010 ||
+        code === 0b0011100 || code === 0b1011100 || code === 0b1111100 || code === 0b1011101 || code === 0b1111101) {
+      notPrecise(cpu);
+      const view = cpu.vview, oN = rn * 16, oM = rm * 16, oD = rd * 16;
+      const w = cpu.vwords ??= new Uint32Array(cpu.vbuf.buffer, cpu.vbuf.byteOffset, cpu.vbuf.length >> 2), d0 = rd * 4;
+      if (esize === 64) {
+        for (let i = 0; i < count; i++) { neonF64A[i] = view.getFloat64(oN + (i << 3), true); neonF64B[i] = view.getFloat64(oM + (i << 3), true); }
+        if (code === 0b0011100 || code === 0b1011100 || code === 0b1111100 || code === 0b1011101 || code === 0b1111101) {
+          for (let i = 0; i < count; i++) {
+            const x = neonF64A[i], y = neonF64B[i];
+            const ok = code === 0b0011100 ? x === y : code === 0b1011100 ? x >= y : code === 0b1111100 ? x > y : code === 0b1011101 ? Math.abs(x) >= Math.abs(y) : Math.abs(x) > Math.abs(y);
+            const v = ok ? 0xffffffff : 0; neonU32R[i * 2] = v; neonU32R[i * 2 + 1] = v;
+          }
+          w[d0] = neonU32R[0]; w[d0 + 1] = neonU32R[1];
+          if (count === 2) { w[d0 + 2] = neonU32R[2]; w[d0 + 3] = neonU32R[3]; } else { w[d0 + 2] = 0; w[d0 + 3] = 0; }
+          return true;
+        }
+        if (code === 0b0011001 || code === 0b0111001) {
+          for (let i = 0; i < count; i++) { const acc = view.getFloat64(oD + (i << 3), true); neonF64R[i] = fma(code === 0b0011001 ? neonF64A[i] : -neonF64A[i], neonF64B[i], acc); }
+        } else if (code === 0b1011010) {
+          if (count === 1) neonF64R[0] = neonF64A[0] + neonF64B[0];
+          else { neonF64R[0] = neonF64A[0] + neonF64A[1]; neonF64R[1] = neonF64B[0] + neonF64B[1]; }
+        } else {
+          for (let i = 0; i < count; i++) {
+            const x = neonF64A[i], y = neonF64B[i];
+            neonF64R[i] = code === 0b0011010 ? x + y : code === 0b0111010 ? x - y : code === 0b1011011 ? x * y : code === 0b1011111 ? x / y : Math.abs(x - y);
+          }
+        }
+        view.setFloat64(oD, neonF64R[0], true);
+        if (count === 2) view.setFloat64(oD + 8, neonF64R[1], true); else { w[d0 + 2] = 0; w[d0 + 3] = 0; }
+        return true;
+      }
+      for (let i = 0; i < count; i++) { neonF32A[i] = view.getFloat32(oN + (i << 2), true); neonF32B[i] = view.getFloat32(oM + (i << 2), true); }
+      if (code === 0b0011100 || code === 0b1011100 || code === 0b1111100 || code === 0b1011101 || code === 0b1111101) {
+        for (let i = 0; i < count; i++) {
+          const x = neonF32A[i], y = neonF32B[i];
+          const ok = code === 0b0011100 ? x === y : code === 0b1011100 ? x >= y : code === 0b1111100 ? x > y : code === 0b1011101 ? Math.abs(x) >= Math.abs(y) : Math.abs(x) > Math.abs(y);
+          neonU32R[i] = ok ? 0xffffffff : 0;
+        }
+        for (let i = 0; i < count; i++) w[d0 + i] = neonU32R[i];
+        for (let i = count; i < 4; i++) w[d0 + i] = 0;
+        return true;
+      }
+      if (code === 0b0011001 || code === 0b0111001) {
+        for (let i = 0; i < count; i++) { const acc = view.getFloat32(oD + (i << 2), true); neonF32R[i] = fmaf(code === 0b0011001 ? neonF32A[i] : -neonF32A[i], neonF32B[i], acc); }
+      } else if (code === 0b1011010) {
+        if (count === 1) neonF32R[0] = Math.fround(neonF32A[0] + neonF32B[0]);
+        else if (count === 2) { neonF32R[0] = Math.fround(neonF32A[0] + neonF32A[1]); neonF32R[1] = Math.fround(neonF32B[0] + neonF32B[1]); }
+        else { neonF32R[0] = Math.fround(neonF32A[0] + neonF32A[1]); neonF32R[1] = Math.fround(neonF32A[2] + neonF32A[3]); neonF32R[2] = Math.fround(neonF32B[0] + neonF32B[1]); neonF32R[3] = Math.fround(neonF32B[2] + neonF32B[3]); }
+      } else {
+        for (let i = 0; i < count; i++) {
+          const x = neonF32A[i], y = neonF32B[i];
+          neonF32R[i] = Math.fround(code === 0b0011010 ? x + y : code === 0b0111010 ? x - y : code === 0b1011011 ? x * y : code === 0b1011111 ? x / y : Math.abs(x - y));
+        }
+      }
+      for (let i = 0; i < count; i++) view.setFloat32(oD + (i << 2), neonF32R[i], true);
+      for (let i = count; i < 4; i++) w[d0 + i] = 0;
+      return true;
+    }
+    const key = `${u}${hi}${opcode.toString(2)}`;
     // FMAX / FMIN / FMAXNM / FMINNM and the pairwise FMAXP / FMINP / FMAXNMP / FMINNMP (vector): Arm's FPMax / FPMin / FPMaxNum / FPMinNum on the lanes' bits
     // (engine/fp-precise.js), so a NaN operand gives its own quieted payload, as the hardware does
     const mm = { '0011110': [true, false, false], '0111110': [false, false, false], '0011000': [true, true, false], '0111000': [false, true, false],
@@ -134,27 +195,22 @@ function threeSame(cpu, word, scalar) {
       if (!pairwise) { setLanes(cpu, rd, esize, x.map((v, i) => minmax(v, y[i], F, st, isMax, nm))); return true; }
       const pairs = [...x, ...y]; setLanes(cpu, rd, esize, Array.from({ length: count }, (_, i) => minmax(pairs[2 * i], pairs[2 * i + 1], F, st, isMax, nm))); return true;
     }
-    operands();
-    if (key === '0011001' || key === '0111001') { const acc = flanes(cpu, rd, esize, count), f = esize === 32 ? fmaf : fma; setFlanes(cpu, rd, esize, acc.map((x, i) => f(key === '0011001' ? a[i] : -a[i], b[i], x))); return true; }   // FMLA / FMLS (fused)
     if (key === '0011011') {   // FMULX: FMUL, but infinity times zero is 2.0 with the product's sign (engine/fp-precise.js, on the lanes' bits)
       if (esize === 64 && !q) return false;
+      notPrecise(cpu);
       const st = new FpState(cpu.fpcr), F = esize === 64 ? FMT.d : FMT.s, x = lanes(cpu, rn, esize, count), y = lanes(cpu, rm, esize, count);
       setLanes(cpu, rd, esize, x.map((v, i) => mulx(v, y[i], F, st))); return true;
     }
     if (key === '0011111' || key === '0111111') {   // FRECPS / FRSQRTS: Arm's fused steps on the lanes' bits (engine/fp-precise.js), the NaN of the negated first operand kept
       if (esize === 64 && !q) return false;
+      notPrecise(cpu);
       const st = new FpState(cpu.fpcr), F = esize === 64 ? FMT.d : FMT.s, x = lanes(cpu, rn, esize, count), y = lanes(cpu, rm, esize, count);
       setLanes(cpu, rd, esize, x.map((v, i) => stepFused(v, y[i], F, st, key === '0111111'))); return true;
     }
-    if (key === '1011010') { const pairs = [...a, ...b], out = []; for (let i = 0; i < count; i++) out.push(fr(pairs[2 * i] + pairs[2 * i + 1])); setFlanes(cpu, rd, esize, out); return true; }   // FADDP
-    const cmp = { '0011100': (x, y) => x === y, '1011100': (x, y) => x >= y, '1111100': (x, y) => x > y, '1011101': (x, y) => Math.abs(x) >= Math.abs(y), '1111101': (x, y) => Math.abs(x) > Math.abs(y) }[key];
-    if (cmp) { setLanes(cpu, rd, esize, a.map((x, i) => cmp(x, b[i]) ? t : f)); return true; }
-    const op = ops[key]; if (!op) return false;
-    setFlanes(cpu, rd, esize, a.map((x, i) => fr(op(x, b[i])))); return true;
+    return false;
   }
   if (scalar) { if (!SCALAR_ANY_SIZE.has(opcode) && !(SCALAR_D_ONLY.has(opcode) && size === 3) && !(opcode === 0b10110 && (size === 1 || size === 2))) return false; }
   else if (opcode !== 0b00011 && ((size === 3 && (!q || NO_64BIT_LANES.has(opcode))) || (opcode === 0b10110 && size === 0) || (opcode === 0b10011 && u && size !== 0) || (opcode === 0b10111 && u))) return false;   // reserved sizes; ADDP has no U form
-  const esize = 8 << size, count = scalar ? 1 : (q ? 128 : 64) / esize, a = lanes(cpu, rn, esize, count), b = lanes(cpu, rm, esize, count), mask = ones(esize), total = q ? 16 : 8;
   if (opcode === 0b00011) {   // logical: AND BIC ORR ORN EOR BSL BIT BIF, bitwise over the register's 32-bit words (no lanes: the operation is the same on every bit)
     const w = cpu.vwords ??= new Uint32Array(cpu.vbuf.buffer, cpu.vbuf.byteOffset, cpu.vbuf.length >> 2), n = q ? 4 : 2, a0 = rn * 4, b0 = rm * 4, d0 = rd * 4, op = u * 4 + size;
     const r = logicalWords; for (let i = 0; i < n; i++) {
@@ -164,6 +220,26 @@ function threeSame(cpu, word, scalar) {
     for (let i = 0; i < n; i++) w[d0 + i] = r[i]; if (!q) { w[d0 + 2] = 0; w[d0 + 3] = 0; }   // a 64-bit operation zeroes the upper half
     return true;
   }
+  const esize = 8 << size, count = scalar ? 1 : (q ? 128 : 64) / esize;
+  if (esize === 32 && (opcode === 16 || opcode === 19 || opcode === 17 || opcode === 6 || opcode === 7 || opcode === 12 || opcode === 13)) {
+    const w = cpu.vwords ??= new Uint32Array(cpu.vbuf.buffer, cpu.vbuf.byteOffset, cpu.vbuf.length >> 2), a0 = rn * 4, b0 = rm * 4, d0 = rd * 4;
+    for (let i = 0; i < count; i++) {
+      const x = w[a0 + i], y = w[b0 + i];
+      let v;
+      if (opcode === 16) v = u ? (x - y) >>> 0 : (x + y) >>> 0;
+      else if (opcode === 19) v = Math.imul(x, y) >>> 0;
+      else if (opcode === 17) v = (u ? x === y : (x & y) !== 0) ? 0xffffffff : 0;
+      else if (opcode === 6) v = (u ? x > y : (x | 0) > (y | 0)) ? 0xffffffff : 0;
+      else if (opcode === 7) v = (u ? x >= y : (x | 0) >= (y | 0)) ? 0xffffffff : 0;
+      else if (opcode === 12) v = (u ? x > y : (x | 0) > (y | 0)) ? x : y;
+      else v = (u ? x < y : (x | 0) < (y | 0)) ? x : y;
+      neonU32R[i] = v;
+    }
+    for (let i = 0; i < count; i++) w[d0 + i] = neonU32R[i];
+    for (let i = count; i < 4; i++) w[d0 + i] = 0;
+    return true;
+  }
+  const a = lanes(cpu, rn, esize, count), b = lanes(cpu, rm, esize, count), mask = ones(esize), total = q ? 16 : 8;
   const S = v => sx(v, esize), U = v => v, d = lanes(cpu, rd, esize, count);
   let out;
   switch (`${u}${opcode}`) {

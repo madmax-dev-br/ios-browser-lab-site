@@ -35,7 +35,7 @@
 //   worker -> page   { event, data }    the events above; the worker also answers { id } requests
 //   A Worker engine is a module Worker (type: 'module'); it may import anything under its own directory. It receives files as ArrayBuffers (transferred).
 
-import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=077671604fcc039381ca24997f08801d94c7d9e1';
+import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
 
 export const PROTOCOL = 6;   // the page <-> Worker messages; the Worker answers `hello` with its own (worker.mjs PROTOCOL): a difference is a tab with an older copy of one of them
 export class EngineUnavailable extends Error {
@@ -264,6 +264,14 @@ export class WorkerEngine extends Emitter {
   prewarm(args = {}) {
     if (this.worker || !this.url) return false;
     this.#spawn(); this.prewarmed = this.spawnedUrl; this.worker.postMessage({ op: 'preload', args }); return true;
+  }
+  warmSystem(args = {}) {
+    if (!this.worker || !this.prewarmed) return false;
+    this.worker.postMessage({ op: 'warmSystem', args }); return true;
+  }
+  stopWarm() {
+    if (!this.worker) return;
+    try { this.worker.postMessage({ op: 'stopWarm' }); } catch {}
   }
   /** A Worker started by prewarm() that no Run has taken yet, for the URL a Run would spawn now; otherwise it is terminated (nothing of it is reused). */
   #takePrewarmed(url) {

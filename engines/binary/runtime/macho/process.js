@@ -3,20 +3,21 @@
 // Layout: the window starts 1 MiB below 0x100000000 (so everything below 4 GiB, __PAGEZERO, faults as on a device), images and regions are placed upward from
 // 0x100000000 (the main executable lands at its preferred address), the per-thread TSD block (what TPIDRRO_EL0 points at) sits above each thread's stack.
 // No process.* (Node) here: the module runs in a browser Worker too.
-import { missingLibSystemSymbol } from '../libsystem/unavailable.js?b=077671604fcc039381ca24997f08801d94c7d9e1';
-import { APKError } from '../engine/apk-error.js?b=077671604fcc039381ca24997f08801d94c7d9e1';
-import { Arm64Cpu, HOST_BASE, BLOCKED } from '../engine/cpu.js?b=077671604fcc039381ca24997f08801d94c7d9e1';
-import { Arm64Memory } from '../engine/memory.js?b=077671604fcc039381ca24997f08801d94c7d9e1';
-import { NativeThreads } from '../engine/threads.js?b=077671604fcc039381ca24997f08801d94c7d9e1';
-import { WASM_HOST_KIND, WASM_HEAP_MAX, HS, FREE_TAG_SHIFT, FREE_ADDR_MASK, wasmHostOn } from '../engine/wasm-host.js?b=077671604fcc039381ca24997f08801d94c7d9e1';
+import { missingLibSystemSymbol } from '../libsystem/unavailable.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+import { APKError } from '../engine/apk-error.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+import { Arm64Cpu, HOST_BASE, BLOCKED } from '../engine/cpu.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+import { Arm64Memory } from '../engine/memory.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+import { NativeThreads } from '../engine/threads.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+import { WASM_HOST_KIND, WASM_HEAP_MAX, HS, FREE_TAG_SHIFT, FREE_ADDR_MASK, wasmHostOn } from '../engine/wasm-host.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
 
+const ENC = new TextEncoder(), DEC = new TextDecoder();
 export const WINDOW_BASE = 0x100000000 - 0x100000;
 export const IMAGE_BASE = 0x100000000;
 export const PAGE = 0x4000;   // arm64 iOS pages are 16 KiB
 const HOST_STUBS = 65536, STUB_BYTES = 32;
 // the Wasm host's kinds (engine/wasm-host.js) the interpreter may hand to it (process.dispatchHost): they read only X0-X3 and memory (not the thread's TSD
 // or a lock owner), never block and never call guest code
-const DIRECT_KINDS = new Uint8Array(64); for (const k of [2, 3, 4, 5, 6, 7, 12, 15, 16, 18, 19, 20, 21, 22, 23, 24, 25, 29, 30, 37, 38, 39, 40, 41]) DIRECT_KINDS[k] = 1;
+const DIRECT_KINDS = new Uint8Array(64); for (const k of [2, 3, 4, 5, 6, 7, 12, 15, 16, 18, 19, 20, 21, 22, 23, 24, 25, 29, 30, 37, 38, 39, 40, 41, 43, 44, 45, 46]) DIRECT_KINDS[k] = 1;
 export const HEAP_LARGE = 256 * 1024, HEAP_USED = 0x4d42414c, HEAP_FREE = 0x4642414c;   // 'LABM' / 'LABF' marks in a block's header
 const LARGE_CACHE_MAX = 32 * 1048576;   // freed large blocks (>= HEAP_LARGE) kept mapped for instant reuse: at most one per size bucket and this many bytes in all
 /** The size class of a medium block (above the Wasm host's small classes, below HEAP_LARGE): geometric, 8 classes per doubling (multiples of an eighth of the power of two below the size),
@@ -28,9 +29,9 @@ const MISSING_HITS = 64, TOLERANT_STUBS = 2000;   // the report's bounds: hits k
 export const UNRESOLVED_BASE = HOST_BASE + 16 * 0x40000000;   // unresolved imports: addresses with no memory, so a call or a data access stops by name
 
 export class MachProcess {
-  constructor({ translate = true, log = () => {}, maxSteps = 5e10, stdout = () => {}, stderr = () => {}, now = () => performance.now(), wallMs = () => Date.now(), clock = null, mainReserve = 0x10000000, shared = false } = {}) {
+  constructor({ translate = true, log = () => {}, maxSteps = 5e10, stdout = () => {}, stderr = () => {}, now = () => performance.now(), wallMs = () => Date.now(), clock = null, mainReserve = 0x10000000, shared = false, recycledMemory = null } = {}) {
     if (clock) { now = () => clock.peek(); wallMs = () => clock.wall(); }   // a virtual clock (engine/clock.js): guest time independent of the host's speed
-    this.memory = new Arm64Memory(64 * 1024 * 1024, { base: WINDOW_BASE, translate, shared });
+    this.memory = new Arm64Memory(64 * 1024 * 1024, { base: WINDOW_BASE, translate, shared, recycled: recycledMemory });
     // lab functions the translated code may call directly (engine/translate.js emitHostCall): they never call back into guest code, jump, end a thread or exit
     this.fastHost = new Set(['malloc', 'calloc', 'realloc', 'reallocf', 'free', 'malloc_size', 'malloc_usable_size', 'malloc_good_size', 'posix_memalign', 'aligned_alloc', 'malloc_zone_malloc', 'malloc_zone_calloc', 'malloc_zone_free', 'malloc_zone_realloc', 'malloc_zone_malloc_with_options', 'malloc_zone_from_ptr', 'malloc_zone_valloc', 'malloc_zone_memalign', 'malloc_type_malloc', 'malloc_type_calloc', 'malloc_type_free', 'malloc_type_realloc', 'malloc_type_posix_memalign', 'malloc_type_aligned_alloc', 'malloc_zone.size', 'malloc_zone.malloc', 'malloc_zone.calloc', 'malloc_zone.free', 'malloc_zone.realloc', 'malloc_zone.free_definite_size', 'malloc_introspection.good_size',
       'memcpy', 'memmove', '__memcpy_chk', '__memmove_chk', 'bcopy', 'memset', '__memset_chk', 'bzero', '__bzero', 'memcmp', 'bcmp', 'memchr', 'strlen', 'strnlen', 'strcmp', 'strncmp', 'strcasecmp', 'strncasecmp', 'strchr', 'strrchr', 'strchrnul', 'strstr', 'strnstr', 'strcpy', '__strcpy_chk', 'stpcpy', 'strncpy', '__strncpy_chk', 'stpncpy', '__stpncpy_chk', 'strlcpy', '__strlcpy_chk', 'strcat', '__strcat_chk', 'strlcat', '__strlcat_chk', 'strdup', 'strndup', 'wcscmp', 'wcsncmp', 'wcslen',
@@ -40,7 +41,7 @@ export class MachProcess {
       '_dyld_get_objc_selector', '_dyld_lab_register_selector', '_dyld_lab_selrefs_uniqued',
       '_dyld_find_protocol_conformance_on_disk', '_dyld_find_foreign_type_protocol_conformance_on_disk', '_dyld_find_protocol_conformance', '_dyld_find_foreign_type_protocol_conformance', '_dyld_swift_optimizations_version', '_dyld_has_preoptimized_swift_protocol_conformances',
       'swiftui-host _swiftui_host_measure_text', 'swiftui-host _swiftui_host_font_metrics', 'swiftui-host _swiftui_host_color_info', 'swiftui-host _swiftui_host_surface', 'uikit-host _uikit_host_measure_text', 'uikit-host _uikit_host_screen', 'uikit-host _uikit_host_car_color',
-      '__chkstk_darwin', 'malloc_default_zone', 'wmemchr', 'os_signpost_enabled', 'os_signpost_id_generate', 'os_log_type_enabled',
+      '__chkstk_darwin', 'malloc_default_zone', 'wmemchr', 'os_signpost_enabled', 'os_signpost_id_generate', 'os_log_type_enabled', 'flsl', 'flsll',
       'dyld_program_sdk_at_least', 'dyld_program_minos_at_least', 'dyld_sdk_at_least', 'dyld_minos_at_least', 'dyld_get_program_sdk_version', 'dyld_get_program_min_os_version', 'dyld_get_active_platform', 'dyld_get_base_platform', 'dyld_is_simulator_platform', '_dyld_image_count', '_dyld_get_image_header', '_dyld_get_image_vmaddr_slide', '_dyld_get_image_slide', '_dyld_get_prog_image_header', 'dyld_image_header_containing_address', '_dyld_is_memory_immutable', '_dyld_find_unwind_sections',
       'pow', 'powf', 'sin', 'sinf', 'cos', 'cosf', 'tan', 'tanf', 'asin', 'asinf', 'acos', 'acosf', 'atan', 'atanf', 'atan2', 'atan2f', 'exp', 'expf', 'exp2', 'exp2f', 'expm1', 'expm1f', 'log', 'logf', 'log2', 'log2f', 'log10', 'log10f', 'log1p', 'log1pf', 'fmod', 'fmodf', 'hypot', 'hypotf', 'cbrt', 'cbrtf', 'round', 'roundf', 'lround', 'lroundf', 'llround', 'llroundf', 'lrint', 'lrintf', 'llrint', 'llrintf', 'rint', 'rintf', 'nearbyint', 'nearbyintf', 'trunc', 'truncf', 'floor', 'floorf', 'ceil', 'ceilf', 'fabs', 'fabsf', 'fma', 'fmaf', 'ldexp', 'ldexpf', 'scalbn', 'scalbnf', 'frexp', 'frexpf', 'modf', 'modff', '__sincos_stret', '__sincosf_stret', '__exp10', '__exp10f']);   // __chkstk_darwin: every function with a frame over a page probes through it (64k calls in a push transition, tools/push-profile.mjs)
     this.fastIndex = [];
@@ -88,7 +89,7 @@ export class MachProcess {
   tidOfThreadPort(name) { return name >= 0x100000 && (name & 3) === 0 ? (name - 0x100000) / 4 : -1; }
   setThreadSelf(tp, tid) { this.memory.write64(tp + 0x18, BigInt(this.threadSelfPort(tid))); }
   // ---- address space
-  mapRegion(size, align = PAGE, name = '', prot = 3, { reusable = false, zero = true } = {}) {   // zero: false for a caller that writes every byte it reads, or zeroes what it hands out (malloc's blocks); a mapping is zeroed otherwise
+  mapRegion(size, align = PAGE, name = '', prot = 3, { reusable = false, zero = true, preservePending = false } = {}) {   // zero: false for a caller that writes every byte it reads, or zeroes what it hands out (malloc's blocks); a mapping is zeroed otherwise
     const rounded = Math.ceil(size / PAGE) * PAGE;
     align = Math.max(PAGE, align);
     // Reuse a previously unmapped (munmap / vm_deallocate) range when one fits: avoids monotonic WebAssembly.Memory growth on large apps with heavy mmap/munmap churn.
@@ -113,9 +114,17 @@ export class MachProcess {
       this.regions.push({ start: at, end, name, prot, reusable });
       return at;
     }
-    const at = Math.ceil(this.nextMap / align) * align, end = at + rounded;
+    let at = Math.ceil(this.nextMap / align) * align, end = at + rounded;
+    if (this.sysLayoutSlots) {
+      for (let i = 0; i < this.sysLayoutSlots.length; i++) {
+        const s = this.sysLayoutSlots[i];
+        if (end <= s[0]) break;
+        if (at < s[1]) { at = Math.ceil(s[1] / align) * align; end = at + rounded; }
+      }
+    }
     if (end > ADDRESS_LIMIT) throw new APKError(`the process address space is full: a ${size}-byte mapping would end at 0x${end.toString(16)}, above 0x${ADDRESS_LIMIT.toString(16)} (the 36-bit range objc4's isa masks allow)`, { kind: 'macho-out-of-memory' });
     this.memory.ensure(end + 0x10000); this.nextMap = end;
+    if (!preservePending && this.memory.pendingPreserved !== null) this.memory.clearPendingPreserved(at, rounded);
     this.lastReservationFresh = at >= this.reservedHigh; this.reservedHigh = Math.max(this.reservedHigh, end);   // above every earlier reservation: never written, reads as zero
     this.regions.push({ start: at, end, name, prot, reusable });
     return at;
@@ -157,10 +166,10 @@ export class MachProcess {
     }
   }
   /** Reserve [address, address+size) exactly (an image at its preferred address); false when it is not free. */
-  mapFixed(address, size, name, prot = 3) {
-    const end = address + Math.ceil(size / PAGE) * PAGE;
+  mapFixed(address, size, name, prot = 3, { preservePending = false } = {}) {
+    const rounded = Math.ceil(size / PAGE) * PAGE, end = address + rounded;
     if (address < IMAGE_BASE || end > ADDRESS_LIMIT || this.regions.some(r => r.start < end && r.end > address)) return false;
-    this.memory.ensure(end + 0x10000); if (end > this.nextMap) this.nextMap = end; this.lastReservationFresh = address >= this.reservedHigh; this.reservedHigh = Math.max(this.reservedHigh, end); this.regions.push({ start: address, end, name, prot }); return true;
+    this.memory.ensure(end + 0x10000); if (!preservePending && this.memory.pendingPreserved !== null) this.memory.clearPendingPreserved(address, rounded); if (end > this.nextMap) this.nextMap = end; this.lastReservationFresh = address >= this.reservedHigh; this.reservedHigh = Math.max(this.reservedHigh, end); this.regions.push({ start: address, end, name, prot }); return true;
   }
   regionAt(address) { return this.regions.find(r => address >= r.start && address < r.end) ?? null; }
   // ---- heap: 16-byte size classes carved from 1 MiB arenas, large blocks in their own regions; 16-byte alignment as Darwin's malloc. Each block has a 16-byte
@@ -374,22 +383,33 @@ export class MachProcess {
     }
   }
   usableSize(ptr) { ptr = Number(ptr); const mem = this.memory; if (!this.heap || !mem.contains(ptr - 16, 16) || mem.readU32(ptr - 8) !== HEAP_USED) return 0; return mem.readU32(ptr - 16) + mem.readU32(ptr - 12) * 4294967296; }
-  allocString(text) { const bytes = new TextEncoder().encode(text), ptr = this.malloc(bytes.length + 1); this.memory.copyIn(ptr, bytes); this.memory.setByte(ptr + bytes.length, 0); return ptr; }
-  readString(address) { return new TextDecoder().decode(this.memory.cString(Number(address)).slice()); }
+  allocString(text) { const bytes = ENC.encode(text), ptr = this.malloc(bytes.length + 1); this.memory.copyIn(ptr, bytes); this.memory.setByte(ptr + bytes.length, 0); return ptr; }
+  readString(address) {
+    const raw = this.memory.cString(Number(address)), len = raw.length;
+    if (len === 0) return '';
+    if (len <= 256) {
+      let s = '';
+      for (let i = 0; i < len; i++) { const b = raw[i]; if (b >= 0x80) return DEC.decode(raw.slice()); s += String.fromCharCode(b); }
+      return s;
+    }
+    return DEC.decode(raw.slice());
+  }
   // ---- host entries: a lab function's address is a 32-byte stub of real code, MOVZ/MOVK X16 (the address of the host entry); BR X16; NOPs
   hostEntry(name, fn) {
     if (this.hostIndex.has(name)) return this.hostStub(this.hostIndex.get(name));
     const index = this.hostFns.length; this.hostFns.push(fn); this.hostIndex.set(name, index); this.hostNames.push(name);
-    if (this.fastHost.has(name)) {
-      this.fastIndex[index] = true;
-      const wk = wasmHostOn(name) ? WASM_HOST_KIND[name] ?? 0 : 0;   // the Wasm tier, unless switched off for this name (its JavaScript twin then answers)
-      if (wk) { this.wasmKinds[index] = wk; this.memory.tier?.setHostKind?.(index, wk); }
-    }
+    if (this.fastHost.has(name)) this.fastIndex[index] = true;
+    const wk = wasmHostOn(name) ? WASM_HOST_KIND[name] ?? 0 : 0;   // the Wasm tier, unless switched off for this name (its JavaScript twin then answers)
+    if (wk) { this.wasmKinds[index] = wk; this.memory.tier?.setHostKind?.(index, wk); }
     return this.hostStub(index);
+  }
+  ensureStubs() {
+    if (!this.stubs) { this.stubs = { base: this.mapRegion(STUB_BYTES * HOST_STUBS, PAGE, 'libSystem (lab functions)', 5), written: new Set() }; this.memory.hostFast.stubsBase = this.stubs.base; }
+    return this.stubs.base;
   }
   hostStub(index) {
     if (index >= HOST_STUBS) return HOST_BASE + 16 * index;
-    if (!this.stubs) { this.stubs = { base: this.mapRegion(STUB_BYTES * HOST_STUBS, PAGE, 'libSystem (lab functions)', 5), written: new Set() }; this.memory.hostFast.stubsBase = this.stubs.base; }
+    this.ensureStubs();
     const at = this.stubs.base + STUB_BYTES * index, target = HOST_BASE + 16 * index, half = k => Math.floor(target / 2 ** (16 * k)) & 0xffff;
     if (!this.stubs.written.has(index)) {
       this.stubs.written.add(index);
