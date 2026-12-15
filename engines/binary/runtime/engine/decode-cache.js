@@ -8,8 +8,8 @@
 // code a library writes, decrypts or patches at run time is decoded again before it runs. The same pages carry the translation tier's regions (src/arm64/translate.js):
 // dropping a page drops its translations.
 
-import { decodeBitMasks, ror, ones, TBI, tbiAddr } from './cpu.js?b=524a681261abee27af99a25cf959746a284f8d89';
-import { compileNum, littleEndianHost } from './decode-num.js?b=524a681261abee27af99a25cf959746a284f8d89';
+import { decodeBitMasks, ror, ones, TBI, tbiAddr } from './cpu.js?b=5396df18c217ad0eb60facb26dbf8aaaab5016a9';
+import { compileNum, littleEndianHost } from './decode-num.js?b=5396df18c217ad0eb60facb26dbf8aaaab5016a9';
 
 const M64 = (1n << 64n) - 1n, M32 = 0xffffffffn;
 const bit = (word, n) => (word >>> n) & 1, field = (word, lo, width) => (word >>> lo) & ((1 << width) - 1);
