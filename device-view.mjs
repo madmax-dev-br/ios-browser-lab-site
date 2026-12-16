@@ -1,12 +1,12 @@
 // The device view: the iPhone frame on the preview stage, its system bars, the canvas the engine's frames are painted on, and input.
 // It is the iOS counterpart of the Android page's src/device-view.js: the whole device is scaled to the stage with a CSS transform (fitDevice), the screen is in points,
 // pointer and wheel events are converted to points and given to the engine, and the page (not the app) draws the status bar and the home indicator.
-import { paint, clearBitmaps, clearLayerPool } from './engines/source-dev/host/canvas-painter.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
-import { clearTintedCache } from './engines/source-dev/host/image-painter.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
-import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
-import { geometryFor } from './devices.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
-import { layoutStatusBar, drawStatusBar, clockText } from './ios/status-bar.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
-import { createGpuRenderer } from './gpu-renderer.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { paint, clearBitmaps, clearLayerPool } from './engines/source-dev/host/canvas-painter.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
+import { clearTintedCache } from './engines/source-dev/host/image-painter.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
+import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
+import { geometryFor } from './devices.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
+import { layoutStatusBar, drawStatusBar, clockText } from './ios/status-bar.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
+import { createGpuRenderer } from './gpu-renderer.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
 
 export function createDeviceView({ $, deviceState, input, onRenderer = () => {}, onPaintSkipped = () => {} }) {
   const device = $('ios-device'), screen = $('ios-screen'), canvas = $('ios-canvas'), home = $('ios-home'), stage = $('preview-stage');
@@ -87,29 +87,31 @@ export function createDeviceView({ $, deviceState, input, onRenderer = () => {},
     return g;
   }
 
-  // ---- the renderer (Controls › Execution › Rendering): CPU (the 2D canvas, default) or GPU (gpu-renderer.mjs, experimental); the GPU's result is drawn into this
-  // same canvas, so everything that reads it sees one surface. A GPU that is absent, fails or is lost leaves the CPU path drawing, said by name (onRenderer -> the trace).
+  // ---- the renderer (Controls › Execution › Rendering): Auto (hardware WebGPU when available, else CPU 2D canvas), CPU, or GPU (explicit WebGPU);
+  // the GPU's result is drawn into this same canvas, so everything that reads it sees one surface. A GPU that is absent, software-only (in auto),
+  // fails or is lost leaves the CPU path drawing, said by name (onRenderer -> the trace).
   const rinfo = { requested: 'cpu', path: 'cpu', reason: null, adapter: null, frames: { gpu: 0, cpu: 0, headless: 0 }, cpuFrameReasons: {}, paintMs: { gpu: [], cpu: [] }, gpuStats: null };
   let gpu = null, gpuPending = null;
+  const wantsGpu = (mode) => mode === 'gpu' || mode === 'auto';
   const repaint = () => { if (view.lastFrame && !view.lastFrame.headless && view.hasPainted && view.geometry) paintFrame(view.lastFrame, { recount: false }); };
   function gpuFailed(why) {
     if (!gpu) return; const r = gpu; gpu = null; rinfo.gpuStats = { ...r.stats }; try { r.destroy(); } catch { /* already lost */ }
     Object.assign(rinfo, { path: 'cpu', reason: why }); onRenderer(rinfo, 'fallback'); repaint();
   }
-  async function startGpu() {
+  async function startGpu({ allowFallbackAdapter = rinfo.requested === 'gpu' } = {}) {
     if (gpu) return rinfo;
     if (gpuPending) { await gpuPending; return rinfo; }
     Object.assign(rinfo, { path: 'cpu', reason: 'the GPU renderer is starting: frames until it is ready are drawn on the CPU' });
-    const p = gpuPending = createGpuRenderer({ onLost: (why) => gpuFailed(why) }).catch((e) => ({ ok: false, reason: `the GPU renderer could not start (${e?.message ?? e})` }));
+    const p = gpuPending = createGpuRenderer({ onLost: (why) => gpuFailed(why), allowFallbackAdapter }).catch((e) => ({ ok: false, reason: `the GPU renderer could not start (${e?.message ?? e})` }));
     const res = await p;
-    if (gpuPending !== p || rinfo.requested !== 'gpu') { res.renderer?.destroy(); return rinfo; }
+    if (gpuPending !== p || !wantsGpu(rinfo.requested)) { res.renderer?.destroy(); return rinfo; }
     gpuPending = null;
     if (!res.ok) { Object.assign(rinfo, { path: 'cpu', reason: res.reason, adapter: null }); onRenderer(rinfo, 'fallback'); return rinfo; }
     gpu = res.renderer; Object.assign(rinfo, { path: 'gpu', reason: null, adapter: gpu.adapterName + (gpu.fallbackAdapter ? ' (a software fallback adapter)' : '') });
     onRenderer(rinfo, 'gpu'); repaint(); return rinfo;
   }
   async function setRenderer(mode, { deferGpu = false } = {}) {
-    mode = mode === 'gpu' ? 'gpu' : 'cpu';
+    mode = mode === 'gpu' || mode === 'auto' ? mode : 'cpu';
     if (mode === 'cpu') {
       if (mode === rinfo.requested) return rinfo;
       rinfo.requested = 'cpu';
@@ -118,16 +120,28 @@ export function createDeviceView({ $, deviceState, input, onRenderer = () => {},
       Object.assign(rinfo, { path: 'cpu', reason: null, adapter: null });
       onRenderer(rinfo, 'chosen'); repaint(); return rinfo;
     }
-    if (mode === rinfo.requested && (gpu || gpuPending || (deferGpu && rinfo.reason === 'deferred while headless'))) return rinfo;
-    rinfo.requested = 'gpu';
-    if (deferGpu && !gpu && !gpuPending) {
+    const prevRequested = rinfo.requested;
+    if (mode === prevRequested && (gpu || gpuPending || (deferGpu && rinfo.reason === 'deferred while headless'))) return rinfo;
+    rinfo.requested = mode;
+    // Switching between 'auto' and 'gpu' while a hardware GPU renderer is already running keeps it alive.
+    if (gpu) {
+      if (mode === 'auto' && gpu.fallbackAdapter) {
+        const r = gpu; gpu = null; rinfo.gpuStats = { ...r.stats }; r.destroy();
+        Object.assign(rinfo, { path: 'cpu', reason: 'only a software fallback WebGPU adapter is available', adapter: null });
+        onRenderer(rinfo, 'fallback'); repaint(); return rinfo;
+      }
+      onRenderer(rinfo, 'gpu'); return rinfo;
+    }
+    if (deferGpu && !gpuPending) {
       if (rinfo.reason !== 'deferred while headless') {
         Object.assign(rinfo, { path: 'cpu', reason: 'deferred while headless', adapter: null });
         onRenderer(rinfo, 'deferred');
       }
       return rinfo;
     }
-    return startGpu();
+    // If 'auto' was still starting and user switched to explicit 'gpu', let the fresh request allow fallback adapters
+    if (gpuPending && mode === 'gpu' && prevRequested === 'auto') gpuPending = null;
+    return startGpu({ allowFallbackAdapter: mode === 'gpu' });
   }
   const keepMs = (list, ms) => { list.push(ms); if (list.length > 240) list.shift(); };
 
@@ -239,7 +253,7 @@ export function createDeviceView({ $, deviceState, input, onRenderer = () => {},
     redrawStatus: drawStatus, compositeCanvas, get statusBar() { return view.statusBar; },
     /** The renderer chosen and the one drawing, why, its counts and the main thread's paint times (the trace and the diagnostics summary's Run info read it). */
     get renderer() { if (gpu) rinfo.gpuStats = { ...gpu.stats }; return rinfo; },
-    setRenderer, get gpuRenderer() { return gpu; }, rendererReady: () => (rinfo.requested === 'gpu' && !gpu && !gpuPending && rinfo.reason === 'deferred while headless' ? startGpu() : (gpuPending ?? Promise.resolve(rinfo))),
+    setRenderer, get gpuRenderer() { return gpu; }, rendererReady: () => (wantsGpu(rinfo.requested) && !gpu && !gpuPending && rinfo.reason === 'deferred while headless' ? startGpu({ allowFallbackAdapter: rinfo.requested === 'gpu' }) : (gpuPending ?? Promise.resolve(rinfo))),
     /** Bitmaps, images or fonts changed: the GPU renderer does not reuse what it rasterized with the old ones. */
     resourcesChanged() { gpu?.invalidate(); },
     apply, fitDevice, paintFrame, noteHeadlessFrame, setHeadlessBadge, showApp, clearCanvas, canvas, screen, device, get hasFrame() { return view.hasFrame; }, get hasPainted() { return view.hasPainted; }, get geometry() { return view.geometry; }, get frames() { return view.frames; }, state: view };

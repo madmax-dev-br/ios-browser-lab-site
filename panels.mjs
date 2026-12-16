@@ -1,10 +1,10 @@
 // The dock panels and the App summary: the iOS counterparts of the Android page's Execution log, Logcat, Network, Code and Examples tools.
-import { readContainer, parseMachO, readSymbols, libraryShortName } from './ios/macho.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
-import { readClassMetadata, classRows } from './ios/objc-classes.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
-import { formatBytes } from './ios/analyze.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
-import { scrubPaths } from './diagnostics-summary.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
-import { renderRequestDetails } from './lib/netlog-details.js?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
-import { REASONS } from './lib/http-reasons.js?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { readContainer, parseMachO, readSymbols, libraryShortName } from './ios/macho.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
+import { readClassMetadata, classRows } from './ios/objc-classes.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
+import { formatBytes } from './ios/analyze.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
+import { scrubPaths } from './diagnostics-summary.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
+import { renderRequestDetails } from './lib/netlog-details.js?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
+import { REASONS } from './lib/http-reasons.js?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
 
 const el = (tag, className, text) => { const n = document.createElement(tag); if (className) n.className = className; if (text !== undefined) n.textContent = text; return n; };
 const pad = (n, w = 2) => String(n).padStart(w, '0');
@@ -252,7 +252,7 @@ export function createContainerPanel({ root, onDownload = null }) {
 }
 
 // ------------------------------------------------------------------------------------------------------------ code explorer & debugger
-export { parseBreakpointSpec, createCodeBrowser as createCodePanel } from './code-browser.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+export { parseBreakpointSpec, createCodeBrowser as createCodePanel } from './code-browser.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
 
 // ---------------------------------------------------------------------------------------------------------- the App summary
 /** The rows of the App summary, from the appInfo of the analysis (or of a source-built module). Each row: [label, value, state]. */

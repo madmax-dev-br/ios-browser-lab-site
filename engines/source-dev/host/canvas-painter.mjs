@@ -39,8 +39,8 @@
 //   path data d: 0 x y | 1 x y | 2 cx cy x y | 3 c1x c1y c2x c2y x y | 4 (move line quad cubic close)
 // What the painter cannot paint is returned by name (and the walker lists its own in
 // frame.unsupported).
-import { fontCSS } from './text-metrics.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
-import { paintImageCommand } from './image-painter.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { fontCSS } from './text-metrics.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
+import { paintImageCommand } from './image-painter.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
 
 const clamp8 = (v) => Math.round(Math.min(1, Math.max(0, v)) * 255);
 const css = ([r, g, b, a]) => `rgba(${clamp8(r)}, ${clamp8(g)}, ${clamp8(b)}, ${Math.min(1, Math.max(0, a))})`;
@@ -532,7 +532,7 @@ function stepAnalyzeLayer(ctx, c, i, meta, stack, own) {
   if (c.kind === 'layer') {
     const plain = c.alpha === 1 && !c.blend && !c.filters && !c.shadow && !c.mask;
     const matrixFillsAlpha = (c.filters ?? []).some((f) => f.f === 'matrix' && f.m[19] !== 0);
-    stack.push({ i, plain, blendInside: false, full: !!c.mask || matrixFillsAlpha, x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity, cmd: own ? c : cloneLayerCmd(c) });
+    stack.push({ i, plain, blendInside: false, full: !!c.mask || matrixFillsAlpha || c.blend === 16, x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity, cmd: own ? c : cloneLayerCmd(c) });
   } else if (c.kind === 'endLayer') {
     const top = stack.pop();
     const trivial = top.plain && !top.blendInside;
@@ -678,18 +678,23 @@ function stepPaintOp(c, index, state) {
   }
 }
 
-export function paint(ctx, frame, scale = 1) {
+export function paint(ctx, frame, scale = 1, { originX = 0, originY = 0, clear = true, clipRect = null, surfaceW, surfaceH } = {}) {
   const skipped = [];
   deviceScale = scale;
-  const W = ctx.canvas.width;
-  const H = ctx.canvas.height;
+  const W = surfaceW ?? ctx.canvas.width;
+  const H = surfaceH ?? ctx.canvas.height;
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.clearRect(0, 0, W, H);
-  ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  if (clear) ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+  if (clipRect) {
+    ctx.beginPath();
+    ctx.rect(clipRect[0], clipRect[1], clipRect[2], clipRect[3]);
+    ctx.clip();
+  }
+  ctx.setTransform(scale, 0, 0, scale, originX, originY);
 
   const layerInfo = analyzeLayers(ctx, frame.commands);
-  const state = { W, H, scale, layerInfo, layers: [], skipped, cur: ctx, curBx: 0, curBy: 0, own: true };
+  const state = { W, H, scale, layerInfo, layers: [], skipped, cur: ctx, curBx: -originX, curBy: -originY, own: true };
   for (let i = 0; i < frame.commands.length; i++) stepPaintOp(frame.commands[i], i, state);
   if (state.layers.length || state.cur !== ctx) skipped.push('unbalanced layer ops');
   ctx.restore();

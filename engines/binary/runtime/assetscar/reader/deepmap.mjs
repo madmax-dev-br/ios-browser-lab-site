@@ -14,7 +14,7 @@
 // Output: premultiplied pixels in the rendition's own channel order: 4 channels = B,G,R,A;
 // 2 channels = gray, alpha. Rows are tightly packed (width*channels bytes).
 
-import { lzfseDecode, lzvnDecode } from './lzfse.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { lzfseDecode, lzvnDecode } from './lzfse.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
 
 export class DeepmapError extends Error {}
 

@@ -18,8 +18,8 @@
 // prefetched waits for that download instead of starting a second one, and one still queued is fetched at once. The same check of size and sha256 runs
 // whichever path brought the bytes; stats.fetched says which (`prefetched`). The page warms the Cache API the same way while the visitor chooses an app
 // (sysimage-warm.mjs, Controls › Execution › Advanced): a download it still has in flight is waited for here (BroadcastChannel), never fetched twice.
-import { selectArm64 } from './runtime/macho/macho.js?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
-import { gunzip, sha256Hex } from './sync-codec.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { selectArm64 } from './runtime/macho/macho.js?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
+import { gunzip, sha256Hex } from './sync-codec.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
 
 export const CACHE_NAME = 'ios-lab-system-image-v1', WARM_CHANNEL = 'ios-lab-system-image-warm';
 const LC_LOAD_DYLIB = 0xc, LC_ID_DYLIB = 0xd, LC_RPATH = 0x8000001c, DEP_KINDS = { 0xc: 'load', 0x80000018: 'weak', 0x8000001f: 'reexport', 0x80000023: 'upward', 0x20: 'lazy' };
@@ -122,7 +122,7 @@ export class SystemImage {
     this.prefetchJobs = new Map(); this.prefetchSettled = new Set(); this.prefetchQueue = []; this.prefetchQueued = new Set(); this.prefetchActive = 0; this.prefetchConcurrency = 24; this.heldCompressed = new Map(); this.prefetchedNet = new Map();
     this.prefetchedReady = new Map(); this.prefetchedReadyBytes = 0; this.pendingPuts = new Set();
     this.prefetchStats = { started: 0, network: 0, cache: 0, failed: 0, waitedForPage: 0, peakInFlight: 0, bytesHeldPeak: 0 };
-    const isLoopback = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(?::|\/)/.test(String(base)) && !/[?&]verify=1\b/.test(globalThis.location?.search ?? '');
+    const isLoopback = /^(?:https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(?::|\/)|file:\/\/)/.test(String(base)) && !/[?&]verify=1\b/.test(globalThis.location?.search ?? '');
     this.stats = { prefetch: this.prefetchStats, fetched: [], networkBytes: 0, transferBytes: 0, cacheBytes: 0, networkFiles: 0, cacheFiles: 0, syncFetches: [], cacheAvailable: true, verified: !isLoopback && typeof crypto?.subtle?.digest === 'function', decompression: { brotli: this.native.br ? 'DecompressionStream' : 'not offered by this browser', gzip: this.native.gz ? 'DecompressionStream' : 'the page\'s own inflate (lib/inflate.js)' }, fallbacks: [] };
   }
   /** `config`: 'release' lays the manifest's release variants (the optimized SwiftUI, Combine, CoreGraphics, QuartzCore) over the shared files, 'debug' keeps the shared ones. */

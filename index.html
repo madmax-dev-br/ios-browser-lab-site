@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en">
-<head><meta name="lab-build" content="d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc">
+<head><meta name="lab-build" content="4ba7656c39faa9ea2aed1ead3bedadf48162b2a2">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="dark light">
@@ -216,8 +216,8 @@
                 </details>
               </section>
               <section class="cp-sub" id="cp-sub-rendering" aria-labelledby="cp-sub-rendering-title"><h4 class="cp-subtitle" id="cp-sub-rendering-title">Rendering</h4>
-                <label class="cp-field" for="vm-renderer"><span>Rendering<small>Where the app's frames are drawn. The engine returns a list of paint operations per frame. CPU (default): the page paints them on a 2D canvas. GPU (experimental): layers, opacity, blend modes, clips, masks, blurs and shadows are composited with WebGPU, and the shapes, text and images inside each layer are rasterized by the same 2D canvas code; without WebGPU, or if the GPU fails or is lost, the CPU path draws and the trace says why. Applies immediately</small></span><select id="vm-renderer" aria-describedby="vm-renderer-status"><option value="cpu">CPU (2D canvas)</option><option value="gpu">GPU (WebGPU, experimental)</option></select></label>
-                <p id="vm-renderer-status" class="cp-note" role="status">CPU: the default path; the trace says which path ran.</p>
+                <label class="cp-field" for="vm-renderer"><span>Rendering<small>Where the app's frames are drawn. The engine returns a list of paint operations per frame. Auto (default): uses WebGPU when a hardware GPU adapter is available, and falls back to CPU (2D canvas) otherwise (or if the GPU fails or is lost). CPU: always paints on a 2D canvas. GPU: explicitly requests WebGPU (including software fallback adapters if present); the trace always says which path ran. Applies immediately</small></span><select id="vm-renderer" aria-describedby="vm-renderer-status"><option value="auto">Auto (WebGPU when available, else CPU)</option><option value="cpu">CPU (2D canvas)</option><option value="gpu">GPU (WebGPU)</option></select></label>
+                <p id="vm-renderer-status" class="cp-note" role="status">Auto: uses hardware WebGPU when available, else CPU 2D canvas; the trace says which path ran.</p>
                 <label class="cp-check" for="vm-headless-render" data-keywords="headless on-demand offscreen performance skip paint screenshot"><input id="vm-headless-render" type="checkbox" role="switch"><span>Headless rendering (on demand)<small>Skips continuous frame painting and bitmap transfers while the app runs; renders full-density frames only when requested by Photo, Record, MCP screenshot, or simctl screenshot. Applies immediately</small></span></label>
               </section>
               <section class="cp-sub" id="cp-sub-errors" aria-labelledby="cp-sub-errors-title"><h4 class="cp-subtitle" id="cp-sub-errors-title">Errors and limits</h4>
@@ -474,6 +474,6 @@
       </form>
     </div>
   </div>
-  <script type="module" src="./app.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc"></script>
+  <script type="module" src="./app.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2"></script>
 </body>
 </html>

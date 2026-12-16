@@ -35,7 +35,7 @@
 //   worker -> page   { event, data }    the events above; the worker also answers { id } requests
 //   A Worker engine is a module Worker (type: 'module'); it may import anything under its own directory. It receives files as ArrayBuffers (transferred).
 
-import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
 
 export const PROTOCOL = 6;   // the page <-> Worker messages; the Worker answers `hello` with its own (worker.mjs PROTOCOL): a difference is a tab with an older copy of one of them
 export class EngineUnavailable extends Error {
@@ -57,8 +57,8 @@ export class Emitter {
  * (a HEAD-style fetch), so an engine that is not built yet reports itself instead of failing obscurely.
  */
 export class WorkerEngine extends Emitter {
-  constructor({ id, label, url, kind, missingWhenAbsent = [] }) {
-    super(); this.id = id; this.label = label; this.url = url; this.baseUrl = url; this.kind = kind; this.missingWhenAbsent = missingWhenAbsent;
+  constructor({ id, label, url, kind, missingWhenAbsent = [], workerFactory = null }) {
+    super(); this.id = id; this.label = label; this.url = url; this.baseUrl = url; this.kind = kind; this.missingWhenAbsent = missingWhenAbsent; this.workerFactory = workerFactory;
     this.worker = null; this.pending = new Map(); this.nextId = 1; this.headless = false; this.nextInputSeq = 0;
   }
   /**
@@ -101,7 +101,7 @@ export class WorkerEngine extends Emitter {
   #spawn() {
     if (this.worker) return;
     this.spawnedUrl = `${this.url}${this.urlSearch ?? ''}`; this.kept = null; this.unfit = null; this.nextInputSeq = 0;
-    this.worker = new Worker(this.spawnedUrl, { type: 'module', name: this.id });   // urlSearch: a dev switch such as ?disable=memory64 (page URL ?engine-query=)
+    this.worker = this.workerFactory ? this.workerFactory(this.spawnedUrl, { type: 'module', name: this.id }) : new Worker(this.spawnedUrl, { type: 'module', name: this.id });   // urlSearch: a dev switch such as ?disable=memory64 (page URL ?engine-query=)
     this.lastMessageAt = performance.now();   // the page's watchdog: a Worker that sends nothing for a long time while the app starts is reported, not waited for
     this.lastBeat = null; this.lastLoopAt = this.lastMessageAt;   // the heartbeat (stallOf): the last snapshot and the last one its message loop posted
     this.worker.onmessage = ({ data }) => {
@@ -357,8 +357,8 @@ export const BINARY_ENGINE_MISSING = Object.freeze([
   'a SwiftUI built for arm64-apple-ios with module name SwiftUI',
 ]);
 
-export function createEngines(base = new URL('./engines/', import.meta.url)) {
-  const binary = new WorkerEngine({ id: 'binary', label: 'binary engine', url: new URL('binary/worker.mjs', base).href, kind: 'binary', missingWhenAbsent: [...BINARY_ENGINE_MISSING] });
-  const sourceDev = new WorkerEngine({ id: 'source-dev', label: 'source-built module (development only)', url: new URL('source-dev/worker.mjs', base).href, kind: 'source-dev' });
+export function createEngines(base = new URL('./engines/', import.meta.url), { workerFactory = null } = {}) {
+  const binary = new WorkerEngine({ id: 'binary', label: 'binary engine', url: new URL('binary/worker.mjs', base).href, kind: 'binary', missingWhenAbsent: [...BINARY_ENGINE_MISSING], workerFactory });
+  const sourceDev = new WorkerEngine({ id: 'source-dev', label: 'source-built module (development only)', url: new URL('source-dev/worker.mjs', base).href, kind: 'source-dev', workerFactory });
   return { binary, 'source-dev': sourceDev };
 }
