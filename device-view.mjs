@@ -1,12 +1,12 @@
 // The device view: the iPhone frame on the preview stage, its system bars, the canvas the engine's frames are painted on, and input.
 // It is the iOS counterpart of the Android page's src/device-view.js: the whole device is scaled to the stage with a CSS transform (fitDevice), the screen is in points,
 // pointer and wheel events are converted to points and given to the engine, and the page (not the app) draws the status bar and the home indicator.
-import { paint, clearBitmaps, clearLayerPool } from './engines/source-dev/host/canvas-painter.mjs?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
-import { clearTintedCache } from './engines/source-dev/host/image-painter.mjs?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
-import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
-import { geometryFor } from './devices.mjs?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
-import { layoutStatusBar, drawStatusBar, clockText } from './ios/status-bar.mjs?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
-import { createGpuRenderer } from './gpu-renderer.mjs?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
+import { paint, clearBitmaps, clearLayerPool } from './engines/source-dev/host/canvas-painter.mjs?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
+import { clearTintedCache } from './engines/source-dev/host/image-painter.mjs?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
+import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
+import { geometryFor } from './devices.mjs?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
+import { layoutStatusBar, drawStatusBar, clockText } from './ios/status-bar.mjs?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
+import { createGpuRenderer } from './gpu-renderer.mjs?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
 
 export function createDeviceView({ $, deviceState, input, onRenderer = () => {}, onPaintSkipped = () => {} }) {
   const device = $('ios-device'), screen = $('ios-screen'), canvas = $('ios-canvas'), home = $('ios-home'), stage = $('preview-stage');
@@ -87,10 +87,10 @@ export function createDeviceView({ $, deviceState, input, onRenderer = () => {},
     return g;
   }
 
-  // ---- the renderer (Controls › Execution › Rendering): GPU (WebGPU, default) or CPU (2D canvas).
-  // The GPU's result is drawn into this same canvas, so everything that reads it sees one surface. When hardware WebGPU is unavailable
-  // (missing, software-only fallback adapter, init failure, or lost device), rendering transparently falls back to CPU without user action,
-  // recorded by name (onRenderer -> the trace).
+  // ---- the renderer (Controls › Execution › Rendering): CPU (2D canvas, default) or GPU (WebGPU).
+  // The GPU's result is drawn into this same canvas, so everything that reads it sees one surface. When GPU is selected and hardware WebGPU
+  // is unavailable (missing, software-only fallback adapter, init failure, or lost device), rendering transparently falls back to CPU without
+  // user action, recorded by name (onRenderer -> the trace).
   const rinfo = { requested: 'cpu', path: 'cpu', reason: null, adapter: null, frames: { gpu: 0, cpu: 0, headless: 0 }, cpuFrameReasons: {}, paintMs: { gpu: [], cpu: [] }, gpuStats: null };
   let gpu = null, gpuPending = null;
   const repaint = () => { if (view.lastFrame && !view.lastFrame.headless && view.hasPainted && view.geometry) paintFrame(view.lastFrame, { recount: false }); };

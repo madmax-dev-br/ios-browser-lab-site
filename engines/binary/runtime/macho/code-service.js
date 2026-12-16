@@ -9,12 +9,12 @@ import {
   PluginQueryError,
   getClassIndex,
   runPluginQuery,
-} from './plugin-queries.js?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
-import { listAppMethods, resolveInvokableMethod, lookupSym } from './app-invoke.js?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
-import { applyMethodHook } from './method-hooks.js?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
-import { decode } from './provenance.js?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
-import { utf8 } from '../engine/text.js?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
-import { readSymbols } from './macho.js?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
+} from './plugin-queries.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
+import { listAppMethods, resolveInvokableMethod, lookupSym } from './app-invoke.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
+import { applyMethodHook } from './method-hooks.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
+import { decode } from './provenance.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
+import { utf8 } from '../engine/text.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
+import { readSymbols } from './macho.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
 
 const fail = (code, message) => new PluginQueryError(code, message);
 
