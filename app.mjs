@@ -1,52 +1,52 @@
 // The iOS Browser Lab page: wires the controls, the device view, the dock panels, input of an .ipa / .app / folder, and the engines (engine-api.mjs).
 // Structure and behaviour follow the Android lab's src/app.js; everything runs in this browser and the page makes no request beyond its own origin.
-import { initCollapsibleSections } from './lib/panel-sections.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
-import { initHelpTips } from './lib/help-tips.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
-import { initControlPanelUI } from './lib/control-panel-ui.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
-import { DEFAULT_RELAY_ORIGIN, loopbackOrigin, probeLocalRelayInfo, localNetworkAccess, watchLocalNetworkAccess } from './local-relay.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
-import { createRelaySimctl } from './relay-simctl.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
-import { createToolDock } from './lib/tool-dock.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
-import { createDeviceZoom } from './lib/device-zoom.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
-import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
-import { createModalHost } from './lib/lab-modal.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
-import { DEVICES, deviceById, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor as deviceConfigOf, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
-import { createDeviceView } from './device-view.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
-import { createEngines, EngineUnavailable, PROTOCOL, stallSentence, stallLines } from './engine-api.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
-import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
-import { runSimctl, runSimctlArgs } from './simctl.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
-import { createTerminal } from './terminal.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
-import { createAnalysisClient } from './analysis-client.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
-import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
-import { describeSymbol } from './engines/source-dev/host/sf-symbols.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
-import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
-import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
-import { registerFontAlias, unregisterFontAlias, clearFontAliases, perEmMetrics } from './engines/source-dev/host/text-metrics.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
-import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
-import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
-import { createLayoutPanel } from './layout-panel.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
-import { diagnosticsSummary, diagnosticsSections, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
-import * as installedApps from './installed-apps.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
-import { createHomeScreen } from './home-screen.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
-import { createNetRulesPanel } from './net-rules-panel.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
-import { createWebViews } from './web-views.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
-import { createShareRequests } from './share-requests.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
-import { createServicesUI } from './services-ui.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
-import { createWebAuthSheet } from './web-auth-sheet.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
-import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
-import { createLayoutBoundsOverlay } from './layout-bounds.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
-import { createPluginHost, layoutBoundsFromFrame, matchFrameTargets } from './plugins/plugin-host.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
-import { createPluginsPanel } from './plugins/plugins-panel.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
-import { createExtensionStore } from './plugins/extension-store.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
-import { NetRouteController } from './plugins/plugin-net-routes.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
-import { SideTabManager } from './plugins/lab-side-tabs.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
-import { OverlayManager } from './plugins/lab-overlays.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
-import { readScrollInfo, scrollToTarget } from './plugins/lab-scroll.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
-import { DebuggerController } from './plugins/debugger-controller.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
-import { renderVariant as renderDeviceVariant } from './plugins/render-variant.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
-import { makeDraggable, installDropTarget } from './plugins/lab-drag.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
-import { createMcpPanel } from './mcp/mcp-panel.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
-import { connectFleet } from './fleet.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
-import { SETTINGS_KEYS, KEPT, RESET_NOTE_KEY, resetStoredSettings, resetTraceLine } from './lab-settings-reset.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+import { initCollapsibleSections } from './lib/panel-sections.js?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { initHelpTips } from './lib/help-tips.js?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { initControlPanelUI } from './lib/control-panel-ui.js?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { DEFAULT_RELAY_ORIGIN, loopbackOrigin, probeLocalRelayInfo, localNetworkAccess, watchLocalNetworkAccess } from './local-relay.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { createRelaySimctl } from './relay-simctl.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { createToolDock } from './lib/tool-dock.js?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { createDeviceZoom } from './lib/device-zoom.js?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { createModalHost } from './lib/lab-modal.js?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { DEVICES, deviceById, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor as deviceConfigOf, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { createDeviceView } from './device-view.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { createEngines, EngineUnavailable, PROTOCOL, stallSentence, stallLines } from './engine-api.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { runSimctl, runSimctlArgs } from './simctl.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { createTerminal } from './terminal.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { createAnalysisClient } from './analysis-client.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { describeSymbol } from './engines/source-dev/host/sf-symbols.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { registerFontAlias, unregisterFontAlias, clearFontAliases, perEmMetrics } from './engines/source-dev/host/text-metrics.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { createLayoutPanel } from './layout-panel.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { diagnosticsSummary, diagnosticsSections, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import * as installedApps from './installed-apps.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { createHomeScreen } from './home-screen.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { createNetRulesPanel } from './net-rules-panel.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { createWebViews } from './web-views.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { createShareRequests } from './share-requests.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { createServicesUI } from './services-ui.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { createWebAuthSheet } from './web-auth-sheet.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { createLayoutBoundsOverlay } from './layout-bounds.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { createPluginHost, layoutBoundsFromFrame, matchFrameTargets } from './plugins/plugin-host.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { createPluginsPanel } from './plugins/plugins-panel.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { createExtensionStore } from './plugins/extension-store.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { NetRouteController } from './plugins/plugin-net-routes.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { SideTabManager } from './plugins/lab-side-tabs.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { OverlayManager } from './plugins/lab-overlays.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { readScrollInfo, scrollToTarget } from './plugins/lab-scroll.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { DebuggerController } from './plugins/debugger-controller.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { renderVariant as renderDeviceVariant } from './plugins/render-variant.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { makeDraggable, installDropTarget } from './plugins/lab-drag.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { createMcpPanel } from './mcp/mcp-panel.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { connectFleet } from './fleet.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { SETTINGS_KEYS, KEPT, RESET_NOTE_KEY, resetStoredSettings, resetTraceLine } from './lab-settings-reset.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = 'iosweb-lab', PERMS_KEY = 'iosweb-permissions';
@@ -218,14 +218,35 @@ const containerPanel = createContainerPanel({ root: $('container'), onDownload: 
 } });
 async function refreshContainer(info = state.info) { const id = fleet.instance ? null : info?.bundleId;   // an extra device keeps no container (see fleet above): the stored one is the first device's
   const snap = id ? await loadContainer(id) : null; const kv = id ? await loadKV(id) : {}; containerPanel.set(snap || Object.keys(kv).length ? [...(snap ? treeOf(snap, HOME) : []), ...kvNode(kv)] : null); }
+let debugResumeAction = null;
+$('debug-paused')?.addEventListener('click', () => toolDock.open('code'));
+$('dpo-resume')?.addEventListener('click', () => debugResumeAction?.());
+function setPausedChrome(info) {
+  debugResumeAction = info?.resume ?? null;
+  const chip = $('debug-paused'), ov = $('debug-paused-overlay'), where = $('dpo-where');
+  if (chip) {
+    chip.hidden = !info;
+    chip.textContent = info ? `Paused · ${info.reason}` : 'Paused in debugger';
+  }
+  if (ov) ov.hidden = !info;
+  if (where) where.textContent = info ? `${info.where} (${info.thread})` : '';
+}
 const codePanel = createCodePanel({
   root: $('code-browser'),
   getBundle: () => state.bundle,
-  onBreakpointsChange: (specs) => { state.engine?.debugSetBreakpoints?.(specs).catch(() => {}); },
-  onDebugCommand: (cmd) => { state.engine?.debugCommand?.(cmd).catch(() => {}); },
+  getEngine: () => state.engine,
+  onBreakpointsChange: (specs) => { state.engine?.debugSetBreakpoints?.(specs)?.catch?.(() => {}); },
+  onDebugCommand: (cmd) => { state.engine?.debugCommand?.(cmd)?.catch?.(() => {}); },
+  onPausedChange: setPausedChrome,
 });
-// Layout: the running app's UIKit view hierarchy, read from its memory by the binary engine (layout-panel.mjs)
-const layoutPanel = createLayoutPanel({ root: $('compose-inspector'), getEngine: () => state.engine, getScreen: () => ({ canvas: $('ios-canvas'), width: state.lastFrame?.width ?? null }), getFrame: () => state.lastFrame });
+// Layout: SwiftUI component hierarchy + UIKit view hierarchy inspector (layout-panel.mjs)
+const layoutPanel = createLayoutPanel({
+  root: $('compose-inspector'),
+  getEngine: () => state.engine,
+  getScreen: () => ({ canvas: $('ios-canvas'), width: state.lastFrame?.width ?? view.geometry?.width ?? null, height: state.lastFrame?.height ?? view.geometry?.height ?? null }),
+  getFrame: () => state.lastFrame,
+  onOpenClass: (className) => { toolDock.open('code'); codePanel.openClass?.(className); },
+});
 // tabs a published site may leave out (build-info.json "tabs"): hidden until build-info.json is read, so a tab the site leaves out is never shown
 const OPTIONAL_TABS = { examples: 'scenario-catalog', diagnostics: 'diagnostics' };
 for (const id of Object.values(OPTIONAL_TABS)) $(id).hidden = true;
@@ -2069,7 +2090,7 @@ for (const id of ['ext-store-open', 'pl-store']) $(id)?.addEventListener('click'
       if (coiEl.checked) {
         store.set(COI_KEY, true);
         if (coiStatus) coiStatus.textContent = 'Enabling Cross-origin isolation (registering coi-sw.js)…';
-        const swUrl = new URL('./coi-sw.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4', import.meta.url);
+        const swUrl = new URL('./coi-sw.js?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc', import.meta.url);
         const reg = await navigator.serviceWorker.register(swUrl.href, { scope: './' });
         const worker = reg.installing || reg.waiting || reg.active;
         if (worker && worker.state !== 'activated') {
@@ -2113,7 +2134,7 @@ function startSysWarm() {
     }, 120);
     return;
   }
-  import('./engines/binary/sysimage-warm.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4').then(({ createSystemImageWarm }) => {
+  import('./engines/binary/sysimage-warm.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc').then(({ createSystemImageWarm }) => {
     if (sysWarm || !sysWarmOn() || state.running || state.busy || state.opening) return;
     sysWarm = createSystemImageWarm({ base: new URL('./engines/binary/runtime/system-image/', import.meta.url).href, manifestName: systemImageManifestName(), onEvent: (line) => trace.append(line), paused: () => !!state.opening || state.busy });
     sysWarm.start({ config: state.settings.swiftuiConfig === 'debug' ? 'debug' : 'release', tcache: state.settings.systemTranslationCache !== false });

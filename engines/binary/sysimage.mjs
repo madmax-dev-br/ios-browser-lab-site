@@ -18,8 +18,8 @@
 // prefetched waits for that download instead of starting a second one, and one still queued is fetched at once. The same check of size and sha256 runs
 // whichever path brought the bytes; stats.fetched says which (`prefetched`). The page warms the Cache API the same way while the visitor chooses an app
 // (sysimage-warm.mjs, Controls › Execution › Advanced): a download it still has in flight is waited for here (BroadcastChannel), never fetched twice.
-import { selectArm64 } from './runtime/macho/macho.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
-import { gunzip, sha256Hex } from './sync-codec.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+import { selectArm64 } from './runtime/macho/macho.js?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { gunzip, sha256Hex } from './sync-codec.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
 
 export const CACHE_NAME = 'ios-lab-system-image-v1', WARM_CHANNEL = 'ios-lab-system-image-warm';
 const LC_LOAD_DYLIB = 0xc, LC_ID_DYLIB = 0xd, LC_RPATH = 0x8000001c, DEP_KINDS = { 0xc: 'load', 0x80000018: 'weak', 0x8000001f: 'reexport', 0x80000023: 'upward', 0x20: 'lazy' };

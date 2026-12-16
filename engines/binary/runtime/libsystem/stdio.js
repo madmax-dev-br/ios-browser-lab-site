@@ -1,12 +1,12 @@
 // stdio and file descriptors of the lab's libSystem. Descriptors 0/1/2 are the runner's stdin (empty unless given), stdout and stderr; files of the virtual
 // device (the app bundle, the system image) open read-only; nothing reaches the host's file system. FILE is Darwin's 152-byte struct with _p/_r/_w kept at 0,
 // so the inline __sputc / __sgetc macros always call __swbuf / __srget, which are the lab's.
-import { tolerate } from './tolerant.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
-import { APKError } from '../engine/apk-error.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
-import { formatC, slots, varargs, latinToBytes, EncodingError } from './format.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
-import { scanC, stringInput, streamInput } from './scanf.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
-import { fpHostCall, hasFloatConversion } from './fp-host.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
-import { n, s32, u32, setErrno, E } from './libc.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+import { tolerate } from './tolerant.js?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { APKError } from '../engine/apk-error.js?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { formatC, slots, varargs, latinToBytes, EncodingError } from './format.js?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { scanC, stringInput, streamInput } from './scanf.js?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { fpHostCall, hasFloatConversion } from './fp-host.js?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { n, s32, u32, setErrno, E } from './libc.js?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
 
 const O_ACCMODE = 3, O_CREAT = 0x200, O_TRUNC = 0x400, O_APPEND = 8;
 

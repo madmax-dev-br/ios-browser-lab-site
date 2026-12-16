@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en">
-<head><meta name="lab-build" content="5e71e09c386c73cbb36766c1a40469280ceb5cf4">
+<head><meta name="lab-build" content="d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="dark light">
@@ -52,7 +52,6 @@
               <button id="cfg-export" class="cp-button" type="button" title="Saves the device settings and what the Controls keep for the open app (permissions, location) in one file">Export</button>
               <button id="cfg-import" class="cp-button" type="button" title="Sets everything in a file saved with Export, as if you had set it by hand; a file with anything wrong changes nothing">Import</button>
               <input id="cfg-import-file" type="file" accept="application/json,.json" hidden>
-              <button id="cfg-reset" class="cp-button" type="button" data-keywords="reset defaults settings preferences" title="Removes the lab's stored settings and preferences from this browser and reloads the page with the current defaults; installed apps, their data, permissions, mocks, extensions and caches are kept">Reset lab settings…</button>
               <p id="cfg-status" class="cp-note cp-config-status" role="status" aria-live="polite"></p>
             </div>
             <details class="cp-group" id="cp-sec-device" data-section="device">
@@ -273,6 +272,13 @@
                 </details>
               </section>
             </div></details>
+            <div class="cp-lab-reset" role="group" aria-label="Reset lab settings">
+              <div class="cp-lab-reset-info">
+                <span class="cp-lab-reset-title">Lab preferences</span>
+                <span class="cp-note">Clears stored theme, zoom, dock and control settings; keeps apps and data.</span>
+              </div>
+              <button id="cfg-reset" class="cp-button danger" type="button" data-keywords="reset defaults settings preferences" title="Removes the lab's stored settings and preferences from this browser and reloads the page with the current defaults; installed apps, their data, permissions, mocks, extensions and caches are kept">Reset lab settings…</button>
+            </div>
             <p id="cp-filter-empty" class="cp-filter-empty" hidden>No control matches. Try another word, or clear the search.</p>
           </details>
         </section>
@@ -317,11 +323,13 @@
         </div>
       </aside>
       <section class="preview" aria-label="Running app">
-        <div class="preview-bar"><div class="preview-title"><span id="preview-name">App preview</span><span id="relaunch-note" class="relaunch-note" hidden><span id="relaunch-text"></span><button id="relaunch-button" class="cp-button" type="button">Relaunch</button></span><span id="mode-badge" class="mode-badge" hidden title="Tolerant mode: missing functions answer zero/nil, each counted in the diagnostics summary">tolerant</span><span id="app-modified-badge" class="mode-badge modified-badge" hidden title="Extension modifications are active (method hooks, network routes, or edited files)">App modified</span></div><div id="stage-device-controls" class="stage-device-controls" hidden><select id="stage-focus-select" class="stage-focus-select" aria-label="Focused device"></select><div class="stage-view-switch" role="group" aria-label="Device layout"><button id="stage-view-single" type="button" aria-pressed="true">Single</button><button id="stage-view-grid" type="button" aria-pressed="false">All</button></div></div><button id="stage-add-device" class="back-button stage-add-device" type="button" title="Manage or spawn additional virtual devices">+ Device</button><button id="home-button" class="back-button dm-button" type="button" title="Home: leaves the app and returns to the home screen (the app is stopped; its data stays). Also: click or swipe up the home indicator at the bottom of the phone, or Alt+H"><span class="dm-glyph" aria-hidden="true">⌂</span><span class="dm-label">Home</span></button><button id="device-photo" class="back-button dm-button" type="button" title="Take a photo of the screen (saved as a PNG)"><span class="dm-glyph" aria-hidden="true">◉</span><span class="dm-label">Photo</span></button><button id="device-record" class="back-button dm-button dm-record" type="button" aria-pressed="false" title="Record the screen (saved as a WebM video)"><span class="dm-dot" aria-hidden="true"></span><span class="dm-label">Record</span></button><button id="fullscreen-button" class="back-button fullscreen-button" type="button" aria-pressed="false" title="Show the device full screen (Esc exits)">Full screen</button><span id="plugin-toolbar" class="pb-toolbar" role="group" aria-label="Extension buttons" hidden></span></div>
+        <div class="preview-bar"><div class="preview-title"><span id="preview-name">App preview</span><span id="relaunch-note" class="relaunch-note" hidden><span id="relaunch-text"></span><button id="relaunch-button" class="cp-button" type="button">Relaunch</button></span><span id="mode-badge" class="mode-badge" hidden title="Tolerant mode: missing functions answer zero/nil, each counted in the diagnostics summary">tolerant</span><span id="app-modified-badge" class="mode-badge modified-badge" hidden title="Extension modifications are active (method hooks, network routes, or edited files)">App modified</span><button id="debug-paused" class="ready-chip debug-paused-chip" type="button" hidden title="Execution is paused in the debugger — click to open Code">Paused in debugger</button></div><div id="stage-device-controls" class="stage-device-controls" hidden><select id="stage-focus-select" class="stage-focus-select" aria-label="Focused device"></select><div class="stage-view-switch" role="group" aria-label="Device layout"><button id="stage-view-single" type="button" aria-pressed="true">Single</button><button id="stage-view-grid" type="button" aria-pressed="false">All</button></div></div><button id="stage-add-device" class="back-button stage-add-device" type="button" title="Manage or spawn additional virtual devices">+ Device</button><button id="home-button" class="back-button dm-button" type="button" title="Home: leaves the app and returns to the home screen (the app is stopped; its data stays). Also: click or swipe up the home indicator at the bottom of the phone, or Alt+H"><span class="dm-glyph" aria-hidden="true">⌂</span><span class="dm-label">Home</span></button><button id="device-photo" class="back-button dm-button" type="button" title="Take a photo of the screen (saved as a PNG)"><span class="dm-glyph" aria-hidden="true">◉</span><span class="dm-label">Photo</span></button><button id="device-record" class="back-button dm-button dm-record" type="button" aria-pressed="false" title="Record the screen (saved as a WebM video)"><span class="dm-dot" aria-hidden="true"></span><span class="dm-label">Record</span></button><button id="fullscreen-button" class="back-button fullscreen-button" type="button" aria-pressed="false" title="Show the device full screen (Esc exits)">Full screen</button><span id="plugin-toolbar" class="pb-toolbar" role="group" aria-label="Extension buttons" hidden></span></div>
         <div class="preview-stage" id="preview-stage">
           <button id="fullscreen-close" class="fullscreen-close" type="button" hidden title="Exit full screen (Esc)" aria-label="Exit full screen">✕</button>
           <aside id="ios-ref" class="ios-ref" hidden aria-label="iOS reference"><img id="ios-ref-img" alt="iOS Simulator reference screenshot" width="120"><p>iOS reference<br><small>Apple's SwiftUI in the iOS Simulator</small></p></aside>
-                    <div id="ios-device" class="ios-device" hidden>
+          <div id="stage-device-slot" class="device-slot is-focused">
+            <div id="stage-slot-bar" class="device-slot-bar" hidden></div>
+            <div id="ios-device" class="ios-device" hidden>
             <div id="ios-screen" class="ios-screen">
               <div id="ios-content" class="ios-content"><canvas id="ios-canvas" class="ios-canvas" aria-label="The app's screen"></canvas></div>
               <div id="ios-home" class="ios-home"><div id="ios-springboard" class="ios-springboard" role="list" aria-label="Installed apps" hidden></div><p id="ios-home-text">Drop an .ipa here to open it</p></div>
@@ -329,6 +337,7 @@
               <div id="ios-safe-overlay" class="ios-safe-overlay" aria-hidden="true" hidden></div>
               <div id="lab-highlight-layer" class="lab-highlight-layer" aria-hidden="true"></div>
               <div id="lab-overlay-layer" class="lab-overlay-layer"></div>
+              <div id="debug-paused-overlay" class="debug-paused-overlay" hidden role="status" aria-live="polite"><div class="dpo-plate"><p class="dpo-title">Paused in debugger</p><p id="dpo-where" class="dpo-where"></p><p class="dpo-note">Execution is paused at a breakpoint or trap. Resume or step in the Code tab.</p><button id="dpo-resume" type="button" class="dpo-resume">Resume <kbd>F8</kbd></button></div></div>
               <div id="ios-fps" class="ios-fps" aria-hidden="true" hidden></div>
               <canvas id="ios-statusbar" class="ios-statusbar" aria-hidden="true" title="The status bar: system chrome drawn by the page from measured geometry"></canvas>
               <div class="system-bars ios-bars">
@@ -336,6 +345,7 @@
                 <div id="sysbar-nav" class="ios-home-indicator" title="Home: click or swipe up"><span class="ios-home-bar"></span></div>
               </div>
             </div>
+          </div>
           </div>
           <div id="stop-panel" class="error-panel stop-panel" role="alert" hidden><span id="stop-icon" class="error-icon" aria-hidden="true">!</span><h2 id="stop-title">Could not run</h2><p id="stop-message"></p><details id="stop-details"><summary>Technical details of the run</summary><pre id="ios-stop" class="ios-stop" hidden></pre></details><div id="ios-stop-actions" class="ios-stop-actions" hidden><button id="stop-reload" type="button" hidden>Reload the page</button><button id="stop-reopen" type="button" title="Starts the same app again from zero, with the current settings">Open again</button><button id="stop-home" type="button" title="Closes this window; the app stays on the device home screen to open again (Esc)">Close</button><button id="stop-copy" type="button" hidden>Copy diagnostics</button><button id="stop-copy-anon" type="button" hidden title="The same text with the app's name, bundle id and executable name replaced by &lt;app&gt;">Copy without the app's identity</button><button id="stop-diagnostics" type="button" hidden title="Shows the whole diagnostics summary, with Copy and Download">Show summary</button></div></div>
           <div id="error-panel" class="error-panel" role="alert" hidden><span class="error-icon">!</span><h2 id="error-title">Could not run</h2><p id="error-message"></p><details id="error-diagnostics" hidden><summary>Technical details of the run</summary><pre id="error-detail" hidden></pre></details><button id="error-retry" type="button" hidden>Retry</button><button id="error-close" type="button" title="Closes this window">Close</button></div>
@@ -378,10 +388,9 @@
           </div>
         </details>
         <details id="compose-inspector" class="trace logcat compose-inspector"><summary><span>Layout</span><span class="ci-count">closed</span><span class="trace-chevron">⌄</span></summary>
-          <div class="ci-body" aria-live="polite"><p class="cp-note">The UIKit view hierarchy of the running app, read from its memory.</p></div></details>
+          <div class="ci-body" aria-live="polite"><p class="logcat-empty">Open and run an app to inspect its SwiftUI and UIKit layout hierarchy.</p></div></details>
         <details id="code-browser" class="trace logcat code-browser"><summary><span>Code</span><span class="cb-count">no app</span><span class="trace-chevron">⌄</span></summary>
-          <div class="logcat-bar"><button class="cb-tab" data-tab="images" type="button" aria-pressed="true">Images</button><button class="cb-tab" data-tab="symbols" type="button" aria-pressed="false">Symbols</button><button class="cb-tab" data-tab="classes" type="button" aria-pressed="false">Classes</button><button class="cb-tab" data-tab="debugger" type="button" aria-pressed="false">Debugger</button><span class="cb-dbg-badge" hidden>PAUSED</span><input class="cb-filter" type="search" placeholder="Filter by name" aria-label="Filter by name"><select class="cb-symkind" aria-label="Which symbols" hidden><option value="undefined">Undefined (imports)</option><option value="defined">Defined</option><option value="all">All</option></select></div>
-          <div class="cb-body"></div></details>
+          <div class="cb-body has-debugger"></div></details>
         <details id="plugins-output" class="trace logcat plugins-output" hidden><summary><span>Extensions</span><span class="po-count">0 running</span><span class="trace-chevron">⌄</span></summary>
           <div class="po-cards" aria-live="off"></div></details>
         <div id="lab-side-tabs-bar" class="lab-side-tabs-bar" hidden></div>
@@ -465,6 +474,6 @@
       </form>
     </div>
   </div>
-  <script type="module" src="./app.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4"></script>
+  <script type="module" src="./app.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc"></script>
 </body>
 </html>

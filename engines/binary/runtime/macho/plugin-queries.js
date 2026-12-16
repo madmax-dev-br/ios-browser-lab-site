@@ -541,7 +541,53 @@ export function getClassIndex(process) {
     return false;
   }
 
-  const index = { imgCount, byAddr, byName, swiftDescs, inspectClass, resolveIsa, allIvars, isSubclassOf };
+  /** Builds a synthetic class-like info object for a pure Swift struct/enum/generic class from __swift5_types. */
+  function swiftDescAsInfo(desc) {
+    const kind = desc.kind === 17 ? 'struct' : desc.kind === 18 ? 'enum' : 'class';
+    return {
+      addr: 0,
+      rawName: desc.name,
+      name: desc.name,
+      superAddr: 0,
+      instanceSize: 0,
+      isSwift: true,
+      kind,
+      swiftDesc: desc,
+      ivars: (desc.fields ?? []).map((f, i) => ({ name: f.name, type: f.mangledType || 'Any', offset: i * 8, size: 8, source: 'swift', mangledType: f.mangledType })),
+      properties: [],
+      methods: [],
+      classMethods: [],
+      image: desc.image?.shortName ?? null,
+      imagePath: desc.image?.path ?? null,
+      library: isSystemImage(desc.image),
+    };
+  }
+
+  function resolveByName(queryName) {
+    const q = String(queryName ?? '').trim();
+    if (!q) return [];
+    const exact = byName.get(q);
+    if (exact?.length) return [...exact];
+    const low = q.toLowerCase();
+    const out = [];
+    const seen = new Set();
+    for (const cls of byAddr.values()) {
+      if (cls.name === q || cls.rawName === q || cls.name.toLowerCase() === low || cls.name.split('.').pop()?.toLowerCase() === low) {
+        if (!seen.has(cls.name)) { seen.add(cls.name); out.push(cls); }
+      }
+    }
+    for (const desc of swiftDescs.values()) {
+      if (!desc?.name || seen.has(desc.name)) continue;
+      if (desc.name === q || desc.name.toLowerCase() === low || desc.name.split('.').pop()?.toLowerCase() === low) {
+        seen.add(desc.name);
+        out.push(swiftDescAsInfo(desc));
+      }
+    }
+    out.sort((a, b) => Number(a.library) - Number(b.library) || a.name.localeCompare(b.name));
+    return out;
+  }
+
+  const index = { imgCount, byAddr, byName, swiftDescs, inspectClass, resolveIsa, allIvars, isSubclassOf, resolveByName, swiftDescAsInfo };
   process._pluginClassIndex = index;
   return index;
 }
@@ -1555,10 +1601,10 @@ export function listViewModels(process, reader = createReader(process)) {
   return out;
 }
 
-/** Searches loaded ObjC & Swift classes by substring or /regex/. */
-export function searchClasses(process, { match = '', limit = 100 } = {}) {
+/** Searches loaded ObjC & Swift classes, structs and enums by substring or /regex/. */
+export function searchClasses(process, { match = '', includeLibraries = true, limit = 100 } = {}) {
   const idx = getClassIndex(process);
-  const max = Math.max(1, Math.min(500, Number(limit) || 100));
+  const max = Math.max(1, Math.min(2000, Number(limit) || 100));
   const q = String(match ?? '').trim();
   let test;
   const reMatch = /^\/(.+)\/([a-z]*)$/.exec(q);
@@ -1573,20 +1619,51 @@ export function searchClasses(process, { match = '', limit = 100 } = {}) {
   }
 
   const items = [];
+  const seen = new Set();
   let matched = 0;
   for (const cls of idx.byAddr.values()) {
+    if (!includeLibraries && cls.library) continue;
+    if (seen.has(cls.name)) continue;
     if (!test(cls.name) && !test(cls.rawName)) continue;
+    seen.add(cls.name);
     matched++;
     if (items.length < max) {
       items.push({
         className: cls.name,
         rawName: cls.rawName,
+        kind: cls.isSwift ? 'swift-class' : 'objc-class',
         status: 'loaded',
         library: cls.library,
         image: cls.image,
+        imagePath: cls.imagePath ?? null,
         swift: cls.isSwift,
         ivars: cls.ivars.length,
         properties: cls.properties.length,
+        staticFields: 0,
+      });
+    }
+  }
+  // Include pure Swift structs, enums, and generic classes from __swift5_types
+  for (const desc of idx.swiftDescs.values()) {
+    if (!desc?.name || seen.has(desc.name)) continue;
+    const isLib = isSystemImage(desc.image);
+    if (!includeLibraries && isLib) continue;
+    if (!test(desc.name)) continue;
+    seen.add(desc.name);
+    matched++;
+    if (items.length < max) {
+      const k = desc.kind === 17 ? 'swift-struct' : desc.kind === 18 ? 'swift-enum' : 'swift-class';
+      items.push({
+        className: desc.name,
+        rawName: desc.name,
+        kind: k,
+        status: 'loaded',
+        library: isLib,
+        image: desc.image?.shortName ?? null,
+        imagePath: desc.image?.path ?? null,
+        swift: true,
+        ivars: desc.fields?.length ?? 0,
+        properties: 0,
         staticFields: 0,
       });
     }

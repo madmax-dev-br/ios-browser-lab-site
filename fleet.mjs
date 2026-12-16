@@ -8,8 +8,8 @@
 // renders the same Devices tab from it (lib/device-fleet-ui.js). The focused instance shows its whole chrome (Controls, preview bar, tools dock); in the side-by-side
 // stage the focused document draws the grid of slots and the other instances' devices are laid over their boxes. An extra device loads nothing of the engine until an
 // app is opened on it (no prewarm, no idle download). No instance is created until the user asks for one: with one device the page is the page it was.
-import { createFleetStore, DEFAULT_PROFILE_ID, instanceLabel, nextSlotIndex, storageSuffixForInstance } from './lib/device-fleet.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
-import { createFleetUI } from './lib/device-fleet-ui.js?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+import { createFleetStore, DEFAULT_PROFILE_ID, instanceLabel, nextSlotIndex, storageSuffixForInstance } from './lib/device-fleet.js?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { createFleetUI } from './lib/device-fleet-ui.js?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
 
 const PRIMARY_ID = 'primary';
 /** The parameters of this page's URL an instance is opened with too (the same engine build, examples and switches), plus its identity. */
@@ -122,31 +122,105 @@ export function connectFleet(win = globalThis) {
       setStageMode: (mode) => controller.setStageMode(mode), onFocus: (id) => controller.focus(id), onSpawn: (id) => controller.spawn(id), onClose: (id) => controller.close(id),
       onTabChange: (tab) => controller.setRailTab(tab) });
     const focusedGrid = () => controller.active.id === selfId && controller.sessions.length > 1 && controller.stageMode === 'grid';
-    /** While this document is the focused one of a side-by-side stage: its own device goes over its box, and the controller gets the other boxes (cut where the tools panel covers them, hidden under a window of the page). */
-    function measure() {
-      loop = 0; if (!focusedGrid()) { lastSent = ''; if (controller.active.id === selfId) delete root.dataset.fleetStage; return; }
-      const panel = doc.querySelector('.tool-dock-panel'), dockTop = panel && !panel.hidden ? panel.getBoundingClientRect().top : Infinity, grid = $('fleet-grid');
+    let measureScheduled = 0;
+    let gridObserver = null, dockObserver = null, bodyObserver = null;
+
+    /** While this document is the focused one of a side-by-side stage: lays its own device over its box (clipped above the open tools panel) and reports the other boxes to the controller. */
+    function measureNow() {
+      measureScheduled = 0;
+      if (!focusedGrid()) {
+        lastSent = '';
+        if (controller.active.id === selfId) {
+          delete root.dataset.fleetStage;
+          stage.style.removeProperty('visibility');
+        }
+        return;
+      }
+      const panel = doc.querySelector('.tool-dock-panel');
+      const dockTop = panel && !panel.hidden ? panel.getBoundingClientRect().top : Infinity;
+      const grid = $('fleet-grid');
       const out = ui.slotBoxes().map((box) => {
         const clip = Math.max(0, Math.min(box.height, box.top + box.height - dockTop));
         let covered = false;
-        if (box.id !== selfId && box.height - clip > 0) { const hit = doc.elementFromPoint(box.left + box.width / 2, box.top + (box.height - clip) / 2); covered = !!hit && !grid.contains(hit) && !hit.classList?.contains('fleet-frame'); }
+        if (box.height - clip > 0) {
+          const hit = doc.elementFromPoint(box.left + box.width / 2, box.top + (box.height - clip) / 2);
+          covered = !!hit && !grid.contains(hit) && !stage.contains(hit) && !hit.classList?.contains('fleet-frame');
+        }
         return { ...box, clip, covered };
       });
       const own = out.find((box) => box.id === selfId);
-      if (own) { root.dataset.fleetStage = 'box'; for (const [k, v] of [['x', own.left], ['y', own.top], ['w', own.width], ['h', own.height], ['clip', 0]]) root.style.setProperty(`--fleet-${k}`, `${v}px`); }
-      const text = JSON.stringify(out); if (text !== lastSent) { lastSent = text; controller.setBoxes(selfId, out); }
-      loop = win.requestAnimationFrame(measure);
+      if (own && !own.covered && own.height - own.clip > 40) {
+        root.dataset.fleetStage = 'box';
+        stage.style.removeProperty('visibility');
+        for (const [k, v] of [['x', own.left], ['y', own.top], ['w', own.width], ['h', own.height], ['clip', own.clip]]) {
+          root.style.setProperty(`--fleet-${k}`, `${v}px`);
+        }
+      } else if (own) {
+        root.dataset.fleetStage = 'box';
+        stage.style.visibility = 'hidden';
+      } else {
+        delete root.dataset.fleetStage;
+        stage.style.removeProperty('visibility');
+      }
+      const text = JSON.stringify(out);
+      if (text !== lastSent) {
+        lastSent = text;
+        controller.setBoxes(selfId, out);
+        view.fitDevice();
+      }
     }
+    function scheduleMeasure() {
+      if (!focusedGrid() || measureScheduled) return;
+      measureScheduled = win.requestAnimationFrame(measureNow);
+    }
+
+    // Clicking on an unfocused device's home screen or bezel focuses that device immediately (just like apk-browser-lab-site).
+    stage?.addEventListener('pointerdown', (e) => {
+      if (controller.sessions.length < 2 || controller.active.id === selfId) return;
+      if (e.target?.closest?.('#ios-canvas')) return; // let running-app canvas taps reach the app directly
+      controller.focus(selfId);
+    }, true);
+
+    function ensureObservers() {
+      if (typeof win.ResizeObserver === 'function' && !observer) {
+        observer = new win.ResizeObserver(() => { view.fitDevice(); scheduleMeasure(); });
+        if (stage) observer.observe(stage);
+      }
+      const grid = $('fleet-grid'), panel = doc.querySelector('.tool-dock-panel');
+      if (typeof win.ResizeObserver === 'function' && !gridObserver) {
+        gridObserver = new win.ResizeObserver(() => scheduleMeasure());
+        if (grid) gridObserver.observe(grid);
+        if (panel) gridObserver.observe(panel);
+      }
+      if (typeof win.MutationObserver === 'function' && !dockObserver && panel) {
+        dockObserver = new win.MutationObserver(() => { scheduleMeasure(); setTimeout(scheduleMeasure, 50); });
+        dockObserver.observe(panel, { attributes: true, attributeFilter: ['hidden', 'style', 'class'] });
+      }
+      if (typeof win.MutationObserver === 'function' && !bodyObserver && doc.body) {
+        bodyObserver = new win.MutationObserver(() => scheduleMeasure());
+        bodyObserver.observe(doc.body, { childList: true });
+      }
+    }
+
     function update() {
       if (ui.tab !== controller.railTab) ui.switchTab(controller.railTab);
       ui.render();
-      if (controller.sessions.length > 1 && !observer && typeof win.ResizeObserver === 'function') { observer = new win.ResizeObserver(() => view.fitDevice()); observer.observe(stage); }
-      if (!focusedGrid() && controller.active.id === selfId) delete root.dataset.fleetStage;
-      if (focusedGrid() && !loop) loop = win.requestAnimationFrame(measure);
-      win.requestAnimationFrame(() => view.fitDevice());
+      if (controller.sessions.length > 1) ensureObservers();
+      if (!focusedGrid() && controller.active.id === selfId) {
+        delete root.dataset.fleetStage;
+        stage?.style?.removeProperty('visibility');
+      }
+      if (focusedGrid()) {
+        lastSent = '';
+        scheduleMeasure();
+        // Second settle pass after CSS grid layout finishes
+        setTimeout(scheduleMeasure, 60);
+      }
+      win.requestAnimationFrame(() => { view.fitDevice(); setTimeout(() => view.fitDevice(), 50); });
     }
     controller.subscribe(selfId, update);
-    win.addEventListener('resize', () => { if (controller.sessions.length > 1) ui.render(); });
+    win.addEventListener('resize', () => { if (controller.sessions.length > 1) { ui.render(); scheduleMeasure(); } });
+    win.addEventListener('scroll', () => { if (focusedGrid()) scheduleMeasure(); }, { capture: true, passive: true });
     if (instance) win.addEventListener('storage', (event) => { if (event.key === 'iosweb-theme') root.dataset.theme = event.newValue === 'light' ? 'light' : 'dark'; });
     update();
     return ui;

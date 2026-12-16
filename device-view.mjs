@@ -1,12 +1,12 @@
 // The device view: the iPhone frame on the preview stage, its system bars, the canvas the engine's frames are painted on, and input.
 // It is the iOS counterpart of the Android page's src/device-view.js: the whole device is scaled to the stage with a CSS transform (fitDevice), the screen is in points,
 // pointer and wheel events are converted to points and given to the engine, and the page (not the app) draws the status bar and the home indicator.
-import { paint, clearBitmaps, clearLayerPool } from './engines/source-dev/host/canvas-painter.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
-import { clearTintedCache } from './engines/source-dev/host/image-painter.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
-import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
-import { geometryFor } from './devices.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
-import { layoutStatusBar, drawStatusBar, clockText } from './ios/status-bar.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
-import { createGpuRenderer } from './gpu-renderer.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+import { paint, clearBitmaps, clearLayerPool } from './engines/source-dev/host/canvas-painter.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { clearTintedCache } from './engines/source-dev/host/image-painter.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { geometryFor } from './devices.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { layoutStatusBar, drawStatusBar, clockText } from './ios/status-bar.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
+import { createGpuRenderer } from './gpu-renderer.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
 
 export function createDeviceView({ $, deviceState, input, onRenderer = () => {}, onPaintSkipped = () => {} }) {
   const device = $('ios-device'), screen = $('ios-screen'), canvas = $('ios-canvas'), home = $('ios-home'), stage = $('preview-stage');
@@ -14,13 +14,19 @@ export function createDeviceView({ $, deviceState, input, onRenderer = () => {},
   const view = { geometry: null, settings: null, hasFrame: false, hasPainted: false, lastFrame: null, frames: 0 };
   let clockTimer = null;
 
-  /** Scales the device to the stage; a zoom chosen on the stage is absolute (src/device-zoom.js), full screen always fits. */
+  /** Scales the device to the stage; a zoom chosen on the stage is absolute (src/device-zoom.js), full screen and side-by-side grid always fit. */
   function fitDevice() {
     const g = view.geometry; if (!g || !stage.clientWidth) return;
-    const pad = deviceState.stagePadding ?? 24;
-    const available = { w: Math.max(120, stage.clientWidth - pad), h: Math.max(160, stage.clientHeight - (deviceState.stagePadding ? deviceState.stagePadding / 2 : 16)) };
-    const fitted = Math.min(deviceState.maxScale ?? 0.7, available.w / (g.width + 12), available.h / (g.height + 12));
-    const zoom = deviceState.zoom, fits = stage.classList.contains('device-fullscreen') || stage.ownerDocument.documentElement.dataset.fleetMode === 'grid';   // full screen and the side-by-side stage (fleet.mjs) always fit
+    const isFull = stage.classList.contains('device-fullscreen');
+    const isGrid = stage.ownerDocument.documentElement.dataset.fleetMode === 'grid';
+    const slotBar = $('stage-slot-bar');
+    const slotBarH = !isFull && !isGrid && slotBar && !slotBar.hidden ? (slotBar.offsetHeight || 34) + 10 : 0;
+    const pad = isGrid ? 16 : (deviceState.stagePadding ?? 24);
+    const padY = isGrid ? 16 : (deviceState.stagePadding ? deviceState.stagePadding / 2 : 16) + slotBarH;
+    const available = { w: Math.max(120, stage.clientWidth - pad), h: Math.max(160, stage.clientHeight - padY) };
+    const maxScale = isGrid && !isFull ? Math.min(deviceState.maxScale ?? 0.7, 0.62) : (deviceState.maxScale ?? 0.7);
+    const fitted = Math.min(maxScale, available.w / (g.width + 12), available.h / (g.height + 12));
+    const zoom = deviceState.zoom, fits = isFull || isGrid;   // full screen and the side-by-side stage (fleet.mjs) always fit
     const scale = Number.isFinite(zoom) && zoom > 0 && !fits ? zoom : fitted;
     device.style.setProperty('--scale', scale.toFixed(4));
   }

@@ -9,24 +9,153 @@
 // When one cause is certain (the zero was loaded from a slot bound NULL for a missing symbol), `named` says so and the stop message gains it.
 const SMALL = 0x10000;
 
-/** A decoded instruction: a short text, and for loads/stores the base register and offset, for ADRP the page. Covers the forms faults happen in. */
+const COND_NAMES = ['eq', 'ne', 'hs', 'lo', 'mi', 'pl', 'vs', 'vc', 'hi', 'ls', 'ge', 'lt', 'gt', 'le', 'al', 'nv'];
+
+/** A decoded ARM64 instruction: readable mnemonic, PC-relative branch/call target, and load/store metadata. */
 export function decode(word, at) {
-  const rd = word & 31, rn = (word >>> 5) & 31, R = (r, sf = 1) => r === 31 ? (sf ? 'sp' : 'wsp') : `${sf ? 'x' : 'w'}${r}`, Z = (r, sf = 1) => r === 31 ? (sf ? 'xzr' : 'wzr') : `${sf ? 'x' : 'w'}${r}`;
-  if (((word & 0x9f000000) >>> 0) === 0x90000000) { const imm = (((word >>> 29) & 3) | (((word >>> 5) & 0x7ffff) << 2)), page = Math.floor(at / 4096) * 4096 + ((imm << 11) >> 11) * 4096; return { text: `adrp ${Z(rd)}, 0x${page.toString(16)}`, adrp: { rd, page } }; }
-  if (((word & 0x3b000000) >>> 0) === 0x39000000) {   // LDR/STR (unsigned immediate), integer
-    const size = word >>> 30, opc = (word >>> 22) & 3, off = ((word >>> 10) & 0xfff) << size, load = opc !== 0, names = ['b', 'h', '', ''];
-    return { text: `${load ? 'ldr' : 'str'}${size < 2 ? names[size] : ''} ${Z(rd, size === 3 || opc === 2)}, [${R(rn)}, #${off}]`, mem: { base: rn, off, load, rt: rd, size: 1 << size } };
+  const w = word >>> 0;
+  const rd = w & 31, rn = (w >>> 5) & 31, rm = (w >>> 16) & 31;
+  const R = (r, sf = 1) => r === 31 ? (sf ? 'sp' : 'wsp') : `${sf ? 'x' : 'w'}${r}`;
+  const Z = (r, sf = 1) => r === 31 ? (sf ? 'xzr' : 'wzr') : `${sf ? 'x' : 'w'}${r}`;
+  if (w === 0xd503201f) return { text: 'nop' };
+  if (w === 0xd503237f) return { text: 'pacibsp' };
+  if (w === 0xd50323ff) return { text: 'autibsp' };
+  if (w === 0xd503233f) return { text: 'paciasp' };
+  if (w === 0xd50323bf) return { text: 'autiasp' };
+  if (w === 0xd65f0bff) return { text: 'retaa' };
+  if (w === 0xd65f0fff) return { text: 'retab' };
+  if (((w & 0xffe0001f) >>> 0) === 0xd4200000) return { text: `brk #${(w >>> 5) & 0xffff}` };
+  if (((w & 0xffe0001f) >>> 0) === 0xd4000001) return { text: `svc #${(w >>> 5) & 0xffff}` };
+  // ADRP / ADR
+  if (((w & 0x9f000000) >>> 0) === 0x90000000) {
+    const imm = (((w >>> 29) & 3) | (((w >>> 5) & 0x7ffff) << 2));
+    const page = Math.floor(at / 4096) * 4096 + ((imm << 11) >> 11) * 4096;
+    return { text: `adrp ${Z(rd)}, 0x${page.toString(16)}`, adrp: { rd, page }, target: page };
   }
-  if (((word & 0x3b200c00) >>> 0) === 0x38000000) { const size = word >>> 30, imm = ((word >>> 12) & 0x1ff) << 23 >> 23, load = ((word >>> 22) & 3) !== 0; return { text: `${load ? 'ldur' : 'stur'} ${Z(rd, size === 3)}, [${R(rn)}, #${imm}]`, mem: { base: rn, off: imm, load, rt: rd, size: 1 << size } }; }
-  if (((word & 0x3a000000) >>> 0) === 0x28000000) { const sf = word >>> 31, imm = (((word >>> 15) & 0x7f) << 25 >> 25) * (sf ? 8 : 4), load = (word >>> 22) & 1, rt2 = (word >>> 10) & 31; return { text: `${load ? 'ldp' : 'stp'} ${Z(rd, sf)}, ${Z(rt2, sf)}, [${R(rn)}, #${imm}]`, mem: { base: rn, off: imm, load: !!load, rt: rd, size: sf ? 8 : 4 } }; }
-  if (((word & 0xfffffc1f) >>> 0) === 0xd63f0000) return { text: `blr ${Z(rn)}`, branch: rn };
-  if (((word & 0xfffffc1f) >>> 0) === 0xd61f0000) return { text: `br ${Z(rn)}`, branch: rn };
-  if (((word & 0xfffffc1f) >>> 0) === 0xd65f0000) return { text: 'ret' };
-  if (((word & 0x7c000000) >>> 0) === 0x14000000) { const imm = ((word & 0x3ffffff) << 6 >> 6) * 4; return { text: `${word >>> 31 ? 'bl' : 'b'} 0x${(at + imm).toString(16)}` }; }
-  if (((word & 0x7f000000) >>> 0) === 0x11000000 || ((word & 0x7f000000) >>> 0) === 0x51000000) { const sf = word >>> 31, imm = ((word >>> 10) & 0xfff) << (((word >>> 22) & 1) * 12); return { text: `${word & 0x40000000 ? 'sub' : 'add'} ${R(rd, sf)}, ${R(rn, sf)}, #${imm}`, add: { rd, rn, imm, sub: !!(word & 0x40000000) } }; }
-  if (((word & 0x7fe0ffe0) >>> 0) === 0x2a0003e0) { const sf = word >>> 31; return { text: `mov ${Z(rd, sf)}, ${Z((word >>> 16) & 31, sf)}`, mov: { rd, rm: (word >>> 16) & 31 } }; }
-  if (((word & 0x7e000000) >>> 0) === 0x34000000) return { text: `${word & 0x01000000 ? 'cbnz' : 'cbz'} ${Z(rd, word >>> 31)}, 0x${(at + (((word >>> 5) & 0x7ffff) << 13 >> 11)).toString(16)}` };
-  return { text: `.inst 0x${(word >>> 0).toString(16).padStart(8, '0')}` };
+  if (((w & 0x9f000000) >>> 0) === 0x10000000) {
+    const imm = (((w >>> 29) & 3) | (((w >>> 5) & 0x7ffff) << 2));
+    const target = at + ((imm << 11) >> 11);
+    return { text: `adr ${Z(rd)}, 0x${target.toString(16)}`, target };
+  }
+  // B / BL
+  if ((w & 0x7c000000) === 0x14000000) {
+    const imm = ((w & 0x3ffffff) << 6 >> 6) * 4;
+    const target = at + imm;
+    return { text: `${w >>> 31 ? 'bl' : 'b'} 0x${target.toString(16)}`, target, isCall: !!(w >>> 31) };
+  }
+  // B.cond
+  if (((w & 0xff000010) >>> 0) === 0x54000000) {
+    const imm = (((w >>> 5) & 0x7ffff) << 13 >> 13) * 4;
+    const target = at + imm;
+    return { text: `b.${COND_NAMES[w & 0xf]} 0x${target.toString(16)}`, target };
+  }
+  // CBZ / CBNZ
+  if ((w & 0x7e000000) === 0x34000000) {
+    const target = at + (((w >>> 5) & 0x7ffff) << 13 >> 11);
+    return { text: `${w & 0x01000000 ? 'cbnz' : 'cbz'} ${Z(rd, w >>> 31)}, 0x${target.toString(16)}`, target };
+  }
+  // TBZ / TBNZ
+  if ((w & 0x7e000000) === 0x36000000) {
+    const bit = ((w >>> 31) << 5) | ((w >>> 19) & 0x1f);
+    const target = at + ((((w >>> 5) & 0x3fff) << 18 >> 18) * 4);
+    return { text: `${w & 0x01000000 ? 'tbnz' : 'tbz'} ${Z(rd, bit >= 32 ? 1 : 0)}, #${bit}, 0x${target.toString(16)}`, target };
+  }
+  // BR / BLR / RET
+  if (((w & 0xfffffc1f) >>> 0) === 0xd63f0000) return { text: `blr ${Z(rn)}`, branch: rn, isCall: true };
+  if (((w & 0xfffffc1f) >>> 0) === 0xd61f0000) return { text: `br ${Z(rn)}`, branch: rn };
+  if (((w & 0xfffffc1f) >>> 0) === 0xd65f0000) return { text: rn === 30 ? 'ret' : `ret ${Z(rn)}` };
+  // LDR (literal)
+  if ((w & 0x3b000000) === 0x18000000) {
+    const opc = (w >>> 30) & 3, v = (w >>> 26) & 1;
+    const target = at + ((((w >>> 5) & 0x7ffff) << 13 >> 13) * 4);
+    const reg = v ? `${opc === 0 ? 's' : opc === 1 ? 'd' : 'q'}${rd}` : Z(rd, opc !== 0);
+    return { text: `ldr ${reg}, 0x${target.toString(16)}`, target };
+  }
+  // LDR/STR (unsigned immediate), integer & FP/SIMD
+  if ((w & 0x3b000000) === 0x39000000) {
+    const size = w >>> 30, opc = (w >>> 22) & 3, v = (w >>> 26) & 1;
+    const scale = v ? (size === 0 && (opc & 2) ? 4 : size) : size;
+    const off = ((w >>> 10) & 0xfff) << scale;
+    const load = (opc & 1) !== 0 || (!v && opc !== 0);
+    if (v) {
+      const pfx = scale === 0 ? 'b' : scale === 1 ? 'h' : scale === 2 ? 's' : scale === 3 ? 'd' : 'q';
+      return { text: `${load ? 'ldr' : 'str'} ${pfx}${rd}, [${R(rn)}${off ? `, #${off}` : ''}]`, mem: { base: rn, off, load, rt: rd, size: 1 << scale } };
+    }
+    const names = ['b', 'h', '', ''];
+    const sfx = size < 2 ? names[size] : (opc === 2 && size === 2 ? 'sw' : '');
+    return { text: `${load ? 'ldr' : 'str'}${sfx} ${Z(rd, size === 3 || opc === 2)}, [${R(rn)}${off ? `, #${off}` : ''}]`, mem: { base: rn, off, load, rt: rd, size: 1 << size } };
+  }
+  // LDUR/STUR + pre/post-indexed LDR/STR (integer)
+  if ((w & 0x3b200000) === 0x38000000) {
+    const idxType = (w >>> 10) & 3;
+    if (idxType === 0 || idxType === 1 || idxType === 3) {
+      const size = w >>> 30, opc = (w >>> 22) & 3, imm = ((w >>> 12) & 0x1ff) << 23 >> 23, load = opc !== 0;
+      const mn = idxType === 0 ? (load ? 'ldur' : 'stur') : (load ? 'ldr' : 'str');
+      const addrExpr = idxType === 1 ? `[${R(rn)}], #${imm}` : idxType === 3 ? `[${R(rn)}, #${imm}]!` : `[${R(rn)}${imm ? `, #${imm}` : ''}]`;
+      return { text: `${mn} ${Z(rd, size === 3)}, ${addrExpr}`, mem: { base: rn, off: imm, load, rt: rd, size: 1 << size } };
+    }
+  }
+  // LDP/STP (signed offset, pre-index, post-index — integer & FP)
+  if ((w & 0x3a000000) === 0x28000000) {
+    const opc = (w >>> 30) & 3, v = (w >>> 26) & 1, mode = (w >>> 23) & 3, load = (w >>> 22) & 1, rt2 = (w >>> 10) & 31;
+    const scale = v ? (opc + 2) : (opc === 2 ? 3 : 2);
+    const imm = (((w >>> 15) & 0x7f) << 25 >> 25) * (1 << scale);
+    const r1 = v ? `${opc === 0 ? 's' : opc === 1 ? 'd' : 'q'}${rd}` : Z(rd, opc >= 2);
+    const r2 = v ? `${opc === 0 ? 's' : opc === 1 ? 'd' : 'q'}${rt2}` : Z(rt2, opc >= 2);
+    const addrExpr = mode === 1 ? `[${R(rn)}], #${imm}` : mode === 3 ? `[${R(rn)}, #${imm}]!` : `[${R(rn)}${imm ? `, #${imm}` : ''}]`;
+    return { text: `${load ? 'ldp' : 'stp'} ${r1}, ${r2}, ${addrExpr}`, mem: { base: rn, off: imm, load: !!load, rt: rd, size: 1 << scale } };
+  }
+  // MOVZ / MOVN / MOVK
+  if ((w & 0x1f800000) === 0x12800000) {
+    const sf = w >>> 31, opc = (w >>> 29) & 3, hw = ((w >>> 21) & 3) * 16, imm = (w >>> 5) & 0xffff;
+    const mn = opc === 0 ? 'movn' : opc === 2 ? 'movz' : opc === 3 ? 'movk' : null;
+    if (mn) return { text: `${mn === 'movz' && hw === 0 ? 'mov' : mn} ${Z(rd, sf)}, #0x${imm.toString(16)}${hw ? `, lsl #${hw}` : ''}` };
+  }
+  // ADD / ADDS / SUB / SUBS (immediate) & CMP
+  if ((w & 0x1f000000) === 0x11000000) {
+    const sf = w >>> 31, sub = !!(w & 0x40000000), s = !!(w & 0x20000000);
+    const imm = ((w >>> 10) & 0xfff) << (((w >>> 22) & 1) * 12);
+    if (sub && s && rd === 31) return { text: `cmp ${R(rn, sf)}, #${imm}` };
+    if (!sub && !s && imm === 0 && (rd === 31 || rn === 31)) return { text: `mov ${R(rd, sf)}, ${R(rn, sf)}`, add: { rd, rn, imm: 0, sub: false } };
+    return { text: `${sub ? (s ? 'subs' : 'sub') : (s ? 'adds' : 'add')} ${s ? Z(rd, sf) : R(rd, sf)}, ${R(rn, sf)}, #${imm}`, add: { rd, rn, imm, sub } };
+  }
+  // MOV (register: ORR rd, xzr, rm)
+  if ((w & 0x7fe0ffe0) === 0x2a0003e0) {
+    const sf = w >>> 31;
+    return { text: `mov ${Z(rd, sf)}, ${Z(rm, sf)}`, mov: { rd, rm } };
+  }
+  // ADD/ADDS/SUB/SUBS (shifted register) & CMP
+  if ((w & 0x1f200000) === 0x0b000000) {
+    const sf = w >>> 31, sub = !!(w & 0x40000000), s = !!(w & 0x20000000), imm6 = (w >>> 10) & 0x3f;
+    if (sub && s && rd === 31) return { text: `cmp ${Z(rn, sf)}, ${Z(rm, sf)}${imm6 ? `, lsl #${imm6}` : ''}` };
+    return { text: `${sub ? (s ? 'subs' : 'sub') : (s ? 'adds' : 'add')} ${Z(rd, sf)}, ${Z(rn, sf)}, ${Z(rm, sf)}${imm6 ? `, lsl #${imm6}` : ''}` };
+  }
+  // Logical shifted register (AND / ORR / EOR / ANDS / TST)
+  if ((w & 0x1f000000) === 0x0a000000) {
+    const sf = w >>> 31, opc = (w >>> 29) & 3, n = (w >>> 21) & 1;
+    const names = n ? ['bic', 'orn', 'eon', 'bics'] : ['and', 'orr', 'eor', 'ands'];
+    if (opc === 3 && !n && rd === 31) return { text: `tst ${Z(rn, sf)}, ${Z(rm, sf)}` };
+    return { text: `${names[opc]} ${Z(rd, sf)}, ${Z(rn, sf)}, ${Z(rm, sf)}` };
+  }
+  // CSEL / CSINC / CSET
+  if ((w & 0x1fe00c00) === 0x1a800000) {
+    const sf = w >>> 31, op = (w >>> 30) & 1, o2 = (w >>> 10) & 1, cond = (w >>> 12) & 0xf;
+    if (!op && o2 && rn === 31 && rm === 31) return { text: `cset ${Z(rd, sf)}, ${COND_NAMES[cond ^ 1]}` };
+    const mn = !op && !o2 ? 'csel' : !op && o2 ? 'csinc' : op && !o2 ? 'csinv' : 'csneg';
+    return { text: `${mn} ${Z(rd, sf)}, ${Z(rn, sf)}, ${Z(rm, sf)}, ${COND_NAMES[cond]}` };
+  }
+  // MUL / MADD
+  if ((w & 0x7fe08000) === 0x1b000000) {
+    const sf = w >>> 31, ra = (w >>> 10) & 31;
+    return ra === 31 ? { text: `mul ${Z(rd, sf)}, ${Z(rn, sf)}, ${Z(rm, sf)}` } : { text: `madd ${Z(rd, sf)}, ${Z(rn, sf)}, ${Z(rm, sf)}, ${Z(ra, sf)}` };
+  }
+  // Scalar FP add/sub/mul/div
+  if ((w & 0x5f200c00) === 0x1e200800) {
+    const dbl = (w >>> 22) & 1, pfx = dbl ? 'd' : 's', op = (w >>> 12) & 0xf;
+    const mn = op === 0 ? 'fmul' : op === 1 ? 'fdiv' : op === 2 ? 'fadd' : op === 3 ? 'fsub' : null;
+    if (mn) return { text: `${mn} ${pfx}${rd}, ${pfx}${rn}, ${pfx}${rm}` };
+  }
+  return { text: `.inst 0x${w.toString(16).padStart(8, '0')}` };
 }
 
 /** The frame chain (x29) from `fp`, as image+offset and symbol: up to the lab's own call into the guest. */

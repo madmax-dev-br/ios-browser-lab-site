@@ -35,7 +35,7 @@
 //   worker -> page   { event, data }    the events above; the worker also answers { id } requests
 //   A Worker engine is a module Worker (type: 'module'); it may import anything under its own directory. It receives files as ArrayBuffers (transferred).
 
-import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=5e71e09c386c73cbb36766c1a40469280ceb5cf4';
+import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=d910422d66c5b60c3f4bfbd7d30da51fb62bfcbc';
 
 export const PROTOCOL = 6;   // the page <-> Worker messages; the Worker answers `hello` with its own (worker.mjs PROTOCOL): a difference is a tab with an older copy of one of them
 export class EngineUnavailable extends Error {
@@ -176,9 +176,18 @@ export class WorkerEngine extends Emitter {
   openURL(url) { return this.call('openURL', { url }); }   // a deep link for the running app (page/app.mjs, Open link)
   webReport(message) { this.post('webReport', message); }   // a web view's navigation (page/web-views.mjs): { id, code: 'start'|'commit'|'finish'|'fail'|'title', url, title, error }
   key(kind, key, code, modifiers, text) { this.post('key', { kind, key, code, modifiers, text }); }
-  debugSetBreakpoints(specs) { if (this.worker) this.post('debugSetBreakpoints', { specs }); }
-  debugCommand(cmd) { if (this.worker) this.post('debugCommand', { cmd }); }
-  debugSetFatalTrapMode(mode) { if (this.worker) this.post('debugSetFatalTrapMode', { mode }); }
+  debugSetBreakpoints(specs) {
+    if (!this.worker) return Promise.resolve({ count: 0 });
+    return this.call('debugSetBreakpoints', { specs });
+  }
+  debugCommand(cmd) {
+    if (!this.worker) return Promise.resolve({ ok: false });
+    return this.call('debugCommand', { cmd });
+  }
+  debugSetFatalTrapMode(mode) {
+    if (!this.worker) return Promise.resolve({ mode });
+    return this.call('debugSetFatalTrapMode', { mode });
+  }
   pluginQuery(query, args = {}, power = undefined) {
     if (!this.worker) return Promise.reject(Object.assign(new Error('No app is running.'), { code: 'no-app' }));
     return this.call('pluginQuery', { query, args, power });
