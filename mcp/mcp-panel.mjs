@@ -5,13 +5,13 @@
 // computer, or a browser without that permission); where it would ask (a public page, Local Network Access), only once the user opens "Connect an agent" or presses
 // Connect, so a visitor who never uses MCP is never asked. A hidden tab looks again when it is shown. `autoWatch: false` (the page as an extra virtual device inside
 // another lab page): the link never looks or connects by itself, only the user's Connect does.
-import { createMcpTools, CONFIG_PARTS } from './mcp-tools.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
-import { createMcpLink, readMcpSettings, mcpServeCommand, mcpAgentSetup, MCP_AGENTS, MCP_DEFAULT_ORIGINS, MCP_DEFAULT_PORT, mcpBridgePort, localNetworkAccess } from './mcp-link.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
-import { runSimctl } from '../simctl.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
-import { DEVICES, DEFAULT_SETTINGS, DYNAMIC_TYPE, sanitizeSettings, geometryFor, SYSTEM_VERSION } from '../devices.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
-import { fetchViewTree, renderedHierarchyOf } from '../layout-panel.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
-import { sanitizeHostMap } from '../lib/host-map.js?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
-import { installKey } from '../installed-apps.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
+import { createMcpTools, CONFIG_PARTS } from './mcp-tools.mjs?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
+import { createMcpLink, readMcpSettings, mcpServeCommand, mcpAgentSetup, MCP_AGENTS, MCP_DEFAULT_ORIGINS, MCP_DEFAULT_PORT, mcpBridgePort, localNetworkAccess } from './mcp-link.mjs?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
+import { runSimctl } from '../simctl.mjs?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
+import { DEVICES, DEFAULT_SETTINGS, DYNAMIC_TYPE, sanitizeSettings, geometryFor, SYSTEM_VERSION } from '../devices.mjs?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
+import { fetchViewTree, renderedHierarchyOf } from '../layout-panel.mjs?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
+import { sanitizeHostMap } from '../lib/host-map.js?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
+import { installKey } from '../installed-apps.mjs?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
 
 export const MCP_KEY = 'iosweb-mcp-v1';
 /** Device settings the app reads when it starts (app.mjs LAUNCH_SETTINGS, by setting name): changed while it runs, they apply at the next launch. */
@@ -148,7 +148,7 @@ export function createPageAdapter({ $, lab, doc = globalThis.document }) {
   /** The device settings: the page's one settings object (devices.mjs DEFAULT_SETTINGS). `set`: a part of it, merged in; a key or value the page does not take refuses the whole change. */
   function deviceSettings(set) {
     const describe = () => ({ settings: structuredClone(state.settings), screen: geometryFor(state.settings), system: `iOS ${SYSTEM_VERSION}`,
-      options: { device: [...DEVICES.map((d) => d.id), 'custom'], orientation: ['portrait', 'landscape'], dynamicType: DYNAMIC_TYPE.map((d, index) => `${index}: ${d.label}`), renderer: ['auto', 'cpu', 'gpu'], headlessRender: [false, true], clock: ['hybrid', 'host', 'paced'], 'network.connectivity': [...doc.querySelectorAll('#dev-network option')].map((o) => o.value) } });
+      options: { device: [...DEVICES.map((d) => d.id), 'custom'], orientation: ['portrait', 'landscape'], dynamicType: DYNAMIC_TYPE.map((d, index) => `${index}: ${d.label}`), renderer: ['gpu', 'cpu'], headlessRender: [false, true], clock: ['hybrid', 'host', 'paced'], 'network.connectivity': [...doc.querySelectorAll('#dev-network option')].map((o) => o.value) } });
     if (!set) return describe();
     const wanted = [], next = structuredClone(state.settings);
     const merge = (target, source, shape, path) => {

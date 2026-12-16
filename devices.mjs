@@ -5,7 +5,7 @@
 // Every other entry is marked `measured: false`: the size and scale are Apple's published logical resolutions, the insets and corner radius are estimates
 // until they are measured the same way. The page shows that mark next to the name.
 
-import { sanitizeHostMap, redirectsTextToHostMap } from './net-rules.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
+import { sanitizeHostMap, redirectsTextToHostMap } from './net-rules.mjs?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
 /** The enabled Redirect hosts rules as "from = to" lines (the engine's trace names them). */
 export const hostMapText = (rules) => (rules ?? []).filter((r) => r.enabled !== false && r.from && r.to).map((r) => `${r.from} = ${r.to}`).join('\n');
 
@@ -60,7 +60,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   keepContainer: true, frameGraph: false, safeArea: false, layoutBounds: false, camera: 'pattern',
   location: { enabled: false, latitude: '', longitude: '', accuracy: '' },
   devModule: '', devSample: 0,
-  swiftuiConfig: 'release', launchArgs: '', translationCache: true, systemTranslationCache: true, systemImageWarm: true, clock: 'hybrid', renderer: 'auto', headlessRender: false,   // systemImageWarm: the page fetches the libraries every app maps while it is idle (engines/binary/sysimage-warm.mjs; off via Controls or ?engine-query=syswarm=0)
+  swiftuiConfig: 'release', launchArgs: '', translationCache: true, systemTranslationCache: true, systemImageWarm: true, clock: 'hybrid', renderer: 'gpu', headlessRender: false,   // systemImageWarm: the page fetches the libraries every app maps while it is idle (engines/binary/sysimage-warm.mjs; off via Controls or ?engine-query=syswarm=0)
     // systemTranslationCache: the shipped cache of the system libraries (on by default; opt out via Controls or ?engine-query=systcache=0)   // the optimized SwiftUI image by default; launch arguments (the guest's argv after the executable); the persistent translation cache
 });
 
@@ -110,7 +110,7 @@ export function sanitizeSettings(raw) {
   out.network.hostMap = Array.isArray(raw?.network?.hostMap) ? sanitizeHostMap(raw.network.hostMap) : redirectsTextToHostMap(typeof raw?.network?.redirects === 'string' ? raw.network.redirects : '');
   if (out.device !== 'custom' && !DEVICES.some((d) => d.id === out.device)) out.device = DEFAULT_DEVICE;
   if (out.clock !== 'hybrid' && out.clock !== 'host' && out.clock !== 'paced') out.clock = 'hybrid';
-  if (out.renderer !== 'auto' && out.renderer !== 'cpu' && out.renderer !== 'gpu') out.renderer = 'auto';   // the page's renderer (Controls › Execution › Rendering): Auto uses hardware WebGPU when available, else CPU 2D canvas
+  if (out.renderer !== 'gpu' && out.renderer !== 'cpu') out.renderer = 'gpu';   // the page's renderer (Controls › Execution › Rendering): GPU (WebGPU) by default, transparent fallback to CPU 2D canvas
   if (!['stop', 'park', 'pause'].includes(out.fatalTrapMode)) out.fatalTrapMode = 'stop';
   out.dynamicType = Math.min(DYNAMIC_TYPE.length - 1, Math.max(0, Math.round(out.dynamicType)));
   out.battery = Math.min(100, Math.max(0, Math.round(out.battery)));

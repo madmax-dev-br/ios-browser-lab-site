@@ -8,8 +8,8 @@
 // renders the same Devices tab from it (lib/device-fleet-ui.js). The focused instance shows its whole chrome (Controls, preview bar, tools dock); in the side-by-side
 // stage the focused document draws the grid of slots and the other instances' devices are laid over their boxes. An extra device loads nothing of the engine until an
 // app is opened on it (no prewarm, no idle download). No instance is created until the user asks for one: with one device the page is the page it was.
-import { createFleetStore, DEFAULT_PROFILE_ID, instanceLabel, nextSlotIndex, storageSuffixForInstance } from './lib/device-fleet.js?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
-import { createFleetUI } from './lib/device-fleet-ui.js?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
+import { createFleetStore, DEFAULT_PROFILE_ID, instanceLabel, nextSlotIndex, storageSuffixForInstance } from './lib/device-fleet.js?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
+import { createFleetUI } from './lib/device-fleet-ui.js?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
 
 const PRIMARY_ID = 'primary';
 /** The parameters of this page's URL an instance is opened with too (the same engine build, examples and switches), plus its identity. */

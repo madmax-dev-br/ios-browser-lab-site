@@ -1,52 +1,52 @@
 // The iOS Browser Lab page: wires the controls, the device view, the dock panels, input of an .ipa / .app / folder, and the engines (engine-api.mjs).
 // Structure and behaviour follow the Android lab's src/app.js; everything runs in this browser and the page makes no request beyond its own origin.
-import { initCollapsibleSections } from './lib/panel-sections.js?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
-import { initHelpTips } from './lib/help-tips.js?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
-import { initControlPanelUI } from './lib/control-panel-ui.js?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
-import { DEFAULT_RELAY_ORIGIN, loopbackOrigin, probeLocalRelayInfo, localNetworkAccess, watchLocalNetworkAccess } from './local-relay.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
-import { createRelaySimctl } from './relay-simctl.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
-import { createToolDock } from './lib/tool-dock.js?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
-import { createDeviceZoom } from './lib/device-zoom.js?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
-import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
-import { createModalHost } from './lib/lab-modal.js?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
-import { DEVICES, deviceById, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor as deviceConfigOf, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
-import { createDeviceView } from './device-view.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
-import { createEngines, EngineUnavailable, PROTOCOL, stallSentence, stallLines } from './engine-api.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
-import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
-import { runSimctl, runSimctlArgs } from './simctl.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
-import { createTerminal } from './terminal.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
-import { createAnalysisClient } from './analysis-client.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
-import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
-import { describeSymbol } from './engines/source-dev/host/sf-symbols.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
-import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
-import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
-import { registerFontAlias, unregisterFontAlias, clearFontAliases, perEmMetrics } from './engines/source-dev/host/text-metrics.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
-import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
-import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
-import { createLayoutPanel } from './layout-panel.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
-import { diagnosticsSummary, diagnosticsSections, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
-import * as installedApps from './installed-apps.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
-import { createHomeScreen } from './home-screen.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
-import { createNetRulesPanel } from './net-rules-panel.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
-import { createWebViews } from './web-views.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
-import { createShareRequests } from './share-requests.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
-import { createServicesUI } from './services-ui.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
-import { createWebAuthSheet } from './web-auth-sheet.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
-import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
-import { createLayoutBoundsOverlay } from './layout-bounds.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
-import { createPluginHost, layoutBoundsFromFrame, matchFrameTargets } from './plugins/plugin-host.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
-import { createPluginsPanel } from './plugins/plugins-panel.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
-import { createExtensionStore } from './plugins/extension-store.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
-import { NetRouteController } from './plugins/plugin-net-routes.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
-import { SideTabManager } from './plugins/lab-side-tabs.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
-import { OverlayManager } from './plugins/lab-overlays.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
-import { readScrollInfo, scrollToTarget } from './plugins/lab-scroll.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
-import { DebuggerController } from './plugins/debugger-controller.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
-import { renderVariant as renderDeviceVariant } from './plugins/render-variant.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
-import { makeDraggable, installDropTarget } from './plugins/lab-drag.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
-import { createMcpPanel } from './mcp/mcp-panel.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
-import { connectFleet } from './fleet.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
-import { SETTINGS_KEYS, KEPT, RESET_NOTE_KEY, resetStoredSettings, resetTraceLine } from './lab-settings-reset.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2';
+import { initCollapsibleSections } from './lib/panel-sections.js?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
+import { initHelpTips } from './lib/help-tips.js?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
+import { initControlPanelUI } from './lib/control-panel-ui.js?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
+import { DEFAULT_RELAY_ORIGIN, loopbackOrigin, probeLocalRelayInfo, localNetworkAccess, watchLocalNetworkAccess } from './local-relay.mjs?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
+import { createRelaySimctl } from './relay-simctl.mjs?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
+import { createToolDock } from './lib/tool-dock.js?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
+import { createDeviceZoom } from './lib/device-zoom.js?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
+import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
+import { createModalHost } from './lib/lab-modal.js?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
+import { DEVICES, deviceById, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor as deviceConfigOf, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
+import { createDeviceView } from './device-view.mjs?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
+import { createEngines, EngineUnavailable, PROTOCOL, stallSentence, stallLines } from './engine-api.mjs?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
+import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
+import { runSimctl, runSimctlArgs } from './simctl.mjs?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
+import { createTerminal } from './terminal.mjs?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
+import { createAnalysisClient } from './analysis-client.mjs?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
+import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
+import { describeSymbol } from './engines/source-dev/host/sf-symbols.mjs?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
+import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
+import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
+import { registerFontAlias, unregisterFontAlias, clearFontAliases, perEmMetrics } from './engines/source-dev/host/text-metrics.mjs?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
+import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
+import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
+import { createLayoutPanel } from './layout-panel.mjs?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
+import { diagnosticsSummary, diagnosticsSections, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
+import * as installedApps from './installed-apps.mjs?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
+import { createHomeScreen } from './home-screen.mjs?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
+import { createNetRulesPanel } from './net-rules-panel.mjs?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
+import { createWebViews } from './web-views.mjs?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
+import { createShareRequests } from './share-requests.mjs?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
+import { createServicesUI } from './services-ui.mjs?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
+import { createWebAuthSheet } from './web-auth-sheet.mjs?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
+import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
+import { createLayoutBoundsOverlay } from './layout-bounds.mjs?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
+import { createPluginHost, layoutBoundsFromFrame, matchFrameTargets } from './plugins/plugin-host.mjs?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
+import { createPluginsPanel } from './plugins/plugins-panel.mjs?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
+import { createExtensionStore } from './plugins/extension-store.mjs?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
+import { NetRouteController } from './plugins/plugin-net-routes.mjs?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
+import { SideTabManager } from './plugins/lab-side-tabs.mjs?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
+import { OverlayManager } from './plugins/lab-overlays.mjs?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
+import { readScrollInfo, scrollToTarget } from './plugins/lab-scroll.mjs?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
+import { DebuggerController } from './plugins/debugger-controller.mjs?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
+import { renderVariant as renderDeviceVariant } from './plugins/render-variant.mjs?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
+import { makeDraggable, installDropTarget } from './plugins/lab-drag.mjs?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
+import { createMcpPanel } from './mcp/mcp-panel.mjs?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
+import { connectFleet } from './fleet.mjs?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
+import { SETTINGS_KEYS, KEPT, RESET_NOTE_KEY, resetStoredSettings, resetTraceLine } from './lab-settings-reset.mjs?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a';
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = 'iosweb-lab', PERMS_KEY = 'iosweb-permissions';
@@ -281,18 +281,14 @@ const hideError = () => { $('error-panel').hidden = true; };
 const deviceState = { zoom: null };
 /** The status line under the Rendering select. */
 function rendererStatus(r) {
-  if (r.path === 'gpu') return r.requested === 'auto' ? `Auto → GPU: drawing on ${r.adapter}; the trace says which path ran.` : `GPU: drawing on ${r.adapter}. Experimental; the trace says which path ran.`;
-  if (r.requested === 'gpu') return `CPU: GPU was chosen but ${r.reason}.`;
-  if (r.requested === 'auto') return `Auto → CPU: ${r.reason ?? 'using 2D canvas'}.`;
+  if (r.path === 'gpu') return `GPU: drawing on ${r.adapter}; falls back automatically to CPU if unavailable.`;
+  if (r.requested === 'gpu') return `CPU (auto fallback): ${r.reason ?? 'WebGPU unavailable'}.`;
   return 'CPU: 2D canvas; the trace says which path ran.';
 }
 /** The trace's line for the renderer: which path draws the frames and why (Controls › Execution › Rendering). */
 function rendererLine(r) {
-  if (r.path === 'gpu') return r.requested === 'auto'
-    ? `rendering: GPU (WebGPU, auto) on ${r.adapter}: layers, opacity, blend modes, clips, masks, blurs and shadows composited on the GPU; shapes, text and images rasterized by the same 2D canvas code as the CPU path`
-    : `rendering: GPU (WebGPU, experimental) on ${r.adapter}: layers, opacity, blend modes, clips, masks, blurs and shadows composited on the GPU; shapes, text and images rasterized by the same 2D canvas code as the CPU path`;
-  if (r.requested === 'gpu') return `rendering: CPU (2D canvas): GPU (WebGPU, experimental) was chosen but ${r.reason}`;
-  if (r.requested === 'auto') return `rendering: CPU (2D canvas): Auto fell back to CPU (${r.reason ?? 'WebGPU unavailable'})`;
+  if (r.path === 'gpu') return `rendering: GPU (WebGPU) on ${r.adapter}: layers, opacity, blend modes, clips, masks, blurs and shadows composited on the GPU; shapes, text and images rasterized by the same 2D canvas code as the CPU path`;
+  if (r.requested === 'gpu') return `rendering: CPU (2D canvas): automatic fallback from GPU (${r.reason ?? 'WebGPU unavailable'})`;
   return 'rendering: CPU (2D canvas)';
 }
 /** The renderer's counts for the trace at the end of a run: frames per path, what the GPU path left to the 2D code, the main thread's paint time. */
@@ -1410,7 +1406,7 @@ async function ensureRenderedFrame() {
     const f = state.lastFrame;
     const needsWorker = !f || f.deferredBitmaps === true || (!f.commands && !f.binary && !f.rawJson);
     if (needsWorker && typeof engine.renderFrame === 'function') await engine.renderFrame();
-    if (state.settings.renderer === 'gpu' || state.settings.renderer === 'auto') await view.rendererReady().catch(() => {});
+    if (state.settings.renderer === 'gpu') await view.rendererReady().catch(() => {});
     if (state.engine !== engine || !state.running || state.runSeq !== runSeq) return state.lastFrame;
     if (state.lastFrame && (state.lastFrame.headless || !view.hasPainted)) {
       paintMaterializedFrame(state.lastFrame, { keepHeadlessBadge: headlessForLoad() && !recordingRestoresHeadless, recount: true });
@@ -2094,7 +2090,7 @@ for (const id of ['ext-store-open', 'pl-store']) $(id)?.addEventListener('click'
       if (coiEl.checked) {
         store.set(COI_KEY, true);
         if (coiStatus) coiStatus.textContent = 'Enabling Cross-origin isolation (registering coi-sw.js)…';
-        const swUrl = new URL('./coi-sw.js?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2', import.meta.url);
+        const swUrl = new URL('./coi-sw.js?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a', import.meta.url);
         const reg = await navigator.serviceWorker.register(swUrl.href, { scope: './' });
         const worker = reg.installing || reg.waiting || reg.active;
         if (worker && worker.state !== 'activated') {
@@ -2138,7 +2134,7 @@ function startSysWarm() {
     }, 120);
     return;
   }
-  import('./engines/binary/sysimage-warm.mjs?b=4ba7656c39faa9ea2aed1ead3bedadf48162b2a2').then(({ createSystemImageWarm }) => {
+  import('./engines/binary/sysimage-warm.mjs?b=07f155c882f42a34e06ae1c72f0ce3fd742cd66a').then(({ createSystemImageWarm }) => {
     if (sysWarm || !sysWarmOn() || state.running || state.busy || state.opening) return;
     sysWarm = createSystemImageWarm({ base: new URL('./engines/binary/runtime/system-image/', import.meta.url).href, manifestName: systemImageManifestName(), onEvent: (line) => trace.append(line), paused: () => !!state.opening || state.busy });
     sysWarm.start({ config: state.settings.swiftuiConfig === 'debug' ? 'debug' : 'release', tcache: state.settings.systemTranslationCache !== false });
