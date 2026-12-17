@@ -25,10 +25,10 @@
 // Group ids are assigned in the order of first request per (appearance, scale, name), as image-assets.mjs does per (appearance, name).
 // A colour stored in another colour space than sRGB, or a rendition the reader cannot decode, is reported through
 // `report` (never converted silently).
-import { openCar } from '../assetscar/reader/car.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
-import { parseHeif, describeHeif } from '../assetscar/reader/heif.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
-import { decodeHeifImage } from '../assetscar/reader/heif-decode.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
-import { rasterizeSvgSync, svgDimensions } from '../assetscar/reader/svg-raster.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { openCar } from '../assetscar/reader/car.mjs?b=27f4515186197ca7f6c5e6d4ee0a6245b962f6c7';
+import { parseHeif, describeHeif } from '../assetscar/reader/heif.mjs?b=27f4515186197ca7f6c5e6d4ee0a6245b962f6c7';
+import { decodeHeifImage } from '../assetscar/reader/heif-decode.mjs?b=27f4515186197ca7f6c5e6d4ee0a6245b962f6c7';
+import { rasterizeSvgSync, svgDimensions } from '../assetscar/reader/svg-raster.mjs?b=27f4515186197ca7f6c5e6d4ee0a6245b962f6c7';
 
 const pdfBoxSize = (raw) => {
   const txt = new TextDecoder('latin1').decode(raw.subarray(0, Math.min(raw.length, 65536)));

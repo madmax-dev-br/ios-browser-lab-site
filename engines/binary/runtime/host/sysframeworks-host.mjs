@@ -18,7 +18,7 @@
 //       the run ends by name (kind 'process-abort', event `terminated`), in strict and tolerant mode alike.
 //
 // options: onEvent (kind, detail) => void, also kept in ctx.sysframeworksEvents (the trace)
-import { APKError } from '../engine/apk-error.js?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { APKError } from '../engine/apk-error.js?b=27f4515186197ca7f6c5e6d4ee0a6245b962f6c7';
 
 const dec = new TextDecoder();
 

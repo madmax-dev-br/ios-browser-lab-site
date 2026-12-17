@@ -10,7 +10,9 @@
 //   4. Files       — Live sandbox explorer (Documents, Library, tmp) with inline text/JSON/plist editor, hex viewer,
 //                    New file, Upload file, Replace, Download, Delete, and cross-tab jumps to SQLite / Preferences.
 
-import { PREF_TYPES, runOfflineAppStorage } from './app-data-offline.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { PREF_TYPES, runOfflineAppStorage } from './app-data-offline.mjs?b=27f4515186197ca7f6c5e6d4ee0a6245b962f6c7';
+import { parsePlist } from './ios/plist.mjs?b=27f4515186197ca7f6c5e6d4ee0a6245b962f6c7';
+import { createPlistViewer, plistToXml } from './plist-viewer.mjs?b=27f4515186197ca7f6c5e6d4ee0a6245b962f6c7';
 
 export { PREF_TYPES };
 
@@ -70,6 +72,7 @@ export function createAppDataPanel({
   doc = globalThis.document,
   modals,
   getApp = () => null,
+  getBundle = () => null,
   getEngine = () => null,
   isRunning = () => false,
   isExtraDevice = () => false,
@@ -414,7 +417,7 @@ export function createAppDataPanel({
   async function renderPrefs(name, container) {
     const status = el('p', { class: 'appdata-status', role: 'status', 'aria-live': 'polite' });
     const body = el('div', { class: 'appdata-modal' });
-    const table = el('table', { class: 'appdata-table' });
+    const table = el('table', { class: 'appdata-table appdata-prefs-table' });
     const isAppStorage = name === '@AppStorage';
     container.replaceChildren(body);
 
@@ -434,7 +437,7 @@ export function createAppDataPanel({
         );
       }
       if (type === 'json') {
-        return el('textarea', { rows: 3, 'aria-label': 'JSON value', spellcheck: 'false', placeholder: '["a", "b"] or {"k": 1}' }, value === null || value === undefined ? '' : String(value));
+        return el('textarea', { rows: 4, 'aria-label': 'JSON value', spellcheck: 'false', placeholder: '["a", "b"] or {"k": 1}' }, value === null || value === undefined ? '' : String(value));
       }
       const placeholder = type === 'date' ? '2026-01-01T00:00:00Z' : type === 'data' ? 'hex bytes (e.g. deadbeef)' : '';
       return Object.assign(el('input', { type: 'text', 'aria-label': 'Value', spellcheck: 'false', placeholder }), {
@@ -564,7 +567,7 @@ export function createAppDataPanel({
     const pager = el('div', { class: 'appdata-pager' });
     const addRowHost = el('div', { class: 'appdata-add-row-host', hidden: true });
     const sqlBox = el('textarea', {
-      rows: 3,
+      rows: 4,
       spellcheck: 'false',
       'aria-label': 'SQL command',
       placeholder: 'SELECT * FROM table WHERE …   (Cmd/Ctrl+Enter to run)',
@@ -778,7 +781,7 @@ export function createAppDataPanel({
 
   async function renderKeychain(container) {
     const body = el('div', { class: 'appdata-modal' });
-    const table = el('table', { class: 'appdata-table' });
+    const table = el('table', { class: 'appdata-table appdata-kc-table' });
     const status = el('p', { class: 'appdata-status', role: 'status', 'aria-live': 'polite' });
     container.replaceChildren(body);
 
@@ -990,19 +993,71 @@ export function createAppDataPanel({
       }
       viewer.replaceChildren(el('p', { class: 'cp-note', text: 'Reading…' }));
       try {
-        const file = await ask({ op: 'read-file', path: relPath });
+        const entryMeta = allFiles.find((f) => f.path === relPath);
+        let file;
+        let bundleBytes = null;
+        if (entryMeta?.bundlePath) {
+          const bundle = getBundle?.();
+          if (!bundle) throw new Error('App bundle is not loaded.');
+          bundleBytes = await bundle.read(entryMeta.bundlePath);
+          const isBin = bundleBytes.length >= 6 && String.fromCharCode(...bundleBytes.subarray(0, 6)) === 'bplist';
+          let plistXml = null, plistError = null, text = null;
+          try {
+            const parsed = parsePlist(bundleBytes);
+            plistXml = plistToXml(parsed);
+            if (!isBin) text = new TextDecoder().decode(bundleBytes);
+          } catch (e) {
+            plistError = e.message;
+            if (!isBin) text = new TextDecoder().decode(bundleBytes);
+          }
+          const hexParts = [];
+          for (let i = 0; i < Math.min(bundleBytes.length, 4096); i++) hexParts.push(bundleBytes[i].toString(16).padStart(2, '0'));
+          file = {
+            path: entryMeta.path,
+            name: entryMeta.name,
+            size: bundleBytes.length,
+            kind: 'plist',
+            isBinaryPlist: isBin,
+            readOnly: true,
+            editable: false,
+            truncated: false,
+            text,
+            plistXml,
+            plistError,
+            hex: hexParts.join(''),
+          };
+        } else {
+          file = await ask({ op: 'read-file', path: relPath });
+        }
+
         const headActions = [];
-        const prefMatch = /^Library\/Preferences\/(.+)\.plist$/i.exec(file.path);
+        const prefMatch = !file.readOnly ? /^Library\/Preferences\/(.+)\.plist$/i.exec(file.path) : null;
         if (file.kind === 'sqlite') {
           headActions.push(el('button', { type: 'button', class: 'cp-button primary', text: 'Open in SQLite', onclick: () => view?.select('sqlite', file.path) }));
         } else if (prefMatch) {
           headActions.push(el('button', { type: 'button', class: 'cp-button primary', text: 'Open in Preferences', onclick: () => view?.select('prefs', prefMatch[1]) }));
         }
 
+        // Parse Property Lists (.plist — XML or bplist00) for Xcode-style Property List Inspector / Editor
+        let parsedPlist = undefined;
+        const plistSourceXml = file.plistXml ?? (file.kind === 'plist' ? file.text : null);
+        if (file.kind === 'plist' && typeof plistSourceXml === 'string' && plistSourceXml.trim()) {
+          try { parsedPlist = parsePlist(new TextEncoder().encode(plistSourceXml)); } catch { parsedPlist = undefined; }
+        }
+
         let editorEl = null;
-        if (file.editable) {
-          editorEl = el('textarea', { class: 'appdata-file-editor', spellcheck: 'false', 'aria-label': `Contents of ${file.path}` }, file.text ?? '');
-          if (file.kind === 'json') {
+        let plistWidget = null;
+        let plistMode = parsedPlist !== undefined ? 'plist' : 'raw'; // 'plist' | 'raw' | 'hex'
+        let plistHost = null;
+
+        if (file.editable || (parsedPlist !== undefined && plistSourceXml)) {
+          editorEl = el('textarea', {
+            class: 'appdata-file-editor',
+            spellcheck: 'false',
+            readonly: !file.editable,
+            'aria-label': `Contents of ${file.path}`,
+          }, plistSourceXml ?? file.text ?? '');
+          if (file.kind === 'json' && file.editable) {
             headActions.push(el('button', {
               type: 'button',
               class: 'cp-button',
@@ -1013,6 +1068,56 @@ export function createAppDataPanel({
               },
             }));
           }
+        }
+
+        if (parsedPlist !== undefined) {
+          const rootLabel = /(?:^|\/)Info\.plist$/i.test(file.path) ? 'Information Property List' : file.name;
+          plistWidget = createPlistViewer({
+            value: parsedPlist,
+            rootLabel,
+            editable: !!file.editable,
+            doc,
+            onChange: () => { if (editorEl) editorEl.value = plistWidget.toXml(); },
+          });
+          plistHost = el('div', { class: 'appdata-plist-host' }, plistWidget.element);
+          const hexEl = file.hex ? el('pre', { class: 'appdata-file-pre', text: formatHexDump(file.hex, file.size) }) : null;
+
+          const modeButtons = [];
+          const setMode = (next) => {
+            if (next === 'raw' && plistMode === 'plist' && plistWidget && editorEl) {
+              editorEl.value = plistWidget.toXml();
+            } else if (next === 'plist' && plistMode === 'raw' && editorEl) {
+              try {
+                const reparsed = parsePlist(new TextEncoder().encode(editorEl.value));
+                plistWidget = createPlistViewer({
+                  value: reparsed,
+                  rootLabel,
+                  editable: !!file.editable,
+                  doc,
+                  onChange: () => { if (editorEl) editorEl.value = plistWidget.toXml(); },
+                });
+              } catch (e) {
+                status.textContent = `Invalid XML plist: ${e.message}`;
+                return;
+              }
+            }
+            plistMode = next;
+            for (const b of modeButtons) b.setAttribute('aria-pressed', String(b.dataset.mode === next));
+            if (next === 'plist') plistHost.replaceChildren(plistWidget.element);
+            else if (next === 'raw' && editorEl) plistHost.replaceChildren(editorEl);
+            else if (next === 'hex' && hexEl) plistHost.replaceChildren(hexEl);
+          };
+          const modes = [['plist', 'Property List'], ['raw', 'Raw XML'], ...(hexEl && file.isBinaryPlist ? [['hex', 'Hex']] : [])];
+          const seg = el('span', { class: 'appdata-seg', role: 'group', 'aria-label': 'Property list view mode' });
+          for (const [id, lbl] of modes) {
+            const b = el('button', { type: 'button', class: 'cp-button appdata-seg-btn', 'data-mode': id, 'aria-pressed': String(id === plistMode), text: lbl, onclick: () => setMode(id) });
+            modeButtons.push(b);
+            seg.append(b);
+          }
+          headActions.push(seg);
+        }
+
+        if (file.editable && editorEl) {
           const saveBtn = el('button', {
             type: 'button',
             class: 'cp-button primary',
@@ -1020,7 +1125,8 @@ export function createAppDataPanel({
             onclick: async () => {
               status.textContent = 'Saving…';
               try {
-                const res = await ask({ op: 'write-file', path: file.path, text: editorEl.value });
+                const payloadText = plistMode === 'plist' && plistWidget ? plistWidget.toXml() : editorEl.value;
+                const res = await ask({ op: 'write-file', path: file.path, text: payloadText });
                 status.textContent = `Saved ${res.path} (${formatBytes(res.size)}).`;
                 onTrace(`app data: wrote ${res.path} (${res.size} B)`);
                 await loadFiles(file.path);
@@ -1033,48 +1139,78 @@ export function createAppDataPanel({
           headActions.push(saveBtn);
         }
 
-        const replaceInput = el('input', { type: 'file', hidden: true });
-        replaceInput.addEventListener('change', async () => {
-          const picked = replaceInput.files?.[0];
-          replaceInput.value = '';
-          if (!picked) return;
-          try {
-            const b64 = arrayBufferToBase64(await picked.arrayBuffer());
-            const res = await ask({ op: 'write-file', path: file.path, base64: b64 });
-            status.textContent = `Replaced ${res.path} (${formatBytes(res.size)}).`;
-            await loadFiles(file.path);
-          } catch (e) { status.textContent = String(e?.message ?? e); }
-        });
+        if (!file.readOnly) {
+          const replaceInput = el('input', { type: 'file', hidden: true });
+          replaceInput.addEventListener('change', async () => {
+            const picked = replaceInput.files?.[0];
+            replaceInput.value = '';
+            if (!picked) return;
+            try {
+              const b64 = arrayBufferToBase64(await picked.arrayBuffer());
+              const res = await ask({ op: 'write-file', path: file.path, base64: b64 });
+              status.textContent = `Replaced ${res.path} (${formatBytes(res.size)}).`;
+              await loadFiles(file.path);
+            } catch (e) { status.textContent = String(e?.message ?? e); }
+          });
+          headActions.push(
+            el('button', { type: 'button', class: 'cp-button', text: 'Replace…', onclick: () => replaceInput.click() }),
+            replaceInput,
+          );
+        }
+
         headActions.push(
-          el('button', { type: 'button', class: 'cp-button', text: 'Replace…', onclick: () => replaceInput.click() }),
-          replaceInput,
-          el('button', { type: 'button', class: 'cp-button', text: 'Download', onclick: () => downloadContainerFile(file.path) }),
           el('button', {
             type: 'button',
-            class: 'cp-button danger',
-            text: 'Delete',
-            onclick: async () => {
-              if (!await askUser(`Delete file "${file.path}" from the app container?`)) return;
-              try {
-                await ask({ op: 'delete-file', path: file.path });
-                status.textContent = `Deleted ${file.path}.`;
-                onTrace(`app data: deleted ${file.path}`);
-                selectedPath = null;
-                await loadFiles(null);
-              } catch (e) { status.textContent = String(e?.message ?? e); }
+            class: 'cp-button',
+            text: 'Download',
+            onclick: () => {
+              if (bundleBytes) {
+                const url = URL.createObjectURL(new Blob([bundleBytes]));
+                const a = doc.createElement('a');
+                a.href = url; a.download = file.name || 'Info.plist';
+                doc.body.append(a); a.click(); a.remove();
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
+              } else {
+                downloadContainerFile(file.path);
+              }
             },
           }),
         );
 
+        if (!file.readOnly) {
+          headActions.push(
+            el('button', {
+              type: 'button',
+              class: 'cp-button danger',
+              text: 'Delete',
+              onclick: async () => {
+                if (!await askUser(`Delete file "${file.path}" from the app container?`)) return;
+                try {
+                  await ask({ op: 'delete-file', path: file.path });
+                  status.textContent = `Deleted ${file.path}.`;
+                  onTrace(`app data: deleted ${file.path}`);
+                  selectedPath = null;
+                  await loadFiles(null);
+                } catch (e) { status.textContent = String(e?.message ?? e); }
+              },
+            }),
+          );
+        }
+
+        const formatTag = file.kind === 'plist'
+          ? (file.isBinaryPlist ? 'Binary Property List (bplist00)' : 'XML Property List')
+          : file.kind;
         const header = el(
           'div',
           { class: 'appdata-file-head' },
-          el('div', { class: 'appdata-file-title' }, el('strong', { text: file.path }), el('small', { text: `${formatBytes(file.size)} · ${file.kind}${file.truncated ? ' (truncated preview)' : ''}` })),
+          el('div', { class: 'appdata-file-title' }, el('strong', { text: file.path }), el('small', { text: `${formatBytes(file.size)} · ${formatTag}${file.readOnly ? ' · read-only bundle' : ''}${file.truncated ? ' (truncated preview)' : ''}` })),
           el('div', { class: 'appdata-file-actions' }, ...headActions),
         );
 
         const contentNodes = [header];
-        if (editorEl) {
+        if (plistHost) {
+          contentNodes.push(plistHost);
+        } else if (editorEl) {
           contentNodes.push(editorEl);
         } else if (file.plistJson !== undefined) {
           contentNodes.push(
@@ -1094,8 +1230,22 @@ export function createAppDataPanel({
 
     async function loadFiles(keepPath) {
       const res = await ask({ op: 'files' });
-      allFiles = res.files ?? [];
-      if (overview) overview.files = allFiles;
+      const containerFiles = res.files ?? [];
+      const bundle = getBundle?.();
+      const bundleEntries = [];
+      if (bundle?.has?.('Info.plist')) {
+        bundleEntries.push({
+          path: 'Bundle/Info.plist',
+          name: 'Info.plist',
+          folder: 'App Bundle',
+          size: bundle.size?.('Info.plist') ?? 0,
+          kind: 'plist',
+          bundlePath: 'Info.plist',
+          readOnly: true,
+        });
+      }
+      allFiles = [...bundleEntries, ...containerFiles];
+      if (overview) overview.files = containerFiles;
       renderList();
       const target = keepPath && allFiles.some((f) => f.path === keepPath) ? keepPath : allFiles[0]?.path ?? null;
       if (target) await openFile(target);
@@ -1105,7 +1255,7 @@ export function createAppDataPanel({
     newBtn.addEventListener('click', () => {
       if (!newFormHost.hidden) { newFormHost.hidden = true; newFormHost.replaceChildren(); return; }
       const pathInp = el('input', { type: 'text', value: 'Documents/new-file.txt', spellcheck: 'false', 'aria-label': 'Relative path inside container' });
-      const contentInp = el('textarea', { rows: 3, placeholder: 'Initial file contents (UTF-8 text)', spellcheck: 'false', 'aria-label': 'File contents' });
+      const contentInp = el('textarea', { rows: 6, placeholder: 'Initial file contents (UTF-8 text)', spellcheck: 'false', 'aria-label': 'File contents' });
       const createBtn = el('button', {
         type: 'button',
         class: 'cp-button primary',

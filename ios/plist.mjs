@@ -6,7 +6,9 @@
 export class PlistError extends Error { constructor(message) { super(message); this.name = 'PlistError'; } }
 const fail = (message) => { throw new PlistError(message); };
 
-const utf8 = new TextDecoder('utf-8');
+const rawUtf8 = new TextDecoder('utf-8');
+const needsCopy = (b) => b?.buffer?.resizable === true || (typeof SharedArrayBuffer !== 'undefined' && b?.buffer instanceof SharedArrayBuffer);
+const utf8 = { decode: (b) => rawUtf8.decode(needsCopy(b) ? b.slice() : b) };
 const APPLE_EPOCH_MS = Date.UTC(2001, 0, 1);
 
 /** Parses a plist given as bytes, whatever its form (bplist00 or XML). */

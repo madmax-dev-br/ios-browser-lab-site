@@ -7,9 +7,11 @@
 //   - Right pane: Debugger toolbar (Pause, Resume F8, Step Over F10, Step Into F11, Step Out
 //     Shift+F11, Run to cursor, Skip, Park, Stop), Call Stack, Variables/Watch/Registers,
 //     Threads, and Breakpoints list.
-import { readContainer, parseMachO, readSymbols, libraryShortName } from './ios/macho.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
-import { readClassMetadata, classRows } from './ios/objc-classes.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
-import { shortSwiftName, shortSwiftNamesIn } from './swift-names.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { readContainer, parseMachO, readSymbols, libraryShortName } from './ios/macho.mjs?b=27f4515186197ca7f6c5e6d4ee0a6245b962f6c7';
+import { readClassMetadata, classRows } from './ios/objc-classes.mjs?b=27f4515186197ca7f6c5e6d4ee0a6245b962f6c7';
+import { shortSwiftName, shortSwiftNamesIn } from './swift-names.mjs?b=27f4515186197ca7f6c5e6d4ee0a6245b962f6c7';
+import { parsePlist } from './ios/plist.mjs?b=27f4515186197ca7f6c5e6d4ee0a6245b962f6c7';
+import { createPlistViewer, plistToXml } from './plist-viewer.mjs?b=27f4515186197ca7f6c5e6d4ee0a6245b962f6c7';
 
 const PANES_KEY = 'iosweb.codePanes.v1';
 const WATCH_KEY = 'iosweb.debugger.watch.v1';
@@ -1184,16 +1186,36 @@ export function createCodeBrowser({
     docTitle.textContent = path;
     docMeta.textContent = 'Reading file…';
     const eng = getEngine();
-    let text = null, size = 0;
-    if (S.running && eng?.codeService) {
+    const bundle = getBundle();
+    const isPlistPath = /\.plist$/i.test(path);
+    let text = null, size = 0, plistValue = undefined, isBinaryPlist = false;
+
+    // For .plist files (including binary bplist00 Info.plist), prefer raw bundle bytes so Xcode Property List view parses cleanly.
+    if (isPlistPath && bundle) {
+      try {
+        const bytes = await bundle.read(path);
+        size = bytes.length;
+        isBinaryPlist = bytes.length >= 6 && String.fromCharCode(...bytes.subarray(0, 6)) === 'bplist';
+        try {
+          plistValue = parsePlist(bytes);
+          text = isBinaryPlist ? plistToXml(plistValue) : new TextDecoder().decode(bytes);
+        } catch {
+          text = isBinaryPlist ? null : new TextDecoder().decode(bytes);
+        }
+      } catch { /* fall through to codeService / generic reader */ }
+    }
+
+    if (text === null && S.running && eng?.codeService) {
       try {
         const res = await eng.codeService('readFile', { path });
         text = res.text ?? res.content ?? '';
         size = res.size ?? text.length;
+        if (isPlistPath && plistValue === undefined && text.trim().startsWith('<')) {
+          try { plistValue = parsePlist(new TextEncoder().encode(text)); } catch { /* show raw text */ }
+        }
       } catch { /* fallback to bundle */ }
     }
     if (text === null) {
-      const bundle = getBundle();
       if (!bundle) return;
       try {
         const bytes = await bundle.read(path);
@@ -1217,9 +1239,26 @@ export function createCodeBrowser({
       } catch (e) { text = `// Could not read ${path}: ${e.message}`; }
     }
     const lines = String(text).split('\n');
-    S.doc = { kind: 'file', path, size, source: { lines, language: 'text', meta: new Array(lines.length).fill(null) } };
-    S.tab = 'source'; S.selectedLine = -1;
-    renderMainHead(); showStage('view'); renderCodeLines();
+    S.doc = {
+      kind: 'file',
+      path,
+      size,
+      isBinaryPlist,
+      plistValue,
+      source: { lines, language: plistValue !== undefined ? 'xml' : 'text', meta: new Array(lines.length).fill(null) },
+    };
+    S.selectedLine = -1;
+    if (plistValue !== undefined) {
+      S.tab = 'info';
+      renderMainHead();
+      renderInfo();
+      showStage('info');
+    } else {
+      S.tab = 'source';
+      renderMainHead();
+      showStage('view');
+      renderCodeLines();
+    }
     renderSide();
   }
 
@@ -1296,15 +1335,25 @@ export function createCodeBrowser({
     if (d.kind === 'class') {
       docTitle.textContent = d.className;
       docMeta.textContent = `${d.image ?? 'App'}${d.superclass ? ` : ${d.superclass}` : ''} · ${d.methods?.length ?? 0} methods${d.staticOnly ? ' · static (run for live disasm)' : ''}`;
-      for (const t of viewTabs) { t.hidden = false; t.setAttribute('aria-selected', String(t.dataset.tab === S.tab)); }
+      const classLabels = { source: 'Swift / ObjC', disasm: 'Disasm', info: 'Info' };
+      for (const t of viewTabs) { t.hidden = false; t.textContent = classLabels[t.dataset.tab] ?? t.textContent; t.setAttribute('aria-selected', String(t.dataset.tab === S.tab)); }
     } else if (d.kind === 'disasm') {
       docTitle.textContent = d.title;
       docMeta.textContent = d.subtitle || '';
       for (const t of viewTabs) t.hidden = true;
     } else if (d.kind === 'file') {
       docTitle.textContent = d.path;
-      docMeta.textContent = formatBytes(d.size ?? 0);
-      for (const t of viewTabs) t.hidden = true;
+      docMeta.textContent = `${formatBytes(d.size ?? 0)}${d.plistValue !== undefined ? (d.isBinaryPlist ? ' · Binary Property List (bplist00)' : ' · XML Property List') : ''}`;
+      if (d.plistValue !== undefined) {
+        const plistLabels = { info: 'Property List', source: 'Raw XML' };
+        for (const t of viewTabs) {
+          const show = t.dataset.tab === 'info' || t.dataset.tab === 'source';
+          t.hidden = !show;
+          if (show) { t.textContent = plistLabels[t.dataset.tab]; t.setAttribute('aria-selected', String(t.dataset.tab === S.tab)); }
+        }
+      } else {
+        for (const t of viewTabs) t.hidden = true;
+      }
     } else {
       for (const t of viewTabs) t.hidden = true;
     }
@@ -1312,7 +1361,14 @@ export function createCodeBrowser({
 
   function renderInfo() {
     const d = S.doc;
-    if (!d || d.kind !== 'class') return;
+    if (!d) return;
+    if (d.kind === 'file' && d.plistValue !== undefined) {
+      const rootLabel = /(?:^|\/)Info\.plist$/i.test(d.path) ? 'Information Property List' : d.path.split('/').pop();
+      const pv = createPlistViewer({ value: d.plistValue, rootLabel, editable: false });
+      infoView.replaceChildren(pv.element);
+      return;
+    }
+    if (d.kind !== 'class') return;
     const i = d.info;
     const dl = h('dl', { class: 'cb-dl' },
       h('dt', { text: 'Type' }), h('dd', { text: d.className }),

@@ -9,7 +9,7 @@
 //   - Split view: keyboard-navigable indented component tree on the left (highlighting the
 //     element on the device screen), and cropped screenshot preview + full properties &
 //     "Open in Code" jump on the right.
-import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=27f4515186197ca7f6c5e6d4ee0a6245b962f6c7';
 
 const el = (tag, className, text) => {
   const n = document.createElement(tag);
@@ -460,8 +460,23 @@ function nodeAbsRect(n, parentAbs) {
 }
 
 export function buildUnifiedTree({ uikitWindows, swiftuiRoot, hostingTrees, frame, fullTree }) {
-  let seq = 0;
-  const nextKey = (prefix) => `${prefix}:${++seq}`;
+  const usedKeys = new Set();
+  const allocKey = (candidate) => {
+    let k = candidate;
+    if (usedKeys.has(k)) {
+      let i = 2;
+      while (usedKeys.has(`${candidate}~${i}`)) i++;
+      k = `${candidate}~${i}`;
+    }
+    usedKeys.add(k);
+    return k;
+  };
+  const childKeyFor = (parentKey, prefix, label, seen) => {
+    const base = `${prefix}:${label}`;
+    const occ = (seen.get(base) ?? 0) + 1;
+    seen.set(base, occ);
+    return allocKey(`${parentKey || 'root'}/${base}#${occ}`);
+  };
 
   const hasHostedDescendant = (uikitNode) => {
     if (!uikitNode || !hostingTrees?.size) return false;
@@ -473,8 +488,9 @@ export function buildUnifiedTree({ uikitWindows, swiftuiRoot, hostingTrees, fram
   };
 
   function wrapSwiftUI(nodes, depth, parentKey, ownerCtx = null) {
+    const seen = new Map();
     return (nodes ?? []).map((n) => {
-      const key = nextKey('su');
+      const key = childKeyFor(parentKey, 'su', n.fullClassName || n.name || n.className || 'View', seen);
       const rect = n.screenFrame ? { left: n.screenFrame[0], top: n.screenFrame[1], width: n.screenFrame[2], height: n.screenFrame[3] } : null;
       const isAppCode = n.kind === 'swiftui-app';
       const selfProducer = isAppCode
@@ -529,8 +545,9 @@ export function buildUnifiedTree({ uikitWindows, swiftuiRoot, hostingTrees, fram
   }
 
   function wrapRendered(nodes, depth, parentKey, origin = [0, 0], ownerCtx = null) {
+    const seen = new Map();
     return (nodes ?? []).map((n) => {
-      const key = nextKey('rn');
+      const key = childKeyFor(parentKey, 'rn', n.className || 'Element', seen);
       const sf = n.screenFrame;
       const rect = sf ? { left: sf[0], top: sf[1], width: sf[2], height: sf[3] } : null;
       const item = {
@@ -577,9 +594,11 @@ export function buildUnifiedTree({ uikitWindows, swiftuiRoot, hostingTrees, fram
     });
   }
 
-  function wrapUIKit(node, parentAbs, depth, parentKey, ownerCtx = null) {
+  function wrapUIKit(node, parentAbs, depth, parentKey, ownerCtx = null, siblingSeen = null) {
     if (!fullTree && node.hidden) return null;
-    const key = nextKey('uk');
+    const key = node.handle
+      ? allocKey(`uk:${node.handle}`)
+      : childKeyFor(parentKey, 'uk', node.className || 'View', siblingSeen ?? new Map());
     const abs = nodeAbsRect(node, parentAbs);
     const rect = abs ? { left: r2(abs[0]), top: r2(abs[1]), width: r2(abs[2]), height: r2(abs[3]) } : null;
     const isSwiftUIHost = !!(node.isSwiftUIHost || SWIFTUI_HOST.test(`${node.className} ${node.controller ?? ''}`));
@@ -665,13 +684,14 @@ export function buildUnifiedTree({ uikitWindows, swiftuiRoot, hostingTrees, fram
     };
     const nextCtx = { producer: selfProducer, ownerController };
     const kids = [];
+    const childSeen = new Map();
     for (const c of node.children ?? []) {
-      const wrapped = wrapUIKit(c, abs, depth + 1, key, nextCtx);
+      const wrapped = wrapUIKit(c, abs, depth + 1, key, nextCtx, childSeen);
       if (wrapped) kids.push(wrapped);
     }
     if (node.subitems?.length) {
       for (const s of node.subitems) {
-        const wrapped = wrapUIKit(s, abs, depth + 1, key, nextCtx);
+        const wrapped = wrapUIKit(s, abs, depth + 1, key, nextCtx, childSeen);
         if (wrapped) kids.push(wrapped);
       }
     }
@@ -692,8 +712,9 @@ export function buildUnifiedTree({ uikitWindows, swiftuiRoot, hostingTrees, fram
   const roots = [];
   if (uikitWindows?.length) {
     const ordered = [...uikitWindows].sort((a, b) => Number(!!a.hidden) - Number(!!b.hidden) || (a.level ?? 0) - (b.level ?? 0));
+    const winSeen = new Map();
     for (const w of ordered) {
-      const wrapped = wrapUIKit(w, [0, 0, 0, 0, 0, 0], 0, null, null);
+      const wrapped = wrapUIKit(w, [0, 0, 0, 0, 0, 0], 0, null, null, winSeen);
       if (wrapped) roots.push(wrapped);
     }
   } else if (swiftuiRoot?.roots?.length) {
@@ -756,6 +777,84 @@ function flattenTree(roots, collapsed, needle, { appOnly = false } = {}) {
   for (const r of roots) collect(r);
 
   return { flat, all, byKey };
+}
+
+/**
+ * Deepest-first hit-test for the Layout Inspector's Inspect picker.
+ * - Skips hidden / alpha≈0 subtrees and respects `clipsToBounds` while still visiting unclipped children.
+ * - Strictly eliminates any ancestor that has a matching descendant (parents/roots never shadow deeper children).
+ * - Among remaining deepest branch hits: prefers concrete leaves over empty container padding, eliminates large
+ *   enclosing backgrounds when a smaller inner component also matched, then ranks by deepest tree depth first,
+ *   smallest bounding area, and frontmost paint order.
+ */
+export function hitTestNodeAt(roots, ptX, ptY) {
+  if (!Array.isArray(roots) || !roots.length) return null;
+  let paintSeq = 0;
+  const hits = [];
+
+  const containsPt = (r) =>
+    r && r.width > 0.25 && r.height > 0.25 &&
+    ptX >= r.left && ptX <= r.left + r.width &&
+    ptY >= r.top && ptY <= r.top + r.height;
+
+  const rectEncloses = (outer, inner) =>
+    inner.left >= outer.left - 0.5 &&
+    inner.top >= outer.top - 0.5 &&
+    inner.left + inner.width <= outer.left + outer.width + 0.5 &&
+    inner.top + inner.height <= outer.top + outer.height + 0.5;
+
+  const isConcreteNode = (n) =>
+    (n.children?.length ?? 0) === 0 ||
+    !!(n.text || n.imageName || n.actions?.length || n.gestures?.length || n.fillColor || n.gradient);
+
+  function visit(node) {
+    if (!node || node.hidden || (node.alpha !== undefined && node.alpha <= 0.01)) return false;
+    const paint = ++paintSeq;
+    const selfHit = !!(node.placed && containsPt(node.screenRect));
+    if (node.clipsToBounds && node.screenRect && !selfHit) return false;
+
+    let anyChildHit = false;
+    for (const c of node.children ?? []) {
+      if (visit(c)) anyChildHit = true;
+    }
+    if (selfHit && !anyChildHit) {
+      const r = node.screenRect;
+      hits.push({
+        node,
+        rect: r,
+        area: r.width * r.height,
+        depth: node.depth ?? 0,
+        paint,
+        isLeaf: (node.children?.length ?? 0) === 0,
+        isConcrete: isConcreteNode(node),
+      });
+    }
+    return selfHit || anyChildHit;
+  }
+
+  for (const r of roots) visit(r);
+  if (!hits.length) return null;
+
+  // Prefer concrete / leaf visual elements over empty container padding when both exist.
+  let pool = hits;
+  const concrete = pool.filter((h) => h.isConcrete);
+  if (concrete.length) pool = concrete;
+  const leaves = pool.filter((h) => h.isLeaf);
+  if (leaves.length) pool = leaves;
+
+  // Eliminate large enclosing backgrounds/overlays when a strictly smaller inner component also matched.
+  if (pool.length > 1) {
+    const inner = pool.filter((cand) => !pool.some((other) => other !== cand && cand.area > other.area * 1.05 && rectEncloses(cand.rect, other.rect)));
+    if (inner.length) pool = inner;
+  }
+
+  // Deepest component first, then smallest area on ties, then frontmost paint order (drawn later = on top).
+  pool.sort((a, b) => {
+    if (a.depth !== b.depth) return b.depth - a.depth;
+    if (Math.abs(a.area - b.area) > 0.5) return a.area - b.area;
+    return b.paint - a.paint;
+  });
+  return pool[0].node;
 }
 
 function screenKindOf(allNodes, uikitWindows, swiftuiRoot) {
@@ -1006,22 +1105,6 @@ export function createLayoutPanel({
 
   // ---- Click-to-inspect on the device screen ---------------------------------------------------------------
 
-  function hitTestNodeAt(ptX, ptY) {
-    // Deepest placed node containing (ptX, ptY), preferring smallest area on ties.
-    let best = null;
-    let bestScore = Infinity;
-    for (const n of S.all) {
-      if (!n.placed || !n.screenRect) continue;
-      const r = n.screenRect;
-      if (ptX >= r.left && ptX <= r.left + r.width && ptY >= r.top && ptY <= r.top + r.height) {
-        const area = r.width * r.height;
-        const score = area - n.depth * 0.5;
-        if (score < bestScore) { bestScore = score; best = n; }
-      }
-    }
-    return best;
-  }
-
   function eventToPoints(e) {
     const s = getScreen();
     if (!s?.canvas || !s.width) return null;
@@ -1033,27 +1116,45 @@ export function createLayoutPanel({
 
   function onCanvasMove(e) {
     if (!S.picking) return;
+    const canvas = getScreen()?.canvas;
+    if (canvas && e.target !== canvas && !canvas.contains(e.target)) { clearHighlight(true); return; }
     const pt = eventToPoints(e);
     if (!pt) return;
-    const hit = hitTestNodeAt(pt.x, pt.y);
+    const hit = hitTestNodeAt(S.roots, pt.x, pt.y);
     if (hit?.screenRect) paintHighlightBox(hit.screenRect, { hover: true });
     else clearHighlight(true);
   }
 
+  function suppressPickTail(target) {
+    const swallow = (ev) => { ev.preventDefault(); ev.stopPropagation(); ev.stopImmediatePropagation(); };
+    const clean = () => {
+      target.removeEventListener('pointerup', swallow, true);
+      target.removeEventListener('click', swallow, true);
+    };
+    target.addEventListener('pointerup', swallow, true);
+    target.addEventListener('click', swallow, true);
+    setTimeout(clean, 400);
+  }
+
   function onCanvasPick(e) {
     if (!S.picking) return;
+    const canvas = getScreen()?.canvas;
+    if (canvas && e.target !== canvas && !canvas.contains(e.target)) return;
     e.preventDefault();
     e.stopPropagation();
+    e.stopImmediatePropagation();
+    const target = S.pickTarget ?? canvas;
+    if (target) suppressPickTail(target);
     const pt = eventToPoints(e);
     setPicking(false);
     if (!pt) return;
-    const hit = hitTestNodeAt(pt.x, pt.y);
+    const hit = hitTestNodeAt(S.roots, pt.x, pt.y);
     if (!hit) return;
     // Expand ancestors of hit so it's visible in the tree
     let p = hit.parentKey;
     while (p) { S.collapsed.delete(p); p = S.byKey.get(p)?.parentKey ?? null; }
     S.selectedKey = hit.key;
-    renderTreeAndDetails({ scrollSelected: true });
+    renderTreeAndDetails({ scrollSelected: true, preserveDetails: false });
   }
 
   function setPicking(on) {
@@ -1062,17 +1163,22 @@ export function createLayoutPanel({
     S.picking = next;
     pickBtn.setAttribute('aria-pressed', String(next));
     const canvas = getScreen()?.canvas;
-    if (canvas) {
-      if (next) {
-        canvas.style.cursor = 'crosshair';
-        canvas.addEventListener('pointermove', onCanvasMove, true);
-        canvas.addEventListener('pointerdown', onCanvasPick, true);
-      } else {
-        canvas.style.cursor = '';
-        canvas.removeEventListener('pointermove', onCanvasMove, true);
-        canvas.removeEventListener('pointerdown', onCanvasPick, true);
-        clearHighlight(true);
+    const prevTarget = S.pickTarget ?? canvas;
+    if (next && canvas) {
+      // Attach in capture phase on the canvas' parent so we intercept before device-view.mjs's own canvas pointerdown.
+      const target = canvas.parentElement || canvas;
+      S.pickTarget = target;
+      canvas.style.cursor = 'crosshair';
+      target.addEventListener('pointermove', onCanvasMove, true);
+      target.addEventListener('pointerdown', onCanvasPick, true);
+    } else {
+      if (canvas) canvas.style.cursor = '';
+      if (prevTarget) {
+        prevTarget.removeEventListener('pointermove', onCanvasMove, true);
+        prevTarget.removeEventListener('pointerdown', onCanvasPick, true);
       }
+      S.pickTarget = null;
+      clearHighlight(true);
     }
   }
 
@@ -1162,9 +1268,11 @@ export function createLayoutPanel({
         b.type = 'button';
         b.title = `Select ${anc.fullClassName || anc.name}`;
         b.addEventListener('click', () => {
+          let changed = false;
           let p = anc.parentKey;
-          while (p) { S.collapsed.delete(p); p = S.byKey.get(p)?.parentKey ?? null; }
-          selectKey(anc.key, { focus: true, scroll: true });
+          while (p) { if (S.collapsed.delete(p)) changed = true; p = S.byKey.get(p)?.parentKey ?? null; }
+          if (changed) { S.selectedKey = anc.key; renderTreeAndDetails({ scrollSelected: true, preserveDetails: false }); }
+          else selectKey(anc.key, { focus: true, scroll: true });
         });
         crumb.append(b);
       }
@@ -1395,6 +1503,7 @@ export function createLayoutPanel({
               appendPropRow(fdl, fk, txt);
             }
             outBox.replaceChildren(fdl);
+            pane._liveFieldsOpen = true;
           }
           loadBtn.textContent = 'Refresh live fields';
         } catch (err) {
@@ -1418,22 +1527,70 @@ export function createLayoutPanel({
     pane.replaceChildren(...nodesToRender);
   }
 
-  // ---- Tree Rendering & Selection --------------------------------------------------------------------------
+  // ---- Tree Rendering & Selection (persistent DOM shells + scroll preservation) ----------------------------
 
-  function selectKey(key, { focus = false, scroll = false } = {}) {
+  const statusEl = el('p', 'ci-status');
+  const splitEl = el('div', 'ci-split');
+  const treeEl = el('div', 'ci-tree');
+  treeEl.setAttribute('role', 'tree');
+  treeEl.setAttribute('aria-label', 'Screen components');
+  const detailsEl = el('div', 'ci-details');
+  splitEl.append(treeEl, detailsEl);
+
+  function scrollRowIntoTree(container, row) {
+    if (!container || !row) return;
+    const cRect = container.getBoundingClientRect();
+    const rRect = row.getBoundingClientRect();
+    if (!cRect.height || !rRect.height) return;
+    if (rRect.top < cRect.top) {
+      container.scrollTop += (rRect.top - cRect.top) - 8;
+    } else if (rRect.bottom > cRect.bottom) {
+      container.scrollTop += (rRect.bottom - cRect.bottom) + 8;
+    }
+  }
+
+  function selectKey(key, { focus = false, scroll = false, preserveDetails = false, prevDetailsTop = null, prevDetailsLeft = null } = {}) {
     const node = S.byKey.get(key) ?? null;
+    const sameNode = detailsEl._renderedKey === (node ? key : null);
     S.selectedKey = node ? key : null;
-    const rows = [...body.querySelectorAll('.ci-row')];
+    const savedTreeTop = treeEl.scrollTop;
+    const savedTreeLeft = treeEl.scrollLeft;
+    const savedBodyTop = body.scrollTop;
+    const savedBodyLeft = body.scrollLeft;
+    const savedDetailsTop = prevDetailsTop ?? detailsEl.scrollTop;
+    const savedDetailsLeft = prevDetailsLeft ?? detailsEl.scrollLeft;
+
+    const rows = [...treeEl.querySelectorAll('.ci-row')];
+    let selectedRow = null;
     for (const row of rows) {
       const on = row._key === S.selectedKey;
       row.classList.toggle('selected', on);
       row.setAttribute('aria-selected', String(on));
       row.tabIndex = on ? 0 : -1;
-      if (on && focus) row.focus({ preventScroll: !scroll });
-      if (on && scroll) row.scrollIntoView?.({ block: 'nearest' });
+      if (on) selectedRow = row;
     }
-    const details = body.querySelector('.ci-details');
-    renderDetails(details, node);
+    if (selectedRow && focus) selectedRow.focus({ preventScroll: true });
+    if (selectedRow && scroll) {
+      scrollRowIntoTree(treeEl, selectedRow);
+    } else {
+      treeEl.scrollTop = savedTreeTop;
+      treeEl.scrollLeft = savedTreeLeft;
+    }
+    body.scrollTop = savedBodyTop;
+    body.scrollLeft = savedBodyLeft;
+
+    if (!(preserveDetails && sameNode && detailsEl._liveFieldsOpen)) {
+      renderDetails(detailsEl, node);
+      detailsEl._renderedKey = S.selectedKey;
+      detailsEl._liveFieldsOpen = false;
+      if (sameNode && preserveDetails) {
+        detailsEl.scrollTop = savedDetailsTop;
+        detailsEl.scrollLeft = savedDetailsLeft;
+      } else {
+        detailsEl.scrollTop = 0;
+        detailsEl.scrollLeft = 0;
+      }
+    }
     clearHighlight(true);
     if (node?.placed && node.screenRect) paintHighlightBox(node.screenRect);
     else clearHighlight();
@@ -1457,10 +1614,11 @@ export function createLayoutPanel({
     if (hasKids) {
       row.setAttribute('aria-expanded', String(!isCollapsed));
       twist.addEventListener('click', (e) => {
+        e.preventDefault();
         e.stopPropagation();
         if (S.collapsed.has(node.key)) S.collapsed.delete(node.key);
         else S.collapsed.add(node.key);
-        renderTreeAndDetails();
+        renderTreeAndDetails({ preserveDetails: true });
       });
     }
 
@@ -1503,7 +1661,7 @@ export function createLayoutPanel({
     row.addEventListener('focus', () => { if (node.screenRect && node.key !== S.selectedKey) paintHighlightBox(node.screenRect, { hover: true }); });
     row.addEventListener('blur', () => clearHighlight(true));
     row.addEventListener('keydown', (e) => {
-      const rows = [...body.querySelectorAll('.ci-row')];
+      const rows = [...treeEl.querySelectorAll('.ci-row')];
       const at = rows.indexOf(row);
       if (e.key === 'ArrowDown' && rows[at + 1]) { e.preventDefault(); selectKey(rows[at + 1]._key, { focus: true, scroll: true }); }
       else if (e.key === 'ArrowUp' && rows[at - 1]) { e.preventDefault(); selectKey(rows[at - 1]._key, { focus: true, scroll: true }); }
@@ -1511,11 +1669,11 @@ export function createLayoutPanel({
       else if (e.key === 'End' && rows.length) { e.preventDefault(); selectKey(rows[rows.length - 1]._key, { focus: true, scroll: true }); }
       else if (e.key === 'ArrowRight' && hasKids) {
         e.preventDefault();
-        if (S.collapsed.has(node.key)) { S.collapsed.delete(node.key); renderTreeAndDetails(); selectKey(node.key, { focus: true }); }
+        if (S.collapsed.has(node.key)) { S.collapsed.delete(node.key); renderTreeAndDetails({ preserveDetails: true }); selectKey(node.key, { focus: true, preserveDetails: true }); }
         else if (rows[at + 1]) selectKey(rows[at + 1]._key, { focus: true, scroll: true });
       } else if (e.key === 'ArrowLeft') {
         e.preventDefault();
-        if (hasKids && !S.collapsed.has(node.key)) { S.collapsed.add(node.key); renderTreeAndDetails(); selectKey(node.key, { focus: true }); }
+        if (hasKids && !S.collapsed.has(node.key)) { S.collapsed.add(node.key); renderTreeAndDetails({ preserveDetails: true }); selectKey(node.key, { focus: true, preserveDetails: true }); }
         else if (node.parentKey) selectKey(node.parentKey, { focus: true, scroll: true });
       } else if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault(); selectKey(node.key, { focus: true });
@@ -1541,8 +1699,16 @@ export function createLayoutPanel({
     S.screenKind = screenKindOf(S.all, S.raw.uikit?.windows, S.raw.swiftuiRoot);
   }
 
-  function renderTreeAndDetails({ scrollSelected = false } = {}) {
+  function renderTreeAndDetails({ scrollSelected = false, preserveDetails = true } = {}) {
     if (!S.raw) { render(); return; }
+    const hadSplit = body.contains(splitEl);
+    const prevTreeTop = hadSplit ? treeEl.scrollTop : 0;
+    const prevTreeLeft = hadSplit ? treeEl.scrollLeft : 0;
+    const prevDetailsTop = hadSplit ? detailsEl.scrollTop : 0;
+    const prevDetailsLeft = hadSplit ? detailsEl.scrollLeft : 0;
+    const prevBodyTop = body.scrollTop;
+    const prevBodyLeft = body.scrollLeft;
+
     const needle = filter.value.trim().toLowerCase();
     const res = flattenTree(S.roots, S.collapsed, needle, { appOnly: appOnlyBox.checked });
     S.flat = res.flat;
@@ -1554,7 +1720,6 @@ export function createLayoutPanel({
     const uikitCount = S.all.filter((n) => n.source === 'uikit').length;
     const renderedCount = S.all.filter((n) => n.source === 'rendered').length;
 
-    const status = el('p', 'ci-status');
     const parts = [`Screen: ${SCREEN_LABELS[S.screenKind]}`];
     if (S.screenKind === 'swiftui') {
       parts.push(`${fullTreeBox.checked ? 'full tree' : 'components'}: ${swiftuiCount} SwiftUI${appViews ? ` (${appViews} app view${appViews === 1 ? '' : 's'})` : ''}`);
@@ -1569,21 +1734,18 @@ export function createLayoutPanel({
     if (S.raw.ms !== undefined) parts.push(`captured in ${S.raw.ms} ms`);
     if (needle) parts.push(`${S.flat.length} match "${filter.value.trim()}"`);
     if (S.raw.swiftuiRoot?.paused) parts.push('debugger paused (showing rendered fallback)');
-    status.textContent = parts.join(' · ');
+    statusEl.textContent = parts.join(' · ');
 
-    const split = el('div', 'ci-split');
-    const tree = el('div', 'ci-tree');
-    tree.setAttribute('role', 'tree');
-    tree.setAttribute('aria-label', 'Screen components');
+    if (!hadSplit) body.replaceChildren(statusEl, splitEl);
     if (S.flat.length) {
-      tree.append(...S.flat.map(renderTreeRow));
+      treeEl.replaceChildren(...S.flat.map(renderTreeRow));
     } else {
-      tree.append(el('p', 'logcat-empty', S.all.length ? `No component matches "${filter.value.trim()}".` : 'No visible components captured yet.'));
+      treeEl.replaceChildren(el('p', 'logcat-empty', S.all.length ? `No component matches "${filter.value.trim()}".` : 'No visible components captured yet.'));
     }
-
-    const details = el('div', 'ci-details');
-    split.append(tree, details);
-    body.replaceChildren(status, split);
+    treeEl.scrollTop = prevTreeTop;
+    treeEl.scrollLeft = prevTreeLeft;
+    body.scrollTop = prevBodyTop;
+    body.scrollLeft = prevBodyLeft;
 
     // Count pill in tab header
     if (S.screenKind === 'swiftui') setCount(`SwiftUI · ${swiftuiCount}`);
@@ -1595,13 +1757,15 @@ export function createLayoutPanel({
     copyBtn.disabled = !S.all.length;
     pickBtn.disabled = !S.all.length;
 
-    const firstRow = tree.querySelector('.ci-row');
+    const firstRow = treeEl.querySelector('.ci-row');
     if (S.selectedKey && S.byKey.has(S.selectedKey)) {
-      selectKey(S.selectedKey, { scroll: scrollSelected });
+      selectKey(S.selectedKey, { scroll: scrollSelected, preserveDetails, prevDetailsTop, prevDetailsLeft });
     } else {
       S.selectedKey = null;
+      detailsEl._renderedKey = null;
+      detailsEl._liveFieldsOpen = false;
       if (firstRow) firstRow.tabIndex = 0;
-      renderDetails(details, null);
+      renderDetails(detailsEl, null);
       clearHighlight();
     }
   }
@@ -1725,7 +1889,7 @@ export function createLayoutPanel({
     S.timer = setTimeout(() => { S.timer = 0; refresh(); }, wait);
   }
 
-  captureBtn.addEventListener('click', () => refresh({ full: true }));
+  captureBtn.addEventListener('click', () => { detailsEl._liveFieldsOpen = false; refresh({ full: true }); });
   pickBtn.addEventListener('click', () => setPicking(!S.picking));
   filter.addEventListener('input', () => renderTreeAndDetails());
   appOnlyBox.addEventListener('change', () => renderTreeAndDetails());

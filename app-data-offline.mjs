@@ -11,8 +11,8 @@ import {
   loadSystemChecked,
   saveSystem,
   persistable,
-} from './engines/binary/container-store.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
-import { parsePlist } from './ios/plist.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+} from './engines/binary/container-store.mjs?b=27f4515186197ca7f6c5e6d4ee0a6245b962f6c7';
+import { parsePlist } from './ios/plist.mjs?b=27f4515186197ca7f6c5e6d4ee0a6245b962f6c7';
 
 export const PREF_TYPES = ['string', 'int', 'float', 'boolean', 'date', 'data', 'json'];
 const HOME = '/private/var/mobile/Containers/Data/Application/00000000-0000-4000-8000-000000000001';
@@ -29,8 +29,11 @@ const KEYCHAIN_CLASS_LABELS = {
   idnt: 'Identity',
 };
 
-const utf8Dec = new TextDecoder('utf-8', { fatal: false });
-const utf8DecStrict = new TextDecoder('utf-8', { fatal: true });
+const rawUtf8Dec = new TextDecoder('utf-8', { fatal: false });
+const rawUtf8DecStrict = new TextDecoder('utf-8', { fatal: true });
+const needsCopy = (b) => b?.buffer?.resizable === true || (typeof SharedArrayBuffer !== 'undefined' && b?.buffer instanceof SharedArrayBuffer);
+const utf8Dec = { decode: (b) => rawUtf8Dec.decode(needsCopy(b) ? b.slice() : b) };
+const utf8DecStrict = { decode: (b) => rawUtf8DecStrict.decode(needsCopy(b) ? b.slice() : b) };
 const utf8Enc = new TextEncoder();
 
 function fail(message) {
@@ -426,8 +429,12 @@ export async function runOfflineAppStorage(bundleId, payload = {}) {
       const kind = fileKind(clean, bytes);
       const res = { path: clean, name: clean.slice(clean.lastIndexOf('/') + 1), size: bytes.length, kind, editable: false, truncated: false };
       if (kind === 'plist' && isBinaryPlistBytes(bytes)) {
+        res.isBinaryPlist = true;
         try {
-          res.plistJson = JSON.stringify(parsePlist(bytes), (_k, v) => (v instanceof Uint8Array ? `<${v.length} bytes: ${bytesToHex(v, 32)}>` : v instanceof Date ? v.toISOString() : typeof v === 'bigint' ? v.toString() : v), 2);
+          const parsed = parsePlist(bytes);
+          res.plistXml = utf8Dec.decode(serializeXmlPlist(parsed));
+          res.plistJson = JSON.stringify(parsed, (_k, v) => (v instanceof Uint8Array ? `<${v.length} bytes: ${bytesToHex(v, 32)}>` : v instanceof Date ? v.toISOString() : typeof v === 'bigint' ? v.toString() : v), 2);
+          res.editable = true;
         } catch (e) { res.plistError = e.message; }
         res.hex = bytesToHex(bytes, MAX_HEX_PREVIEW_BYTES);
         return { appData: res };

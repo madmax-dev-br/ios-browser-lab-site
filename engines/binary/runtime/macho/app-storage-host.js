@@ -13,7 +13,8 @@
 //
 // DOM-free, zero external dependencies, no process.*. Works identically in the ARM64 interpreter and Wasm translator.
 
-import { parsePlist } from './plist.js?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { parsePlist } from './plist.js?b=27f4515186197ca7f6c5e6d4ee0a6245b962f6c7';
+import { utf8 as safeUtf8 } from '../engine/text.js?b=27f4515186197ca7f6c5e6d4ee0a6245b962f6c7';
 
 export const PREF_TYPES = ['string', 'int', 'float', 'boolean', 'date', 'data', 'json'];
 export const MAX_ROWS = 500;
@@ -44,8 +45,10 @@ const KEYCHAIN_CLASS_LABELS = {
   idnt: 'Identity',
 };
 
-const utf8Dec = new TextDecoder('utf-8', { fatal: false });
-const utf8DecStrict = new TextDecoder('utf-8', { fatal: true });
+const rawUtf8DecStrict = new TextDecoder('utf-8', { fatal: true });
+const needsCopy = (b) => b?.buffer?.resizable === true || (typeof SharedArrayBuffer !== 'undefined' && b?.buffer instanceof SharedArrayBuffer);
+const utf8Dec = { decode: (b) => safeUtf8.decode(b) };
+const utf8DecStrict = { decode: (b) => rawUtf8DecStrict.decode(needsCopy(b) ? b.slice() : b) };
 const utf8Enc = new TextEncoder();
 
 function fail(message) {
@@ -669,12 +672,12 @@ function sqliteExecStmt(process, db, syms, sql, params = [], { limit = 200, expe
           } else if (t === SQLITE_BLOB) {
             const blen = Number(BigInt.asIntN(32, callGuest(process, syms.column_bytes, [BigInt(stmt), BigInt(i)])));
             const bptr = blen > 0 ? ptrOf(callGuest(process, syms.column_blob, [BigInt(stmt), BigInt(i)])) : 0;
-            const preview = bptr && blen > 0 ? process.memory.bytes(bptr, Math.min(blen, 64)) : new Uint8Array(0);
+            const preview = bptr && blen > 0 ? process.memory.bytes(bptr, Math.min(blen, 64)).slice() : new Uint8Array(0);
             row.push({ blob: blen, hex: bytesToHex(preview) });
           } else {
             const tlen = Number(BigInt.asIntN(32, callGuest(process, syms.column_bytes, [BigInt(stmt), BigInt(i)])));
             const tptr = tlen > 0 ? ptrOf(callGuest(process, syms.column_text, [BigInt(stmt), BigInt(i)])) : 0;
-            const raw = tptr && tlen > 0 ? utf8Dec.decode(process.memory.bytes(tptr, Math.min(tlen, MAX_CELL_CHARS * 4))) : '';
+            const raw = tptr && tlen > 0 ? utf8Dec.decode(process.memory.bytes(tptr, Math.min(tlen, MAX_CELL_CHARS * 4)).slice()) : '';
             row.push(raw.length > MAX_CELL_CHARS ? `${raw.slice(0, MAX_CELL_CHARS)}…` : raw);
           }
         }
@@ -1353,9 +1356,12 @@ export function createIosAppStorage(ctx) {
     const kind = fileKind(clean, bytes);
     const res = { path: clean, name: clean.slice(clean.lastIndexOf('/') + 1), size: bytes.length, kind, editable: false, truncated: false };
     if (kind === 'plist' && isBinaryPlistBytes(bytes)) {
+      res.isBinaryPlist = true;
       try {
         const parsed = parsePlistFull(bytes);
+        res.plistXml = utf8Dec.decode(serializeXmlPlist(parsed));
         res.plistJson = JSON.stringify(parsed, (_k, v) => (v instanceof Uint8Array ? `<${v.length} bytes: ${bytesToHex(v, 32)}>` : v instanceof Date ? v.toISOString() : typeof v === 'bigint' ? v.toString() : v), 2);
+        res.editable = true;
       } catch (e) {
         res.plistError = e.message;
       }
