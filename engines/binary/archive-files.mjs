@@ -2,9 +2,9 @@
 // map answers each path when the loader or the app reads it. A stored (uncompressed) entry is a view of the archive (no copy), checked against its CRC-32 the
 // first time; a deflated one is expanded on its first read (and checked) and kept. A large bundle whose embedded frameworks the app never loads costs only
 // the archive's own bytes. Same interface as the Map of path -> bytes it replaces (has, get, set, keys, size).
-import { ZipArchive } from '../../lib/zip-archive.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-import { FileZipArchive } from '../../lib/zip-file.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-import { crc32, inflateEntry } from '../../lib/zip-entry.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
+import { ZipArchive } from '../../lib/zip-archive.js?b=77178e625a91feca8f4323010710f98c953061c4';
+import { FileZipArchive } from '../../lib/zip-file.js?b=77178e625a91feca8f4323010710f98c953061c4';
+import { crc32, crc32Combine, inflateEntry } from '../../lib/zip-entry.js?b=77178e625a91feca8f4323010710f98c953061c4';
 
 const INFLATE_SLOTS = 4;   // native expansions at once: each holds its compressed view and its output (a large app's binaries are tens to hundreds of MiB); with an inflate pool (`pool`, inflate-pool.mjs) the pool's size
 
@@ -31,7 +31,11 @@ export class ArchiveFiles {
       this.stats.stored++;
     } else {
       const pre = this.preloaded.get(path);
-      if (pre && pre.crc === e.crc && pre.size === e.size && pre.bytes?.length === e.size) { bytes = pre.bytes; this.preloaded.delete(path); this.stats.preloaded = (this.stats.preloaded ?? 0) + 1; this.stats.bytesPreloaded = (this.stats.bytesPreloaded ?? 0) + bytes.length; }   // inflated by an earlier Run: no inflate, no CRC pass
+      if (pre && pre.crc === e.crc && pre.size === e.size && pre.bytes?.length === e.size) {
+        bytes = pre.bytes; this.preloaded.delete(path);
+        if (pre.fromAnalysis) { this.stats.inflated++; this.stats.bytesExpanded += bytes.length; this.onInflate?.(path, e, bytes); }
+        else { this.stats.preloaded = (this.stats.preloaded ?? 0) + 1; this.stats.bytesPreloaded = (this.stats.bytesPreloaded ?? 0) + bytes.length; }
+      }   // inflated by an earlier Run or analysis: no inflate, no CRC pass
       else { bytes = this.zip.readEntrySync(name, e.size + 1); this.stats.inflated++; this.stats.bytesExpanded += bytes.length; this.onInflate?.(path, e, bytes); }
     }
     this.cache.set(path, bytes); if (this.dropped?.has(path)) { this.stats.rereads = (this.stats.rereads ?? 0) + 1; this.stats.bytesReread = (this.stats.bytesReread ?? 0) + bytes.length; this.onReread?.(path, bytes.length); }
@@ -45,14 +49,53 @@ export class ArchiveFiles {
     if (this.overrides.has(path) || this.cache.has(path)) return this.get(path);
     const name = this.names.get(path); if (!name) return undefined;
     const e = this.zip.entries.get(name), range = this.zip.entryRange(name), pre = this.preloaded.get(path);
-    if (range.stored || !this.native || typeof DecompressionStream !== 'function' || (pre && pre.crc === e.crc && pre.size === e.size)) return this.get(path);
+    if (range.stored) {
+      if (this.zip.file instanceof Blob && e.size >= 8 * 1048576 && this.poolFactory) {
+        const pending = (this.pending ??= new Map()).get(path); if (pending) return pending;
+        const job = (async () => {
+          await this.slot();
+          try {
+            if (this.cache.has(path)) return this.cache.get(path);
+            if (!this.pool) this.pool = this.poolFactory();
+            if (this.pool && this.pool.size >= 2) {
+              try {
+                const nChunks = Math.min(this.pool.size, Math.ceil(e.size / (8 * 1048576)));
+                const chunkSize = Math.ceil(e.size / nChunks);
+                const jobs = [];
+                for (let i = 0; i < nChunks; i++) {
+                  const off = i * chunkSize, len = Math.min(chunkSize, e.size - off);
+                  if (len <= 0) break;
+                  jobs.push(this.pool.readStoredChunk({ source: this.zip.file, start: range.start + off, length: len }).then((r) => ({ off, len, ...r })));
+                }
+                const parts = await Promise.all(jobs);
+                let combinedCrc = parts[0].crc;
+                for (let i = 1; i < parts.length; i++) combinedCrc = crc32Combine(combinedCrc, parts[i].crc, parts[i].len);
+                if (combinedCrc !== e.crc) throw new Error(`the archive entry ${name} does not match its CRC-32`);
+                if (this.cache.has(path)) return this.cache.get(path);
+                const out = new Uint8Array(e.size);
+                for (const part of parts) out.set(part.bytes, part.off);
+                this.cache.set(path, out); this.stats.stored++;
+                return out;
+              } catch (err) {
+                if (/CRC-32/.test(err?.message ?? '')) throw err;
+                /* fall back to synchronous path below */
+              }
+            }
+            return this.get(path);
+          } finally { this.unslot(); this.pending.delete(path); }
+        })();
+        this.pending.set(path, job); return job;
+      }
+      return this.get(path);
+    }
+    if (!this.native || typeof DecompressionStream !== 'function' || (pre && pre.crc === e.crc && pre.size === e.size)) return this.get(path);
     const pending = (this.pending ??= new Map()).get(path); if (pending) return pending;
     const job = (async () => {
       await this.slot();
       try {
         if (this.cache.has(path)) return this.cache.get(path);
         let bytes = null, checked = false;
-        if (!this.pool && this.poolFactory && e.size > 512 * 1024) this.pool = this.poolFactory();
+        if (!this.pool && this.poolFactory && e.size > 4 * 1048576) this.pool = this.poolFactory();
         if (this.pool) {   // inflate-pool.mjs: expanded and checked (CRC-32, size) on an inflate Worker, read there from the archive's File; the engine thread's own path if that fails
           try { bytes = await this.pool.inflate({ source: this.zip.file instanceof Blob ? this.zip.file : this.zip.rangeBytes(range.start, range.length).slice(), start: range.start, length: range.length, size: e.size, crc: e.crc, name }); checked = true; this.stats.inflatedPool = (this.stats.inflatedPool ?? 0) + 1; }
           catch (error) { this.stats.poolFailures = (this.stats.poolFailures ?? 0) + 1; this.poolError ??= error?.message ?? String(error); bytes = null; }

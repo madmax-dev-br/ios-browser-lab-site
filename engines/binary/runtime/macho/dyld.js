@@ -2,11 +2,12 @@
 // @rpath, @executable_path and @loader_path resolved inside the app bundle and the system image), applies chained fixups or the legacy rebase/bind opcodes, binds
 // two-level (flat fallback recorded), runs initializers and terminators, sets up thread-local variables, and answers the dyld API (macho/dyld-api.js).
 // Libraries the lab implements itself (libSystem) are "HLE images": their exports are lab functions and data objects.
-import { APKError } from '../engine/apk-error.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-import { parseMachO, LazyExports, symtabExports, cstr, decodeName, describeSlices, MH, S, EXPORT, VM_PROT } from './macho.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-import { chainedImports, walkChains, walkRebaseOpcodes, walkBindOpcodes, ORDINAL } from './fixups.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-import { PAGE, UNRESOLVED_BASE } from './process.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-import { tolerate } from '../libsystem/tolerant.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
+import { APKError } from '../engine/apk-error.js?b=77178e625a91feca8f4323010710f98c953061c4';
+import { parseMachO, LazyExports, symtabExports, cstr, decodeName, describeSlices, MH, S, EXPORT, VM_PROT } from './macho.js?b=77178e625a91feca8f4323010710f98c953061c4';
+import { chainedImports, walkChains, applyChainedFixups, walkRebaseOpcodes, walkBindOpcodes, ORDINAL } from './fixups.js?b=77178e625a91feca8f4323010710f98c953061c4';
+import { wasmHostOn, WASM_HASH_SEED_SLOT } from '../engine/wasm-host.js?b=77178e625a91feca8f4323010710f98c953061c4';
+import { PAGE, UNRESOLVED_BASE } from './process.js?b=77178e625a91feca8f4323010710f98c953061c4';
+import { tolerate } from '../libsystem/tolerant.js?b=77178e625a91feca8f4323010710f98c953061c4';
 const COMPLEX_NAMES = new Set(['cabs', 'cacos', 'cacosh', 'carg', 'casin', 'casinh', 'catan', 'catanh', 'ccos', 'ccosh', 'cexp', 'cimag', 'clog', 'conj', 'cpow', 'cproj', 'creal', 'csin', 'csinh', 'csqrt', 'ctan', 'ctanh'].flatMap(n => [`_${n}`, `_${n}f`, `_${n}l`]));
 const UNRESOLVED_HI = Math.floor(UNRESOLVED_BASE / 4294967296);
 
@@ -88,6 +89,172 @@ const SYS_EXPORT_CACHE = new Map();
 const SYS_HEADER_SYM_CACHE = new Map();
 const SYS_MACHO_CACHE = new Map();
 const SYS_CHAINED_IMPORTS_CACHE = new Map();
+const SYS_RESOLVED_IMPORTS_CACHE = new Map();
+const THROWN_INTERPOSE_NAMES = new Set(['_objc_exception_throw', '___cxa_throw']);
+const SWIFT_ARC_FAST_EXPORTS = new Set([
+  '_swift_retain', '_swift_retain_preservemost',
+  '_swift_release', '_swift_release_preservemost',
+  '_swift_bridgeObjectRetain', '_swift_bridgeObjectRelease',
+  '_swift_retain_n', '_swift_release_n',
+  '_swift_isUniquelyReferenced_nonNull_native',
+  '_swift_allocObject', '_swift_slowAlloc',
+  '_swift_deallocObject', '_swift_slowDealloc',
+  '__swift_isClassOrObjCExistentialType',
+  '_$ss6HasherV9_finalizeSiyF',
+  '_$ss6HasherV7combine5bytesySW_tF',
+  '_$ss6HasherV8_combineyySuF', '_$ss6HasherV8_combineyys6UInt64VF',
+  '_$ss6HasherV5_hash4seed_S2i_SutFZ', '_$ss6HasherV5_hash4seed_S2i_s6UInt64VtFZ',
+  '_$ss6HasherV5_hash4seed5bytes5countS2i_s6UInt64VSitFZ',
+  '_$ss6HasherV5_hash4seed5bytesS2i_SWtFZ',
+]);
+
+export function sysImageDepsSig(image, seen = null) {
+  if (image._sysDepsSig !== undefined) return image._sysDepsSig;
+  const s = seen ?? new Set();
+  if (s.has(image)) return 'C';
+  s.add(image);
+  const parts = [];
+  for (let i = 0; i < image.deps.length; i++) {
+    const d = image.deps[i];
+    if (d?.image && !d.also) {
+      const im = d.image;
+      parts.push(`${im.m.uuid ?? ''}:${im.base.toString(16)}`);
+      if (d.kind === 'reexport' || d.reexport) parts.push(`[${sysImageDepsSig(im, s)}]`);
+    } else if (d?.hle) parts.push('H');
+    else parts.push('M');
+  }
+  const sig = parts.join(',');
+  if (!seen) image._sysDepsSig = sig;
+  return sig;
+}
+
+/**
+ * Offline pre-linker called during idle warm-up (worker.mjs warmSystem Phase 2): parses chained imports and resolves
+ * static system-to-system bind targets into compact Float64Array entries in SYS_RESOLVED_IMPORTS_CACHE (~120 KiB total,
+ * zero segment copying), so Dyld.applyFixups skips export-trie lookups on both first and repeat runs.
+ */
+export function prewarmSystemFixups(bytesByPath, layout, shouldStop = null) {
+  if (!bytesByPath?.size || !layout?.byPath) return 0;
+  const simByPath = new Map();
+  for (const [p, bytes] of bytesByPath) {
+    if (shouldStop?.()) return 0;
+    const base = layout.byPath.get(p);
+    if (base === undefined || !bytes || bytes.length < 64) continue;
+    const machoKey = quickMachoUuidKey(p, bytes);
+    let cached = machoKey ? SYS_MACHO_CACHE.get(machoKey) : null;
+    if (!cached) {
+      try {
+        const parsed = parseMachO(bytes, p);
+        if (machoKey && parsed.fatOffset === 0 && !parsed.slice) {
+          if (SYS_MACHO_CACHE.size >= 128) SYS_MACHO_CACHE.clear();
+          cached = { ...parsed, bytes: null, segments: parsed.segments.map(s => ({ ...s })) };
+          SYS_MACHO_CACHE.set(machoKey, cached);
+        }
+      } catch { continue; }
+    }
+    if (!cached?.uuid || !cached.exports?.range) continue;
+    const m = { ...cached, bytes, segments: cached.segments.map(s => ({ ...s })) };
+    const segs = m.segments.filter(s => s.name !== '__PAGEZERO' && s.vmsize > 0);
+    if (!segs.length) continue;
+    const low = Math.min(...segs.map(s => s.vmaddr));
+    const text = m.segments.find(s => s.name === '__TEXT' && s.fileoff === 0) ?? segs[0];
+    const slide = base - low;
+    const expCacheKey = `${p}|${m.uuid}|${m.exports.range[0]}|${m.exports.range[1]}`;
+    let sharedExp = SYS_EXPORT_CACHE.get(expCacheKey);
+    if (!sharedExp) { if (SYS_EXPORT_CACHE.size >= 128) SYS_EXPORT_CACHE.clear(); SYS_EXPORT_CACHE.set(expCacheKey, sharedExp = new Map()); }
+    const exports = new LazyExports(bytes, m.exports.range[0], m.exports.range[1], sharedExp);
+    simByPath.set(p, { path: p, m, base: text.vmaddr + slide, unslidBase: text.vmaddr, slide, exports, deps: null });
+  }
+  const simLookup = (sim, name, seen = null) => {
+    if (!sim) return null;
+    if (seen !== null) { if (seen.has(sim)) return null; seen.add(sim); }
+    const e = sim.exports.get(name);
+    if (e) {
+      if (e.flags & EXPORT.REEXPORT) {
+        const { ordinal, name: other } = e.reexport;
+        if (ordinal === 0 || ordinal > sim.deps.length) return null;
+        const t = sim.deps[ordinal - 1];
+        if (!t?.image) return null;
+        return simLookup(t.image, other, other !== name ? null : (seen ?? new Set([sim])));
+      }
+      if ((e.flags & EXPORT.STUB_AND_RESOLVER) || ((e.flags & EXPORT.FUNCTION_VARIANT) && sim.m.functionVariants)) return null;
+      const kind = e.flags & EXPORT.KIND_MASK;
+      if (kind === EXPORT.ABSOLUTE) return e.offset === 0 || e.offset === 0n ? null : e.offset;
+      const v = sim.base + e.offset;
+      return v === 0 ? null : v;
+    }
+    const rx = sim._reexports;
+    if (rx?.length) {
+      const nextSeen = seen ?? new Set([sim]);
+      for (let i = 0; i < rx.length; i++) {
+        if (!rx[i]?.image) return null;
+        const v = simLookup(rx[i].image, name, nextSeen);
+        if (v !== null) return v;
+      }
+    }
+    return null;
+  };
+  for (const sim of simByPath.values()) {
+    const deps = [], reexports = [];
+    for (const d of sim.m.dylibs) {
+      let target = simByPath.get(d.name);
+      if (!target && d.name.startsWith('@loader_path/')) {
+        target = simByPath.get(normalize(`${dirname(sim.path)}/${d.name.slice(13)}`));
+      } else if (!target && d.name.startsWith('@rpath/')) {
+        const rest = d.name.slice(7);
+        for (const rp of sim.m.rpaths ?? []) {
+          const baseDir = rp.startsWith('@loader_path/') ? normalize(`${dirname(sim.path)}/${rp.slice(13)}`) : rp === '@loader_path' ? dirname(sim.path) : rp;
+          const cand = simByPath.get(normalize(`${baseDir}/${rest}`));
+          if (cand) { target = cand; break; }
+        }
+        if (!target) target = simByPath.get(normalize(`${dirname(sim.path)}/${rest}`));
+      }
+      if (!target) {
+        const alias = ALIASES.get(d.name) ?? overlayAlias(d.name);
+        if (alias) {
+          const found = alias.targets.map(t => simByPath.get(t)).filter(Boolean);
+          if (found.length === 1) target = found[0];
+        }
+      }
+      const isHle = d.name === '/usr/lib/libSystem.B.dylib' || d.name.startsWith('/usr/lib/system/libsystem_') || d.name.startsWith('/lab/');
+      const rec = target ? { image: target, kind: d.kind, name: d.name } : isHle ? { hle: true, kind: d.kind, name: d.name } : { missing: true, kind: d.kind, name: d.name };
+      deps.push(rec);
+      if (d.kind === 'reexport') reexports.push(rec);
+    }
+    sim.deps = deps;
+    sim._reexports = reexports;
+  }
+  const orderedSims = [...simByPath.values()].sort((a, b) => b.m.bytes.length - a.m.bytes.length);
+  let built = 0;
+  for (const sim of orderedSims) {
+    if (shouldStop?.()) break;
+    if (!sim.m.chainedFixups) continue;
+    const resKey = `${sim.path}|${sim.m.uuid}|${sysImageDepsSig(sim)}`;
+    if (SYS_RESOLVED_IMPORTS_CACHE.has(resKey)) continue;
+    const ciKey = `${sim.path}|${sim.m.uuid}|${sim.m.chainedFixups[0]}|${sim.m.chainedFixups[1]}`;
+    let ci = SYS_CHAINED_IMPORTS_CACHE.get(ciKey);
+    if (!ci) {
+      ci = chainedImports(sim.m);
+      if (SYS_CHAINED_IMPORTS_CACHE.size >= 128) SYS_CHAINED_IMPORTS_CACHE.clear();
+      SYS_CHAINED_IMPORTS_CACHE.set(ciKey, ci);
+    }
+    const imports = ci.imports, vals = new Float64Array(imports.length);
+    let hasComplex = false;
+    for (let i = 0; i < imports.length; i++) {
+      const imp = imports[i];
+      if (!hasComplex && COMPLEX_NAMES.has(imp.name)) hasComplex = true;
+      if (imp.ordinal <= 0 || THROWN_INTERPOSE_NAMES.has(imp.name) || SWIFT_ARC_FAST_EXPORTS.has(imp.name)) { vals[i] = -1; continue; }
+      const dep = sim.deps[imp.ordinal - 1];
+      if (!dep?.image) { vals[i] = -1; continue; }
+      const v = simLookup(dep.image, imp.name, null);
+      vals[i] = typeof v === 'number' && v > 0 && v < UNRESOLVED_BASE ? v : -1;
+    }
+    if (SYS_RESOLVED_IMPORTS_CACHE.size >= 128) SYS_RESOLVED_IMPORTS_CACHE.clear();
+    SYS_RESOLVED_IMPORTS_CACHE.set(resKey, { vals, hasComplex });
+    built++;
+  }
+  return built;
+}
 function quickMachoUuidKey(path, bytes) {
   if (!(path.startsWith('/usr/') || path.startsWith('/System/')) || bytes.length < 64) return null;
   const dv = new DataView(bytes.buffer, bytes.byteOffset, Math.min(bytes.length, 16384));
@@ -202,14 +369,14 @@ export class Dyld {
   async loadMainStreaming(path, fetch) {
     if (this.sysImageLayout?.slots) this.process.sysLayoutSlots = this.sysImageLayout.slots;
     try {
-      await fetch(path);
+      const f0 = fetch(path); if (f0 && typeof f0.then === 'function') await f0;
       const main = this.loadImage(path, { main: true });
       this.libSystemImages = [];
       const subs = (this.libSystemFiles ?? []).filter(sub => this.exists(sub));
       // libSystem's sub-libraries and the main executable's own dependents: the embedder hears them all at once, before the first sub-library is mapped (it may fetch
       // their whole closure ahead); nothing is loaded here, the walk below resolves and loads each one in dyld's order
       if (fetch.prefetch) { const mainDeps = main.m.dylibs.flatMap(d => { try { const r = this.resolveInstallName(d.name, main, []); return r?.path ? [r.path, ...(r.also ?? []).map(a => a.path).filter(Boolean)] : []; } catch { return []; } }); if (subs.length || mainDeps.length) fetch.prefetch([...subs, ...mainDeps]); }
-      for (const sub of subs) { await fetch(sub); const img = this.loadImage(sub); this.libSystemImages.push(img); await this.loadDependenciesStreaming(img, fetch); }
+      for (const sub of subs) { const fp = fetch(sub); if (fp && typeof fp.then === 'function') await fp; const img = this.loadImage(sub); this.libSystemImages.push(img); await this.loadDependenciesStreaming(img, fetch); }
       this.main = main;
       await this.loadDependenciesStreaming(main, fetch);
       for (const image of this.images) if (!image.fixed) this.applyFixups(image);
@@ -230,8 +397,8 @@ export class Dyld {
       for (const { d, tried, resolved } of plan) {
         // a path resolved before an earlier sibling was loaded may now be that image
         const r = resolved?.path && this.byPath.has(resolved.path) ? { ...resolved, path: undefined, image: this.byPath.get(resolved.path) } : resolved;
-        if (r?.path) await fetch(r.path);
-        for (const a of r?.also ?? []) if (a.path && !this.byPath.has(a.path)) await fetch(a.path);
+        if (r?.path) { const fp = fetch(r.path); if (fp && typeof fp.then === 'function') await fp; }
+        for (const a of r?.also ?? []) if (a.path && !this.byPath.has(a.path)) { const fp = fetch(a.path); if (fp && typeof fp.then === 'function') await fp; }
         this.addDependency(image, d, r, queue, tried);
       }
       for (const dep of queue) await visit(dep);
@@ -471,7 +638,7 @@ export class Dyld {
   // `trace` (optional array): what was searched, in order, for a report that says how a symbol was looked up. `resolve`: a symbol with a resolver
   // (EXPORT_SYMBOL_FLAGS_STUB_AND_RESOLVER) answers what its resolver returns (dlsym, _dyld_lazy_load); false answers its stub, as dyld binds an import
   // (measured on the iOS 27 Simulator, tests/build-bind-diff.sh: the slot holds the stub, which calls the resolver on first use)
-  lookupIn(dep, name, seen = new Set(), trace = null, resolve = true) {
+  lookupIn(dep, name, seen = null, trace = null, resolve = true) {
     if (!dep || dep.missing) { trace?.push(dep ? `${dep.name}: ${dep.failed ? `not loaded (${dep.failed})` : 'not loaded (missing)'}` : 'no library'); return null; }
     if (dep.hle) {   // libSystem: its sub-libraries that are real Mach-O files of the system image (libunwind, libsystem_blocks) are what it re-exports first, then the lab's functions
       if (dep.hle.subImages) for (const img of this.libSystemImages ?? []) { const w = this.lookupIn(img, name, seen, trace, resolve); if (w !== null) return w; }
@@ -479,7 +646,7 @@ export class Dyld {
     }
     if (dep.also) { for (const target of [dep.image, ...dep.also]) { const v = this.lookupIn(target, name, seen, trace, resolve); if (v !== null) return v; } return null; }
     const image = dep.image ?? dep;
-    if (seen.has(image)) return null; seen.add(image);
+    if (seen !== null) { if (seen.has(image)) return null; seen.add(image); }
     const e = image.exports.get(name);
     if (e) {
       if (e.flags & EXPORT.REEXPORT) {
@@ -488,7 +655,8 @@ export class Dyld {
         const target = image.deps[ordinal - 1];
         trace?.push(`${image.shortName} [${image.exportsFrom}]: re-exports ${name}${other !== name ? ` as ${other}` : ''} from its dependent #${ordinal} ${target.name}`);
         // a renamed re-export starts a fresh search set (dyld: nameChangedAlreadySearched), so an image searched for the old name is searched again for the new one
-        return this.lookupIn(target, other, other !== name ? new Set() : seen, trace, resolve);
+        const nextSeen = other !== name ? null : (seen ?? new Set([image]));
+        return this.lookupIn(target, other, nextSeen, trace, resolve);
       }
       trace?.push(`${image.shortName} [${image.exportsFrom}]: exported`);
       if (e.flags & EXPORT.FUNCTION_VARIANT && !(e.flags & EXPORT.STUB_AND_RESOLVER) && image.m.functionVariants && !(this.variantsNoted ??= new Set()).has(`${image.path}\0${name}`)) { this.variantsNoted.add(`${image.path}\0${name}`); this.events.push(`${image.shortName}: ${name} has function variants (LC_FUNCTION_VARIANTS): the lab binds its default implementation, the one a device without the variants' features runs`); }
@@ -500,13 +668,16 @@ export class Dyld {
       }
       return image.base + e.offset;
     }
-    const reexports = image.deps.filter(d => d.kind === 'reexport');
+    const reexports = image._reexports ?? (image.depsLoaded ? (image._reexports = image.deps.filter(d => d.kind === 'reexport')) : image.deps.filter(d => d.kind === 'reexport'));
     trace?.push(`${image.shortName} (${image.path}${image.m.slice ? `, slice ${image.m.slice.index + 1} of ${image.m.slice.of.join('+')} (${sliceChoice(image.m.slice)})` : ''}${image.m.build ? `, ${image.m.build.platformName}` : ''}${image.m.uuid ? `, LC_UUID ${image.m.uuid}` : ''}) [${image.exportsFrom}]: not exported${reexports.length ? `; its re-exported libraries: ${reexports.map(d => d.name).join(', ')}` : '; it re-exports no library'}`);
-    for (const d of reexports) { const v = this.lookupIn(d, name, seen, trace, resolve); if (v !== null) return v; }
+    if (reexports.length) {
+      const nextSeen = seen ?? new Set([image]);
+      for (let i = 0; i < reexports.length; i++) { const v = this.lookupIn(reexports[i], name, nextSeen, trace, resolve); if (v !== null) return v; }
+    }
     return null;
   }
   flatLookup(name, skip = null, resolve = true) {
-    for (const image of this.images) { if (image === skip) continue; const v = this.lookupIn(image, name, new Set(), null, resolve); if (v !== null) return { value: v, where: image.shortName }; }
+    for (const image of this.images) { if (image === skip) continue; const v = this.lookupIn(image, name, null, null, resolve); if (v !== null) return { value: v, where: image.shortName }; }
     for (const [installName, h] of this.hle) { const v = h.lookup(name); if (v !== null) return { value: v, where: installName }; }
     return null;
   }
@@ -522,8 +693,22 @@ export class Dyld {
       if (weak) { this.note('weak', `${image.shortName}: weak import ${name} (flat lookup) not found: NULL`); return 0; }
       return this.process.unresolvedAddress(name, ordinal === ORDINAL.FLAT_LOOKUP ? 'flat namespace' : 'weak-definition lookup', image.shortName, { how: () => `${ordinal === ORDINAL.FLAT_LOOKUP ? 'BIND_SPECIAL_DYLIB_FLAT_LOOKUP (-2)' : 'BIND_SPECIAL_DYLIB_WEAK_LOOKUP (-3)'}: every loaded image searched in load order (${this.images.length} images and the lab's libSystem), none exports it${this.definedElsewhere(name)}` });
     }
-    const v = this.lookupIn(dep, name, new Set(), null, false);   // (no trace: most binds succeed, and a trace is text made per library searched); a resolver's stub, as dyld binds
-    if (v !== null) { if (v === 0 || v === 0n) (this.zeroFound ??= new Set()).add(`${image.path}\0${ordinal}\0${name}`); return this.process.thrown !== undefined ? this.process.thrown.interpose(name, v, image) : v; }   // thrown errors: objc_exception_throw through a lab function that records it (macho/thrown-errors.js)   // an absolute symbol of value 0: found, so not a weak import nobody provides
+    const v = this.lookupIn(dep, name, null, null, false);   // (no trace: most binds succeed, and a trace is text made per library searched); a resolver's stub, as dyld binds
+    if (v !== null) {
+      if (v === 0 || v === 0n) (this.zeroFound ??= new Set()).add(`${image.path}\0${ordinal}\0${name}`);
+      if (SWIFT_ARC_FAST_EXPORTS.has(name) && image.installName !== '/usr/lib/swift/libswiftCore.dylib' && dep?.image?.installName === '/usr/lib/swift/libswiftCore.dylib' && wasmHostOn('swift_arc') && wasmHostOn(name.slice(1))) {
+        if (!dep.image._hashSeedRegistered) {
+          dep.image._hashSeedRegistered = true;
+          const seedAddr = this.lookupIn(dep.image, '__swift_stdlib_Hashing_parameters', null, null, false);
+          if (typeof seedAddr === 'number' && seedAddr > 0) {
+            this.process.hashSeedAddr = seedAddr;
+            this.process.memory.tier?.setGuestFallback?.(WASM_HASH_SEED_SLOT, seedAddr);
+          }
+        }
+        return this.process.guestFastHostEntry(name.slice(1), v);
+      }
+      return this.process.thrown !== undefined ? this.process.thrown.interpose(name, v, image) : v;
+    }   // thrown errors: objc_exception_throw through a lab function that records it (macho/thrown-errors.js)   // an absolute symbol of value 0: found, so not a weak import nobody provides
     if (dep && !dep.missing && !dep.hle) {   // two-level lookup failed: the flat fallback, recorded
       const hit = this.flatLookup(name, null, false);
       if (hit) { this.note('flat', `${image.shortName}: ${name} expected in ${libName}, found by flat fallback in ${hit.where}`); return hit.value; }
@@ -636,13 +821,11 @@ export class Dyld {
       let v = m2.get(name); if (v === undefined) { v = this.bindValue(image, ordinal, name, weak); m2.set(name, v); }
       return v;
     };
-    const fast = !mem.decodeCache && !mem.watchedPages?.length && mem.u32;
-    const u32 = fast ? mem.u32 : null;
     const memBase = mem.base, memSize = mem.size;
     let rebases = 0, binds = 0, hasComplex = false;
     if (m.chainedFixups) {
-      const ciKey = !image.main && m.uuid && (image.path.startsWith('/usr/') || image.path.startsWith('/System/'))
-        ? `${image.path}|${m.uuid}|${m.chainedFixups[0]}|${m.chainedFixups[1]}` : null;
+      const isSysImg = !image.main && m.uuid && (image.path.startsWith('/usr/') || image.path.startsWith('/System/'));
+      const ciKey = isSysImg ? `${image.path}|${m.uuid}|${m.chainedFixups[0]}|${m.chainedFixups[1]}` : null;
       let ci = ciKey ? SYS_CHAINED_IMPORTS_CACHE.get(ciKey) : null;
       if (!ci) {
         ci = chainedImports(m);
@@ -651,34 +834,39 @@ export class Dyld {
           SYS_CHAINED_IMPORTS_CACHE.set(ciKey, ci);
         }
       }
-      const { imports, startsOffset } = ci, resolved = new Array(imports.length).fill(null);
-      for (let i = 0; i < imports.length; i++) if (COMPLEX_NAMES.has(imports[i].name)) { hasComplex = true; break; }
-      image.pointerFormats = walkChains(m, mem, image.base, unslidBase, {
-        rebase: (at, target, high8) => {
-          const v = image.base + target, lo = v >>> 0, hi = Math.floor(v / 4294967296) + high8 * 0x1000000;
-          if (u32 && (at & 3) === 0) {
-            const offAt = at - memBase; if (offAt < 4096 || offAt + 8 > memSize) mem.fault(at, 8, 'write');
-            const idx = offAt >>> 2; u32[idx] = lo; u32[idx + 1] = hi;
-          } else { mem.writeU32(at, lo); mem.writeU32(at + 4, hi); }
-          rebases++;
-        },
-        bind: (at, index, addend) => {
-          const imp = imports[index]; if (!imp) throw new APKError(`${image.shortName}: chained bind to import ${index} of ${imports.length}`, { kind: 'macho-fixups' });
-          let target = resolved[index];
-          if (target === null) target = resolved[index] = value(imp.ordinal, imp.name, imp.weak);
-          if (addend === 0 && imp.addend === 0n && typeof target === 'number' && target >= 0) {
-            const v = target === 0 && imp.weak ? 0 : target, lo = v >>> 0, hi = Math.floor(v / 4294967296);
-            if (u32 && (at & 3) === 0) {
-              const offAt = at - memBase; if (offAt < 4096 || offAt + 8 > memSize) mem.fault(at, 8, 'write');
-              const idx = offAt >>> 2; u32[idx] = lo; u32[idx + 1] = hi;
-            } else { mem.writeU32(at, lo); mem.writeU32(at + 4, hi); }
+      const { imports, startsOffset } = ci;
+      const resKey = isSysImg ? `${image.path}|${m.uuid}|${sysImageDepsSig(image)}` : null;
+      const cachedRes = resKey ? SYS_RESOLVED_IMPORTS_CACHE.get(resKey) : null;
+      const resolved = new Array(imports.length).fill(null);
+      if (cachedRes) {
+        hasComplex = cachedRes.hasComplex;
+      } else {
+        for (let i = 0; i < imports.length; i++) if (COMPLEX_NAMES.has(imports[i].name)) { hasComplex = true; break; }
+      }
+      const applied = applyChainedFixups(m, mem, image.base, unslidBase, imports, resolved, value, {
+        startsOffset,
+        unresolvedBase: UNRESOLVED_BASE,
+        staticResolved: cachedRes ? cachedRes.vals : null,
+        onZero: (at, imp) => this.noteZeroSlot(at, image, imp.ordinal, imp.name, imp.weak),
+        onUnresolved: (at) => (image.unresolvedSlots ??= []).push(at),
+      });
+      image.pointerFormats = applied.formats;
+      rebases = applied.rebases;
+      binds = applied.binds;
+      if (resKey && !cachedRes) {
+        const vals = new Float64Array(imports.length);
+        for (let i = 0; i < imports.length; i++) {
+          const imp = imports[i], v = resolved[i];
+          if (typeof v !== 'number' || v <= 0 || v >= UNRESOLVED_BASE || imp.ordinal <= 0 || THROWN_INTERPOSE_NAMES.has(imp.name) || SWIFT_ARC_FAST_EXPORTS.has(imp.name)) {
+            vals[i] = -1;
           } else {
-            mem.write64(at, target === 0 && imp.weak ? 0n : BigInt.asUintN(64, BigInt(target) + imp.addend + BigInt(addend)));
+            const dep = image.deps[imp.ordinal - 1];
+            vals[i] = dep?.image && !dep.also ? v : -1;
           }
-          binds++;
-          if (target === 0) this.noteZeroSlot(at, image, imp.ordinal, imp.name, imp.weak); else if (target >= UNRESOLVED_BASE) (image.unresolvedSlots ??= []).push(at);
-        },
-      }, { startsOffset });
+        }
+        if (SYS_RESOLVED_IMPORTS_CACHE.size >= 128) SYS_RESOLVED_IMPORTS_CACHE.clear();
+        SYS_RESOLVED_IMPORTS_CACHE.set(resKey, { vals, hasComplex });
+      }
     } else if (m.dyldInfo) {
       const seg = i => image.m.segments[i];
       const at = (s, off) => { const sg = seg(s); if (!sg) throw new APKError(`${image.shortName}: fixup in segment ${s}, which does not exist`, { kind: 'macho-fixups' }); return sg.vmaddr + image.slide + off; };
@@ -812,6 +1000,15 @@ export class Dyld {
     const m = image.m, st = m.symtab;
     if (!st) return null;
     const slide = image.slide, target = address - slide;
+    if (m.filetype === MH.DYLIB && m.sections?.length) {
+      let minS = m._minSectAddr;
+      if (minS === undefined) {
+        minS = Infinity;
+        for (let i = 0; i < m.sections.length; i++) { const a = m.sections[i].addr; if (a < minS) minS = a; }
+        m._minSectAddr = minS;
+      }
+      if (target < minS) return null;
+    }
     const isSysImg = !image.main && m.uuid && (image.path.startsWith('/usr/') || image.path.startsWith('/System/'));
     const hKey = isSysImg ? `${image.path}|${m.uuid}|${target}` : null;
     if (hKey && SYS_HEADER_SYM_CACHE.has(hKey)) {
@@ -823,31 +1020,46 @@ export class Dyld {
     if (target >= 0 && ((b.byteOffset + st.symoff) & 3) === 0 && st.symoff + 16 * nsyms <= b.byteLength) {
       if (m._symU32Bytes !== b) { m._symU32 = new Uint32Array(b.buffer, b.byteOffset + st.symoff, nsyms * 4); m._symU32Bytes = b; }
       const u32 = m._symU32, tHi = Math.floor(target / 4294967296), tLo = target >>> 0;
-      let bHi = -1, bLo = 0;
-      if (tHi === 0) {
-        for (let i = 0, idx = 0; i < nsyms; i++, idx += 4) {
-          if (u32[idx + 3] !== 0) continue;
-          const lo = u32[idx + 2];
-          if (lo > tLo || (bHi === 0 && lo < bLo)) continue;
-          if ((u32[idx + 1] & 0xee) !== 0x0e) continue;
-          const strx = u32[idx];
-          if (!strx || strx >= strsize || b[stroff + strx] === 0) continue;
-          bHi = 0; bLo = lo; bestR = stroff + strx;
-        }
-      } else {
-        for (let i = 0, idx = 0; i < nsyms; i++, idx += 4) {
-          const hi = u32[idx + 3];
-          if (hi > tHi || hi >= 0x200000) continue;
-          const lo = u32[idx + 2];
-          if (hi === tHi && lo > tLo) continue;
-          if (hi < bHi || (hi === bHi && lo < bLo)) continue;
-          const w1 = u32[idx + 1];
-          if ((w1 & 0xee) !== 0x0e) continue;
-          const strx = u32[idx];
-          if (!strx || strx >= strsize || b[stroff + strx] === 0) continue;
-          bHi = hi; bLo = lo; bestR = stroff + strx;
-        }
+      const d = m.dysymtab;
+      // Only scan defined symbol ranges (skip nundefsym imports); preserve exact scan order for tie-breaking.
+      let r0s = 0, r0e = nsyms, r1s = 0, r1e = 0;
+      if (d && d.ilocalsym + d.nlocalsym <= nsyms && d.iextdefsym + d.nextdefsym <= nsyms) {
+        if (d.nlocalsym === 0) { r0s = d.iextdefsym; r0e = d.iextdefsym + d.nextdefsym; }
+        else if (d.nextdefsym === 0) { r0s = d.ilocalsym; r0e = d.ilocalsym + d.nlocalsym; }
+        else if (d.ilocalsym + d.nlocalsym === d.iextdefsym) { r0s = d.ilocalsym; r0e = d.iextdefsym + d.nextdefsym; }
+        else if (d.iextdefsym + d.nextdefsym === d.ilocalsym) { r0s = d.iextdefsym; r0e = d.ilocalsym + d.nlocalsym; }
+        else if (d.ilocalsym < d.iextdefsym) { r0s = d.ilocalsym; r0e = d.ilocalsym + d.nlocalsym; r1s = d.iextdefsym; r1e = d.iextdefsym + d.nextdefsym; }
+        else { r0s = d.iextdefsym; r0e = d.iextdefsym + d.nextdefsym; r1s = d.ilocalsym; r1e = d.ilocalsym + d.nlocalsym; }
       }
+      let bHi = -1, bLo = 0;
+      const scanRange = (from, to) => {
+        if (tHi === 0) {
+          for (let i = from, idx = from * 4; i < to; i++, idx += 4) {
+            if (u32[idx + 3] !== 0) continue;
+            const lo = u32[idx + 2];
+            if (lo > tLo || (bHi === 0 && lo < bLo)) continue;
+            if ((u32[idx + 1] & 0xee) !== 0x0e) continue;
+            const strx = u32[idx];
+            if (!strx || strx >= strsize || b[stroff + strx] === 0) continue;
+            bHi = 0; bLo = lo; bestR = stroff + strx;
+          }
+        } else {
+          for (let i = from, idx = from * 4; i < to; i++, idx += 4) {
+            const hi = u32[idx + 3];
+            if (hi > tHi || hi >= 0x200000) continue;
+            const lo = u32[idx + 2];
+            if (hi === tHi && lo > tLo) continue;
+            if (hi < bHi || (hi === bHi && lo < bLo)) continue;
+            const w1 = u32[idx + 1];
+            if ((w1 & 0xee) !== 0x0e) continue;
+            const strx = u32[idx];
+            if (!strx || strx >= strsize || b[stroff + strx] === 0) continue;
+            bHi = hi; bLo = lo; bestR = stroff + strx;
+          }
+        }
+      };
+      scanRange(r0s, r0e);
+      if (r1e > r1s) scanRange(r1s, r1e);
       if (bHi >= 0) bestU = bHi * 4294967296 + bLo;
     } else {
       this.eachTableSymbol(image, (a, r) => { if (a <= address && a >= (bestU < 0 ? -1 : bestU + slide)) { bestU = a - slide; bestR = r; } });

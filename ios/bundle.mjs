@@ -8,9 +8,9 @@
 //   bundle.paths()     every file path, sorted
 //   bundle.has(path), bundle.size(path), await bundle.read(path) -> Uint8Array
 //   bundle.warnings    notes (a second .app in the archive, ...)
-import { parsePlist, urlSchemesFromPlist } from './plist.mjs?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-import { ZipArchive } from '../lib/zip-archive.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-import { FileZipArchive, rangeReadingAvailable } from '../lib/zip-file.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
+import { parsePlist, urlSchemesFromPlist } from './plist.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
+import { ZipArchive } from '../lib/zip-archive.js?b=77178e625a91feca8f4323010710f98c953061c4';
+import { FileZipArchive, rangeReadingAvailable } from '../lib/zip-file.js?b=77178e625a91feca8f4323010710f98c953061c4';
 
 export class BundleError extends Error { constructor(message, code = 'bad-input') { super(message); this.name = 'BundleError'; this.code = code; } }
 
@@ -23,6 +23,13 @@ export class Bundle {
   paths() { return [...this.entries.keys()].sort(); }
   has(path) { return this.entries.has(path); }
   size(path) { return this.entries.get(path)?.size ?? null; }
+  entryMeta(path) { const e = this.entries.get(path); return e ? { size: e.size, crc: e.crc ?? null, method: e.method ?? null } : null; }
+  canRange(path) { return typeof this.entries.get(path)?.range === 'function'; }
+  async readRange(path, offset, length) {
+    const entry = this.entries.get(path);
+    if (!entry) throw new BundleError(`The bundle has no file ${path}`, 'missing-file');
+    return entry.range ? entry.range(offset, length) : null;
+  }
   async read(path) {
     const entry = this.entries.get(path);
     if (!entry) throw new BundleError(`The bundle has no file ${path}`, 'missing-file');
@@ -78,8 +85,9 @@ export function bundleFromZip(bytes, source = { name: 'app.ipa', size: bytes.len
   for (const n of names) {
     if (!n.startsWith(root.prefix) || n.includes('/__MACOSX/')) continue;
     const e = archive.entries.get(n), rel = n.slice(root.prefix.length);
-    entries.set(rel, { size: e.size, read: async () => (await current()).extract(n, Math.min(MAX_FILE, Math.max(e.size, 0) + 1)),
-      head: async (k) => { const a = await current(), r = a.entryRange(n); return r.stored ? a.rangeBytes(r.start, Math.min(k, r.length)).slice() : (await a.extract(n, Math.min(MAX_FILE, Math.max(e.size, 0) + 1))).subarray(0, k); } });
+    entries.set(rel, { size: e.size, crc: e.crc, method: e.method, read: async () => (await current()).extract(n, Math.min(MAX_FILE, Math.max(e.size, 0) + 1)),
+      head: async (k) => { const a = await current(), r = a.entryRange(n); return r.stored ? a.rangeBytes(r.start, Math.min(k, r.length)).slice() : (await a.extract(n, Math.min(MAX_FILE, Math.max(e.size, 0) + 1))).subarray(0, k); },
+      range: e.method === 0 ? async (off, len) => { const a = await current(), r = a.entryRange(n); if (!r.stored) return null; const s = Math.max(0, Math.min(off, r.length)), l = Math.max(0, Math.min(len, r.length - s)); return a.rangeBytes(r.start + s, l).slice(); } : null });
   }
   const kind = root.prefix.startsWith('Payload/') ? 'ipa' : 'zip';
   const warnings = others.map((o) => `The archive holds another app directory (${o.name}); the first one, ${root.name}, is used.`);
@@ -104,7 +112,7 @@ export function bundleFromZipFile(file) {
   for (const n of names) {
     if (!n.startsWith(root.prefix) || n.includes('/__MACOSX/')) continue;
     const e = archive.entries.get(n), rel = n.slice(root.prefix.length);
-    entries.set(rel, { size: e.size, read: async () => archive.extract(n, Math.min(MAX_FILE, Math.max(e.size, 0) + 1)), head: async (k) => archive.extractHead(n, k) });   // a head expands only what it returns (lib/zip-file.js)
+    entries.set(rel, { size: e.size, crc: e.crc, method: e.method, read: async () => archive.extract(n, Math.min(MAX_FILE, Math.max(e.size, 0) + 1)), head: async (k) => archive.extractHead(n, k), range: e.method === 0 ? async (off, len) => archive.extractRange(n, off, len) : null });   // a head expands only what it returns (lib/zip-file.js)
   }
   const bundle = new Bundle({ name: root.name, kind: root.prefix.startsWith('Payload/') ? 'ipa' : 'zip', source: { name: file.name ?? 'app.ipa', size: file.size }, entries, warnings: others.map((o) => `The archive holds another app directory (${o.name}); the first one, ${root.name}, is used.`) });
   bundle.handOver = async () => ({ bytes: null, file, prefix: root.prefix, transfer: [] });
@@ -127,7 +135,7 @@ export function bundleFromFiles(files, source = { name: 'folder', size: 0 }) {
   const entries = new Map();
   for (const { path, file } of files) {
     if (!path.startsWith(prefix) || path.includes('/__MACOSX/') || path.endsWith('/.DS_Store')) continue;
-    entries.set(path.slice(prefix.length), { size: file.size, read: async () => new Uint8Array(await file.arrayBuffer()), head: async (k) => new Uint8Array(await file.slice(0, k).arrayBuffer()) });
+    entries.set(path.slice(prefix.length), { size: file.size, read: async () => new Uint8Array(await file.arrayBuffer()), head: async (k) => new Uint8Array(await file.slice(0, k).arrayBuffer()), range: async (off, len) => new Uint8Array(await file.slice(off, off + len).arrayBuffer()) });
   }
   return new Bundle({ name, kind: 'folder', source: { ...source, size: source.size || [...entries.values()].reduce((a, e) => a + e.size, 0) }, entries });
 }

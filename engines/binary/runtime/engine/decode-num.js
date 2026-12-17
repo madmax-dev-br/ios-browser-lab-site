@@ -11,7 +11,7 @@
 // decoder) runs it then. Checked by tests/number-registers.test.mjs (random words and random instruction streams against the decoder, the BigInt closures
 // and the translation tier).
 
-import { decodeBitMasks } from './cpu.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
+import { decodeBitMasks } from './cpu.js?b=77178e625a91feca8f4323010710f98c953061c4';
 
 const bit = (word, n) => (word >>> n) & 1, field = (word, lo, width) => (word >>> lo) & ((1 << width) - 1);
 const signExtend = (value, bits) => (value << (32 - bits)) >> (32 - bits);
@@ -24,26 +24,32 @@ export const littleEndianHost = new Uint8Array(new Uint32Array([1]).buffer)[0] =
 let H = 0;   // the high half of the last rd64
 /** `bytes` (1, 2 or 4) at `address`, zero-extended, as an unsigned Number. */
 function rdN(m, address, bytes) {
-  const at = m.check(address, bytes, 'read');
+  const at = address - m.base;
+  if (!(at >= 4096 && at + bytes <= m.size)) m.fault(address, bytes, 'read');
   if (bytes === 4) return m.shared === true && (at & 3) === 0 ? Atomics.load(m.u32Shared ??= new Uint32Array(m.resizable), at / 4) : m.dv.getUint32(at, true);
   if (bytes === 1) return m.u8[at];
   return m.shared === true && (at & 1) === 0 ? Atomics.load(m.u16Shared ??= new Uint16Array(m.resizable), at / 2) : m.dv.getUint16(at, true);
 }
 /** The 8 bytes at `address`: returns the low half (int32), the high half in H. */
 function rd64(m, address) {
-  const at = m.check(address, 8, 'read');
+  const at = address - m.base;
+  if (!(at >= 4096 && at + 8 <= m.size)) m.fault(address, 8, 'read');
   if (m.shared === true && (at & 7) === 0) { const v = Atomics.load(m.u64Shared ??= new BigUint64Array(m.resizable), at / 8); H = hi32(v); return lo32(v); }
   const dv = m.dv; H = dv.getInt32(at + 4, true); return dv.getInt32(at, true);
 }
 function wrN(m, address, value, bytes) {
-  const at = m.check(address, bytes, 'write'); if (m.decodeCache !== undefined) m.decodeCache.writtenAt(at, bytes);
+  const at = address - m.base;
+  if (!(at >= 4096 && at + bytes <= m.size)) m.fault(address, bytes, 'write');
+  const dc = m.decodeCache; if (dc !== undefined && at < dc.high && at + bytes > dc.low) dc.writtenAt(at, bytes);
   if (bytes === 4) { if (m.shared === true && (at & 3) === 0) Atomics.store(m.u32Shared ??= new Uint32Array(m.resizable), at / 4, value >>> 0); else m.dv.setInt32(at, value, true); }
   else if (bytes === 1) m.u8[at] = value;
   else if (m.shared === true && (at & 1) === 0) Atomics.store(m.u16Shared ??= new Uint16Array(m.resizable), at / 2, value & 0xffff); else m.dv.setUint16(at, value & 0xffff, true);
   if (at < m.watchHigh && at + bytes > m.watchLow) m.watched(at, bytes);
 }
 function wr64(m, address, lo, hi) {
-  const at = m.check(address, 8, 'write'); if (m.decodeCache !== undefined) m.decodeCache.writtenAt(at, 8);
+  const at = address - m.base;
+  if (!(at >= 4096 && at + 8 <= m.size)) m.fault(address, 8, 'write');
+  const dc = m.decodeCache; if (dc !== undefined && at < dc.high && at + 8 > dc.low) dc.writtenAt(at, 8);
   if (m.shared === true && (at & 7) === 0) Atomics.store(m.u64Shared ??= new BigUint64Array(m.resizable), at / 8, (BigInt(hi >>> 0) << 32n) | BigInt(lo >>> 0));
   else { const dv = m.dv; dv.setInt32(at, lo, true); dv.setInt32(at + 4, hi, true); }
   if (at < m.watchHigh && at + 8 > m.watchLow) m.watched(at, 8);
@@ -444,4 +450,387 @@ export function compileNum(word, at) {
     };
   }
   return null;
+}
+
+// ---- direct zero-allocation cold execution (cpu.js runInner directCold): runs 1st-visit cold instructions directly on cpu.xw
+// without allocating a closure, block Array, or Map entry. Returns true when handled; false falls back to cpu.execute(word, at).
+let WL = 0, WH = 0;
+function decodeLogMaskNum(n, imms, immr, sf) {
+  if (!sf && n) return false;
+  const combined = (n << 6) | (~imms & 0x3f), len = 31 - Math.clz32(combined);
+  if (len < 1) return false;
+  const levels = (1 << len) - 1;
+  if ((imms & levels) === levels) return false;
+  const s = imms & levels, r = immr & levels, esize = 1 << len;
+  if (esize === 64) {
+    const wl = s >= 31 ? -1 : ((1 << (s + 1)) - 1);
+    const wh = s >= 32 ? (s === 63 ? -1 : ((1 << (s - 31)) - 1)) : 0;
+    WL = shift64(wl, wh, 3, r); WH = S;
+    return true;
+  }
+  let elem = s === 31 ? -1 : ((1 << (s + 1)) - 1);
+  if (r !== 0) elem = ((elem >>> r) | (elem << (esize - r))) & (esize === 32 ? -1 : (1 << esize) - 1);
+  for (let step = esize; step < 32; step <<= 1) elem |= elem << step;
+  WL = elem | 0; WH = sf ? (elem | 0) : 0;
+  return true;
+}
+
+export function execNum(c, word, at) {
+  word |= 0;
+  const op0 = (word >>> 25) & 15;
+  const X = c.xw;
+  // ---- loads & stores (op0 & 5 === 4)
+  if ((op0 & 5) === 4) {
+    // LDR / STR (unsigned immediate) GP
+    if ((word & 0x3f000000) === 0x39000000) {
+      const size = (word >>> 30) & 3, opc = (word >>> 22) & 3, n = ((word >>> 5) & 31) << 1, rt = word & 31, t = rt << 1;
+      const bytes = 1 << size, addr = tbi(X[n], X[n + 1]) + (((word >>> 10) & 0xfff) << size);
+      if (opc === 1) {
+        if (bytes === 8) { const l = rd64(c.mem, addr); if (rt !== 31) { X[t] = l; X[t + 1] = H; } }
+        else { const v = rdN(c.mem, addr, bytes); if (rt !== 31) { X[t] = v; X[t + 1] = 0; } }
+        return true;
+      }
+      if (opc === 0) {
+        if (bytes === 8) wr64(c.mem, addr, rt === 31 ? 0 : X[t], rt === 31 ? 0 : X[t + 1]);
+        else wrN(c.mem, addr, rt === 31 ? 0 : X[t], bytes);
+        return true;
+      }
+      if ((opc === 2 && size < 3) || (opc === 3 && size < 2)) {
+        const sh = 32 - 8 * bytes, v = (rdN(c.mem, addr, bytes) << sh) >> sh;
+        if (rt !== 31) { X[t] = v; X[t + 1] = opc === 2 ? v >> 31 : 0; }
+        return true;
+      }
+      return false;
+    }
+    // LDP / STP 64-bit GP
+    if (((word & 0xfe000000) >>> 0) === 0xa8000000) {
+      const mode = (word >>> 23) & 3;
+      if (mode === 0) return false;
+      const load = (word >>> 22) & 1, rt2 = (word >>> 10) & 31, n = ((word >>> 5) & 31) << 1, rt = word & 31;
+      const offset = ((((word >>> 15) & 0x7f) << 25) >> 25) * 8;
+      const bl = X[n], bh = X[n + 1], addr = tbi(bl, bh) + (mode === 1 ? 0 : offset), m = c.mem;
+      if (load) {
+        const al = rd64(m, addr), ah = H, cl = rd64(m, addr + 8), ch = H;
+        if (rt !== 31) { const t = rt << 1; X[t] = al; X[t + 1] = ah; }
+        if (rt2 !== 31) { const t2 = rt2 << 1; X[t2] = cl; X[t2 + 1] = ch; }
+      } else {
+        const t = rt << 1, t2 = rt2 << 1;
+        wr64(m, addr, rt === 31 ? 0 : X[t], rt === 31 ? 0 : X[t + 1]);
+        wr64(m, addr + 8, rt2 === 31 ? 0 : X[t2], rt2 === 31 ? 0 : X[t2 + 1]);
+      }
+      if (mode !== 2) { const l = (bl + offset) | 0; X[n + 1] = bh + (offset < 0 ? -1 : 0) + ((l >>> 0) < (bl >>> 0) ? 1 : 0); X[n] = l; }
+      return true;
+    }
+    // LDUR / STUR / pre / post GP
+    if ((word & 0x3f200000) === 0x38000000 && (word & 0xc00) !== 0x800) {
+      const size = (word >>> 30) & 3, opc = (word >>> 22) & 3, rn = (word >>> 5) & 31, rt = word & 31, mode = (word >>> 10) & 3;
+      const signed = opc === 2 ? (size < 3 ? 64 : 0) : opc === 3 ? (size < 2 ? 32 : 0) : -1;
+      if (signed === 0 || (mode !== 0 && rt === rn && rn !== 31)) return false;
+      const n = rn << 1, t = rt << 1, bytes = 1 << size, imm = (((word >>> 12) & 0x1ff) << 23) >> 23;
+      const bl = X[n], bh = X[n + 1], addr = tbi(bl, bh) + (mode === 1 ? 0 : imm), m = c.mem;
+      if (opc !== 0) {
+        if (bytes === 8) { const l = rd64(m, addr); if (rt !== 31) { X[t] = l; X[t + 1] = H; } }
+        else { let v = rdN(m, addr, bytes); if (signed !== -1) { const sh = 32 - 8 * bytes; v = (v << sh) >> sh; } if (rt !== 31) { X[t] = v; X[t + 1] = signed === 64 ? v >> 31 : 0; } }
+      } else if (bytes === 8) wr64(m, addr, rt === 31 ? 0 : X[t], rt === 31 ? 0 : X[t + 1]);
+      else wrN(m, addr, rt === 31 ? 0 : X[t], bytes);
+      if (mode !== 0) { const l = (bl + imm) | 0; X[n + 1] = bh + (imm < 0 ? -1 : 0) + ((l >>> 0) < (bl >>> 0) ? 1 : 0); X[n] = l; }
+      return true;
+    }
+    // LDR / STR (unsigned immediate) SIMD&FP
+    if ((word & 0x3f000000) === 0x3d000000) {
+      const size = (word >>> 30) & 3, opc = (word >>> 22) & 3;
+      if ((opc & 2) && size !== 0) return false;
+      const bytes = (opc & 2) ? 16 : 1 << size, n = ((word >>> 5) & 31) << 1, rt = word & 31;
+      const addr = tbi(X[n], X[n + 1]) + ((word >>> 10) & 0xfff) * bytes;
+      if (opc & 1) vLoad(c, rt, addr, bytes); else vStore(c, rt, addr, bytes);
+      return true;
+    }
+    // LDP / STP SIMD&FP
+    if ((word & 0x3e000000) === 0x2c000000) {
+      const opc = (word >>> 30) & 3;
+      if (opc === 3) return false;
+      const mode = (word >>> 23) & 3, load = (word >>> 22) & 1, rt2 = (word >>> 10) & 31, n = ((word >>> 5) & 31) << 1, rt = word & 31;
+      const bytes = 4 << opc, offset = ((((word >>> 15) & 0x7f) << 25) >> 25) * bytes;
+      const bl = X[n], bh = X[n + 1], addr = tbi(bl, bh) + (mode === 1 ? 0 : offset);
+      if (load) { vLoad(c, rt, addr, bytes); vLoad(c, rt2, addr + bytes, bytes); }
+      else { vStore(c, rt, addr, bytes); vStore(c, rt2, addr + bytes, bytes); }
+      if (mode === 1 || mode === 3) { const l = (bl + offset) | 0; X[n + 1] = bh + (offset < 0 ? -1 : 0) + ((l >>> 0) < (bl >>> 0) ? 1 : 0); X[n] = l; }
+      return true;
+    }
+    // LDUR / STUR / pre / post SIMD&FP
+    if ((word & 0x3f200000) === 0x3c000000 && (word & 0xc00) !== 0x800) {
+      const size = (word >>> 30) & 3, opc = (word >>> 22) & 3;
+      if ((opc & 2) && size !== 0) return false;
+      const bytes = (opc & 2) ? 16 : 1 << size, n = ((word >>> 5) & 31) << 1, rt = word & 31;
+      const imm = (((word >>> 12) & 0x1ff) << 23) >> 23, mode = (word >>> 10) & 3;
+      const bl = X[n], bh = X[n + 1], addr = tbi(bl, bh) + (mode === 1 ? 0 : imm);
+      if (opc & 1) vLoad(c, rt, addr, bytes); else vStore(c, rt, addr, bytes);
+      if (mode !== 0) { const l = (bl + imm) | 0; X[n + 1] = bh + (imm < 0 ? -1 : 0) + ((l >>> 0) < (bl >>> 0) ? 1 : 0); X[n] = l; }
+      return true;
+    }
+    // LDR / STR (register offset) GP
+    if ((word & 0x3f200c00) === 0x38200800) {
+      const size = (word >>> 30) & 3, opc = (word >>> 22) & 3, option = (word >>> 13) & 7;
+      const signed = opc === 2 ? (size < 3 ? 64 : 0) : opc === 3 ? (size < 2 ? 32 : 0) : -1;
+      if (signed === 0 || !(option & 2)) return false;
+      const n = ((word >>> 5) & 31) << 1, rt = word & 31, t = rt << 1, rm = (word >>> 16) & 31, m = rm << 1;
+      const scale = ((word >>> 12) & 1) ? size : 0, bytes = 1 << size;
+      const ml = rm === 31 ? 0 : X[m], mh = rm === 31 ? 0 : (option & 1) ? X[m + 1] : (option & 4) ? ml >> 31 : 0;
+      const ol = shift64(ml, mh, 0, scale), oh = S, bl = X[n], l = (bl + ol) | 0;
+      const addr = tbi(l, X[n + 1] + oh + ((l >>> 0) < (bl >>> 0) ? 1 : 0)), mem = c.mem;
+      if (opc !== 0) {
+        if (bytes === 8) { const v = rd64(mem, addr); if (rt !== 31) { X[t] = v; X[t + 1] = H; } }
+        else { let v = rdN(mem, addr, bytes); if (signed !== -1) { const sh = 32 - 8 * bytes; v = (v << sh) >> sh; } if (rt !== 31) { X[t] = v; X[t + 1] = signed === 64 ? v >> 31 : 0; } }
+      } else if (bytes === 8) wr64(mem, addr, rt === 31 ? 0 : X[t], rt === 31 ? 0 : X[t + 1]);
+      else wrN(mem, addr, rt === 31 ? 0 : X[t], bytes);
+      return true;
+    }
+    return false;
+  }
+  // ---- data processing, immediate (op0 & 0xe === 8)
+  if ((op0 & 0xe) === 8) {
+    // ADD / SUB / ADDS / SUBS (immediate)
+    if ((word & 0x1f800000) === 0x11000000) {
+      const sf = word < 0, sub = (word >>> 30) & 1, flags = (word >>> 29) & 1;
+      const rd = word & 31, d = rd << 1, n = ((word >>> 5) & 31) << 1;
+      const imm = ((word >>> 10) & 0xfff) << (((word >>> 22) & 1) ? 12 : 0);
+      if (!flags) {
+        if (!sf) { X[d] = sub ? X[n] - imm : X[n] + imm; X[d + 1] = 0; return true; }
+        const a = X[n];
+        if (sub) { X[d + 1] = X[n + 1] - ((a >>> 0) < imm ? 1 : 0); X[d] = a - imm; }
+        else { const l = (a + imm) | 0; X[d + 1] = X[n + 1] + ((l >>> 0) < (a >>> 0) ? 1 : 0); X[d] = l; }
+        return true;
+      }
+      if (sf) {
+        const l = sub ? subs64(c, X[n], X[n + 1], imm, 0) : adds64(c, X[n], X[n + 1], imm, 0);
+        if (rd !== 31) { X[d] = l; X[d + 1] = R; }
+      } else {
+        const l = sub ? subs32(c, X[n], imm) : adds32(c, X[n], imm);
+        if (rd !== 31) { X[d] = l; X[d + 1] = 0; }
+      }
+      return true;
+    }
+    // ADR / ADRP
+    if ((word & 0x1f000000) === 0x10000000) {
+      const rd = word & 31;
+      if (rd === 31) return true;
+      const imm = ((((word >>> 5) & 0x7ffff) << 13) >> 13) * 4 + ((word >>> 29) & 3);
+      const val = word < 0 ? Math.floor(at / 4096) * 4096 + imm * 4096 : at + imm;
+      if (val < 0 || val >= 9007199254740992) return false;
+      const d = rd << 1, h = Math.floor(val / P32);
+      X[d] = (val - h * P32) | 0; X[d + 1] = h | 0;
+      return true;
+    }
+    // MOVN / MOVZ / MOVK
+    if ((word & 0x1f800000) === 0x12800000) {
+      const sf = word < 0, opc = (word >>> 29) & 3, hw = (word >>> 21) & 3;
+      if (opc === 1 || (!sf && hw > 1)) return false;
+      const rd = word & 31; if (rd === 31) return true;
+      const d = rd << 1, imm = (word >>> 5) & 0xffff;
+      const il = hw === 0 ? imm : hw === 1 ? imm << 16 : 0, ih = hw === 2 ? imm : hw === 3 ? imm << 16 : 0;
+      if (opc === 2) { X[d] = il; X[d + 1] = ih; }
+      else if (opc === 0) { X[d] = ~il; X[d + 1] = sf ? ~ih : 0; }
+      else {
+        const keep = ~(0xffff << ((hw & 1) * 16));
+        if (hw < 2) { X[d] = (X[d] & keep) | il; if (!sf) X[d + 1] = 0; }
+        else X[d + 1] = (X[d + 1] & keep) | ih;
+      }
+      return true;
+    }
+    // Logical (immediate): AND / ORR / EOR / ANDS
+    if ((word & 0x1f800000) === 0x12000000) {
+      const sf = word < 0;
+      if (!decodeLogMaskNum((word >>> 22) & 1, (word >>> 10) & 63, (word >>> 16) & 63, sf)) return false;
+      const opc = (word >>> 29) & 3, rd = word & 31, rn = (word >>> 5) & 31, d = rd << 1, n = rn << 1;
+      const al = rn === 31 ? 0 : X[n], ah = rn === 31 || !sf ? 0 : X[n + 1];
+      const l = opc === 0 || opc === 3 ? al & WL : opc === 1 ? al | WL : al ^ WL;
+      const h = opc === 0 || opc === 3 ? ah & WH : opc === 1 ? ah | WH : ah ^ WH;
+      if (opc === 3) { c.n = (sf ? h : l) < 0; c.z = (l | h) === 0; c.c = false; c.v = false; if (rd === 31) return true; }
+      X[d] = l; X[d + 1] = h;
+      return true;
+    }
+    // Bitfield (immediate): common UBFM / SBFM fast paths (LSL, LSR, ASR, UXTB, UXTH, SXTB, SXTH, SXTW, UBFX)
+    if ((word & 0x1f800000) === 0x13000000) {
+      const sf = word < 0, nbit = (word >>> 22) & 1, opc = (word >>> 29) & 3;
+      if (opc === 1 || opc === 3 || (sf ? nbit !== 1 : nbit !== 0)) return false;
+      const rd = word & 31; if (rd === 31) return true;
+      const immr = (word >>> 16) & 63, imms = (word >>> 10) & 63, rn = (word >>> 5) & 31, d = rd << 1, n = rn << 1;
+      if (!sf && (immr > 31 || imms > 31)) return false;
+      const sl = rn === 31 ? 0 : X[n], sh = rn === 31 || !sf ? 0 : X[n + 1];
+      if (opc === 2) {   // UBFM
+        if (imms >= immr) {
+          const width = imms - immr + 1;
+          if (!sf) { X[d] = width === 32 ? sl : ((sl >>> immr) & ((1 << width) - 1)); X[d + 1] = 0; return true; }
+          const rl = shift64(sl, sh, 1, immr), rh = S;
+          if (width === 64) { X[d] = rl; X[d + 1] = rh; }
+          else if (width <= 32) { X[d] = width === 32 ? rl : (rl & ((1 << width) - 1)); X[d + 1] = 0; }
+          else { X[d] = rl; X[d + 1] = rh & ((1 << (width - 32)) - 1); }
+          return true;
+        }
+        if (imms + 1 === immr) {   // LSL
+          if (!sf) { X[d] = sl << (32 - immr); X[d + 1] = 0; }
+          else { X[d] = shift64(sl, sh, 0, 64 - immr); X[d + 1] = S; }
+          return true;
+        }
+        return false;
+      }
+      // SBFM (opc === 0)
+      if (!sf) {
+        if (imms === 31) { X[d] = sl >> immr; X[d + 1] = 0; return true; }
+        if (immr === 0 && (imms === 7 || imms === 15)) { const sh2 = 31 - imms; X[d] = (sl << sh2) >> sh2; X[d + 1] = 0; return true; }
+        return false;
+      }
+      if (imms === 63) { X[d] = shift64(sl, sh, 2, immr); X[d + 1] = S; return true; }
+      if (immr === 0 && (imms === 7 || imms === 15 || imms === 31)) { const sh2 = 31 - imms, v = (sl << sh2) >> sh2; X[d] = v; X[d + 1] = v >> 31; return true; }
+      return false;
+    }
+    return false;
+  }
+  // ---- branches & system (op0 & 0xe === 0xa)
+  if ((op0 & 0xe) === 10) {
+    // B / BL
+    if ((word & 0x7c000000) === 0x14000000) {
+      if (word < 0) { const link = at + 4, lh = Math.floor(link / P32); X[60] = (link - lh * P32) | 0; X[61] = lh | 0; }
+      c.pc = at + ((word << 6) >> 6) * 4;
+      return true;
+    }
+    // B.cond
+    if (((word & 0xff000000) >>> 0) === 0x54000000) {
+      if (c.cond(word & 15)) c.pc = at + ((((word >>> 5) & 0x7ffff) << 13) >> 13) * 4;
+      return true;
+    }
+    // CBZ / CBNZ
+    if ((word & 0x7e000000) === 0x34000000) {
+      const rt = word & 31; if (rt === 31) return false;
+      const t = rt << 1, nz = (word < 0 ? (X[t] | X[t + 1]) : X[t]) !== 0;
+      if (nz === (((word >>> 24) & 1) === 1)) c.pc = at + ((((word >>> 5) & 0x7ffff) << 13) >> 13) * 4;
+      return true;
+    }
+    // TBZ / TBNZ
+    if ((word & 0x7e000000) === 0x36000000) {
+      const rt = word & 31; if (rt === 31) return false;
+      const b = ((word < 0 ? 32 : 0) | ((word >>> 19) & 31));
+      const set = (X[(rt << 1) + (b >= 32 ? 1 : 0)] & (1 << (b & 31))) !== 0;
+      if (set === (((word >>> 24) & 1) === 1)) c.pc = at + ((((word >>> 5) & 0x3fff) << 18) >> 18) * 4;
+      return true;
+    }
+    // BR / BLR / RET (no PAC)
+    if (((word & 0xff9ffc1f) >>> 0) === 0xd61f0000) {
+      const opc = (word >>> 21) & 3, rn = (word >>> 5) & 31;
+      if (opc === 3 || rn === 31) return false;
+      const n = rn << 1, target = (X[n] >>> 0) + (X[n + 1] >>> 0) * P32;
+      c.lastIndirect = at;
+      if (opc === 1) { const link = at + 4, lh = Math.floor(link / P32); X[60] = (link - lh * P32) | 0; X[61] = lh | 0; }
+      c.pc = target;
+      return true;
+    }
+    // HINT (NOP, PACIBSP, AUTIBSP, BTI, ...) & unshared DMB/DSB/ISB
+    if (((word & 0xfff8f01f) >>> 0) === 0xd500201f) return true;
+    if (((word & 0xfff8f000) >>> 0) === 0xd5003000 && !c.mem.shared && ((word >>> 5) & 7) !== 2) return true;
+    return false;
+  }
+  // ---- data processing, register (op0 & 7 === 5)
+  if ((op0 & 7) === 5) {
+    // Logical (shifted register) + MOV (register)
+    if ((word & 0x1f000000) === 0x0a000000) {
+      const sf = word < 0, amount = (word >>> 10) & 63;
+      if (!sf && amount > 31) return false;
+      const opc = (word >>> 29) & 3, invert = (word >>> 21) & 1, type = (word >>> 22) & 3;
+      const rd = word & 31, rn = (word >>> 5) & 31, rm = (word >>> 16) & 31, d = rd << 1, n = rn << 1, m = rm << 1;
+      if (opc === 1 && !invert && amount === 0 && rn === 31) {
+        if (rd !== 31) { if (rm === 31) { X[d] = 0; X[d + 1] = 0; } else { X[d] = X[m]; X[d + 1] = sf ? X[m + 1] : 0; } }
+        return true;
+      }
+      if (!sf) {
+        let b = rm === 31 ? 0 : shift32(X[m], type, amount); if (invert) b = ~b;
+        const a = rn === 31 ? 0 : X[n], r = opc === 0 || opc === 3 ? a & b : opc === 1 ? a | b : a ^ b;
+        if (opc === 3) { c.n = r < 0; c.z = r === 0; c.c = false; c.v = false; }
+        if (rd !== 31) { X[d] = r; X[d + 1] = 0; }
+        return true;
+      }
+      let bl = 0, bh = 0;
+      if (rm !== 31) { bl = shift64(X[m], X[m + 1], type, amount); bh = S; }
+      if (invert) { bl = ~bl; bh = ~bh; }
+      const al = rn === 31 ? 0 : X[n], ah = rn === 31 ? 0 : X[n + 1];
+      const l = opc === 0 || opc === 3 ? al & bl : opc === 1 ? al | bl : al ^ bl;
+      const h = opc === 0 || opc === 3 ? ah & bh : opc === 1 ? ah | bh : ah ^ bh;
+      if (opc === 3) { c.n = h < 0; c.z = (l | h) === 0; c.c = false; c.v = false; }
+      if (rd !== 31) { X[d] = l; X[d + 1] = h; }
+      return true;
+    }
+    // ADD / SUB / ADDS / SUBS (shifted register)
+    if ((word & 0x1f200000) === 0x0b000000) {
+      const sf = word < 0, type = (word >>> 22) & 3, amount = (word >>> 10) & 63;
+      if (type === 3 || (!sf && amount > 31)) return false;
+      const sub = (word >>> 30) & 1, flags = (word >>> 29) & 1;
+      const rd = word & 31, rn = (word >>> 5) & 31, rm = (word >>> 16) & 31, d = rd << 1, n = rn << 1, m = rm << 1;
+      if (!sf) {
+        const a = rn === 31 ? 0 : X[n], b = rm === 31 ? 0 : shift32(X[m], type, amount);
+        const r = flags ? (sub ? subs32(c, a, b) : adds32(c, a, b)) : (sub ? (a - b) | 0 : (a + b) | 0);
+        if (rd !== 31) { X[d] = r; X[d + 1] = 0; }
+        return true;
+      }
+      let bl = 0, bh = 0;
+      if (rm !== 31) { bl = shift64(X[m], X[m + 1], type, amount); bh = S; }
+      const al = rn === 31 ? 0 : X[n], ah = rn === 31 ? 0 : X[n + 1];
+      if (flags) {
+        const l = sub ? subs64(c, al, ah, bl, bh) : adds64(c, al, ah, bl, bh);
+        if (rd !== 31) { X[d] = l; X[d + 1] = R; }
+      } else if (rd !== 31) {
+        if (sub) { X[d + 1] = ah - bh - ((al >>> 0) < (bl >>> 0) ? 1 : 0); X[d] = al - bl; }
+        else { const l = (al + bl) | 0; X[d + 1] = ah + bh + ((l >>> 0) < (al >>> 0) ? 1 : 0); X[d] = l; }
+      }
+      return true;
+    }
+    // CSEL / CSINC / CSINV / CSNEG
+    if ((word & 0x3fe00800) === 0x1a800000) {
+      const rd = word & 31; if (rd === 31) return true;
+      const sf = word < 0, opc = (((word >>> 30) & 1) << 1) | ((word >>> 10) & 1), cond = (word >>> 12) & 15;
+      const rn = (word >>> 5) & 31, rm = (word >>> 16) & 31, d = rd << 1, n = rn << 1, m = rm << 1;
+      let l, h;
+      if (c.cond(cond)) { l = rn === 31 ? 0 : X[n]; h = rn === 31 || !sf ? 0 : X[n + 1]; }
+      else {
+        const bl = rm === 31 ? 0 : X[m], bh = rm === 31 || !sf ? 0 : X[m + 1];
+        if (opc === 0) { l = bl; h = bh; }
+        else if (opc === 1) { l = (bl + 1) | 0; h = sf ? (l === 0 ? bh + 1 : bh) | 0 : 0; }
+        else if (opc === 2) { l = ~bl; h = sf ? ~bh : 0; }
+        else { l = (-bl) | 0; h = sf ? (l === 0 ? -bh : ~bh) | 0 : 0; }
+      }
+      X[d] = l; X[d + 1] = h;
+      return true;
+    }
+    // CCMP / CCMN
+    if (((word & 0x3fe00410) >>> 0) === 0x3a400000) {
+      const cond = (word >>> 12) & 15;
+      if (!c.cond(cond)) { c.setNzcv(word & 15); return true; }
+      const sf = word < 0, sub = (word >>> 30) & 1, imm = (word >>> 11) & 1;
+      const rn = (word >>> 5) & 31, rm = (word >>> 16) & 31, n = rn << 1, m = rm << 1;
+      const bl = imm ? rm : rm === 31 ? 0 : X[m], bh = imm || rm === 31 ? 0 : X[m + 1];
+      if (sf) { if (sub) subs64(c, rn === 31 ? 0 : X[n], rn === 31 ? 0 : X[n + 1], bl, bh); else adds64(c, rn === 31 ? 0 : X[n], rn === 31 ? 0 : X[n + 1], bl, bh); }
+      else { if (sub) subs32(c, rn === 31 ? 0 : X[n], bl); else adds32(c, rn === 31 ? 0 : X[n], bl); }
+      return true;
+    }
+    // LSLV / LSRV / ASRV / RORV
+    if (((word & 0x7fe0f000) >>> 0) === 0x1ac02000) {
+      const rd = word & 31; if (rd === 31) return true;
+      const sf = word < 0, type = (word >>> 10) & 3, rn = (word >>> 5) & 31, rm = (word >>> 16) & 31, d = rd << 1, n = rn << 1, m = rm << 1;
+      if (!sf) { X[d] = rn === 31 ? 0 : shift32(X[n], type, rm === 31 ? 0 : X[m] & 31); X[d + 1] = 0; }
+      else { X[d] = rn === 31 ? 0 : shift64(X[n], X[n + 1], type, rm === 31 ? 0 : X[m] & 63); X[d + 1] = rn === 31 ? 0 : S; }
+      return true;
+    }
+    // MADD / MSUB
+    if (((word & 0x7fe00000) >>> 0) === 0x1b000000) {
+      const rd = word & 31; if (rd === 31) return true;
+      const sf = word < 0, sub = (word >>> 15) & 1, rn = (word >>> 5) & 31, rm = (word >>> 16) & 31, ra = (word >>> 10) & 31;
+      const d = rd << 1, n = rn << 1, m = rm << 1, a = ra << 1;
+      if (!sf) { const p = Math.imul(rn === 31 ? 0 : X[n], rm === 31 ? 0 : X[m]), acc = ra === 31 ? 0 : X[a]; X[d] = sub ? acc - p : acc + p; X[d + 1] = 0; return true; }
+      const pl = mul64(rn === 31 ? 0 : X[n], rn === 31 ? 0 : X[n + 1], rm === 31 ? 0 : X[m], rm === 31 ? 0 : X[m + 1]), ph = R;
+      const al = ra === 31 ? 0 : X[a], ah = ra === 31 ? 0 : X[a + 1];
+      if (sub) { X[d + 1] = ah - ph - ((al >>> 0) < (pl >>> 0) ? 1 : 0); X[d] = al - pl; }
+      else { const l = (al + pl) | 0; X[d + 1] = ah + ph + ((l >>> 0) < (al >>> 0) ? 1 : 0); X[d] = l; }
+      return true;
+    }
+    return false;
+  }
+  return false;
 }

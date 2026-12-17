@@ -4,9 +4,9 @@
 // lifecycle of OpenUserlandAppHost.swift: surface, next_event, present.
 // Interface of a lab function: (process, cpu) => result, integer arguments in cpu.x[i], double arguments in
 // cpu.getD(i) (separately numbered), { double } for a double result.
-import { APKError } from '../engine/apk-error.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-import { BLOCKED } from '../engine/cpu.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-import { createHostServices, hostServiceImports } from './host-services.mjs?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
+import { APKError } from '../engine/apk-error.js?b=77178e625a91feca8f4323010710f98c953061c4';
+import { BLOCKED } from '../engine/cpu.js?b=77178e625a91feca8f4323010710f98c953061c4';
+import { createHostServices, hostServiceImports } from './host-services.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
 
 const dec = new TextDecoder();
 export const FRAMES_KEPT = 16;   // presented frames kept on the process (ctx.swiftuiFrames): the last ones
@@ -39,12 +39,13 @@ export function swiftuiHost(process, ctx, libSystem, options = {}) {
   const pull = typeof options.events === 'function' ? options.events : null;
   if (!pull && !options.bindPost) buffer.push({ kind: 'frame', timeMs: 0 }, { kind: 'quit' });
   options.bindPost?.(e => { buffer.push(e); });
-  const trace = options.trace ?? (() => {});
-  const mem = () => process.memory;
+  const hasTrace = typeof options.trace === 'function';
+  const trace = hasTrace ? options.trace : null;
+  const mem = process.memory;
   const str = (ptr, len) => {
     const n = Number(len);
     if (!n) return '';
-    const u8 = mem().bytes(Number(ptr), n);
+    const u8 = mem.bytes(Number(ptr), n);
     if (n <= 96) {
       let s = '';
       for (let i = 0; i < n; i++) {
@@ -60,16 +61,16 @@ export function swiftuiHost(process, ctx, libSystem, options = {}) {
     const buf = u8.buffer;
     return dec.decode(((typeof SharedArrayBuffer !== 'undefined' && buf instanceof SharedArrayBuffer) || buf.resizable === true) ? u8.slice() : u8);
   };
-  const out8 = (ptr, values) => values.forEach((v, i) => mem().setFloat64(Number(ptr) + 8 * i, v));
+  const out8 = (ptr, values) => { const p0 = Number(ptr); for (let i = 0; i < values.length; i++) mem.setFloat64(p0 + 8 * i, values[i]); };
   const lib = Object.create(null);
   lib._swiftui_host_measure_text = (p, c) => {
     const spec = str(c.x[0], c.x[1]), text = str(c.x[2], c.x[3]);
-    const w = metrics.measure(spec, text); trace('measure_text', { spec, text, w });
+    const w = metrics.measure(spec, text); if (hasTrace) trace('measure_text', { spec, text, w });
     return { double: w };
   };
   lib._swiftui_host_font_metrics = (p, c) => {
     const spec = str(c.x[0], c.x[1]), m = metrics.metrics(spec);
-    out8(c.x[2], [m.ascent, m.descent, m.leading, m.capHeight]); trace('font_metrics', { spec });
+    out8(c.x[2], [m.ascent, m.descent, m.leading, m.capHeight]); if (hasTrace) trace('font_metrics', { spec });
     return 0;
   };
   lib._swiftui_host_image_info = (p, c) => {
@@ -78,17 +79,17 @@ export function swiftuiHost(process, ctx, libSystem, options = {}) {
     const wait = options.images?.pending?.(name, c.getD(0), Number(c.x[2]) !== 0);
     if (wait) { const w = p.waitForEmbedder(c, wait, { what: `swiftui_host_image_info "${name}" (the browser decodes its HEIF image)` }); if (w === BLOCKED) return w; }
     const r = options.images?.image?.(name, c.getD(0), Number(c.x[2]) !== 0) ?? null;
-    trace('image_info', { name, found: !!r });
+    if (hasTrace) trace('image_info', { name, found: !!r });
     if (!r) return 0; out8(c.x[3], r); return 1;
   };
   lib._swiftui_host_color_info = (p, c) => {
     const name = str(c.x[0], c.x[1]), r = options.images?.color?.(name, Number(c.x[2]) !== 0) ?? null;
-    trace('color_info', { name, found: !!r });
+    if (hasTrace) trace('color_info', { name, found: !!r });
     if (!r) return 0; out8(c.x[3], r); return 1;
   };
   lib._swiftui_host_surface = (p, c) => {
     out8(c.x[0], [surface.width, surface.height, surface.scale, surface.scheme === 'dark' ? 1 : 0, ...surface.safe]);
-    trace('surface', surface, p); ctx.swiftuiSurfaceAsked = true; return 0;
+    if (hasTrace) trace('surface', surface, p); ctx.swiftuiSurfaceAsked = true; return 0;
   };
   lib._swiftui_host_next_event = (p, c) => {
     // Waits for the embedder with the engine's one primitive (../macho/NOTES-FOR-BRINGUP.md): under launchSliced the call returns
@@ -97,7 +98,7 @@ export function swiftuiHost(process, ctx, libSystem, options = {}) {
     const ready = () => { if (!buffer.length && pull) { const x = pull({ nextUpdate }); if (x) buffer.push(x); } return buffer.length > 0; };
     const r = p.waitForEmbedder(c, ready, { what: 'swiftui_host_next_event' });
     if (r === BLOCKED) return r;
-    const e = buffer.shift(); trace('next_event', e);
+    const e = buffer.shift(); if (hasTrace) trace('next_event', e);
     if (!e || e.kind === 'quit') return -1n;
     // Under the virtual clock the guest's time reaches the scripted event's time before the event is delivered.
     if (typeof e.timeMs === 'number') p.clock?.advanceTo?.(e.timeMs);
@@ -136,23 +137,23 @@ export function swiftuiHost(process, ctx, libSystem, options = {}) {
     }
   };
   let pendingText = new Uint8Array(0);
-  lib._swiftui_host_text_input_copy = (p, c) => { const n = Math.min(Number(c.x[1]), pendingText.length); if (n) mem().copyIn(Number(c.x[0]), pendingText.subarray(0, n)); };
+  lib._swiftui_host_text_input_copy = (p, c) => { const n = Math.min(Number(c.x[1]), pendingText.length); if (n) mem.copyIn(Number(c.x[0]), pendingText.subarray(0, n)); };
   // the frames kept on the process: the last FRAMES_KEPT (a long run drew thousands; keeping every op stream grew the Worker's heap by each frame's JSON),
   // ctx.swiftuiFrameCount counts them all
   const keepFrame = (ctx, f) => { const L = (ctx.swiftuiFrames ??= []); L.push(f); ctx.swiftuiFrameCount = (ctx.swiftuiFrameCount ?? 0) + 1; if (L.length > 2 * FRAMES_KEPT) L.splice(0, L.length - FRAMES_KEPT); };
   lib._swiftui_host_present = (p, c) => {
     const json = str(c.x[0], c.x[1]), t = c.getD(0);
     keepFrame(ctx, { timeMs: t, ops: json, steps: process.threads ? [...process.threads.threads.values()].reduce((s, th) => s + th.cpu.steps, 0) : 0, wallMs: performance.now() });
-    trace('present', { timeMs: t, bytes: json.length });
+    if (hasTrace) trace('present', { timeMs: t, bytes: json.length });
     return options.onFrame?.(json, t, process) ? 1 : 0;
   };
   // The binary draw list (PERFORMANCE-STUDY.md §4.3): asked once by the guest (looked up with dlsym, so a guest of
   // another build presents text); offered only to an embedder that reads it (options.onBinaryFrame).
   lib._swiftui_host_frame_formats = () => (typeof options.onBinaryFrame === 'function' ? 1 | (options.frameCheck ? 2 : 0) : 0);   // bit 1 (options.frameCheck, a test hook): the guest also presents each frame's text from the same display list, first
   lib._swiftui_host_present_binary = (p, c) => {
-    const n = Number(c.x[1]), t = c.getD(0), bytes = mem().bytes(Number(c.x[0]), n).slice();
+    const n = Number(c.x[1]), t = c.getD(0), bytes = mem.bytes(Number(c.x[0]), n).slice();
     keepFrame(ctx, { timeMs: t, binary: true, bytes: n, steps: process.threads ? [...process.threads.threads.values()].reduce((s, th) => s + th.cpu.steps, 0) : 0, wallMs: performance.now() });
-    trace('present', { timeMs: t, bytes: n, binary: true });
+    if (hasTrace) trace('present', { timeMs: t, bytes: n, binary: true });
     if (typeof options.onBinaryFrame !== 'function') throw new APKError('swiftui_host_present_binary: this embedder did not offer the binary draw list (swiftui_host_frame_formats answered 0)', { kind: 'host' });
     return options.onBinaryFrame(bytes, t, process) ? 1 : 0;
   };
@@ -160,9 +161,9 @@ export function swiftuiHost(process, ctx, libSystem, options = {}) {
   // implementation (ios-swiftui/web/host-services.mjs) over guest memory. Its functions take wasm linear-memory
   // offsets; guest addresses are translated to offsets in the memory's buffer (checked, faulting by name).
   const services = options.services ?? createHostServices();
-  const view = { get buffer() { return mem().u8.buffer; } };
+  const view = { get buffer() { return mem.u8.buffer; } };
   const svc = hostServiceImports(services, () => view);
-  const at = (ptr, len) => mem().check(Number(ptr), Number(len), 'host service') + mem().u8.byteOffset;
+  const at = (ptr, len) => mem.check(Number(ptr), Number(len), 'host service') + mem.u8.byteOffset;
   lib._swiftui_host_kv_get = (p, c) => svc.kv_get(at(c.x[0], c.x[1]), Number(c.x[1]), at(c.x[2], c.x[3]), Number(c.x[3])) ;
   lib._swiftui_host_kv_set = (p, c) => { svc.kv_set(at(c.x[0], c.x[1]), Number(c.x[1]), at(c.x[2], c.x[3]), Number(c.x[3])); };
   lib._swiftui_host_kv_remove = (p, c) => { svc.kv_remove(at(c.x[0], c.x[1]), Number(c.x[1])); };

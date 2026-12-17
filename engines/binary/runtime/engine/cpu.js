@@ -6,16 +6,17 @@
 // entry (a libc or JNI function the lab provides, src/arm64/libc.js, src/arm64/jni.js; code reaches it through the 16-byte stub src/arm64/process.js gives each one): branching there calls the JavaScript body with the AAPCS64 argument
 // registers and returns to X30. An encoding this interpreter does not implement stops the run with an Arm64Unsupported error naming the encoding: nothing is
 // emulated by approximation.
-import { APKError } from './apk-error.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-import { executeNeon } from './neon.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-import { fma, fmaf } from './fma.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-import { halfToNumber, numberToHalf, convertNaN } from './half.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
+import { APKError } from './apk-error.js?b=77178e625a91feca8f4323010710f98c953061c4';
+import { executeNeon } from './neon.js?b=77178e625a91feca8f4323010710f98c953061c4';
+import { fma, fmaf } from './fma.js?b=77178e625a91feca8f4323010710f98c953061c4';
+import { halfToNumber, numberToHalf, convertNaN } from './half.js?b=77178e625a91feca8f4323010710f98c953061c4';
 const nudgeView = new DataView(new ArrayBuffer(8));
 /** the double next to v towards the sign of `toward` (one ulp: it cannot cross a single-precision boundary, only break a tie the way the exact value would) */
 const nudge = (v, toward) => { nudgeView.setFloat64(0, v); const b = nudgeView.getBigUint64(0); nudgeView.setBigUint64(0, (toward > 0) === (v > 0) ? b + 1n : b - 1n); return nudgeView.getFloat64(0); };
-import { executePrecise } from './fp-precise-exec.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-import { ALL_FLAGS, FMT, FpState, minmax, fma as fmaBits } from './fp-precise.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-import { DecodeCache, decodeTuning } from './decode-cache.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
+import { executePrecise } from './fp-precise-exec.js?b=77178e625a91feca8f4323010710f98c953061c4';
+import { ALL_FLAGS, FMT, FpState, minmax, fma as fmaBits } from './fp-precise.js?b=77178e625a91feca8f4323010710f98c953061c4';
+import { DecodeCache, decodeTuning, endsBlock, origBlock } from './decode-cache.js?b=77178e625a91feca8f4323010710f98c953061c4';
+import { execNum } from './decode-num.js?b=77178e625a91feca8f4323010710f98c953061c4';
 
 export const M64 = (1n << 64n) - 1n, M32 = 0xffffffffn;
 // Top Byte Ignore (macho adaptation): Darwin arm64 user space runs with TCR_EL1.TBI0 set and, on the PAC hardware every iOS 17/18 device has, TBID0 (TBI for data
@@ -180,6 +181,8 @@ export class Arm64Cpu {
     this.syncRegisterView();
     const mem = this.mem, cache = mem.decodeCache ??= new DecodeCache(mem), tier = this.tier, blocks = decodeTuning.blocks, dbg = mem.debugger ?? null; let left = budget;
     const base = cache.base, frontKeys = cache.frontKeys, frontGens = cache.frontGens, frontBlocks = cache.frontBlocks, frontMask = cache.frontMask, useFront = decodeTuning.blockFront;
+    const directColdLimit = decodeTuning.directCold === true ? 1 : (decodeTuning.directCold | 0);
+    const useDirectCold = directColdLimit > 0 && decodeTuning.numRegs && !mem.shared && cache.block === origBlock;
     // a hop (engine/threads.js slice): the scheduler gives this thread to a parallel guest Worker as soon as its pc is code the Workers run (hopAt(pc), lab-ui
     // guest-thread-pool.mjs takes): the run yields there, before translated code would run it on the engine. Only the outermost run of this CPU: a guest call
     // made by a lab function (a nested run) returns to that function as always.
@@ -194,7 +197,51 @@ export class Arm64Cpu {
       }
       if (!dbgActive && blocks) {   // macho adaptation: one lookup per straight-line block (decode-cache.js block), each instruction with the same budget, heartbeat and pc as below
         const pc0 = this.pc, key0 = pc0 - base, h0 = (key0 >>> 2) & frontMask;
-        const steps = useFront && frontKeys[h0] === key0 && frontGens[h0] === cache.flips ? frontBlocks[h0] : cache.block(this, pc0);
+        let steps = useFront && frontKeys[h0] === key0 && frontGens[h0] === cache.flips ? frontBlocks[h0] : undefined;
+        if (steps === undefined) {
+          if (useDirectCold && key0 >= 4096 && key0 + 4 <= mem.size && key0 < 0x100000000 && (key0 & 3) === 0) {
+            steps = cache.lookupBlock(key0);
+            if (steps === undefined && cache.tryColdOnce(key0, directColdLimit)) {
+              if (left <= 0) return 'yield';
+              const page = Math.floor(key0 / 4096), pageEndOff = Math.min((page + 1) * 4096, mem.size);
+              const avail = (pageEndOff - key0) >>> 2, maxLen = decodeTuning.blockMax;
+              const n = left < maxLen ? (left < avail ? left : avail) : (maxLen < avail ? maxLen : avail);
+              const from = left, epoch = cache.epoch, u32 = mem.u32, bits = cache.ranBitsForPage(page);
+              const toHb = 0x100000 - (this.steps & 0xfffff);
+              let i = 0, early = false;
+              if (n < toHb && this.tierResume === -1) {
+                for (let at = pc0, off = key0; i < n; i++, at += 4, off += 4) {
+                  const w = u32[off >>> 2];
+                  bits[(off & 4095) >>> 7] |= 1 << ((off >>> 2) & 31);
+                  this.steps++;
+                  const nextPc = at + 4;
+                  this.pc = nextPc;
+                  if (!execNum(this, w, at)) this.execute(w, at);
+                  if (this.pc !== nextPc) { left = from - i - 1; early = true; if (this.svcBlocked) { this.svcBlocked = false; return 'blocked'; } if (tier !== undefined && this.pc < HOST_BASE && this.pc !== stopAt) { if (hopAt !== undefined && hopAt(this.pc)) return 'yield'; left -= tier.enter(this, stopAt, left); } break; }
+                  if (endsBlock(w) || cache.epoch !== epoch || nextPc === stopAt) { left = from - i - 1; early = true; break; }
+                }
+              } else {
+                for (let at = pc0, off = key0; i < n; i++, at += 4, off += 4) {
+                  const w = u32[off >>> 2];
+                  bits[(off & 4095) >>> 7] |= 1 << ((off >>> 2) & 31);
+                  if ((++this.steps & 0xfffff) === 0) {
+                    if (this.progress !== undefined) this.progress(this);
+                    if (this.steps - this.budgetFrom > this.maxSteps && (this.nested ?? 0) > 0 && this.watched?.() !== true) this.runaway();
+                  }
+                  const nextPc = at + 4;
+                  this.pc = nextPc;
+                  if (!execNum(this, w, at)) this.execute(w, at);
+                  if (this.pc !== nextPc) { left = from - i - 1; early = true; if (this.svcBlocked) { this.svcBlocked = false; return 'blocked'; } if (tier !== undefined && this.pc < HOST_BASE && this.pc !== stopAt) { if (hopAt !== undefined && hopAt(this.pc)) return 'yield'; left -= tier.enter(this, stopAt, left); } break; }
+                  if (at === this.tierResume) { this.tierResume = -1; if (tier !== undefined && nextPc !== stopAt) { const k = tier.enter(this, stopAt, from - i - 1); if (k > 0) { left = from - i - 1 - k; early = true; break; } } }
+                  if (endsBlock(w) || cache.epoch !== epoch || nextPc === stopAt) { left = from - i - 1; early = true; break; }
+                }
+              }
+              if (!early) left = from - n;
+              continue;
+            }
+          }
+          if (steps === undefined) steps = cache.block(this, pc0);
+        }
         const epoch = cache.epoch, len = steps.length, n = left < len ? left : len, from = left;   // the budget checked once per block
         if (n <= 0) return 'yield';
         const toHb = 0x100000 - (this.steps & 0xfffff);

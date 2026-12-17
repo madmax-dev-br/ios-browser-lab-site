@@ -20,12 +20,12 @@
 //  - Invalidation: a page's translations and decoded instructions go when the page is written by the interpreter or a lab function (src/arm64/decode-cache.js), when it is
 //    mprotect'ed or unmapped, and translated stores to such a page leave the translated code before storing, so the interpreter's write drops them first. Code written or
 //    unpacked at run time is decoded again before it runs.
-import { decodeBitMasks } from './cpu.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-import { DecodeCache } from './decode-cache.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-import { ATOMIC, Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF, VX, uleb } from './wasm-emit.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-import { buildWasmHost, WASM_HEAP_BYTES, HS, WASM_COUNT_AT, WASM_COUNTED_KINDS } from './wasm-host.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-import { fma as fmaJs, fmaf as fmafJs } from './fma.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-import { APKError } from './apk-error.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
+import { decodeBitMasks } from './cpu.js?b=77178e625a91feca8f4323010710f98c953061c4';
+import { DecodeCache } from './decode-cache.js?b=77178e625a91feca8f4323010710f98c953061c4';
+import { ATOMIC, Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF, VX, uleb } from './wasm-emit.js?b=77178e625a91feca8f4323010710f98c953061c4';
+import { buildWasmHost, WASM_HEAP_BYTES, WASM_GUEST_FALLBACK_BASE, WASM_GUEST_FALLBACK_BYTES, SFALLBACK, HS, WASM_COUNT_AT, WASM_COUNTED_KINDS } from './wasm-host.js?b=77178e625a91feca8f4323010710f98c953061c4';
+import { fma as fmaJs, fmaf as fmafJs } from './fma.js?b=77178e625a91feca8f4323010710f98c953061c4';
+import { APKError } from './apk-error.js?b=77178e625a91feca8f4323010710f98c953061c4';
 
 const PAGE = 4096, SLOT = 1024, MAX_SLOTS = 256, HEAT_ENTRIES = 1 << 19;
 const LITTLE_ENDIAN = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
@@ -251,14 +251,15 @@ export function defaultSystemTierLayout(maxBytes = 4 * 1024 * 1024 * 1024, { bas
   const lockWaitersAt = hostKindAt + 65536;
   const defaultZoneAt = lockWaitersAt + 8;
   const heapStateAt = defaultZoneAt + 16;
-  const maxStatePages = Math.ceil((heapStateAt + WASM_HEAP_BYTES + 16) / 65536);
+  const maxStatePages = Math.ceil((heapStateAt + WASM_HEAP_BYTES + WASM_GUEST_FALLBACK_BYTES + 16) / 65536);
   const host = tierTuning.host !== false;
   const helperCfg = { chain, shared: false, hashAt, hashSets, hashWays, baseN, host: host ? { hostBase, stubsBase } : null };
   const moduleOptions = { table: chain, host, fma: true, shared: false, maxGuestPages, maxStatePages, helpers: helpersOf(helperCfg) };
   const systemKey = systemKeyOf({ baseN, hostBase, host, chain, hashWays, hashSets, shared: false });
   const lazy = tierTuning.sysSpecLazy !== false;
   const batch = Math.max(1, tierTuning.batch ?? 64);
-  return { baseN, stubsBase, hostBase, hashAt, hashWays, hashSets, maxGuestPages, maxStatePages, moduleOptions, systemKey, lazy, batch };
+  const envSig = `${baseN}:${hashAt}:${host ? stubsBase : 0}:${host ? hostBase : 0}:0:0:${chain ? 1 : 0}:${hashWays}:${hashSets}`;
+  return { baseN, stubsBase, hostBase, hashAt, hashWays, hashSets, chain, envSig, maxGuestPages, maxStatePages, moduleOptions, systemKey, lazy, batch };
 }
 /** Relocates a packed batch of shipped system cache records and builds their Wasm module bytes (used by background compiler Workers). */
 export function compileSystemBatch(packed, meta, { stubsBase, hashAt, moduleOptions, keepBodies = false }) {
@@ -391,11 +392,11 @@ const M32 = 0xffffffffn, M64 = (1n << 64n) - 1n, MIN64 = -(1n << 63n);
 const CHAIN_KEY_BITS = 35, CHAIN_KEY_MASK = (1n << 35n) - 1n, CHAIN_MUL_TABLE = 0x9e3779b1 | 0, CHAIN_MUL_BLOCK = 0x85ebca77 | 0;
 const chainCheck = (table, block) => ((Math.imul(table, CHAIN_MUL_TABLE) + Math.imul(block, CHAIN_MUL_BLOCK)) >>> 0) >>> 3;
 const chainTag = (key, table, block) => BigInt(key + 1) | (BigInt(chainCheck(table, block)) << 35n);
-export const TIER_VERSION = 'macho-tier-12';   // bump when the emitted code changes: a persistent cache from another version is never used (importCache names it)
+export const TIER_VERSION = 'macho-tier-14';   // bump when the emitted code changes: a persistent cache from another version is never used (importCache names it)
 // what an app's own translation cache holds (cacheKey only; the shipped system cache's key is unchanged): 2, only the regions that ran (sysSpecLazy). A cache
 // saved before held every shipped region compiled ahead of need as well (about 4x the regions of what ran, each compiled again on every warm visit): not read
 export const APP_CACHE_SET = 2;
-export const tierTuning = { chain: true, host: true, resume: true, threshold: 64, window: 32 * 1024, maxInsns: 2000, maxBlocks: 64, executedOnly: true, batch: 64, syncBatch: 2,
+export const tierTuning = { chain: true, host: true, resume: true, threshold: 64, window: 32 * 1024, maxInsns: 2000, maxBlocks: 64, executedOnly: true, intraFuncCold: true, batch: 64, syncBatch: 2,
   // macho-tier-7 (PERFORMANCE-STUDY.md rows 1, 5, 9; each measured, and each checked by the differential tests before its default went on; false / the old value gives the earlier tier):
   hashEntries: 1 << 18, hashWays: 2,   // the chain cache: entries (a power of two) and ways (1 direct-mapped, 2 two-way set-associative); was 65536 x 1. Measured (Node, showcase / 10-realistic): JS-to-wasm calls per entry 10.2 / 6.1 at 64K x 1, 5.1 / 2.5 at 256K x 1, 2.6 / 2.0 at 1M x 1, 1.9 / 1.2 at 256K x 2 (4 MiB)
   fpFused: true,         // FMADD / FMSUB / FNMADD / FNMSUB translated (one rounding, as engine/fma.js)
@@ -415,10 +416,10 @@ export const tierTuning = { chain: true, host: true, resume: true, threshold: 64
   warmThreshold: 64,     // runtime hotness threshold (keeps threshold: 64 in cacheKey/systemKey so shipped .tcache blobs stay valid).
   prefetchBatches: 12,   // parallel WebAssembly.compile batches prefetched ahead in fromSystemCache / fromCache
   bootPrefetchBatches: 24,   // wider async compile pipeline before frame 1 while initializers & early execution run (not in cacheKey/systemKey)
-  maxRegions: 40000,     // soft cap on live compiled Wasm regions: resetting the code cache at a safe slice boundary lets V8 GC cold boot/initializer Wasm modules on huge apps (0 = unbounded)
-  maxCompiledBytes: 36 * 1024 * 1024,   // soft cap on live compiled Wasm bytecode bytes (0 = unbounded). Were 10000 regions / 12 MiB: with the shipped system cache (about 14 000 regions, launch and
+  maxRegions: 64000,     // soft cap on live compiled Wasm regions: resetting the code cache at a safe slice boundary lets V8 GC cold boot/initializer Wasm modules on huge apps (0 = unbounded)
+  maxCompiledBytes: 64 * 1024 * 1024,   // soft cap on live compiled Wasm bytecode bytes (0 = unbounded). Were 10000 regions / 12 MiB: with the shipped system cache (about 14 000 regions, launch and
                          // interaction parts) an app of a few screens passed 10 000 live regions in its first minute, at 7.7 MiB (measured in Chrome: 16-lists-advanced's first scroll, 13-navigation-deep's second push)
-  maxKeptBytes: 20 * 1024 * 1024,       // cap on raw function bodies retained in JS heap for persistent translation cache export
+  maxKeptBytes: 48 * 1024 * 1024,       // cap on raw function bodies retained in JS heap for persistent translation cache export
   sysReoffer: true,      // after a code-cache reset the shipped system cache's records are offered again (resetCodeCache); off: they were gone for the run
   sysPrefetchBound: true,   // shipped system regions compiled ahead of need only while the live code is under half the caps (prefetchSystemCache)
   sysSpecLazy: true,     // a shipped system region compiled ahead of need (prefetchSystemCache, the rest of fromSystemCache's batch) is speculative until its entry is first
@@ -487,7 +488,7 @@ export const tierTuning = { chain: true, host: true, resume: true, threshold: 64
   casp: true,            // translate 32/64-bit CASP/CASPA/CASPL/CASPAL in non-shared memory (not in cacheKey / systemKey so shipped .tcache keys stay valid)
   simdShiftV: true,      // translate 64-bit 2-lane vector register shift SSHL.2D / USHL.2D (not in cacheKey / systemKey)
   simdFma: true,         // translate vector FMLA / FMLS (.2D / .4S / .2S) on finite operands (not in cacheKey / systemKey)
-  inlineCallee: true,    // macho-tier-11: inline small leaf callees (BL / B within ±1.5 MiB, <= 28 insns, <= 4 blocks) into caller regions to cut region transitions & register spills
+  inlineCallee: true,    // macho-tier-11: inline small leaf callees (BL / B within ±16 MiB, <= 56 insns, <= 8 blocks) into caller regions to cut region transitions & register spills
   directReg: false,      // macho-tier-11: experimental direct-slot GPR access (compactLocals + local GPRs is faster in TurboFan)
 };   // batch (macho adaptation): regions per wasm module (1: one module each)   // measured (tools/perf.mjs): the Android defaults were threshold 32, maxBlocks 160, executedOnly false   // executedOnly: a region takes only the blocks the interpreter already ran (their start is in the decode cache)
 
@@ -2179,6 +2180,62 @@ function isStub(mem, at) {
   return (r === 16 || r === 17) && ((a & 0x9f000000) >>> 0) === 0x90000000 && ((l & 0xffc003ff) >>> 0) === (0xf9400000 | r << 5 | r) >>> 0 && b === (0xd61f0000 | r << 5) >>> 0;
 }
 
+/** Reads the current GOT target of a verified linker stub (ADRP Xr, page; LDR Xr, [Xr, #off]; BR Xr), or 0. */
+function stubGotTarget(mem, at) {
+  const a = mem.fetch32(at) >>> 0, l = mem.fetch32(at + 4) >>> 0;
+  const imm = signExtend(((a >>> 5) & 0x7ffff) << 2 | ((a >>> 29) & 3), 21) * 4096;
+  const gotAddr = Math.floor(at / 4096) * 4096 + imm + (((l >>> 10) & 0xfff) * 8);
+  if (!mem.contains(gotAddr, 8)) return 0;
+  return mem.readPtr(gotAddr);
+}
+
+/** Discovers a tiny leaf stub callee (e.g. swift_retain/swift_release/swift_bridgeObjectRetain/Release fast path) for guarded cross-image inlining. */
+function tryInlineStubCallee(mem, tier, start, executed, precise) {
+  const MAX_INSNS = 28, MAX_BLOCKS = 4;
+  const cScanned = new Map(), cLeaders = new Set([start]), cWork = [start];
+  let hasRet = false;
+  while (cWork.length) {
+    let pc = cWork.pop();
+    for (;;) {
+      if (cScanned.has(pc)) break;
+      if (!mem.contains(pc, 4) || cScanned.size >= MAX_INSNS) return null;
+      const word = mem.fetch32(pc), info = precise && !tierTuning.fpPreciseTier && ((word >>> 25) & 7) === 7 ? null : classify(tier.base, word, pc, precise);
+      cScanned.set(pc, { word, info });
+      if (!info) return null;
+      if (info.kind === 'op') { pc += 4; continue; }
+      if (info.kind === 'call') {
+        if (!executed || executed.ran(info.target - mem.base)) return null;
+        break;
+      }
+      if (info.kind === 'indirect') {
+        const ind = (word & 0xfffffc1f) >>> 0;
+        if (ind === 0xd65f0000) { hasRet = true; break; }
+        return null;
+      }
+      if (info.kind === 'jump') {
+        if (Math.abs(info.target - start) <= 256 && (!executed || executed.ran(info.target - mem.base))) {
+          if (!cLeaders.has(info.target)) {
+            if (cLeaders.size >= MAX_BLOCKS) return null;
+            cLeaders.add(info.target); cWork.push(info.target);
+          }
+        }
+        break;
+      }
+      if (info.kind === 'cond') {
+        for (const t of [info.target, pc + 4]) {
+          if (Math.abs(t - start) <= 256 && (!executed || executed.ran(t - mem.base)) && !cLeaders.has(t)) {
+            if (cLeaders.size >= MAX_BLOCKS) return null;
+            cLeaders.add(t); cWork.push(t);
+          }
+        }
+        break;
+      }
+      break;
+    }
+  }
+  return hasRet && cScanned.size > 0 ? { cScanned, cLeaders } : null;
+}
+
 function tryInlineCallee(mem, tier, start, executed, precise, minPc, maxPc) {
   const MAX_CALLEE_INSNS = 56, MAX_CALLEE_BLOCKS = 8, MAX_CALLEE_CALLS = 2, MAX_SPAN = 20 * 1024 * 1024;
   if (Math.max(maxPc, start) - Math.min(minPc, start) >= MAX_SPAN) return null;
@@ -2236,32 +2293,82 @@ function tryInlineCallee(mem, tier, start, executed, precise, minPc, maxPc) {
   return hasRetOrJump && cScanned.size > 0 ? { cScanned, cLeaders, lo, hi } : null;
 }
 
+function isColdStopInsn(word) {
+  const w = word >>> 0;
+  // PACIBSP / PACIASP / BTI / BRK (trap/fatalError) / STP X29, X30, [SP, #-...]! (new function prologue)
+  if (w === 0xd503237f || w === 0xd503233f || (w & 0xffe0001f) === 0xd4200000) return true;
+  if ((w & 0xffc07fff) === 0xa9807bfd && (w & 0x00200000) !== 0) return true;   // STP x29, x30, [sp, #-imm]!
+  return false;
+}
+
 function discover(tier, entry) {
   const mem = tier.memory, scanned = new Map(), leaders = new Set([entry]), work = [entry], near = pc => Math.abs(pc - entry) <= tierTuning.window, MAX_INSNS = tierTuning.maxInsns, MAX_BLOCKS = tierTuning.maxBlocks, executed = tierTuning.executedOnly ? mem.decodeCache ?? null : null;
   const inlineOn = tierTuning.inlineCallee === true, INLINE_WINDOW = 16 * 1024 * 1024, MAX_SPAN = 20 * 1024 * 1024, precise = tier.fpPrecise === true;
-  let minPc = entry, maxPc = entry, inlines = 0;
+  const stubCalleeOn = inlineOn && tierTuning.stubInline && !tier.recordRelocs && tierTuning.stubCalleeInline !== false && !tierTuning.countTransitions;
+  const stubTargets = stubCalleeOn ? new Map() : null;
+  const intraColdOn = executed !== null && tierTuning.intraFuncCold === true;
+  const coldLeaders = intraColdOn ? new Set() : null;
+  const MAX_COLD_BLOCKS = 8, MAX_COLD_INSNS = 64, INTRA_COLD_MAX = 1024;
+  let minPc = entry, maxPc = entry, inlines = 0, coldBlocks = 0, coldInsns = 0;
   while (work.length && scanned.size < MAX_INSNS) {
     let pc = work.pop();
+    const isColdBlock = coldLeaders !== null && coldLeaders.has(pc);
     for (;;) {
       if (scanned.has(pc) || !mem.contains(pc, 4) || scanned.size >= MAX_INSNS) break;
+      if (isColdBlock && coldInsns >= MAX_COLD_INSNS) break;
+      const word = mem.fetch32(pc);
+      if (isColdBlock && isColdStopInsn(word)) break;
       if (pc < minPc) minPc = pc;
       if (pc > maxPc) maxPc = pc;
-      const word = mem.fetch32(pc), info = precise && !tierTuning.fpPreciseTier && ((word >>> 25) & 7) === 7 ? null : classify(tier.base, word, pc, precise);   // the precise floating-point mode: its floating-point arithmetic is the interpreter's (fpPreciseTier off: the whole scalar FP and Advanced SIMD group)
+      const info = precise && !tierTuning.fpPreciseTier && ((word >>> 25) & 7) === 7 ? null : classify(tier.base, word, pc, precise);   // the precise floating-point mode: its floating-point arithmetic is the interpreter's (fpPreciseTier off: the whole scalar FP and Advanced SIMD group)
       scanned.set(pc, { word, info });
+      if (isColdBlock) coldInsns++;
       if (!info) {   // resume (macho adaptation): the instruction after one the tier refuses starts a block, so the interpreter runs only that one instruction (cpu.js run)
-        const t = pc + 4; if (tierTuning.resume && near(t) && !leaders.has(t) && (!executed || executed.ran(t - mem.base))) { leaders.add(t); work.push(t); }
+        const t = pc + 4; if (!isColdBlock && tierTuning.resume && near(t) && !leaders.has(t) && (!executed || executed.ran(t - mem.base))) { leaders.add(t); work.push(t); }
         break;
       }
       if (info.kind === 'op') { pc += 4; continue; }
+      if (isColdBlock) break;   // depth 1 only: cold intra-function arms never expand further calls/branches or inline callees
       const next = [];
       if (info.kind === 'jump') next.push(info.target); else if (info.kind === 'cond') next.push(info.target, pc + 4); else if (info.kind === 'call') next.push(info.target, pc + 4);   // a call: the callee and the return point
       else if (info.kind === 'indirect' && ((word & 0xfffffc1f) >>> 0) === 0xd63f0000) next.push(pc + 4);   // BLR: continue at the return point when executed (matches returnPoints)
-      for (const t of next) if (near(t) && !leaders.has(t) && (!executed || executed.ran(t - mem.base)) && Math.max(maxPc, t) - Math.min(minPc, t) < MAX_SPAN) { leaders.add(t); work.push(t); }
+      for (const t of next) {
+        if (!near(t) || leaders.has(t) || Math.max(maxPc, t) - Math.min(minPc, t) >= MAX_SPAN) continue;
+        if (!executed || executed.ran(t - mem.base)) {
+          leaders.add(t); work.push(t);
+        } else if (intraColdOn && coldBlocks < MAX_COLD_BLOCKS && coldInsns < MAX_COLD_INSNS && t >= entry && t - entry <= INTRA_COLD_MAX && (info.kind === 'cond' || t === pc + 4)) {
+          // Include bounded forward intra-function cold cond arms and BL/BLR return continuations to eliminate mid-function exitCold churn without following BL callees.
+          if (mem.contains(t, 4) && !isColdStopInsn(mem.fetch32(t))) {
+            coldBlocks++; coldLeaders.add(t); leaders.add(t); work.push(t);
+          }
+        }
+      }
       // a call or jump to a stub out of the window (tierTuning.stubInline): its three instructions join the region, so the call leaves the region once, at the
       // stub's BR, for its callee (or a lab function's fast path), instead of through a region of the stub's own
       if ((info.kind === 'call' || info.kind === 'jump') && !near(info.target) && !leaders.has(info.target)) {
         if (tierTuning.stubInline && isStub(mem, info.target)) {
           leaders.add(info.target); work.push(info.target);
+          if (stubCalleeOn && inlines < 28 && leaders.size + 4 <= MAX_BLOCKS && scanned.size + 28 <= MAX_INSNS) {
+            const calleePc = stubGotTarget(mem, info.target);
+            const stubsBase = tier.host?.stubsBase ?? 0;
+            if (calleePc >= mem.base + 4096 && calleePc < 0x7f0000000000 && !(stubsBase && calleePc >= stubsBase && calleePc < stubsBase + 32 * 65536) && (!executed || executed.ran(calleePc - mem.base))) {
+              const ce = tier.entries.get(calleePc - tier.baseN);
+              const calleeSafe = tier.sysPersisted === undefined || (ce !== undefined && ce.region.spec !== true && ce.fn !== null);
+              if (calleeSafe) {
+                if (leaders.has(calleePc)) {
+                  stubTargets.set(info.target + 8, calleePc);
+                } else {
+                  const inl = tryInlineStubCallee(mem, tier, calleePc, executed, precise);
+                  if (inl) {
+                    inlines++;
+                    for (const l of inl.cLeaders) leaders.add(l);
+                    for (const [k, v] of inl.cScanned) if (!scanned.has(k)) scanned.set(k, v);
+                    stubTargets.set(info.target + 8, calleePc);
+                  }
+                }
+              }
+            }
+          }
         } else if (inlineOn && inlines < 20 && leaders.size + 8 <= MAX_BLOCKS && scanned.size + 56 <= MAX_INSNS && Math.abs(info.target - entry) <= INLINE_WINDOW && (!executed || executed.ran(info.target - mem.base))) {
           const inl = tryInlineCallee(mem, tier, info.target, executed, precise, minPc, maxPc);
           if (inl) {
@@ -2292,7 +2399,12 @@ function discover(tier, entry) {
       pc += 4;
       if (isStart.has(pc)) { end = { kind: 'fall', target: pc }; break; }
     }
-    blocks.push({ start, insns, end });
+    const blk = { start, insns, end };
+    if (stubTargets && insns.length) {
+      const st = stubTargets.get(insns[insns.length - 1].pc);
+      if (st !== undefined && isStart.has(st)) blk.stubTarget = st;
+    }
+    blocks.push(blk);
   }
   return blocks;
 }
@@ -2305,7 +2417,7 @@ function emitHostCall(e, tier, after = null) {
   const { hostBase, stubsBase } = tier.host;
   if (tierTuning.returnPrune) return emitHostCallOnce(e, tier, after);
   const call = () => {
-    for (const r of [0, 1, 2, 3, 4, 5, 6, 7, 30, 31]) e.get(P_S).xsp(r).mem(OP.i64_store, 1, SX + 8 * r);
+    for (const r of [0, 1, 2, 3, 4, 5, 6, 7, 20, 30, 31]) e.get(P_S).xsp(r).mem(OP.i64_store, 1, SX + 8 * r);
     counted(e, 11);
     e.get(P_S).get(CNT).mem(OP.i32_store, 1, SINFL);   // the instructions this function has run, so that a lab function sees the exact count (a virtual clock: engine/clock.js)
     e.get(P_S).get(U1).op(OP.call, 0).tee(U2).i32(1).op(OP.i32_ne).open(OP.if);   // done
@@ -2344,7 +2456,7 @@ function emitHostCallOnce(e, tier, after) {
   }
   e.end();
   e.get(U1).i32(-1).op(OP.i32_ne).open(OP.if);
-  for (const r of [0, 1, 2, 3, 4, 5, 6, 7, 30, 31]) e.get(P_S).xsp(r).mem(OP.i64_store, 1, SX + 8 * r);
+  for (const r of [0, 1, 2, 3, 4, 5, 6, 7, 20, 30, 31]) e.get(P_S).xsp(r).mem(OP.i64_store, 1, SX + 8 * r);
   counted(e, 11);
   e.get(P_S).get(CNT).mem(OP.i32_store, 1, SINFL);   // the instructions this function has run, so that a lab function sees the exact count (a virtual clock: engine/clock.js)
   e.get(P_S).get(U1).op(OP.call, 0).tee(U2).i32(1).op(OP.i32_ne).open(OP.if);   // done
@@ -2370,6 +2482,7 @@ function returnPoints(tier, blocks, index) {
     const last = b.insns[b.insns.length - 1], info = classify(tier.base, last.word, last.pc), rp = index.get(last.pc + 4);
     if (!info) return;
     if (info.kind === 'jump' || info.kind === 'call' || info.kind === 'cond') { const j = index.get(info.target); if (j !== undefined) succ[k].push(j); }
+    if (b.stubTarget !== undefined) { const j = index.get(b.stubTarget); if (j !== undefined) succ[k].push(j); }
     if ((info.kind === 'cond' || info.kind === 'call') && rp !== undefined) succ[k].push(rp);
     if (info.kind === 'call' && rp !== undefined && index.has(info.target)) calls.push([index.get(info.target), last.pc + 4]);
     if (info.kind === 'indirect' && ((last.word & 0xfffffc1f) >>> 0) === 0xd63f0000 && rp !== undefined) own[k] = last.pc + 4;   // BLR
@@ -2413,12 +2526,21 @@ export function exitHelper(cfg) {
     c.get(IDX).i32(-1).op(OP.i32_ne).open(OP.if);
     bump(11);
     c.get(S).get(S).mem(OP.i32_load, 1, SALLOW0).get(REM).op(OP.i32_sub).mem(OP.i32_store, 1, SINFL);   // exact executed count in SINFL (SCNT is 0 while in Wasm; clock.js sees SCNT + SINFL)
-    c.get(S).get(IDX).op(OP.call, 0).tee(ST).i32(1).op(OP.i32_ne).open(OP.if);   // done: X0 / X1 are in the slot; on at X30
+    c.get(S).get(IDX).op(OP.call, 0).tee(ST).op(OP.i32_eqz).open(OP.if);   // done (0): X0 / X1 are in the slot; on at X30
     c.get(S).mem(OP.i64_load, 1, SX + 8 * 30).set(NPC);
-    c.get(ST).i32(2).op(OP.i32_eq).open(OP.if); leave(); c.end();   // code pages changed: leave at X30
-    c.else();   // not done: the interpreter runs the lab function (or its stub) at npc
+    c.else();
+    c.get(ST).i32(3).op(OP.i32_eq).open(OP.if);   // guest fast-host fallback (3): chain directly to real guest dylib function at [S + SFALLBACK]
+    c.get(STUB).open(OP.if); c.get(REM).i32(4).op(OP.i32_add).set(REM); c.end();
+    c.get(S).mem(OP.i64_load, 1, SFALLBACK).set(NPC);
+    c.else();
+    c.get(ST).i32(2).op(OP.i32_eq).open(OP.if);   // code pages changed (2): leave at X30
+    c.get(S).mem(OP.i64_load, 1, SX + 8 * 30).set(NPC);
+    leave();
+    c.else();   // not done (1): the interpreter runs the lab function (or its stub) at npc
     c.get(STUB).open(OP.if); c.get(REM).i32(4).op(OP.i32_add).set(REM); c.end();
     leave();
+    c.end();
+    c.end();
     c.end();
     c.end();
   } else {
@@ -2475,7 +2597,7 @@ export function helpersOf(cfg) { return tierTuning.outlineExit === true ? (budge
 /** tierTuning.budgetEdges, with the forms it needs (directBranch, outlineExit, sharedBails). */
 function budgetEdgesOn() { return tierTuning.budgetEdges === true && tierTuning.directBranch === true && tierTuning.outlineExit === true && tierTuning.sharedBails === true; }
 /** budgetEdges: the refusal helper, (S, allowed) -> pc: a region entered with an allowance below its bound writes the accumulated count (SALLOW0 - allowed)
- *  and returns the pc it was entered at (SNEXT) with reason 2, having run nothing itself (the registers are the slot's). */
+ *  and returns the pc it was entered at (SNEXT) with reason 2, having run nothing itself. */
 function refusalHelper() {
   const c = new Code();
   c.get(0).get(0).mem(OP.i32_load, 1, SALLOW0).get(1).op(OP.i32_sub).mem(OP.i32_store, 1, SCNT);
@@ -2579,7 +2701,16 @@ function compileRegion(tier, blocks) {
   // distance of its instruction's block... from the region's first instruction / 4) * 2048 + its index in its block; the count and the address are made
   // once, after EXIT (was: the whole exit at every bail, about a fifth of a region's bytes).
   const shared = tierTuning.sharedBails === true;
-  if (shared) e.shared0 = Math.min(...blocks.map(b => b.start));
+  if (shared) {
+    let bestStart = blocks[0].start, bestCount = 0;
+    for (let i = 0; i < n; i++) {
+      const s0 = blocks[i].start;
+      let cnt = 0;
+      for (let j = i; j < n && blocks[j].start - s0 < 4 * (1 << 20); j++) cnt++;
+      if (cnt > bestCount) { bestCount = cnt; bestStart = s0; }
+    }
+    e.shared0 = bestStart;
+  }
   // tierTuning.budgetEdges: the forward branches each block's code takes (recorded as they are emitted, so the bounds count every one), and the backward
   // branches' checks, whose bound (the target's L) is written once every block is emitted (a 3-byte constant)
   const edges = budgetEdgesOn(), fwd = edges ? blocks.map(() => []) : null, patches = edges ? [] : null;
@@ -2587,12 +2718,12 @@ function compileRegion(tier, blocks) {
   e.open(OP.block, shared ? T.i32 : T.void);
   e.open(OP.loop);
   for (let i = 0; i < n; i++) e.open(OP.block);
-  e.get(P_ENTRY).brTable(blocks.map((_, i) => i), 0);
+  if (n > 1) e.get(P_ENTRY).brTable(blocks.map((_, i) => i), 0);
   const direct = tierTuning.directBranch === true;
   /** To block j from block k's code: a br to block j's code when it comes later (directBranch), else through the loop's br_table. */
   const jump = (j, k) => {
     if (edges) { if (j > k) fwd[k].push(j); else budgetBack(j); }
-    if (direct && j > k) e.br(n + 1 - j); else e.i32(j).set(P_ENTRY).br(TOP);
+    if (direct && j > k) e.br(n + 1 - j); else if (n === 1) e.br(TOP); else e.i32(j).set(P_ENTRY).br(TOP);
   };
   /** budgetEdges: before a backward branch to block j (CNT counts the block that branches), what is left must cover block j's bound, else the run leaves at j (reason 2). */
   const budgetBack = j => { const pc = e.pc, k0 = e.k; e.pc = blocks[j].start; e.k = 0; e.bailWhen(() => { e.get(CNT); patches.push([e.b.length + 1, j]); e.b.push(OP.i32_const, 0x80, 0x80, 0); e.op(OP.i32_add).get(P_ALLOWED).op(OP.i32_gt_u); }, 2); e.pc = pc; e.k = k0; };
@@ -2612,7 +2743,26 @@ function compileRegion(tier, blocks) {
     e.k = 0; e.pc = block.start; if (!edges) e.bailWhen(() => e.get(CNT).i32(len).op(OP.i32_add).get(P_ALLOWED).op(OP.i32_gt_u));   // the budget: as a bail before the block's first instruction (budgetEdges: at entries and backward branches)
     let info = null; e.fk = null; e.pendingEager = false; e.adrpRegs = 0; e.noTag = false;   // lazy flags: their kind is not known at a block's start (any block is an entry)
     e.memg = e.groups !== null ? memGroupsOf(e, block) : null;
-    block.insns.forEach(({ pc, word }, i) => { e.k = i; e.pc = pc; const m = e.memg?.[i]; if (m && m.g.first === i) e.groupCheck(m.g); info = emitInsn(e, word, pc); if (e.lazy && e.pendingEager) { e.i32(0).set(LFK); e.fk = 0; e.pendingEager = false; } if (!info) throw new Error(`ARM64 tier: 0x${word.toString(16)} at 0x${pc.toString(16)} classified but not emitted`); });
+    for (let i = 0; i < len; i++) {
+      const { pc, word } = block.insns[i];
+      e.k = i; e.pc = pc;
+      const m = e.memg?.[i]; if (m && m.g.first === i) e.groupCheck(m.g);
+      // Peephole: RBIT Xd, Xn; CLZ Xd, Xd (same sf, rd === rn2 === rd2, rd !== 31) -> single i64.ctz / i32.ctz (avoids 35-op software RBIT)
+      if (i + 1 < len) {
+        const w0 = word >>> 0, w1 = block.insns[i + 1].word >>> 0;
+        if ((w0 & 0x7ffffc00) === 0x5ac00000 && (w1 & 0x7ffffc00) === 0x5ac01000 && (w0 >>> 31) === (w1 >>> 31)) {
+          const rd = w0 & 31, rn = (w0 >>> 5) & 31, rd2 = w1 & 31, rn2 = (w1 >>> 5) & 31;
+          if (rd === rn2 && rd === rd2 && rd !== 31) {
+            if (w0 >>> 31) e.x(rn).op(OP.i64_ctz).setx(rd);
+            else e.x32(rn).op(OP.i32_ctz).setx32(rd);
+            info = OK; i++; continue;
+          }
+        }
+      }
+      info = emitInsn(e, word, pc);
+      if (e.lazy && e.pendingEager) { e.i32(0).set(LFK); e.fk = 0; e.pendingEager = false; }
+      if (!info) throw new Error(`ARM64 tier: 0x${word.toString(16)} at 0x${pc.toString(16)} classified but not emitted`);
+    }
     const last = block.insns[len - 1];
     if (block.end.kind === 'bail') { e.k = len; e.pc = block.end.pc; e.bail(); return; }
     if (block.end.kind === 'fall') { goto(block.end.target, len, k, false); return; }
@@ -2625,6 +2775,14 @@ function compileRegion(tier, blocks) {
       case 'indirect': {
         e.get(CNT).i32(len).op(OP.i32_add).set(CNT);
         const w = last.word >>> 0, isRet = (w & 0xfffffc1f) >>> 0 === 0xd65f0000;
+        if (!isRet && block.stubTarget !== undefined) {
+          const stIdx = index.get(block.stubTarget);
+          if (stIdx !== undefined) {
+            e.get(NPC).pcI64(block.stubTarget).op(OP.i64_eq).open(OP.if);
+            jump(stIdx, k);
+            e.end();
+          }
+        }
         if (outline) {   // tierTuning.outlineExit: a lab function is the exit helper's; a RET may still land on a return point here (returnPrune: those it can reach)
           if (landing) { if (isRet) for (const pc of landing[k]) { e.get(NPC).pcI64(pc).op(OP.i64_eq).open(OP.if); counted(e, 5); jump(index.get(pc), k); e.end(); } }
           else for (const pc of returns) { e.get(NPC).pcI64(pc).op(OP.i64_eq).open(OP.if); counted(e, 5); jump(index.get(pc), k); e.end(); }
@@ -2658,14 +2816,18 @@ function compileRegion(tier, blocks) {
     const L = new Array(n).fill(0); let most = 0;   // L[k]: the most instructions a run from block k's start executes before it leaves or branches backward (a longest path: forward branches only)
     for (let k = n - 1; k >= 0; k--) { let m = 0; for (const j of fwd[k]) if (L[j] > m) m = L[j]; L[k] = blocks[k].insns.length + m; if (L[k] > most) most = L[k]; }
     for (const [at, j] of patches) { const v = L[j]; if (v >= 1 << 20) throw new Error('ARM64 tier: a budget bound past 2^20'); e.b[at] = (v & 127) | 128; e.b[at + 1] = ((v >> 7) & 127) | 128; e.b[at + 2] = v >> 14; }
-    if (most > 0) { pro.get(P_ALLOWED).i32(most).op(OP.i32_lt_u).open(OP.if); pro.get(P_S).get(P_ALLOWED).op(tier.chain ? OP.return_call : OP.call, exitIndex + 1); if (!tier.chain) pro.op(OP.return); pro.end(); }
+    if (most > 0) {
+      pro.get(P_ALLOWED).i32(most).op(OP.i32_lt_u).open(OP.if);
+      pro.get(P_S).get(P_ALLOWED).op(tier.chain ? OP.return_call : OP.call, exitIndex + 1); if (!tier.chain) pro.op(OP.return);
+      pro.end();
+    }
   }
   if (e.usesBase) pro.i64c(tier.base + 4096n).set(BASEL);   // baseLocal
   if (e.usesLimit) pro.global(0).i64(4096 + LIMIT_SPAN).op(OP.i64_sub).set(LIMIT);   // limitLocal (the window only grows: Arm64Memory.resize)
-  let epiMask = 0;
+  let epiMask = 0, proLoads = 0, epiStores = 0;
   for (let r = 0; r < 32; r++) {
-    if (e.reads[r] || e.writes[r]) pro.get(P_S).mem(OP.i64_load, 1, SX + 8 * r).set(X(r));
-    if (e.writes[r]) { epi.get(P_S).get(X(r)).mem(OP.i64_store, 1, SX + 8 * r); epiMask |= 1 << r; }
+    if (e.reads[r] || e.writes[r]) { pro.get(P_S).mem(OP.i64_load, 1, SX + 8 * r).set(X(r)); proLoads++; }
+    if (e.writes[r]) { epiMask |= 1 << r; epi.get(P_S).get(X(r)).mem(OP.i64_store, 1, SX + 8 * r); epiStores++; }
   }
   const writeMask = epiMask | e.directWrites;
   if (e.lazy) {   // lazy flags: what is stored is what the region writes (LFK whenever it writes flags); what is loaded is that and what materialize reads
@@ -2679,7 +2841,7 @@ function compileRegion(tier, blocks) {
     e.flagsUsed = e.flagsWritten = false;   // done here
   }
   if (e.flagsUsed) for (const [local, at] of [[LN, SN], [LZ, SZ], [LC, SC], [LV, SVF]]) pro.get(P_S).mem(OP.i32_load, 1, at).set(local);
-  if (tierTuning.countTransitions) { counted(pro, 13, popcount(epiMask | e.reads.reduce((m, v, r) => v ? m | 1 << r : m, 0)) + (e.flagsUsed ? 4 : 0)); counted(pro, 14); counted(epi, 12, popcount(epiMask) + (e.flagsWritten ? 4 : 0)); }
+  if (tierTuning.countTransitions) { counted(pro, 13, proLoads + (e.flagsUsed ? 4 : 0)); counted(pro, 14); counted(epi, 12, epiStores + (e.flagsWritten ? 4 : 0)); }
   if (e.flagsWritten) for (const [local, at] of [[LN, SN], [LZ, SZ], [LC, SC], [LV, SVF]]) epi.get(P_S).get(local).mem(OP.i32_store, 1, at);
   // the count accumulates (a chain of calls adds up), the written registers are or'ed into SDIRTY, the reason is the last call's
   const lean = tierTuning.leanExit === true;
@@ -2802,7 +2964,8 @@ export class Arm64Tier {
     this.heapStateAt = this.defaultZoneAt + 16;
     // the pair locks (PAIR_LOCKS words after the heap state): only a memory shared with parallel guest Workers has them (the unshared layout is unchanged)
     if (this.shared) this.pairLocksAt = Math.ceil((this.heapStateAt + WASM_HEAP_BYTES) / 64) * 64;
-    const pages = Math.ceil(((this.shared ? this.pairLocksAt + 4 * PAIR_LOCKS : this.heapStateAt + WASM_HEAP_BYTES) + 16) / 65536);
+    this.guestFallbackAt = Math.ceil((this.shared ? this.pairLocksAt + 4 * PAIR_LOCKS : this.heapStateAt + WASM_HEAP_BYTES) / 8) * 8;
+    const pages = Math.ceil((this.guestFallbackAt + WASM_GUEST_FALLBACK_BYTES + 16) / 65536);
     this.maxStatePages = pages;
     this.state = new WebAssembly.Memory({ initial: pages, maximum: pages, ...(this.shared ? { shared: true } : {}) });
     const buffer = this.state.buffer; this.bytes = new Uint8Array(buffer); this.i32 = new Int32Array(buffer); this.big = new BigUint64Array(buffer); this.f64 = new Float64Array(buffer);
@@ -2819,7 +2982,8 @@ export class Arm64Tier {
     if (this.host) {
       // directCall: the interpreter called the Wasm host itself (callWasmHost); a call it hands back is answered by the interpreter's own dispatch
       const jsHost = (S, index) => (this.directCall ? 1 : this.fastHost(S, index));
-      const wasmHost = tierTuning.wasmLibc !== false ? buildWasmHost({ guestMemory: memory.wasmMemory, stateMemory: this.state, sizeGlobal: this.sizeGlobal, jsFallback: jsHost, baseN: this.baseN, bitmapLimit: this.bitmapBytes - 16, hostKindAt: this.hostKindAt, lockWaitersAt: this.lockWaitersAt, defaultZoneAt: this.defaultZoneAt, heapStateAt: this.heapStateAt, mainThreadPort: this.host.mainThreadPort ?? 0, shared: this.shared, maxGuestPages: this.maxGuestPages, maxStatePages: this.maxStatePages, slotsAt: this.slotsAt }) : null;
+      const wasmHost = tierTuning.wasmLibc !== false ? buildWasmHost({ guestMemory: memory.wasmMemory, stateMemory: this.state, sizeGlobal: this.sizeGlobal, jsFallback: jsHost, baseN: this.baseN, bitmapLimit: this.bitmapBytes - 16, hostKindAt: this.hostKindAt, lockWaitersAt: this.lockWaitersAt, defaultZoneAt: this.defaultZoneAt, heapStateAt: this.heapStateAt, guestFallbackAt: this.guestFallbackAt, mainThreadPort: this.host.mainThreadPort ?? 0, shared: this.shared, maxGuestPages: this.maxGuestPages, maxStatePages: this.maxStatePages, slotsAt: this.slotsAt }) : null;
+      this.wasmHostReady = !!wasmHost;
       if (this.slotsAt !== Math.ceil(this.bitmapBytes / 1024) * 1024 || SLOT !== 1024) throw new APKError('ARM64 translation tier: the register-file slots are not where engine/wasm-host.js (a guest-thread Worker) finds them', { kind: 'arm64-tier' });
       this.imports.m.h = wasmHost ?? jsHost; this.wasmHost = wasmHost; this.directCall = false; this.hostCountsDone = new Float64Array(WASM_COUNTED_KINDS.length);
       if (wasmHost && this.host.wasmKinds) for (let i = 0; i < this.host.wasmKinds.length; i++) if (this.host.wasmKinds[i]) this.bytes[this.hostKindAt + i] = this.host.wasmKinds[i];
@@ -3165,6 +3329,11 @@ export class Arm64Tier {
     for (let w = 0; w < this.hashWays; w++) { const at = (set + 8 * w) >> 2; if ((i32[at] >>> 0) === tag && (i32[at + 1] >>> 8) === table) i32[at] = 0; }
   }
   setHostKind(index, kind) { if (index >= 0 && index < 65536) this.bytes[this.hostKindAt + index] = kind; }
+  setGuestFallback(kind, addr) {
+    if (this.guestFallbackAt && kind >= WASM_GUEST_FALLBACK_BASE && kind < WASM_GUEST_FALLBACK_BASE + 32) {
+      this.big[(this.guestFallbackAt >> 3) + (kind - WASM_GUEST_FALLBACK_BASE)] = BigInt(addr);
+    }
+  }
   setLockWaiters(count) { this.i32[this.lockWaitersAt >> 2] = count | 0; }
   setMutexWaiters(count) { this.i32[(this.heapStateAt + HS.MUTEX_WAITERS) >> 2] = count | 0; }
   setDefaultZone(addr, heapAddr = 0) {
@@ -3221,7 +3390,8 @@ export class Arm64Tier {
     this.prewarmPool = pool ?? null;
   }
   moduleOptions() {
-    return { table: this.chain, host: !!this.host, fma: true, shared: this.shared, maxGuestPages: this.maxGuestPages, maxStatePages: this.maxStatePages, helpers: helpersOf(this.helperConfig()) };
+    const cfg = this.helperConfig();
+    return { table: this.chain, host: !!this.host, fma: true, shared: this.shared, maxGuestPages: this.maxGuestPages, maxStatePages: this.maxStatePages, helpers: helpersOf(cfg) };
   }
   /** The layout the exit helper reads (exitHelper). */
   helperConfig() { return { chain: this.chain, shared: this.shared, hashAt: this.hashAt, hashSets: this.hashSets, hashWays: this.hashWays, baseN: this.baseN, host: this.host ? { hostBase: this.host.hostBase, stubsBase: this.host.stubsBase ?? 0 } : null }; }
@@ -3284,11 +3454,11 @@ export class Arm64Tier {
     if (this.known[slot] !== 0) {
       const e = this.entries.get(key);
       if (e !== undefined && e.region.spec !== true && e.pending !== true) return e;
-      const effThreshold = this.explicitThreshold ? this.threshold : (tierTuning.warmThreshold ?? this.threshold);
+      const effThreshold = (this.explicitThreshold || this.threshold !== 64) ? this.threshold : (tierTuning.warmThreshold ?? this.threshold);
       return this.entryKnown(cpu, pc, key, slot, effThreshold, weight, e);
     }
     if (!this.memory.contains(pc, 4)) return undefined;   // a lab function, the call sentinel, an unmapped address: the interpreter's
-    const effThreshold = this.explicitThreshold ? this.threshold : (tierTuning.warmThreshold ?? this.threshold);
+    const effThreshold = (this.explicitThreshold || this.threshold !== 64) ? this.threshold : (tierTuning.warmThreshold ?? this.threshold);
     return this.warm(pc, key, slot, effThreshold, weight);
   }
   /** entryAt for a key the filter marks: the entry, or a cache's region, or its hotness. */
@@ -3299,9 +3469,12 @@ export class Arm64Tier {
         this.reached(e.region);
       }
       if (e.pending === true) {
+        const ep = this.sliceEpoch ?? 0;
+        if (e.hitEpoch !== ep) { e.hitEpoch = ep; e.sliceHits = 0; }
+        e.sliceHits++;
         if (e.region.inFlight) {
-          // Give V8's background compile thread pool / compiler Workers time to finish across slices; if a tight loop hammers it in the same slice, activate synchronously.
-          if (++e.hits >= 64) {
+          // Give background compiler Workers time across slices; only activate synchronously if a tight loop hammers an in-flight region heavily.
+          if (e.sliceHits >= 80 || ++e.hits >= 96) {
             const group = e.region.inFlightGroup, u = group?.worker ? group.units?.find(x => x.region === e.region) : null;
             if (u) { this.materialize(u); this.activate([u]); this.counters.workerSync = (this.counters.workerSync ?? 0) + 1; }   // a compiler Worker's batch: only this region is made here, the rest still comes from the Worker
             else this.activateSyncGroup(group);
@@ -3309,9 +3482,14 @@ export class Arm64Tier {
           }
           return e;
         }
-        if (++e.hits >= Math.min(24, effThreshold)) {
-          if (this.asyncCompile) this.flushAsync();
-          else this.flush();
+        if (this.asyncCompile) {
+          const h = ++e.hits, qlen = this.queue?.length ?? 0;
+          if (e.sliceHits >= 40 || h >= Math.max(effThreshold * 2, 56) || (qlen >= 12 && h >= effThreshold)) {
+            this.flushAsync();
+            return this.entries.get(key);
+          }
+        } else if (++e.hits >= effThreshold) {
+          this.flush();
           return this.entries.get(key);
         }
       }
@@ -3631,7 +3809,7 @@ export class Arm64Tier {
         if (store.byPc.has(k)) store.byPc.delete(k);
         store.byPc.set(k, rec);
       }
-      while (store.byPc.size > 64000) store.byPc.delete(store.byPc.keys().next().value);
+      while (store.byPc.size > 128000) store.byPc.delete(store.byPc.keys().next().value);
     }
   }
   activateWithModule(units, mod, batchKey = null, regionsMeta = null) {
@@ -3831,9 +4009,12 @@ export class Arm64Tier {
     }
     this.counters.compileMs += performance.now() - started;
   }
+  /** Advances the slice epoch after an event-loop yield so in-flight async compiles get fresh patience across slices. */
+  bumpSliceEpoch() { this.sliceEpoch = (this.sliceEpoch ?? 0) + 1; }
   /** Instantiates and installs any background-compiled Wasm modules (both V8 async and compiler Worker pool). O(1) when empty. */
   drainReady() {
     if (!this.readyModules.length) return 0;
+    this.sliceEpoch = (this.sliceEpoch ?? 0) + 1;
     const started = performance.now();
     let installed = 0;
     while (this.readyModules.length) {
@@ -3877,7 +4058,20 @@ export class Arm64Tier {
       if (this.onModuleCompiled && installedMeta.length) this.onModuleCompiled(mod, installedMeta);
     }
     this.counters.compileMs += performance.now() - started;
+    if (installed > 0 && this.bootPrefetchActive && this.asyncCompile && this.persistedOrder?.length && (this._appPrefetchCursor ?? 0) < this.persistedOrder.length && this.prefetchInFlight < 4) {
+      this.prefetchCache(this._appPrefetchCursor ?? 0);
+    }
     return installed;
+  }
+  async waitReady(maxMs = 12) {
+    if (!this.asyncCompile) return;
+    if (this.readyModules.length) { this.drainReady(); return; }
+    if ((this.inFlightCompiles ?? 0) === 0) return;
+    const end = performance.now() + maxMs;
+    while (this.readyModules.length === 0 && (this.inFlightCompiles ?? 0) > 0 && performance.now() < end) {
+      await new Promise(r => setTimeout(r, 1));
+    }
+    if (this.readyModules.length) this.drainReady();
   }
   // ---- the persistent translation cache (macho adaptation): the regions of a run, as their function bodies plus the instruction spans they were made from, stamped
   // with a checksum of those instruction words. A later run of the same program finds a region when its entry is first reached (no warm-up, no emitting), after
@@ -3925,7 +4119,7 @@ export class Arm64Tier {
           order[i] = rec;
           for (let s = 0; s < src.spans.length; s++) index.set(src.spans[s][0] - baseN, rec);
         }
-        this.persisted = index; this.persistedOrder = order; return order.length;
+        this.persisted = index; this.persistedOrder = order; this._appPrefetchCursor = 0; return order.length;
       }
       const jl = new DataView(u8.buffer, u8.byteOffset, u8.byteLength).getUint32(0, true); if (4 + jl > u8.length) return reject(`its header (${jl} bytes) runs past the blob (${u8.length} bytes)`);
       let head; try { head = JSON.parse(new TextDecoder().decode(u8.subarray(4, 4 + jl))); } catch (e) { return reject(`its header is not JSON (${e.message})`); }
@@ -3948,23 +4142,40 @@ export class Arm64Tier {
         for (const [start] of r.spans) index.set(start - this.baseN, rec);
       }
       parsedAppCacheMemo.set(u8, { key: head.key, records: memoRecs });
-      this.persisted = index; this.persistedOrder = order; return order.length;
+      this.persisted = index; this.persistedOrder = order; this._appPrefetchCursor = 0; return order.length;
     } catch (error) { return reject(`it could not be read (${error.message})`); }
   }
   /** The blob of every live region (compiled now or loaded): [u32 JSON length][JSON { key, regions: [{ spans, sum, writeMask, length }] }][the function bodies]. */
   exportCache() {
     this.drainReady();
-    const seen = new Set(), regions = [], parts = [], live = [];
-    const maxKept = this.recordRelocs ? Infinity : tierTuning.maxKeptBytes ?? (24 * 1048576);
-    let keptTotal = 0;
+    const seen = new Set(), regions = [], parts = [], allLive = [];
+    const maxKept = this.recordRelocs ? Infinity : tierTuning.maxKeptBytes ?? (48 * 1048576);
+    let totalBytes = 0;
     for (const e of this.entries.values()) {
       const r = e.region; if (!r.alive || !r.fn || seen.has(r)) continue; seen.add(r);
       if (r.spec === true) { this.counters.exportSkippedSpec = (this.counters.exportSkippedSpec ?? 0) + 1; continue; }
       const bytes = this.regionBytes(r); if (!bytes) continue;
-      if (keptTotal + bytes.length > maxKept) continue;
       const sum = this.spanSum(r.spans); if (!sum) continue;
-      keptTotal += bytes.length;
-      live.push({ spans: r.spans, sum, writeMask: r.writeMask, length: bytes.length, bytes });
+      totalBytes += bytes.length;
+      allLive.push({ spans: r.spans, sum, writeMask: r.writeMask, length: bytes.length, bytes, isSys: !!r.sysRec });
+    }
+    // Preserve exact boot execution order (crucial for prefetchCache batching and compiledModHits across runs);
+    // only drop shipped system regions ahead of app regions when totalBytes actually exceeds maxKept.
+    let live;
+    if (totalBytes <= maxKept) {
+      live = allLive;
+    } else {
+      let appBytes = 0;
+      for (const r of allLive) if (!r.isSys) appBytes += r.length;
+      let sysBudget = Math.max(0, maxKept - appBytes), appBudget = maxKept;
+      live = [];
+      for (const r of allLive) {
+        if (!r.isSys) {
+          if (r.length <= appBudget) { appBudget -= r.length; live.push(r); }
+        } else if (r.length <= sysBudget) {
+          sysBudget -= r.length; live.push(r);
+        }
+      }
     }
     // keepAcrossReset: the bodies kept across resets of the code cache first (the run's first regions, its launch path), then the live ones not among them
     const kept = new Set();
@@ -4104,6 +4315,7 @@ export class Arm64Tier {
     const maxPrefetch = Math.max(0, (this.bootPrefetchActive ? tierTuning.bootPrefetchBatches : null) ?? tierTuning.prefetchBatches ?? 4);
     if (!this.asyncCompile || !this.persistedOrder || this.prefetchInFlight >= maxPrefetch) return;
     const batch = Math.max(1, tierTuning.batch ?? 1), c = this.counters;
+    const ck = (this.compiledModules || this.moduleCache) ? this.cacheKey() : null;
     const take = r => { for (const [start] of r.spans) if (this.persisted?.get(start - this.baseN) === r) this.persisted.delete(start - this.baseN); this.persistedOrder[r.order] = null; };
     let i = startOrder;
     while (this.prefetchInFlight < maxPrefetch && i < this.persistedOrder.length) {
@@ -4146,13 +4358,14 @@ export class Arm64Tier {
           for (const u of units) for (const pc of u.region.starts) if (this.entries.get(pc - this.baseN)?.region === u.region) this.entries.delete(pc - this.baseN);
         }
       }
-      if (this.spanSum(r0.spans) !== r0.sum) {
-        take(r0);
+      take(r0);
+      if (this.spanSum(r0.spans) !== r0.sum || this.overlapsLive(r0.spans)) {
         c.cacheMisses = (c.cacheMisses ?? 0) + 1;
         i++;
         continue;
       }
-      const group = [];
+      const group = [r0];
+      i++;
       while (i < this.persistedOrder.length && group.length < batch) {
         const r = this.persistedOrder[i++]; if (!r) continue; take(r);
         if (this.spanSum(r.spans) === r.sum && !this.overlapsLive(r.spans)) group.push(r);
@@ -4164,7 +4377,7 @@ export class Arm64Tier {
         units = group.map(r => { const region = { alive: true, starts: [], pages: new Set(), fn: null, writeMask: 0, spanSum: r.sum }; this.prepare(region, r.writeMask, r.spans); this.register(region); return { region, body: r.bytes }; });
         c.cacheHits = (c.cacheHits ?? 0) + group.length;
         c.prefetchBatches = (c.prefetchBatches ?? 0) + 1;
-        const batchKey = this.compiledModules || this.moduleCache ? `app:${this.fnv(this.cacheKey() + ':' + group.map(r => `${r.spans[0][0].toString(16)}_${r.sum}`).join(','))}` : null;
+        const batchKey = ck !== null ? `app:${this.fnv(ck + ':' + group.map(r => `${r.spans[0][0].toString(16)}_${r.sum}`).join(','))}` : null;
         const cachedMod = batchKey ? this.compiledModules?.byBatch?.get(batchKey) : null;
         if (cachedMod) {
           this.activateWithModule(units, cachedMod, batchKey);
@@ -4182,6 +4395,7 @@ export class Arm64Tier {
         break;
       }
     }
+    if (i > (this._appPrefetchCursor ?? 0)) this._appPrefetchCursor = i;
   }
   // ---- the system translation cache (macho adaptation; PERFORMANCE-STUDY.md 4.4; off by default: launch's systemTranslationCache): regions of the system
   // libraries, built when the site is built by running the lab's own apps (tools/build-system-tcache.mjs) and shipped beside each image. Position-independent:
@@ -4319,7 +4533,7 @@ export class Arm64Tier {
         if (end < recs.length) active++;
       }
     }
-    if (order.length) { this.sysPersisted = index; this.sysOrder = order; this.sysAll = all; }   // sysAll: every record, offered again after a code-cache reset (resetCodeCache)
+    if (order.length) { this.sysPersisted = index; this.sysOrder = order; this.sysAll = all; this._sysPrefetchCursor = 0; }   // sysAll: every record, offered again after a code-cache reset (resetCodeCache)
     return report;
   }
   recSpans(r) {
@@ -4636,6 +4850,7 @@ export class Arm64Tier {
         break;
       }
     }
+    if (i > (this._sysPrefetchCursor ?? 0)) this._sysPrefetchCursor = i;
   }
   /** The region's entries (queued: fn null and `pending`, run by the interpreter until it is compiled; failed: fn null) and its pages. */
   register(region) {
@@ -4670,6 +4885,7 @@ export class Arm64Tier {
     const cntAt = (S + SCNT) >> 2, allow0At = (S + SALLOW0) >> 2, reasonAt = (S + SREASON) >> 2, dirtyAt = (S + SDIRTY) >> 2, nextAt = (S + SNEXT) >> 3;
     const bound = cpu.x.buffer === this.big.buffer && cpu.x.byteOffset === S + SX;
     const budgetHold = tierTuning.budgetHold, resume = tierTuning.resume, exitHeat = tierTuning.exitHeat ?? 1;
+    const baseN = this.baseN, known = this.known, entries = this.entries, readyModules = this.readyModules, heatMask = HEAT_ENTRIES - 1;
     let total = 0, mask = 0;
     this.syncIn(cpu, S, bound); counters.entries++; this.activeCalls = (this.activeCalls ?? 0) + 1;
     try {
@@ -4686,12 +4902,26 @@ export class Arm64Tier {
         const reason = i32[reasonAt];
         if (reason !== 0) {
           if (reason === 2 && budgetHold) { cpu.tierHold = cpu.steps + allowed - n; counters.budgetStops = (counters.budgetStops ?? 0) + 1; break; }   // budgetEdges: what is left of the allowance is less than the code there can run without a check: the interpreter runs it
-          const r = allowed - n, be = budgetHold ? this.entries.get(npc - this.baseN) : undefined, span = be?.region?.spans?.[be.index];
+          const r = allowed - n, be = budgetHold ? entries.get(npc - baseN) : undefined, span = be?.region?.spans?.[be.index];
           if (span !== undefined && span[0] === npc && r < span[1]) { cpu.tierHold = cpu.steps + r; counters.budgetStops = (counters.budgetStops ?? 0) + 1; break; }
           counters.exitBail = (counters.exitBail ?? 0) + 1; this.noteBail(npc); if (resume) cpu.tierResume = npc; break;   // the interpreter runs that instruction, then enters again after it (cpu.js run)
         }
         if (npc === stopAt) { counters.exitStop = (counters.exitStop ?? 0) + 1; break; }
-        e = this.entryAt(cpu, npc, exitHeat);
+        const key = npc - baseN, slot = (key >>> 2) & heatMask;
+        let nextE;
+        if (readyModules.length === 0 && known[slot] !== 0) {
+          const hit = entries.get(key);
+          if (hit !== undefined && hit.region.spec !== true && hit.pending !== true) {
+            nextE = hit;
+            // Self-repair chain-table conflict evictions: Wasm returned with reason=0 to an already-live region, so re-inserting it avoids repeated js-to-wasm bounces.
+            if (this.chain && this.sweepEpoch === 0 && hit.fn !== null && hit.region.tableIndex !== undefined) this.hashSet(key, hit.region.tableIndex, hit.index);
+          } else {
+            nextE = this.entryAt(cpu, npc, exitHeat);
+          }
+        } else {
+          nextE = this.entryAt(cpu, npc, exitHeat);
+        }
+        e = nextE;
         if (e === undefined || e.fn === null) { if (npc >= 0x7f0000000000) counters.exitHost = (counters.exitHost ?? 0) + 1; else if (e === undefined) { counters.exitCold = (counters.exitCold ?? 0) + 1; if (tierTuning.exitHist === true) { const h = this.exitHist ??= new Map(); h.set(npc, (h.get(npc) ?? 0) + 1); } } else counters.exitQueued = (counters.exitQueued ?? 0) + 1; break; }   // why translated code returned to the interpreter (the run's report): a lab function not on the fast path, code not translated (not hot yet, refused), a region whose compile is in flight
       }
     } finally { this.activeCalls--; this.syncOut(cpu, S, bound ? 0 : (mask | i32[dirtyAt]), bound); }

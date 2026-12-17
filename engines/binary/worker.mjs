@@ -33,20 +33,20 @@ const orientationOf = (c, bridge) => {
   return asked === 2 ? 2 : 1;
 };
 const clockOf = (timeStamp, origin) => (origin + timeStamp) - performance.timeOrigin;   // the page's event time on this Worker's clock
-import { loadContainer, saveContainer, persistable, treeOf, loadKV, saveKV, kvNode, loadAllForLaunch } from './container-store.mjs?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-import { createFetchTransport } from './net-transport.mjs?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-import { createWebSocketTransport } from './ws-transport.mjs?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-import { webAuthenticationHle } from './web-auth-host.mjs?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-import { groupByReason } from './import-reasons.mjs?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-import { loadSystemChecked, saveSystem, emptySystem, loadContainerChecked, FORMAT, storageStatus } from './container-store.mjs?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-import { ArchiveFiles, BlobFiles } from './archive-files.mjs?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-import { postBounded, omittedText } from './post-bounded.mjs?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-import { createCompilerPool } from './compiler-pool.mjs?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-import { createGuestThreadPool } from './guest-thread-pool.mjs?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-import { createStreamingScan, appImages } from './scan-client.mjs?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-import { createInflatePool } from './inflate-pool.mjs?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-import { sanitizePower, powerParams, planPluginServe, withScanDefaults } from '../../plugins/plugin-power.mjs?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-import { createNetworkRoutes } from '../../network-routes.mjs?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
+import { loadContainer, saveContainer, persistable, treeOf, loadKV, saveKV, kvNode, loadAllForLaunch, preloadContainerDB } from './container-store.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
+import { createFetchTransport } from './net-transport.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
+import { createWebSocketTransport } from './ws-transport.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
+import { webAuthenticationHle } from './web-auth-host.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
+import { groupByReason } from './import-reasons.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
+import { loadSystemChecked, saveSystem, emptySystem, loadContainerChecked, FORMAT, storageStatus } from './container-store.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
+import { ArchiveFiles, BlobFiles } from './archive-files.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
+import { postBounded, omittedText } from './post-bounded.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
+import { createCompilerPool } from './compiler-pool.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
+import { createGuestThreadPool } from './guest-thread-pool.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
+import { createStreamingScan, appImages } from './scan-client.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
+import { createInflatePool } from './inflate-pool.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
+import { sanitizePower, powerParams, planPluginServe, withScanDefaults } from '../../plugins/plugin-power.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
+import { createNetworkRoutes } from '../../network-routes.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
 let lastStderr = '', ignoredKeys = 0, phase = 'loading images';
 let step = 'idle';   // the last step the Worker reached: every failure report names it
 const at = (name) => { step = name; };
@@ -71,7 +71,7 @@ const prompts = new Map(), notifications = new Map(), webAuths = new Map();
 const pendingWrites = new Set();
 const persistSystem = () => { if (sysKeep && sysBundle) { const p = saveSystem(sysBundle, sys).catch(() => {}); pendingWrites.add(p); p.finally(() => pendingWrites.delete(p)); } };
 const sendPermissions = () => send('permissions', { stored: sys.permissions, runOnly });
-let app = null, run = null, device = null, environment = null, ignoredInput = 0, runtime = null, starting = false, abortStart = false, runNumber = 0;
+let app = null, appPreload = null, run = null, device = null, environment = null, ignoredInput = 0, runtime = null, starting = false, abortStart = false, runNumber = 0;
 let debugSpecs = [], debugPauseResolve = null;
 const debugState = { breakpoints: new Set(), pauseRequested: false, onPause: null };
 function resolveDebugBreakpoints(dyld, appDir) {
@@ -147,7 +147,7 @@ function manifestAhead(core = null) {
     if (options.get('b') || performance.now() - manifestAheadAt < 30000) return manifestAheadJob;
   }
   manifestAheadCore = core ?? null; manifestAheadAt = performance.now();
-  manifestAheadJob = import('./sysimage.mjs?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff').then((m) => m.fetchManifest(new URL('./runtime/system-image/', import.meta.url).href, core)).catch(() => null);
+  manifestAheadJob = import('./sysimage.mjs?b=77178e625a91feca8f4323010710f98c953061c4').then((m) => m.fetchManifest(new URL('./runtime/system-image/', import.meta.url).href, core)).catch(() => null);
   return manifestAheadJob;
 }
 // Kept-Worker bounded caches (survive reset(); zero guest-process or heap references retained):
@@ -217,7 +217,7 @@ function buildSysImageLayoutFromFiles(files, commonRoots, config, rt) {
   for (const p of closure) {
     const e = files[p];
     if (!e || e.link || e.notPublished || e.onDemand || !(e.size > 0)) continue;
-    items.push({ path: p, size: e.size });
+    items.push({ path: p, size: e.size, vmsize: e.vmsize ?? 0 });
   }
   const small = items.filter((x) => x.size < 24 * 1048576).sort((a, b) => a.path.localeCompare(b.path));
   const large = items.filter((x) => x.size >= 24 * 1048576).sort((a, b) => a.size - b.size || a.path.localeCompare(b.path));
@@ -225,7 +225,10 @@ function buildSysImageLayoutFromFiles(files, commonRoots, config, rt) {
   const byPath = new Map(), slots = [];
   let cur = CANON_SYS_BASE;
   for (const x of ordered) {
-    const slot = Math.ceil((x.size < 16 * 1048576 ? Math.max(x.size * 1.5, x.size + 256 * 1024) : x.size + 3 * 1048576) / 0x100000) * 0x100000;
+    const span = x.vmsize > 0
+      ? x.vmsize + 65536
+      : (x.size < 16 * 1048576 ? Math.max(x.size * 1.5, x.size + 256 * 1024) : x.size + 3 * 1048576);
+    const slot = Math.ceil(span / 0x100000) * 0x100000;
     byPath.set(x.path, cur);
     slots.push([cur, cur + slot]);
     cur += slot;
@@ -282,37 +285,37 @@ async function loadRuntime() {
   if (runtime) return runtime;
   try {
     const [launch, sysimage, translate, bridge, metrics, tcache, libsys, heartbeat, pluginQueries, appInvoke, methodHooks, codeService, unavailable, hostServices, servicesMod, securityMod, sysfwMod] = await Promise.all([
-      import('./runtime/macho/launch.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff'),
-      import('./sysimage.mjs?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff'),
-      import('./runtime/engine/translate.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff'),
-      import('./bridge.mjs?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff'),
-      import('../source-dev/host/text-metrics.mjs?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff'),
-      import('./runtime/macho/tcache-browser.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff'),
-      import('./runtime/libsystem/index.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff'),
-      import('./runtime/macho/heartbeat.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff').catch(() => null),
-      import('./runtime/macho/plugin-queries.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff').catch(() => null),
-      import('./runtime/macho/app-invoke.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff').catch(() => null),
-      import('./runtime/macho/method-hooks.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff').catch(() => null),
-      import('./runtime/macho/code-service.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff').catch(() => null),
-      import('./runtime/libsystem/unavailable.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff').catch(() => null),
-      import('./runtime/host/host-services.mjs?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff'),
-      import('./runtime/host/services-host.mjs?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff'),
-      import('./runtime/host/security-host.mjs?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff'),
-      import('./runtime/host/sysframeworks-host.mjs?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff').catch(() => null),
+      import('./runtime/macho/launch.js?b=77178e625a91feca8f4323010710f98c953061c4'),
+      import('./sysimage.mjs?b=77178e625a91feca8f4323010710f98c953061c4'),
+      import('./runtime/engine/translate.js?b=77178e625a91feca8f4323010710f98c953061c4'),
+      import('./bridge.mjs?b=77178e625a91feca8f4323010710f98c953061c4'),
+      import('../source-dev/host/text-metrics.mjs?b=77178e625a91feca8f4323010710f98c953061c4'),
+      import('./runtime/macho/tcache-browser.js?b=77178e625a91feca8f4323010710f98c953061c4'),
+      import('./runtime/libsystem/index.js?b=77178e625a91feca8f4323010710f98c953061c4'),
+      import('./runtime/macho/heartbeat.js?b=77178e625a91feca8f4323010710f98c953061c4').catch(() => null),
+      import('./runtime/macho/plugin-queries.js?b=77178e625a91feca8f4323010710f98c953061c4').catch(() => null),
+      import('./runtime/macho/app-invoke.js?b=77178e625a91feca8f4323010710f98c953061c4').catch(() => null),
+      import('./runtime/macho/method-hooks.js?b=77178e625a91feca8f4323010710f98c953061c4').catch(() => null),
+      import('./runtime/macho/code-service.js?b=77178e625a91feca8f4323010710f98c953061c4').catch(() => null),
+      import('./runtime/libsystem/unavailable.js?b=77178e625a91feca8f4323010710f98c953061c4').catch(() => null),
+      import('./runtime/host/host-services.mjs?b=77178e625a91feca8f4323010710f98c953061c4'),
+      import('./runtime/host/services-host.mjs?b=77178e625a91feca8f4323010710f98c953061c4'),
+      import('./runtime/host/security-host.mjs?b=77178e625a91feca8f4323010710f98c953061c4'),
+      import('./runtime/host/sysframeworks-host.mjs?b=77178e625a91feca8f4323010710f98c953061c4').catch(() => null),
     ]);
     const rt0 = { launchSliced: launch.launchSliced, createBridge: bridge.createBridge, openBrowserTranslationCache: tcache.openBrowserTranslationCache, tierSupported: translate.tierSupported, fetchDependencies: sysimage.fetchDependencies, SystemImage: sysimage.SystemImage };
     for (const [name, v] of Object.entries(rt0)) if (typeof v !== 'function') throw Object.assign(new Error(`the engine modules disagree: ${name} is not exported by the copy of its module this Worker loaded (a module from another build of the lab, probably an older cached copy): reload the page`), { kind: 'skew', phase: 'start' });
     const reqExport = (mod, path, name) => { const f = mod?.[name]; if (typeof f !== 'function') throw Object.assign(new Error(`the engine modules disagree: ${path} does not export ${name} (a module from another build of the lab, probably an older cached copy): reload the page`), { kind: 'skew', phase: 'start' }); return f; };
     return (runtime = {
       heartbeat, pluginQueries, appInvoke, methodHooks, codeService, missingLibSystemSymbol: unavailable?.missingLibSystemSymbol ?? null,
-      launchSliced: launch.launchSliced, importSystemCachePart: launch.importSystemCachePart ?? null, prewarmMacho: launch.prewarmMacho ?? null,
+      launchSliced: launch.launchSliced, importSystemCachePart: launch.importSystemCachePart ?? null, prewarmMacho: launch.prewarmMacho ?? null, prewarmSystemFixups: launch.prewarmSystemFixups ?? null,
       analyzeImports: launch.analyzeImports, analyzeLoadedImports: launch.analyzeLoadedImports ?? null,
       formatImportAnalysis: launch.formatImportAnalysis, formatInstructionScan: launch.formatInstructionScan,
       ...sysimage, createBridge: bridge.createBridge, tierTuning: translate.tierTuning ?? null, metrics,
       readTierBlob: translate.readTierBlob ?? null, defaultSystemTierLayout: translate.defaultSystemTierLayout ?? null, computeSystemBatchKey: translate.computeSystemBatchKey ?? null,
-      openBrowserTranslationCache: tcache.openBrowserTranslationCache, memoryStorage: hostServices.memoryStorage,
-      servicesHle: reqExport(servicesMod, './runtime/host/services-host.mjs?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff', 'servicesHle'),
-      securityHle: reqExport(securityMod, './runtime/host/security-host.mjs?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff', 'securityHle'),
+      openBrowserTranslationCache: tcache.openBrowserTranslationCache, preloadBrowserTranslationCache: tcache.preloadBrowserTranslationCache ?? null, memoryStorage: hostServices.memoryStorage,
+      servicesHle: reqExport(servicesMod, './runtime/host/services-host.mjs?b=77178e625a91feca8f4323010710f98c953061c4', 'servicesHle'),
+      securityHle: reqExport(securityMod, './runtime/host/security-host.mjs?b=77178e625a91feca8f4323010710f98c953061c4', 'securityHle'),
       sysframeworksHle: typeof sysfwMod?.sysframeworksHle === 'function' ? sysfwMod.sysframeworksHle : null,
       tierSupported: translate.tierSupported, LIBSYSTEM: libsys.LIBSYSTEM, createLibSystem: libsys.createLibSystem ?? null,
     });
@@ -390,13 +393,28 @@ const ops = {
     if (blobs) { map = new BlobFiles(blobs, appDir); files = { length: map.size }; }   // a folder: each File is read here, when asked for, off the page's thread
     else if (archive) {
       let keptBytes = 0; const keepMax = Number.isFinite(archive.keepMax) ? archive.keepMax : Infinity;
-      map = new ArchiveFiles(archive.file ?? (archive.bytes instanceof Uint8Array ? archive.bytes : new Uint8Array(archive.bytes)), archive.prefix, appDir, { preloaded: archive.preloaded, onInflate: archive.keep === false ? null : (path, e, bytes) => { if (keptBytes + bytes.length > keepMax) return; keptBytes += bytes.length; const copy = bytes.slice(); send('inflated', { path, crc: e.crc, size: e.size, bytes: copy }, [copy.buffer]); } });
+      const preloaded = (archive.preloaded ?? []).map((f) => (f.path ? f : { ...f, path: `${appDir}/${f.relPath}` }));
+      map = new ArchiveFiles(archive.file ?? (archive.bytes instanceof Uint8Array ? archive.bytes : new Uint8Array(archive.bytes)), archive.prefix, appDir, { preloaded, onInflate: archive.keep === false ? null : (path, e, bytes) => { if (keptBytes + bytes.length > keepMax) return; keptBytes += bytes.length; const copy = bytes.slice(); send('inflated', { path, crc: e.crc, size: e.size, bytes: copy }, [copy.buffer]); } });
       files = { length: map.size };
     }   // the page keeps what a Run inflates (up to keepMax), for the next Run of the same app (the Worker is stopped between Runs)
     else { map = new Map(); for (const f of files) map.set(`${appDir}/${f.path}`, f.bytes instanceof Uint8Array ? f.bytes : new Uint8Array(f.bytes)); }
     if (map instanceof ArchiveFiles) map.native = !disabled.includes('appinflate');   // the app's deflated binaries expanded by the browser's deflate (archive-files.mjs ensure); ?disable=appinflate keeps the CPU path
     const exe = info?.executableName; if (!exe || !map.has(`${appDir}/${exe}`)) throw Object.assign(new Error(`the app has no executable ${exe ?? '(CFBundleExecutable)'}`), { missing: [] });
     app = { info, appDir, files: map, executable: `${appDir}/${exe}`, name: info.displayName ?? exe };
+    // Kick off independent async reads (runtime modules, IndexedDB container/kv, app translation cache, Assets.car) immediately so they overlap with the loadApp -> start handoff and image.init().
+    const preBundleId = info?.bundleId ?? null, preExe = app.executable, preCarPath = `${appDir}/Assets.car`;
+    const preLaunchData = preBundleId ? Promise.resolve().then(() => loadAllForLaunch(preBundleId)) : null;
+    preLaunchData?.catch?.(() => {});
+    const preTcache = Promise.resolve().then(async () => {
+      const rt0 = await loadRuntime();
+      const ram = workerAppTcache.get(preExe) ?? null;
+      const disk = await rt0.openBrowserTranslationCache(preExe);
+      return { ram, disk };
+    });
+    preTcache.catch(() => {});
+    const preCar = map.has(preCarPath) ? Promise.resolve().then(() => (typeof map.ensure === 'function' ? map.ensure(preCarPath) : map.get(preCarPath))) : null;
+    preCar?.catch?.(() => {});
+    appPreload = { exe: preExe, bundleId: preBundleId, launchData: preLaunchData, tcache: preTcache, car: preCar };
     send('state', { state: 'loading', text: `Loaded ${app.name} (${files.length} files)` });
     return { name: app.name, files: files.length };
   },
@@ -451,7 +469,7 @@ const ops = {
     if (rt.tierTuning) trace(rt.tierTuning.idleWarm > 0 ? `translation tier idle warm-up: on (code reached ${rt.tierTuning.idleWarm} times is translated while every guest thread waits; ?engine-query=tune=idleWarm:0 turns it off)` : 'translation tier idle warm-up: off (?engine-query=tune=idleWarm:0): code is translated at the hot threshold only');
     // ?engine-query=regs=big runs the interpreter's hot forms on BigInt register values (the decode cache's BigInt closures) instead of on the registers' 32-bit
     // halves (engine/decode-num.js, the default: DESIGN-NUMBER-REGISTERS.md), for an A/B on the owner's side; the same registers either way. Recorded in the trace.
-    const regsQuery = options.get('regs'), decode = await import('./runtime/engine/decode-cache.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff');
+    const regsQuery = options.get('regs'), decode = await import('./runtime/engine/decode-cache.js?b=77178e625a91feca8f4323010710f98c953061c4');
     if (regsQuery === 'big' || regsQuery === 'num') decode.decodeTuning.numRegs = regsQuery === 'num';
     else if (regsQuery !== null) trace(`?engine-query=regs=${regsQuery}: unknown (big or num); the default runs`);
     trace(`interpreted instructions: registers as ${decode.decodeTuning.numRegs ? '32-bit halves (number closures)' : 'BigInt values'}${regsQuery === 'big' || regsQuery === 'num' ? ` (?engine-query=regs=${regsQuery})` : ' (default)'}`);
@@ -459,7 +477,7 @@ const ops = {
     // (engine/wasm-host.js wasmHostOff), to compare the two on the owner's side; the names are listed in the trace
     const wasmLabOff = disabled.filter((d) => d === 'wasmlab' || d.startsWith('wasmlab-')).map((d) => (d === 'wasmlab' ? 'all' : d.slice(8)));
     if (wasmLabOff.length) {
-      const wh = await import('./runtime/engine/wasm-host.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff').catch(() => null);
+      const wh = await import('./runtime/engine/wasm-host.js?b=77178e625a91feca8f4323010710f98c953061c4').catch(() => null);
       if (wh?.wasmHostOff) { wh.wasmHostOff.clear(); for (const n of wasmLabOff) wh.wasmHostOff.add(n); trace(`lab functions in WebAssembly: off for ${wasmLabOff.join(', ')} (?engine-query=disable=wasmlab...): their JavaScript twins answer`); }
       else trace('?engine-query=disable=wasmlab...: this engine build has no per-function switch; the default runs');
     }
@@ -480,15 +498,17 @@ const ops = {
     at('start: system image manifest'); send('state', { state: 'starting', text: 'Reading the system image manifest…' }); const smCore = typeof deviceConfig?.systemImageManifest === 'string' && options.get('manifestsplit') !== '0' ? deviceConfig.systemImageManifest : null, ahead = await manifestAhead(smCore);
     await image.init(deviceConfig?.swiftuiConfig === 'debug' ? 'debug' : 'release', { manifest: ahead, core: smCore });
     trace(`system image manifest: ${image.manifestHow}${ahead ? ', read while the Worker was prewarmed (this build\'s: the site\'s build was checked before the Run)' : ''}`);
-    // reads that do not depend on the app's dependencies start now and are awaited where they are used: the key-value store, the stored permissions and keychain,
-    // the data container (IndexedDB) and the translation cache (Cache API) overlap with the dependency walk instead of following it one after another
+    // reads that do not depend on the app's dependencies start now (or reuse what loadApp already kicked off) and overlap with manifest/image loading
+    const pre = appPreload && appPreload.exe === app.executable ? appPreload : null;
+    appPreload = null;
     const early = (fn) => { const p = Promise.resolve().then(fn); p.catch(() => {}); return p; }, earlyId = app.info?.bundleId ?? null, earlyKeep = deviceConfig?.keepContainer !== false && !!earlyId;
-    const launchDataEarly = early(() => (earlyKeep ? loadAllForLaunch(earlyId) : { kv: {}, sys: { system: emptySystem(), notes: [] }, container: { snapshot: null, notes: [] } }));
+    const launchDataEarly = earlyKeep ? (pre?.bundleId === earlyId && pre.launchData ? pre.launchData : early(() => loadAllForLaunch(earlyId))) : early(() => ({ kv: {}, sys: { system: emptySystem(), notes: [] }, container: { snapshot: null, notes: [] } }));
     const kvEarly = launchDataEarly.then((d) => d.kv), sysEarly = launchDataEarly.then((d) => d.sys), containerEarly = launchDataEarly.then((d) => d.container);
     const tcacheEarly = early(async () => {
       if (deviceConfig?.translationCache === false) return null;
-      const ram = workerAppTcache.get(app.executable) ?? null;
-      const disk = await rt.openBrowserTranslationCache(app.executable);
+      let ram, disk;
+      if (pre?.tcache) { ({ ram, disk } = await pre.tcache); }
+      else { ram = workerAppTcache.get(app.executable) ?? null; disk = await rt.openBrowserTranslationCache(app.executable); }
       let usedRam = false;
       const effBytes = ram ? ram.length : (disk?.bytes ?? 0);
       return {
@@ -584,7 +604,7 @@ const ops = {
     const g = deviceConfig ?? { widthPt: 402, heightPt: 874, scale: 3, appearance: 'light', safeArea: { top: 62, leading: 0, bottom: 34, trailing: 0 } };
     trace(`input path: messages (an idle guest waits on a timer and returns to this message loop; ${stopFlag ? 'cross-origin isolated: the Atomics stop flag is also available' : 'no SharedArrayBuffer needed'})`);
     trace(`SwiftUI image: ${image.config}${image.config === 'release' ? ' (optimized build)' : ' (debug build)'}`);
-    const carPath = `${app.appDir}/Assets.car`, carBytes = (typeof app.files.ensure === 'function' && app.files.has(carPath) ? await app.files.ensure(carPath) : app.files.get(carPath)) ?? null;
+    const carPath = `${app.appDir}/Assets.car`, carBytes = (pre?.car ? await pre.car : (typeof app.files.ensure === 'function' && app.files.has(carPath) ? await app.files.ensure(carPath) : app.files.get(carPath))) ?? null;
     at('start: key-value store'); const kv0 = await kvEarly, storage = rt.memoryStorage(kv0);   // @AppStorage's host key-value store, kept per bundle id
 
     // the device services' host (services/HOST-CONTRACT.md) and the keychain (security/HOST-CONTRACT.md): every permission prompt goes to the page, the choice is stored per app beside the container
@@ -680,11 +700,11 @@ const ops = {
           }
         }
       } });
-    // the app's data container (IndexedDB, per bundle id) and the persistent translation cache (Cache API, per executable): both are read before the launch, which is synchronous
+    // the app's data container (IndexedDB, per bundle id) and the persistent translation cache (Cache API, per executable): both were pre-opened in preload() and started in loadApp(), so awaiting both in parallel finishes in ~1-2 ms and lets launchSliced know warmAppCache before loadMainStreaming() runs earlySysCache.
     const bundleId = app.info?.bundleId ?? null, keep = deviceConfig?.keepContainer !== false && bundleId;
-    at('start: app data container'); const containerLoaded = await containerEarly, snapshot = containerLoaded.snapshot; for (const n of containerLoaded.notes) trace(`stored data: ${n}`);
+    at('start: app data container'); const [containerLoaded, tcacheLoaded] = await Promise.all([containerEarly, tcacheEarly]), snapshot = containerLoaded.snapshot; for (const n of containerLoaded.notes) trace(`stored data: ${n}`);
     if (!storageStatus.ok) trace(`app data storage is unavailable in this browser context (${storageStatus.error}): the run goes on without restoring or keeping its container, permissions and keychain`);
-    at('start: translation cache'); const tcacheOpened = await tcacheEarly, translationCache = tcacheOpened === null ? null : guardTranslationCache(tcacheOpened, app.executable);
+    const translationCache = deviceConfig?.translationCache === false || !tcacheLoaded ? null : guardTranslationCache(tcacheLoaded, app.executable);
     const args = Array.isArray(deviceConfig?.launchArgs) ? deviceConfig.launchArgs : [];
     trace(`launch arguments: ${args.length ? JSON.stringify(args) : 'none'}; container: ${keep ? (snapshot ? `restored (${Object.keys(snapshot).length} entries)` : 'empty') : 'not kept'}; translation cache: ${translationCache ? 'enabled' : 'off'}`);
     const tolerant = deviceConfig?.tolerate === 'report';
@@ -706,15 +726,14 @@ const ops = {
     // compiler Workers (off by default until measured on the published site: Controls › Execution › Translate on compiler Workers, deviceConfig.translateOnWorkers,
     // or ?engine-query=tcompile=worker; the query wins: tcompile=<anything else> or compilerworkers=0 keeps them off): the tier still finds each hot region's blocks on
     // this thread, and a Worker makes the bodies and the module (the same bytes; engine/translate.js compileBlocksBatch). Off: everything is translated here.
-    const warmAppCache = (tcacheOpened?.bytes ?? 0) > 0;
-    if (rt.tierTuning && warmAppCache && !userSetWarmThreshold && !headlessRender) rt.tierTuning.warmThreshold = 20;
+    const warmAppCache = (tcacheLoaded?.bytes ?? 0) > 0;
     const tcompileQuery = options.get('tcompile'), tcompileWorker = tcompileQuery === 'worker' || (tcompileQuery === null && ((headlessRender && !warmAppCache) || deviceConfig?.translateOnWorkers === true));
     const tcompileWhy = tcompileQuery !== null ? `?engine-query=tcompile=${tcompileQuery}` : (headlessRender && deviceConfig?.translateOnWorkers !== true ? (warmAppCache ? 'headless warm cache' : 'headless default') : 'the setting');
     const compilerWorkersOn = translate && tcompileWorker && features.nestedWorkers && !disabled.includes('compilerworkers') && options.get('compilerworkers') !== '0';
     if (compilerWorkersOn) (workerCompilerPool ??= createCompilerPool({ query: self.location.search }))?.warm?.(2);
     trace(options.get('swiftuicull') === '0' ? 'SwiftUI paint: every leaf is painted, also off-screen ones (?engine-query=swiftuicull=0)' : 'SwiftUI paint: off-screen leaves are left out of the frames (on by default; ?engine-query=swiftuicull=0 paints them all)');
     trace(`multithreading: compiler Workers ${compilerWorkersOn ? `on (${tcompileWhy}: regions emitted and compiled in them)` : `off (${!tcompileWorker ? `translation on this thread (${tcompileWhy}; Translate on compiler Workers or ?engine-query=tcompile=worker moves emitting and compiling to them)` : !translate ? 'translation is off' : !features.nestedWorkers ? 'no nested Workers' : 'disabled'})`}; parallel guest threads ${parallelThreadsOn ? 'on (SharedArrayBuffer + crossOriginIsolated)' : `off (${!features.crossOriginIsolated ? 'no COOP/COEP' : !features.sharedMemory64 ? 'no shared memory64' : deviceConfig?.parallelThreads === false ? 'disabled in Controls' : 'disabled'})`}`);
-    const state = { tierTuningText, engineWorker, scope, faultReport, thrownErrors, fatalTrapMode, servicesHles, clock: clockMode, network, networkRoutes, tolerant, bundleId, keep, snapshot, storage, kv0, translationCache, systemTcache, warmed, cgRasterBytes, args, stopRequested: false, finished: false, image, features, translate, fetched, fetchMs, startedAt: t0, stopFlag, bridge: bridge, metricsKind, textMetrics, compilerWorkersOn, compilerWorkersWhy: tcompileWhy, prewarmWorkersOn, cgRaster, parallelThreadsOn, headlessRender, compilerPool: null, prewarmPool: null, guestPool: null };
+    const state = { tierTuningText, engineWorker, scope, faultReport, thrownErrors, fatalTrapMode, servicesHles, clock: clockMode, network, networkRoutes, tolerant, bundleId, keep, snapshot, storage, kv0, translationCache, systemTcache, warmed, cgRasterBytes, args, stopRequested: false, finished: false, image, features, translate, fetched, fetchMs, startedAt: t0, stopFlag, bridge: bridge, metricsKind, textMetrics, compilerWorkersOn, compilerWorkersWhy: tcompileWhy, prewarmWorkersOn, cgRaster, parallelThreadsOn, headlessRender, userSetWarmThreshold, compilerPool: null, prewarmPool: null, guestPool: null };
     at('start: handing over to the run'); run = state; starting = false;
     state.done = execute(state, rt, features, translate, image, stopFlag, stopPath);
     return { fetched: fetched.length, networkBytes: image.stats.networkBytes, cacheBytes: image.stats.cacheBytes };
@@ -807,7 +826,13 @@ const ops = {
   hello() { return { build: options.get('b'), formats: { container: FORMAT }, protocol: PROTOCOL }; },
   /** The page started this Worker ahead of the first Run (engine-api.mjs prewarm): the engine's runtime modules are loaded now; a failure is said by `start`, which loads them again. */
   preload({ systemImageManifest = null, headless = false } = {}) {
+    preloadContainerDB();
     loadRuntime().then((rt) => {
+      rt?.preloadBrowserTranslationCache?.();
+      if (!warmLibSystemDone && rt?.createLibSystem) {
+        warmLibSystemDone = true;
+        try { rt.createLibSystem({ cpu: {} }, { env: {} }); } catch {}
+      }
       if (typeof OffscreenCanvas !== 'undefined') try { workerTextMetrics ??= rt?.metrics?.canvasTextMetrics?.() ?? null; } catch {}
     }).catch(() => {});
     manifestAhead(systemImageManifest);
@@ -929,10 +954,28 @@ const ops = {
       // Stage 2 (remaining idle window across all 6 Workers): TurboFan-tier hot functions (code >= 220, ~40ms/batch -> ~150 batches/sec!) on hot batches first, then top up remaining functions.
       const hotCompileQueue = [], restCompileQueue = [], hotTierQueue = [], restTierQueue = [], fullTierQueue = [];
       let compileInFlight = 0, totalCompiled = 0, tierInFlight = 0, tcacheDone = false;
-      const MAX_COMPILE_BATCHES = 180, MAX_COMPILE_PAR = prewarmCount * 2;
+      const MAX_COMPILE_BATCHES = 360, MAX_COMPILE_PAR = prewarmCount * 2;
+      const registerWarmByPc = (job, mod) => {
+        if (!mod || !workerCompiledModules.byPc || !tierLayout?.envSig || !job.imgUuid) return;
+        const baseN = tierLayout.baseN, ib = job.imageBase, immSig = `${job.imgUuid}|${ib.toString(16)}`;
+        const regionsMeta = new Array(job.regions.length);
+        for (let i = 0; i < job.regions.length; i++) {
+          const r = job.regions[i], sp = r.spans;
+          const absSpans = new Array(sp.length);
+          for (let s = 0; s < sp.length; s++) absSpans[s] = [ib + sp[s][0], sp[s][1]];
+          regionsMeta[i] = { spans: absSpans, sum: null, immSig, writeMask: r.writeMask ?? 0, codeLen: r.code ?? 0 };
+        }
+        const rec = { envSig: tierLayout.envSig, mod, regions: regionsMeta };
+        for (let i = 0; i < regionsMeta.length; i++) {
+          const k = regionsMeta[i].spans[0][0] - baseN;
+          workerCompiledModules.byPc.set(k, rec);
+        }
+        while (workerCompiledModules.byPc.size > 128000) workerCompiledModules.byPc.delete(workerCompiledModules.byPc.keys().next().value);
+      };
       const dispatchCompileJob = (job, isHot) => {
         const existing = workerCompiledModules.byBatch.get(job.batchKey);
         if (existing) {
+          registerWarmByPc(job, existing);
           if (!workerCompiledModules.tiered.has(existing)) (isHot ? hotTierQueue : restTierQueue).push({ mod: existing, count: job.count, indices: job.hotIndices, full: !job.hotIndices || job.hotIndices.length >= job.count });
           return true;
         }
@@ -953,6 +996,7 @@ const ops = {
             compileInFlight = Math.max(0, compileInFlight - 1);
             if (res?.mod) {
               workerCompiledModules.byBatch.set(job.batchKey, res.mod);
+              registerWarmByPc(job, res.mod);
               if (!workerCompiledModules.tiered.has(res.mod)) (isHot ? hotTierQueue : restTierQueue).push({ mod: res.mod, count: job.count, indices: job.hotIndices, full: !job.hotIndices || job.hotIndices.length >= job.count });
             }
             if (!warmAbort && !run && !starting) pumpWarmWork();
@@ -988,9 +1032,10 @@ const ops = {
           const job = restCompileQueue.shift();
           if (!dispatchCompileJob(job, false)) { restCompileQueue.unshift(job); break; }
         }
-        // Stage 2: wait until all Stage-1 Liftoff compiles have been dispatched so slow TurboFan jobs never starve fast Liftoff compiles of SwiftUI/libswiftCore.
+        // Stage 2: start TurboFan tiering on spare Workers as soon as hot Liftoff compiles drain (never starve fast Liftoff compiles).
         const allCompiled = tcacheDone && hotCompileQueue.length === 0 && restCompileQueue.length === 0;
-        const tierCap = allCompiled ? Math.max(0, prewarmCount - compileInFlight) : 0;
+        const canTierHot = hotCompileQueue.length === 0 && compileInFlight < prewarmCount;
+        const tierCap = allCompiled || canTierHot ? Math.max(0, prewarmCount - compileInFlight) : 0;
         if (tierCap > 0) dispatchTierQueue(hotTierQueue, tierCap);
         if (allCompiled && hotTierQueue.length === 0 && tierCap > 0) dispatchTierQueue(restTierQueue, tierCap);
         if (allCompiled && hotTierQueue.length === 0 && restTierQueue.length === 0 && tierCap > 0) dispatchTierQueue(fullTierQueue, tierCap);
@@ -1032,7 +1077,7 @@ const ops = {
             for (let k = 0; k < sliceR.length; k++) if ((sliceR[k].code ?? 0) >= 220) hotScored.push([sliceR[k].code ?? 0, k]);
             hotScored.sort((a, b) => b[0] - a[0]);
             const hotIndices = hotScored.length > 0 && hotScored.length < sliceR.length ? hotScored.slice(0, 24).map((x) => x[1]) : (sliceR.length > 24 ? hotScored.slice(0, 24).map((x) => x[1]) : null);
-            chunks.push({ batchKey, regions: sliceR, bodies: sliceB, imageBase: item.canonBase, count: sliceR.length, hotIndices });
+            chunks.push({ batchKey, regions: sliceR, bodies: sliceB, imageBase: item.canonBase, imgUuid: read.head.uuid ?? item.entry.uuid ?? null, count: sliceR.length, hotIndices });
           }
           if (!chunks.length) return;
           // Hottest batches per library go straight into hotCompileQueue so Stage-2 prioritizes top-24 hot functions across every core batch first.
@@ -1069,6 +1114,7 @@ const ops = {
         const byHot = (a, b) => (files[b]?.tcache?.regions ?? 0) - (files[a]?.tcache?.regions ?? 0) || (files[a]?.size ?? 0) - (files[b]?.size ?? 0);
         const largeQueue = allBins.filter((p) => (files[p]?.size ?? 0) > 4 * 1048576).sort(byHot);
         const smallQueue = allBins.filter((p) => (files[p]?.size ?? 0) <= 4 * 1048576).sort(byHot);
+        const warmedByPath = new Map();
         const fetchBinOne = async (p) => {
           if (warmAbort || run || starting) return;
           const e = files[p];
@@ -1082,6 +1128,7 @@ const ops = {
             }
           }
           if (warmAbort || run || starting) return;
+          warmedByPath.set(p, bytes);
           const canonBase = layout.byPath.get(p);
           if (canonBase !== undefined && rt.prewarmMacho) {
             try {
@@ -1098,6 +1145,9 @@ const ops = {
           }
         };
         await Promise.all([drainLanes(largeQueue, smallQueue), drainLanes(smallQueue, largeQueue)]);
+        if (!warmAbort && !run && !starting && rt.prewarmSystemFixups && warmedByPath.size) {
+          try { rt.prewarmSystemFixups(warmedByPath, layout, () => warmAbort || !!run || starting); } catch {}
+        }
       }
       flushWarmPuts();
     } finally {
@@ -1796,7 +1846,7 @@ at('execute: virtual file system over the app files'); if (options.get('inject')
   vfs.symbolHints = (path) => (image.symbolHintsOn ? image.symbolHints(path) : null);   // a sidecar's answers for the addresses named at start (macho/dyld.js sidecarHint)
   vfs.ready = (path) => files.has(path) || !image.has(path) || image.isLoaded(path);   // in memory: a read of it makes no request (macho/dyld.js namingReady)
   vfs.sizeOf = (path) => (workerVfsOverrides.has(path) ? workerVfsOverrides.get(path).bytes.length : (files.has(path) ? (typeof files.sizeOf === 'function' ? files.sizeOf(path) : (files.get(path)?.length ?? 0)) : (image.files?.[image.canon(path)]?.size ?? 0)));
-  vfs.release = (path) => { if (files.has(path)) { if (path === app.executable) { if (files.cache && (files.sizeOf?.(path) ?? 0) > 8 * 1048576) files.cache.delete(path); } else if (files.drop && !released.has(path)) { const n = files.drop(path); if (n) { releasedBytes += n; released.add(path); } } } else image.release(path); };   // dyld asks without reading, and hands bytes back once an image is mapped
+  vfs.release = (path) => { if (files.has(path)) { if (path === app.executable) { if (files.cache && (files.sizeOf?.(path) ?? 0) > 64 * 1048576) files.cache.delete(path); } else if (files.drop && !released.has(path)) { const n = files.drop(path); if (n) { releasedBytes += n; released.add(path); } } } else image.release(path); };   // dyld asks without reading, and hands bytes back once an image is mapped
   const isDir = (path) => dirs.has(path) || image.isDir(path);
   let loaded = null, report = null;
   const bridge = state.bridge;
@@ -1858,21 +1908,20 @@ at('execute: virtual file system over the app files'); if (options.get('inject')
       appAhead.queue.shift(); appAhead.started.set(p, size); appAhead.bytes += size; files.ensure(p).catch(() => {});
     }
   };
-  const fetchOne = async (p) => {
+  const fetchOne = (p) => {
     if (state.stopRequested) return;
-    const t = performance.now();
-    try {
-      if (files.has(p)) {
-        appAhead.reached.add(p); if (appAhead.started.has(p)) { appAhead.bytes -= appAhead.started.get(p); appAhead.started.delete(p); }   // reached: no longer ahead of the walk
-        topUp();
-        if (typeof files.ensure === 'function') await files.ensure(p);
-        else files.get(p);
-      } else if (image.has(p)) {
-        fetchedSet.add(image.canon(p));
-        await image.ensure(p);
-      }
-    } finally {
-      streamFetchMs += performance.now() - t;
+    if (files.has(p)) {
+      appAhead.reached.add(p); if (appAhead.started.has(p)) { appAhead.bytes -= appAhead.started.get(p); appAhead.started.delete(p); }   // reached: no longer ahead of the walk
+      topUp();
+      if (files.cache?.has(p) || files.overrides?.has(p)) return;
+      const t = performance.now();
+      return (typeof files.ensure === 'function' ? files.ensure(p) : Promise.resolve(files.get(p))).finally(() => { streamFetchMs += performance.now() - t; });
+    }
+    if (image.has(p)) {
+      fetchedSet.add(image.canon(p));
+      if (image.isLoaded(p)) return;
+      const t = performance.now();
+      return image.ensure(p).finally(() => { streamFetchMs += performance.now() - t; });
     }
   };
   const fetchImage = Object.assign(fetchOne, {
@@ -1979,8 +2028,10 @@ at('execute: virtual file system over the app files'); if (options.get('inject')
     state.prewarmPool = !state.parallelThreadsOn && state.prewarmWorkersOn ? (state.compilerPool ?? (workerPrewarmPool ??= createCompilerPool({ count: prewarmCount, query: self.location.search }))) : null;
     const recycledMemory = !state.parallelThreadsOn && !state.faultReport ? workerRecycledMemory : null;
     workerRecycledMemory = null;
+    const exeFlags = app.info?.executable?.flags;
+    const canSlideMain = exeFlags === undefined || (exeFlags & 0x200000) !== 0;
     const exeSizeForLayout = vfs.sizeOf(app.executable) ?? 0;
-    const fitsCanonReserve = exeSizeForLayout > 0 && Math.ceil((exeSizeForLayout * 1.35 + 16 * 1048576) / (16 * 1048576)) === 2;
+    const fitsCanonReserve = canSlideMain || (exeSizeForLayout > 0 && Math.ceil((exeSizeForLayout * 1.35 + 16 * 1048576) / (16 * 1048576)) === 2);
     const sysImageLayout = !state.parallelThreadsOn && fitsCanonReserve && image.hasGraph
       ? (workerSysLayout?.config === image.config ? workerSysLayout : (workerSysLayout = buildSysImageLayoutFromFiles(image.files, image.commonRoots, image.config, rt)))
       : null;
@@ -2008,6 +2059,9 @@ at('execute: virtual file system over the app files'); if (options.get('inject')
       heartbeat: beat, write: writeFd, osLog: (e) => logLine({ stream: 'oslog', level: e.type, subsystem: e.subsystem, category: e.category, message: e.message }),
       log: (line) => { if (phase === 'initializers' && /^dyld: calling main at/.test(line)) { phase = 'run'; at('execute: the app\'s main is running'); } trace(line); }, shouldStop: () => state.stopRequested,
       onLoaded: ({ process, dyld, loadMs }) => {
+        if (rt.tierTuning && !state.userSetWarmThreshold && !state.headlessRender && (process.memory.tier?.persistedOrder?.length ?? 0) > 0) {
+          rt.tierTuning.warmThreshold = 64;
+        }
         finishDownloadReport(); image.clearPrefetchMemory?.(); endInflatePool(state, files);
         if (wantImportAnalysis && rt.analyzeLoadedImports) {
           const runDeferredImports = () => {
@@ -2101,7 +2155,7 @@ at('execute: virtual file system over the app files'); if (options.get('inject')
   extra.push(sysTc ? `${sysTc.text}; ${sysStats?.sysCacheHits ?? 0} regions used when first reached (${(sysStats?.sysCacheMs ?? 0).toFixed(0)} ms compiling them), ${sysStats?.sysCacheMisses ?? 0} refused by the instruction check, ${sysStats?.sysCacheOverlaps ?? 0} already translated${loaded?.process?.memory?.tier?.sysCacheRejected ? `; dropped: ${loaded.process.memory.tier.sysCacheRejected}` : ''}` : `system translation cache: ${state.systemTcache ? 'on, but the launch did not reach the images' : 'off'}`);
   { const ip = state.systemTcache?.interactPart; if (ip) extra.push(ip.off ? `system translation cache, interaction part: not fetched (${ip.off})` : `system translation cache, interaction part: ${ip.regions} regions imported for ${ip.images} images after ${ip.after} (${mib(ip.bytes)}, fetched in ${ip.fetchMs.toFixed(0)} ms; ${ip.compiledAhead ?? 0} compiled ahead of need or reached${options.get('systcacheahead') === '0' ? ', ?engine-query=systcacheahead=0' : ''})${ip.rejected.length ? `, ${ip.rejected.length} rejected` : ''}`); else if (state.systemTcache && !state.systemTcache.skipped && image.hasTcacheInteract?.()) extra.push('system translation cache, interaction part: not imported (the run ended before it arrived)'); }
   extra.push(`translation cache: ${state.translationCache ? (tcn ? `warm (${tcn} regions imported${result.translationCacheLoadMs ? ` in ${result.translationCacheLoadMs.toFixed(0)} ms` : ''})` : 'cold (nothing to import; written back after this run)') : 'off'}`);
-  let deviceIdentity = null; try { const d = (await import('./runtime/libsystem/device.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff')).DEFAULT_DEVICE; deviceIdentity = { osVersion: d.osVersion, osBuild: d.osBuild, machine: d.machine, cpuCount: d.cpuCount, memoryBytes: Number(d.memoryBytes), appMemoryLimitBytes: Number(d.appMemoryLimitBytes), pageSize: d.pageSize, diskBytes: Number(d.diskBytes), diskFreeBytes: Number(d.diskFreeBytes) }; } catch { /* a runtime without device.js */ }   // the ONE device identity (macho/libsystem/device.js), as the app sees it
+  let deviceIdentity = null; try { const d = (await import('./runtime/libsystem/device.js?b=77178e625a91feca8f4323010710f98c953061c4')).DEFAULT_DEVICE; deviceIdentity = { osVersion: d.osVersion, osBuild: d.osBuild, machine: d.machine, cpuCount: d.cpuCount, memoryBytes: Number(d.memoryBytes), appMemoryLimitBytes: Number(d.appMemoryLimitBytes), pageSize: d.pageSize, diskBytes: Number(d.diskBytes), diskFreeBytes: Number(d.diskFreeBytes) }; } catch { /* a runtime without device.js */ }   // the ONE device identity (macho/libsystem/device.js), as the app sees it
   if (deviceIdentity) extra.push(`device identity: iOS ${deviceIdentity.osVersion} (${deviceIdentity.osBuild}), ${deviceIdentity.machine}, ${deviceIdentity.cpuCount} CPUs, memory ${(deviceIdentity.memoryBytes / 1073741824).toFixed(2)} GiB, app memory limit ${(deviceIdentity.appMemoryLimitBytes / 1073741824).toFixed(2)} GiB (appMemoryLimitBytes ${deviceIdentity.appMemoryLimitBytes})`);
   if (releasedBytes) extra.push(`app files released after mapping: ${mib(releasedBytes)} (${released.size} images)${files.stats?.rereads ? `; read again afterwards: ${files.stats.rereads} (${mib(files.stats.bytesReread)})` : ''}`);
   if (files.stats) extra.push(`app files read from the archive on demand: ${files.stats.stored} stored (views, no copy), ${files.stats.inflated} expanded (${mib(files.stats.bytesExpanded)}${files.stats.inflatedNative ? `; ${files.stats.inflatedNative} by the browser's deflate${files.stats.inflated > files.stats.inflatedNative ? `, ${files.stats.inflated - files.stats.inflatedNative} by the page's inflate` : ''}` : files.native === false ? '; by the page\'s inflate (?disable=appinflate)' : ''}) of ${files.size}`);
@@ -2125,7 +2179,7 @@ at('execute: virtual file system over the app files'); if (options.get('inject')
   if (state.engineWorker) extra.push(`engine Worker: ${state.engineWorker.text}`);
   // every UIImage/UIColor lookup by name that answered nil (UIKit's imageLookupNil reports): counted, the last ones kept with their reasons
   // the guest memory census (made by the engine when it built its diagnostics) learns the sizes of the lists this Worker keeps for the page: counts only, the ones that grew large (macho/memory-census.js addHostLists)
-  try { const mc = result.diagnostics?.memory; if (mc && !mc.error) (await import('./runtime/macho/memory-census.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff')).addHostLists(mc, { 'page event list (uikitEvents)': state.bridge.uikitEvents?.length ?? 0, 'network log': state.bridge.networkLog?.length ?? 0 }); } catch { /* an older runtime copy: the census keeps the engine's own lists */ }
+  try { const mc = result.diagnostics?.memory; if (mc && !mc.error) (await import('./runtime/macho/memory-census.js?b=77178e625a91feca8f4323010710f98c953061c4')).addHostLists(mc, { 'page event list (uikitEvents)': state.bridge.uikitEvents?.length ?? 0, 'network log': state.bridge.networkLog?.length ?? 0 }); } catch { /* an older runtime copy: the census keeps the engine's own lists */ }
   const nilLookups = (state.bridge.uikitEvents ?? []).filter((e) => e.kind === 'imageLookupNil').map((e) => e.detail ?? {});
   if (nilLookups.length) extra.push(`asset lookups that answered nil: ${nilLookups.length}; last: ${nilLookups.slice(-4).map((d) => `${d.api} "${d.name}" in ${d.bundle}: ${d.reason}`).join(' | ')}`);
   const hookLines = rt.methodHooks?.methodHookSummaryLines?.(loaded?.process) ?? [];

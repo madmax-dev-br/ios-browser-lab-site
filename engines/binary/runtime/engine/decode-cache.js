@@ -8,8 +8,8 @@
 // code a library writes, decrypts or patches at run time is decoded again before it runs. The same pages carry the translation tier's regions (src/arm64/translate.js):
 // dropping a page drops its translations.
 
-import { decodeBitMasks, ror, ones, TBI, tbiAddr } from './cpu.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-import { compileNum, littleEndianHost } from './decode-num.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
+import { decodeBitMasks, ror, ones, TBI, tbiAddr } from './cpu.js?b=77178e625a91feca8f4323010710f98c953061c4';
+import { compileNum, littleEndianHost } from './decode-num.js?b=77178e625a91feca8f4323010710f98c953061c4';
 
 const M64 = (1n << 64n) - 1n, M32 = 0xffffffffn;
 const bit = (word, n) => (word >>> n) & 1, field = (word, lo, width) => (word >>> lo) & ((1 << width) - 1);
@@ -20,7 +20,7 @@ const BLOCK_FRONT = 1 << 15;   // entries of the blocks' direct-mapped front (De
 // macho adaptation: the cache keeps two generations. Decoded steps go into the young map; when it holds `generation` instructions it becomes the old one and the
 // previous old one is dropped; a step found in the old map moves back to the young one. Code that runs keeps its steps, code that ran once (initializers, the
 // first frames' one-time paths) lets them go, so the cache's size follows the working set instead of everything ever executed. 0 keeps every step (one map).
-export const decodeTuning = { generation: 1 << 16, extended: true, blocks: true, blockMax: 32, numRegs: littleEndianHost, blockFront: true };   // blockFront: the direct-mapped front of the blocks map (false: the map alone, for A/B)   // numRegs: the hot forms on the registers' 32-bit halves (engine/decode-num.js; false: the BigInt closures, for A/B: ?engine-query=regs=big)   // blocks: the run loop dispatches straight-line blocks of decoded steps (cpu.js run)   // extended: the closures added for the forms tools/interp-profile.mjs found (false: the earlier set, for A/B)
+export const decodeTuning = { generation: 1 << 16, extended: true, blocks: true, blockMax: 32, numRegs: littleEndianHost, blockFront: true, directCold: 2 };   // directCold: cold straight-line blocks execute directly via decode-num.js execNum for their first N visits (0/false: compile on 1st visit, for A/B) without allocating closures/arrays/map entries   // blockFront: the direct-mapped front of the blocks map (false: the map alone, for A/B)   // numRegs: the hot forms on the registers' 32-bit halves (engine/decode-num.js; false: the BigInt closures, for A/B: ?engine-query=regs=big)   // blocks: the run loop dispatches straight-line blocks of decoded steps (cpu.js run)   // extended: the closures added for the forms tools/interp-profile.mjs found (false: the earlier set, for A/B)
 
 export class DecodeCache {
   // Keys are offsets from the process's base (src/arm64/memory.js): small integers, which the maps hash and compare faster than the window's large addresses.
@@ -31,6 +31,10 @@ export class DecodeCache {
     // before), and a dropped page empties it. The map's get hashed a large offset (a heap number) on every block, the run loop's largest single cost.
     this.codePages = new Uint8Array(0);   // pages as a bitmap: 1 for each page in this.pages (a store's quick test in writtenAt; the Set stays the record)
     this.flips = 0; this.frontMask = BLOCK_FRONT - 1; this.frontKeys = new Float64Array(BLOCK_FRONT).fill(-1); this.frontGens = new Int32Array(BLOCK_FRONT); this.frontBlocks = new Array(BLOCK_FRONT).fill(null);
+    // Cold block visit counter (256 KiB saturating counters: first N visits run directly via execNum, then compile into this.blocks so loops stay fast)
+    // and per-page 1024-bit executed bitset so ran(key) stays exact for translated-region discovery (executedOnly) without Map/closure allocations.
+    this.seenCold = new Uint8Array(1 << 18);
+    this.ranPages = new Map(); this.lastRanPage = -1; this.lastRanBits = null;
     const sd = memory.sharedDecode ?? null;
     if (sd && sd.blocks instanceof Map) {
       const mode = `${decodeTuning.numRegs ? 1 : 0}:${decodeTuning.extended ? 1 : 0}:${decodeTuning.blockMax}:${this.base}`;
@@ -41,6 +45,54 @@ export class DecodeCache {
       this.shared = null;
       this.sharedHasEntries = false;
     }
+  }
+  /** Looks up an already-compiled (or preserved cross-run shared) block without compiling on a miss. */
+  lookupBlock(key) {
+    let b = this.blocks.get(key);
+    if (b === undefined) {
+      b = this.oldBlocks?.get(key);
+      if (b === undefined && this.sharedHasEntries && this.cleared === 0) {
+        const hit = this.shared.get(key);
+        if (hit !== undefined && this.memory.matchesPreservedRO?.(key, hit.byteLen, hit.sig)) {
+          b = hit.block;
+          this.trackRange(key, hit.byteLen);
+        }
+      }
+      if (b === undefined) return undefined;
+      const limit = decodeTuning.generation >> 2;
+      if (limit > 0 && this.blocks.size >= limit) { this.oldBlocks = this.blocks; this.blocks = new Map(); this.flips++; }
+      this.blocks.set(key, b);
+    }
+    const h = (key >>> 2) & (BLOCK_FRONT - 1);
+    this.frontKeys[h] = key; this.frontGens[h] = this.flips; this.frontBlocks[h] = b;
+    return b;
+  }
+  /** True on a cold block's first `limit` visits (saturates so hot blocks always compile into this.blocks). */
+  tryColdOnce(key, limit = 1) {
+    const idx = ((key >>> 2) ^ Math.floor(key / 1048576)) & 0x3ffff;
+    const c = this.seenCold[idx];
+    if (c >= limit) return false;
+    this.seenCold[idx] = c + 1;
+    return true;
+  }
+  /** Returns the 1024-bit executed-instruction bitset for 4 KiB page `page`, tracking `page` as code once. */
+  ranBitsForPage(page) {
+    if (page === this.lastRanPage) return this.lastRanBits;
+    let bits = this.ranPages.get(page);
+    if (bits === undefined) {
+      bits = new Uint32Array(32);
+      this.ranPages.set(page, bits);
+      if (!this.pages.has(page)) {
+        this.pages.add(page); this.memory.tier?.mark(page);
+        if (page >= this.codePages.length) { const grown = new Uint8Array(Math.max(page + 1, 2 * this.codePages.length)); grown.set(this.codePages); this.codePages = grown; }
+        this.codePages[page] = 1;
+      }
+      const pStart = page * PAGE, pEnd = pStart + PAGE;
+      if (pStart < this.low) this.low = pStart;
+      if (pEnd > this.high) this.high = pEnd;
+    }
+    this.lastRanPage = page; this.lastRanBits = bits;
+    return bits;
   }
   // macho adaptation: straight-line blocks for the run loop (cpu.js run): from `at`, the decoded steps up to and including the first instruction that can
   // branch (B, BL, B.cond, CBZ/CBNZ, TBZ/TBNZ, BR/BLR/RET, exception generation), at most blockMax, never past the 4 KiB page. Every step of a block runs when
@@ -115,10 +167,17 @@ export class DecodeCache {
     this.steps = new Map(); this.old = null;
     this.blocks = new Map(); this.oldBlocks = null;
     this.frontKeys.fill(-1); this.frontBlocks.fill(null); this.flips++; this.epoch++; this.cleared++;
+    this.seenCold.fill(0); this.ranPages.clear(); this.lastRanPage = -1; this.lastRanBits = null;
   }
-  /** Did the instruction at offset `key` run (the tier's executedOnly)? Its step in either generation, or a block starting there: a taken branch's target
-   *  and a not-taken one's fall-through each start a block, and a hot block stays in the young map however long ago its steps were decoded. */
-  ran(key) { return this.steps.has(key) || this.old?.has(key) === true || this.blocks.has(key) || this.oldBlocks?.has(key) === true; }
+  /** Did the instruction at offset `key` run (the tier's executedOnly)? Its step in either generation, a block starting there, or a 1st-visit cold bit. */
+  ran(key) {
+    if (this.steps.has(key) || this.old?.has(key) === true || this.blocks.has(key) || this.oldBlocks?.has(key) === true) return true;
+    const page = Math.floor(key / PAGE);
+    const bits = page === this.lastRanPage ? this.lastRanBits : this.ranPages.get(page);
+    if (bits === undefined) return false;
+    const wi = (key & (PAGE - 1)) >>> 2;
+    return (bits[wi >>> 5] & (1 << (wi & 31))) !== 0;
+  }
   /** The page of the instruction at offset `key` holds code (a write to it drops its decoded instructions, and the tier's translations of it). */
   track(key) {
     const page = Math.floor(key / PAGE);
@@ -153,13 +212,15 @@ export class DecodeCache {
     for (let page = Math.floor(Math.max(address, this.low) / PAGE), last = Math.floor((Math.min(address + Math.max(length, 1), this.high) - 1) / PAGE); page <= last; page++) {   // only the pages that can hold code
       if (!this.pages.has(page)) continue;
       for (let at = page * PAGE, end = at + PAGE; at < end; at += 4) { this.steps.delete(at); this.old?.delete(at); this.blocks.delete(at); this.oldBlocks?.delete(at); }
-      this.pages.delete(page); this.codePages[page] = 0; this.epoch++; this.memory.tier?.dropPage(page); this.memory.dropPreservedAt?.(page * PAGE, PAGE); this.frontKeys.fill(-1);   // epoch: a block that is running stops after the write (cpu.js run)
+      this.pages.delete(page); this.codePages[page] = 0; this.ranPages.delete(page); if (this.lastRanPage === page) { this.lastRanPage = -1; this.lastRanBits = null; } this.epoch++; this.memory.tier?.dropPage(page); this.memory.dropPreservedAt?.(page * PAGE, PAGE); this.frontKeys.fill(-1);   // epoch: a block that is running stops after the write (cpu.js run)
     }
   }
 }
 
+export const origBlock = DecodeCache.prototype.block;
+
 /** Instructions that can change pc other than to the next one: they end a block. */
-function endsBlock(w) {
+export function endsBlock(w) {
   return (w & 0x7c000000) === 0x14000000 || (w & 0xff000010) === 0x54000000 || (w & 0x7e000000) === 0x34000000 || (w & 0x7e000000) === 0x36000000
     || ((w & 0xfe000000) >>> 0) === 0xd6000000 || ((w & 0xff000000) >>> 0) === 0xd4000000;
 }

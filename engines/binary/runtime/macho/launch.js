@@ -5,26 +5,26 @@
 //   launchSliced(options)    async: main runs in slices of instructions with the embedder's turn between them (a browser Worker handles messages there); the
 //                            main thread is suspendable, so its waits (dispatch_main, a mutex, a join) return to the embedder, which runs the other threads
 //                            and sleeps (a timer, not a spin) until the wait can end. Same start-up code, same result record.
-import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
+import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=77178e625a91feca8f4323010710f98c953061c4';
 export { formatInstructionScan };
-import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-import { APKError } from '../engine/apk-error.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-import { RETURN_SENTINEL } from '../engine/cpu.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-import { schedRuns, schedWoken } from '../engine/threads.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-import { MachProcess } from './process.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-import { VirtualClock } from '../engine/clock.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-import { Dyld, asBytes, prewarmMacho } from './dyld.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-export { prewarmMacho };
-import { parseMachO } from './macho.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-import { ProcessExit } from '../libsystem/libc.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-import { provenance, decode, threadsReport, threadsLines, weakSymbolicReference } from './provenance.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-import { sampleProgress, recentRate, stallReport } from './stall.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-import { Profiler, profileReport, profileLines } from './profile.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-import { ApiAccounts, apiAccountsReport, apiAccountsLines } from './api-accounts.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-import { memoryCensus } from './memory-census.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-import { cgRasterOption, cgRasterReport, cgRasterLines } from '../libsystem/cg-raster.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-import { ThrownErrors } from './thrown-errors.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
+import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=77178e625a91feca8f4323010710f98c953061c4';
+import { APKError } from '../engine/apk-error.js?b=77178e625a91feca8f4323010710f98c953061c4';
+import { RETURN_SENTINEL } from '../engine/cpu.js?b=77178e625a91feca8f4323010710f98c953061c4';
+import { schedRuns, schedWoken } from '../engine/threads.js?b=77178e625a91feca8f4323010710f98c953061c4';
+import { MachProcess } from './process.js?b=77178e625a91feca8f4323010710f98c953061c4';
+import { VirtualClock } from '../engine/clock.js?b=77178e625a91feca8f4323010710f98c953061c4';
+import { Dyld, asBytes, prewarmMacho, prewarmSystemFixups } from './dyld.js?b=77178e625a91feca8f4323010710f98c953061c4';
+export { prewarmMacho, prewarmSystemFixups };
+import { parseMachO } from './macho.js?b=77178e625a91feca8f4323010710f98c953061c4';
+import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=77178e625a91feca8f4323010710f98c953061c4';
+import { ProcessExit } from '../libsystem/libc.js?b=77178e625a91feca8f4323010710f98c953061c4';
+import { provenance, decode, threadsReport, threadsLines, weakSymbolicReference } from './provenance.js?b=77178e625a91feca8f4323010710f98c953061c4';
+import { sampleProgress, recentRate, stallReport } from './stall.js?b=77178e625a91feca8f4323010710f98c953061c4';
+import { Profiler, profileReport, profileLines } from './profile.js?b=77178e625a91feca8f4323010710f98c953061c4';
+import { ApiAccounts, apiAccountsReport, apiAccountsLines } from './api-accounts.js?b=77178e625a91feca8f4323010710f98c953061c4';
+import { memoryCensus } from './memory-census.js?b=77178e625a91feca8f4323010710f98c953061c4';
+import { cgRasterOption, cgRasterReport, cgRasterLines } from '../libsystem/cg-raster.js?b=77178e625a91feca8f4323010710f98c953061c4';
+import { ThrownErrors } from './thrown-errors.js?b=77178e625a91feca8f4323010710f98c953061c4';
 export { threadsLines, profileLines };
 
 /** The persistent translation cache provider for runs that do not pass one: { load(executable) -> Uint8Array | null, save(executable, Uint8Array) }. */
@@ -67,9 +67,11 @@ function prepare({ executable, args = [], env = {}, vfs, exists = null, release 
   if (typeof vfs !== 'function') throw new APKError(`launch: no file system (options.vfs is ${typeof vfs})`, { kind: 'embedder', phase: 'prepare' });
   vfs = metadataVfs(vfs);   // stat and exists of a file already read answer from what was seen, without reading it again (the loader releases images)
   const vclock = clock === 'virtual' ? new VirtualClock() : clock === 'hybrid' ? new VirtualClock({ hybrid: true }) : clock === 'paced' ? new VirtualClock({ paced: true }) : clock && typeof clock === 'object' ? new VirtualClock(clock) : null;
-  // Size the preferred-address reservation below the main stack to the executable: avoids colliding with the stack (and wasting 256 MiB) on >256 MiB executables, and shrinks initial WebAssembly.Memory on small apps.
+  // Size the preferred-address reservation below the main stack to the executable; when a canonical system layout is active, keep the 32 MiB canonical reserve so stubsBase (0x102210000) and system image slots match pre-compiled modules for any PIE executable size.
   const exeBytes = (typeof vfs.sizeOf === 'function' ? vfs.sizeOf(executable) : vfs.meta?.(executable)?.size) ?? 0;
-  const mainReserve = exeBytes > 0 ? Math.max(16 * 1024 * 1024, Math.min(2 * 1024 * 1024 * 1024, Math.ceil((exeBytes * 1.35 + 16 * 1024 * 1024) / (16 * 1024 * 1024)) * 16 * 1024 * 1024)) : 0x10000000;
+  const mainReserve = (sysImageLayout && !sharedMemory)
+    ? 0x02000000
+    : (exeBytes > 0 ? Math.max(16 * 1024 * 1024, Math.min(2 * 1024 * 1024 * 1024, Math.ceil((exeBytes * 1.35 + 16 * 1024 * 1024) / (16 * 1024 * 1024)) * 16 * 1024 * 1024)) : 0x10000000);
   const process = new MachProcess({ translate, log, clock: vclock, mainReserve, shared: sharedMemory === true, recycledMemory: sharedMemory ? null : recycledMemory }); vclock?.attach(process);
   if (sharedDecode && !process.memory.shared) process.memory.sharedDecode = sharedDecode;
   if (translate) process.ensureStubs();
@@ -169,6 +171,7 @@ function finishStart(s, main, result) {
     tier.bootPrefetchActive = true;
     tier.enableAsyncCompile?.();
   }
+  if (s.deferInitializers) return { main, objc: dyld.images.find(i => i.installName === '/usr/lib/libobjc.A.dylib') ?? null, argv, argvArr, envp, apple };
   for (const img of dyld.libSystemImages) dyld.runInitializers(img);
   // libSystem's initializer runs before every other image's (dyld forces it); on a device its libdispatch_init calls _objc_init (_os_object_init), which
   // registers libobjc with dyld. The lab's libSystem does the same when libobjc is in the process.
@@ -583,6 +586,7 @@ async function launchSlicedInner(options) {
     // fetchImage.settled?.(): the embedder's reads started beside the images that the loader reads synchronously once guest code runs (the page: each image's
     // symbol sidecar, which dladdr and the traced initializer names read), awaited here so none of them becomes a synchronous read
     if (typeof options.fetchImage?.settled === 'function') await options.fetchImage.settled();
+    if (typeof options.translationCache?.ready === 'function') await options.translationCache.ready();
     // the system translation cache's ready() hears how many regions the app's own cache brought (imported here first): a warm app cache already holds the regions
     // its last run used, the shipped ones among them, so the embedder may leave the shipped cache out ({ skipped: reason }) instead of fetching and importing it
     if (typeof options.systemTranslationCache?.ready === 'function') {
@@ -590,9 +594,36 @@ async function launchSlicedInner(options) {
       const answer = await options.systemTranslationCache.ready({ appCacheRegions: result.translationCacheRegions ?? 0 });
       if (typeof answer?.skipped === 'string') s.systemSkipped = answer.skipped;
     }
-    const { entry, mainArgs } = finishStart(s, main, result);
+    s.deferInitializers = true;
+    const initCtx = finishStart(s, main, result);
     const process = result.process, dyld = result.dyld, cpu = process.cpu, threads = process.threads, mainRecord = threads.current;
     const tier = process.memory.tier;
+    // Kick off initial cache prefetch and drain any already-ready Wasm modules before _objc_init & initializers run (non-blocking).
+    if (tier?.asyncCompile) {
+      if (tier.persistedOrder?.length) tier.prefetchCache?.(0);
+      else if (tier.sysOrder?.length) tier.prefetchSystemCache?.(0, 8);
+      if (tier.readyModules?.length) tier.drainReady?.();
+    }
+    for (const img of dyld.libSystemImages) dyld.runInitializers(img);
+    dyld.at('initializers', initCtx.objc ?? main);
+    if (initCtx.objc) {
+      const init = dyld.lookupIn(initCtx.objc, '__objc_init');
+      if (init === null) throw new APKError('libobjc.A.dylib does not export _objc_init', { kind: 'dyld-objc' });
+      if (dyld.verbose) s.log(`libSystem initializer: _objc_init at ${process.describe(init)}`);
+      process.call(init, []);
+      for (const ready of s.ctx.objcReady ?? []) ready(process);
+    }
+    if (tier?.asyncCompile && ((tier.inFlightCompiles ?? 0) > 0 || (tier.readyModules?.length ?? 0) > 0)) {
+      await yieldNow();
+      tier.drainReady?.();
+    } else {
+      tier?.drainReady?.();
+    }
+    dyld.runInitializers(main);
+    tier?.drainReady?.();
+    const entry = main.base + main.m.entryoff, mainArgs = [initCtx.argv.length, initCtx.argvArr, initCtx.envp, initCtx.apple];
+    s.log(dyld.verbose ? `dyld: calling main at ${process.describe(entry)}` : `dyld: calling main at 0x${entry.toString(16)}`);
+    process.profiler?.setBase('engine');
     // shorter slices while the embedder reports input in flight (process.inputActive(), set by the host bridge): input posted from the page is seen only between slices, so a short slice is the
     // delivery latency; back to sliceMs when idle. No shared memory needed: the embedder's own queue answers (options.activeSliceMs, default 10).
     const activeSliceMs = Math.min(sliceMs, options.activeSliceMs ?? 10);
@@ -707,11 +738,19 @@ async function launchSlicedInner(options) {
       }
       return ranAny;
     };
-    const turn = async () => {
+    const turn = async (mustYield = true) => {
       const ty0 = performance.now(); tier?.flushBgQueue?.(); const ty1 = performance.now();
-      prof?.setBase('events'); try { await yieldNow(); } finally { prof?.setBase('engine'); } const ty2 = performance.now(); tier?.drainReady?.(); tier?.maybeCompact?.(); lastYield = performance.now(); acct.yieldMs += ty2 - ty1; acct.yields++; acct.tierMs += ty1 - ty0 + lastYield - ty2; if (shouldStop()) throw new StopRequested('message');
+      if (mustYield) {
+        prof?.setBase('events'); try { await yieldNow(); } finally { prof?.setBase('engine'); }
+        tier?.bumpSliceEpoch?.();
+      }
+      const ty2 = performance.now(); tier?.drainReady?.(); tier?.maybeCompact?.();
+      const nowT = performance.now();
+      if (mustYield) { lastYield = nowT; acct.yieldMs += ty2 - ty1; acct.yields++; }
+      acct.tierMs += ty1 - ty0 + (nowT - ty2);
+      if (shouldStop()) throw new StopRequested('message');
       drainMainThreadJobs();
-      if (lastYield - lastProgress >= progressMs) { lastProgress = lastYield; onProgress({ steps: stepsOf(process), wallMs: lastYield - result.t0 }); }
+      if (nowT - lastProgress >= progressMs) { lastProgress = nowT; onProgress({ steps: stepsOf(process), wallMs: nowT - result.t0 }); }
     };
     const pace = process.clock?.paced === true ? () => process.clock.calibrate(performance.now()) : () => {};   // clock 'paced' (engine/clock.js calibrate)
     for (;;) {
@@ -811,9 +850,10 @@ async function launchSlicedInner(options) {
         continue;
       }
       if (outcome !== 'yield') throw new APKError(`ARM64 interpreter: the main thread's call ended as '${outcome}' (pc 0x${cpu.pc.toString(16)})`, { kind: 'arm64-threads' });
-      if (!process.clock || process.clock.hybrid) { const sl = sliceNow(); budget = dt < sl * 0.25 ? Math.min(Math.floor(budget * 2.5), 4e6) : dt < sl * 0.6 ? Math.min(Math.floor(budget * 1.5), 4e6) : dt > sl * 1.4 ? Math.max(Math.floor(budget * 0.65), 20000) : budget; }   // a virtual clock keeps the slice fixed: how the threads interleave then does not depend on the host's speed
+      if (!process.clock || process.clock.hybrid) { const boot = tier?.bootPrefetchActive === true, sl = boot ? Math.max(sliceNow(), 60) : sliceNow(), cap = boot ? 16e6 : 4e6, growFast = boot ? 4 : 2.5; budget = dt < sl * 0.25 ? Math.min(Math.floor(budget * growFast), cap) : dt < sl * 0.6 ? Math.min(Math.floor(budget * 1.5), cap) : dt > sl * 1.4 ? Math.max(Math.floor(budget * 0.65), 20000) : budget; }   // a virtual clock keeps the slice fixed: how the threads interleave then does not depend on the host's speed
       mainRecord.readySince = performance.now();   // preempted at the end of its slice: runnable until its next one
-      await turn();
+      const bootGap = tier?.bootPrefetchActive === true && (tier.inFlightCompiles ?? 0) === 0 && (tier.readyModules?.length ?? 0) === 0 ? 35 : 0;
+      await turn(!bootGap || performance.now() - lastYield >= bootGap);
       if ((adaptive ? runOthers(mainRecord, { engineMs: sliceNow() * OTHERS_SHARE }) : runOthers(mainRecord)) === 'debug') await drainBgDebug();   // the other threads get a turn between the main thread's slices too (a worker an embedder event just woke runs while main computes)
     }
     const status = Number(BigInt.asIntN(32, cpu.endCall(saved)));

@@ -7,9 +7,9 @@
 //   - Right pane: Debugger toolbar (Pause, Resume F8, Step Over F10, Step Into F11, Step Out
 //     Shift+F11, Run to cursor, Skip, Park, Stop), Call Stack, Variables/Watch/Registers,
 //     Threads, and Breakpoints list.
-import { readContainer, parseMachO, readSymbols, libraryShortName } from './ios/macho.mjs?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-import { readClassMetadata, classRows } from './ios/objc-classes.mjs?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-import { shortSwiftName, shortSwiftNamesIn } from './swift-names.mjs?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
+import { readContainer, parseMachO, readSymbols, libraryShortName } from './ios/macho.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
+import { readClassMetadata, classRows } from './ios/objc-classes.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
+import { shortSwiftName, shortSwiftNamesIn } from './swift-names.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
 
 const PANES_KEY = 'iosweb.codePanes.v1';
 const WATCH_KEY = 'iosweb.debugger.watch.v1';
@@ -642,8 +642,8 @@ export function createCodeBrowser({
       if (!entries.length) {
         if (!S.staticClasses?.done) {
           sideList.replaceChildren();
-          sideStatus.textContent = 'Reading classes…';
-          ensureStaticClasses();
+          sideStatus.textContent = root.open && !S.deferStatic ? 'Reading classes…' : 'Open Code to inspect classes.';
+          if (root.open && !S.deferStatic) ensureStaticClasses();
           return;
         }
         sideList.replaceChildren();
@@ -1718,6 +1718,7 @@ export function createCodeBrowser({
 
   root.addEventListener('toggle', () => {
     if (!root.open) return;
+    S.deferStatic = false;
     splitters.refresh();
     if (S.running && !S.runtimeClasses) loadRuntimeClasses().then(renderSide);
     else if (!S.staticClasses && S.info && !S.info.notAnApp) ensureStaticClasses();
@@ -1732,24 +1733,25 @@ export function createCodeBrowser({
   showStage('empty');
 
   return {
-    setApp(info) {
+    setApp(info, { deferStatic = false } = {}) {
       const nextKey = info ? `${info.bundleId ?? ''}|${info.executableName ?? ''}` : null;
       if (nextKey !== S.appKey) { S.breakpoints = []; S.appKey = nextKey; }
-      S.info = info; S.loaded = null; S.running = false; S.paused = null;
+      S.info = info; S.loaded = null; S.running = false; S.paused = null; S.deferStatic = !!deferStatic;
       S.staticClasses = null; S.staticSymbols.clear(); S.runtimeClasses = null; S.filesList = null;
       S.expandedModules.clear(); S.doc = null; S.history = []; S.searchResults = null;
       onPausedChange?.(null);
       updateHeader(); renderSide(); renderMainHead(); renderDebugger(); showStage('empty');
-      if (root.open && info && !info.notAnApp) ensureStaticClasses();
+      if (root.open && info && !info.notAnApp && !deferStatic) ensureStaticClasses();
     },
     setLoaded(images) {
       S.loaded = images;
       updateHeader();
       if (root.open && S.sideMode === 'images') renderSide();
     },
-    setRunning(v) {
+    setRunning(v, { deferStatic = false } = {}) {
       S.running = !!v;
-      if (!S.running) { S.paused = null; S.runtimeClasses = null; onPausedChange?.(null); }
+      S.deferStatic = !S.running && !!deferStatic;
+      if (!S.running) { S.paused = null; S.runtimeClasses = null; onPausedChange?.(null); if (root.open && !S.staticClasses && S.info && !S.info.notAnApp && !deferStatic) ensureStaticClasses(); }
       else if (root.open) loadRuntimeClasses().then(() => { renderSide(); if (S.doc?.kind === 'class' && S.doc.staticOnly) openClass(S.doc.className, { push: false }); });
       updateHeader();
       renderDebugger();

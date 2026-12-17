@@ -4,8 +4,8 @@
 // (each code section is checked again once all images are mapped: one that changed since it was posted is posted again and the list scanned anew), so the same
 // findings; the addresses it names are described here by the process, as the scan on this thread describes them. Without a helper Worker the scan runs on this
 // thread, as before, and says so.
-import { scanInstructions } from './runtime/macho/insn-scan.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-import { ContentSum } from '../../lib/zip-entry.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
+import { scanInstructions } from './runtime/macho/insn-scan.js?b=77178e625a91feca8f4323010710f98c953061c4';
+import { ContentSum } from '../../lib/zip-entry.js?b=77178e625a91feca8f4323010710f98c953061c4';
 
 const ADDRESS_TOKEN = '\u0000at:';   // the same token as scan-worker.mjs
 const PURE_INSTRUCTIONS = 0x80000000, SOME_INSTRUCTIONS = 0x400;
@@ -25,7 +25,7 @@ const sumOf = (bytes) => new ContentSum().update(bytes).hex();
  */
 export function createStreamingScan({ query = '', isAppImage }) {
   if (typeof Worker !== 'function') return null;
-  let worker; try { const url = new URL('./scan-worker.mjs?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff', import.meta.url); for (const [k, v] of new URLSearchParams(query)) if (!url.searchParams.has(k)) url.searchParams.set(k, v); worker = new Worker(url, { type: 'module', name: 'lab-insn-scan' }); } catch { return null; }
+  let worker; try { const url = new URL('./scan-worker.mjs?b=77178e625a91feca8f4323010710f98c953061c4', import.meta.url); for (const [k, v] of new URLSearchParams(query)) if (!url.searchParams.has(k)) url.searchParams.set(k, v); worker = new Worker(url, { type: 'module', name: 'lab-insn-scan' }); } catch { return null; }
   const posted = new Map();   // image -> { id, sums: [ContentSum of each code section when posted] }
   let failed = null, copied = 0, shared = false, nextId = 1, reply = null;
   worker.onerror = (event) => { failed ??= event?.message || 'the scan Worker could not start'; reply?.reject(new Error(failed)); };

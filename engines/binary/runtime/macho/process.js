@@ -3,12 +3,12 @@
 // Layout: the window starts 1 MiB below 0x100000000 (so everything below 4 GiB, __PAGEZERO, faults as on a device), images and regions are placed upward from
 // 0x100000000 (the main executable lands at its preferred address), the per-thread TSD block (what TPIDRRO_EL0 points at) sits above each thread's stack.
 // No process.* (Node) here: the module runs in a browser Worker too.
-import { missingLibSystemSymbol } from '../libsystem/unavailable.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-import { APKError } from '../engine/apk-error.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-import { Arm64Cpu, HOST_BASE, BLOCKED } from '../engine/cpu.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-import { Arm64Memory } from '../engine/memory.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-import { NativeThreads } from '../engine/threads.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-import { WASM_HOST_KIND, WASM_HEAP_MAX, HS, FREE_TAG_SHIFT, FREE_ADDR_MASK, wasmHostOn } from '../engine/wasm-host.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
+import { missingLibSystemSymbol } from '../libsystem/unavailable.js?b=77178e625a91feca8f4323010710f98c953061c4';
+import { APKError } from '../engine/apk-error.js?b=77178e625a91feca8f4323010710f98c953061c4';
+import { Arm64Cpu, HOST_BASE, BLOCKED } from '../engine/cpu.js?b=77178e625a91feca8f4323010710f98c953061c4';
+import { Arm64Memory } from '../engine/memory.js?b=77178e625a91feca8f4323010710f98c953061c4';
+import { NativeThreads } from '../engine/threads.js?b=77178e625a91feca8f4323010710f98c953061c4';
+import { WASM_HOST_KIND, WASM_HEAP_MAX, HS, FREE_TAG_SHIFT, FREE_ADDR_MASK, wasmHostOn, createSwiftFastHostFn } from '../engine/wasm-host.js?b=77178e625a91feca8f4323010710f98c953061c4';
 
 const ENC = new TextEncoder(), DEC = new TextDecoder();
 export const WINDOW_BASE = 0x100000000 - 0x100000;
@@ -402,6 +402,28 @@ export class MachProcess {
     const wk = wasmHostOn(name) ? WASM_HOST_KIND[name] ?? 0 : 0;   // the Wasm tier, unless switched off for this name (its JavaScript twin then answers)
     if (wk) { this.wasmKinds[index] = wk; this.memory.tier?.setHostKind?.(index, wk); }
     return this.hostStub(index);
+  }
+  /** Host fast-path trampoline for a hot guest dylib function (e.g. libswiftCore ARC / Hasher): Wasm handles the common path directly (with exact JS twin for interpreter/heap-refill), chaining to guestAddr on slow/edge cases. */
+  guestFastHostEntry(name, guestAddr) {
+    const wk = WASM_HOST_KIND[name] ?? 0;
+    if (!wk) return guestAddr;
+    const tier = this.memory.tier;
+    const key = `guest:${name}`;
+    if (this.hostIndex.has(key)) {
+      const idx = this.hostIndex.get(key);
+      if (tier?.wasmHostReady && tier.guestFallbackAt) tier.setGuestFallback(wk, guestAddr);
+      return HOST_BASE + 16 * idx;
+    }
+    const index = this.hostFns.length;
+    this.hostFns.push(createSwiftFastHostFn(wk, guestAddr));
+    this.hostIndex.set(key, index);
+    this.hostNames.push(name);
+    this.wasmKinds[index] = wk;
+    if (tier?.wasmHostReady && tier.guestFallbackAt) {
+      tier.setHostKind(index, wk);
+      tier.setGuestFallback(wk, guestAddr);
+    }
+    return HOST_BASE + 16 * index;
   }
   ensureStubs() {
     if (!this.stubs) { this.stubs = { base: this.mapRegion(STUB_BYTES * HOST_STUBS, PAGE, 'libSystem (lab functions)', 5), written: new Set() }; this.memory.hostFast.stubsBase = this.stubs.base; }

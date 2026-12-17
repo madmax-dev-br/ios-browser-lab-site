@@ -1,8 +1,8 @@
 // Describes an iOS app bundle without running it: Info.plist, the main executable's Mach-O, embedded frameworks and what the page shows in its "App" summary.
 // analyzeBundle(bundle) -> appInfo (plain data, structured-clone safe except for bigint addresses, which are kept as bigint).
 // Refusals are named: each is { code, title, message } and `canRun` is false while any is present.
-import { parsePlist, PlistError, urlSchemesFromPlist } from './plist.mjs?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-import { readContainer, parseMachO, readImports, importsByLibrary, readCodeSignature, sectionBytes, MachOError, CPU, PLATFORMS, libraryShortName } from './macho.mjs?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
+import { parsePlist, PlistError, urlSchemesFromPlist } from './plist.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
+import { readContainer, parseMachO, readImports, importsByLibrary, readCodeSignature, sectionBytes, MachOError, CPU, PLATFORMS, libraryShortName } from './macho.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
 
 export const REFUSALS = {
   'no-info-plist': (d) => ({ title: 'No Info.plist', message: `${d.bundle} has no Info.plist at its top: an iOS app bundle always has one, so this is not an app bundle the lab can open.` }),
@@ -75,11 +75,84 @@ export function listBomBlocks(bytes) {
 export const formatBytes = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KiB` : `${(n / 1048576).toFixed(1)} MiB`);
 
 async function analyzeMachO(bundle, path, { deep = false } = {}) {
+  const fullSize = bundle.size(path) ?? 0;
   // an embedded library is described from its header and load commands: its first 256 KiB are read, and the whole file only when they do not hold them
-  if (!deep && (bundle.size(path) ?? 0) > HEAD_BYTES) { const r = await analyzeMachOBytes(await bundle.readHead(path, HEAD_BYTES), path, bundle.size(path), {}); if (r.ok || r.notMachO) return r; }
+  if (!deep && fullSize > HEAD_BYTES) { const r = await analyzeMachOBytes(await bundle.readHead(path, HEAD_BYTES), path, fullSize, {}); if (r.ok || r.notMachO) return r; }
+  // For large random-access binaries (stored .ipa entries / local files), range-read only the header and __LINKEDIT/entitlements instead of reading & CRC-32-ing 150+ MiB during open.
+  if (deep && fullSize > HEAD_BYTES && bundle.canRange?.(path)) {
+    const ranged = await analyzeMachORanged(bundle, path, fullSize);
+    if (ranged) return ranged;
+  }
   return analyzeMachOBytes(await bundle.read(path), path, null, { deep });
 }
 const HEAD_BYTES = 256 * 1024;
+const MAX_RANGE_LINKEDIT = 32 * 1024 * 1024;
+async function analyzeMachORanged(bundle, path, fullSize) {
+  let head;
+  try { head = await bundle.readHead(path, HEAD_BYTES); } catch { return null; }
+  const result = { path, size: fullSize, ok: false, refusals: [] };
+  let container;
+  try { container = readContainer(head); } catch (error) { result.error = error.message; result.notMachO = /magic|not a Mach-O/i.test(error.message); return result; }
+  result.format = container.fat ? 'fat' : 'thin';
+  result.slices = container.slices.map((s) => ({ arch: s.arch, cputype: s.cputype, cpusubtype: s.cpusubtype, offset: s.offset, size: container.fat ? s.size : fullSize }));
+  const slice = chooseSlice(container) ?? container.slices[0];
+  const sliceSize = container.fat ? slice.size : fullSize;
+  result.chosen = slice.arch;
+  result.hasArm64 = !!chooseSlice(container);
+  let sliceHead;
+  if (slice.offset === 0) sliceHead = head;
+  else {
+    try { sliceHead = await bundle.readRange(path, slice.offset, Math.min(HEAD_BYTES, sliceSize)); } catch { return null; }
+    if (!sliceHead) return null;
+  }
+  let image;
+  try { image = parseMachO(sliceHead); } catch { return null; }   // load commands may exceed HEAD_BYTES; fall back to full read
+  Object.assign(result, {
+    ok: true, arch: image.arch, ptrAuthABI: image.ptrAuthABI, filetype: image.filetypeName, pie: image.pie, uuid: image.uuid, platform: image.platform, platformName: image.platformName, minOS: image.minOS, sdk: image.sdk,
+    tools: image.tools, installName: image.installName, rpaths: image.rpaths, entryOffset: image.entryOffset, hasSwift: image.hasSwift, hasObjC: image.hasObjC, swiftSections: image.swiftSections,
+    dylibs: image.dylibs, encryption: image.encryption ? { cryptid: image.encryption.cryptid, cryptoff: image.encryption.cryptoff, cryptsize: image.encryption.cryptsize } : null,
+    swiftTypeCount: Math.floor(Number(image.sections.find((x) => x.name === '__swift5_types')?.size ?? 0n) / 4), hasCodeSignature: !!image.codeSignature, hasChainedFixups: !!image.chainedFixups, symbolCount: image.symtab?.nsyms ?? 0,
+    segments: image.segments.map((s) => ({ name: s.name, vmaddr: s.vmaddr, vmsize: s.vmsize, fileoff: s.fileoff, filesize: s.filesize, sections: s.nsects })),
+    textVmaddr: image.textVmaddr, vmsize: image.vmsize,
+  });
+  // Gather the bounding byte range in __LINKEDIT needed for imports, code signature, and N_OSO debug stabs.
+  let minOff = Infinity, maxOff = 0;
+  const addSpan = (off, sz) => { if (sz > 0) { if (off < minOff) minOff = off; if (off + sz > maxOff) maxOff = off + sz; } };
+  if (image.chainedFixups) addSpan(image.chainedFixups.offset, image.chainedFixups.size);
+  if (image.symtab) { addSpan(image.symtab.symoff, image.symtab.nsyms * 16); addSpan(image.symtab.stroff, image.symtab.strsize); }
+  if (image.codeSignature) addSpan(image.codeSignature.offset, image.codeSignature.size);
+  if (maxOff > minOff) {
+    if (maxOff > sliceSize || maxOff - minOff > MAX_RANGE_LINKEDIT) return null;
+    const leBytes = await bundle.readRange(path, slice.offset + minOff, maxOff - minOff);
+    if (!leBytes || leBytes.length < maxOff - minOff) return null;
+    const shifted = {
+      ...image,
+      chainedFixups: image.chainedFixups ? { offset: image.chainedFixups.offset - minOff, size: image.chainedFixups.size } : null,
+      symtab: image.symtab ? { ...image.symtab, symoff: image.symtab.symoff - minOff, stroff: image.symtab.stroff - minOff } : null,
+      codeSignature: image.codeSignature ? { offset: image.codeSignature.offset - minOff, size: image.codeSignature.size } : null,
+    };
+    try { const { source, imports, undefinedSymbols } = readImports(leBytes, shifted); result.importsSource = source; result.importsByLibrary = importsByLibrary(undefinedSymbols); result.boundImportCount = imports.length; } catch (error) { result.importsError = error.message; }
+    try { result.signature = readCodeSignature(leBytes, shifted); } catch (error) { result.signatureError = error.message; }
+    if (shifted.symtab) {
+      const { symoff, nsyms } = shifted.symtab;
+      let oso = 0; if (symoff + nsyms * 16 <= leBytes.length) for (let i = 0; i < nsyms; i++) if (leBytes[symoff + i * 16 + 4] === 0x66) oso++;
+      result.debugMapEntries = oso;
+    }
+  } else {
+    result.importsSource = 'none'; result.importsByLibrary = []; result.boundImportCount = 0;
+    result.signature = null;
+    if (image.symtab) result.debugMapEntries = 0;
+  }
+  try {
+    const entSec = image.sections.find((s) => s.segment === '__TEXT' && s.name === '__entitlements');
+    if (entSec && entSec.offset && Number(entSec.size) > 0) {
+      const entBytes = await bundle.readRange(path, slice.offset + entSec.offset, Number(entSec.size));
+      if (entBytes) result.sectionEntitlements = entitlementsFrom(new TextDecoder().decode(entBytes));
+    }
+  } catch (error) { result.entitlementsError = error.message; }
+  if (image.encryption && image.encryption.cryptid !== 0) result.refusals.push(refusal('encrypted', { path, cryptid: image.encryption.cryptid, is64: image.loadCommands.includes(0x2c) }));
+  return result;
+}
 async function analyzeMachOBytes(bytes, path, fullSize, { deep = false }) {
   const result = { path, size: fullSize ?? bytes.length, ok: false, refusals: [] };
   let container;

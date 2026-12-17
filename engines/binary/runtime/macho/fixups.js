@@ -1,7 +1,7 @@
 // Fixups of a mapped Mach-O image: LC_DYLD_CHAINED_FIXUPS (<mach-o/fixup-chains.h>) and the legacy LC_DYLD_INFO rebase / bind / weak-bind / lazy-bind opcodes.
 // Both walk the image's own data and report each fixup to the loader: rebase(address, imageOffset) and bind(address, import, addend). No value is invented here.
-import { APKError } from '../engine/apk-error.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-import { cstr, uleb, ulebBig, sleb } from './macho.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
+import { APKError } from '../engine/apk-error.js?b=77178e625a91feca8f4323010710f98c953061c4';
+import { cstr, uleb, ulebBig, sleb } from './macho.js?b=77178e625a91feca8f4323010710f98c953061c4';
 // offsets that a bind opcode adds may be negative (two's complement in 64 bits): added as BigInt and wrapped, never through a rounded Number
 const addAddr = (offset, b, p) => { const [n, next] = ulebBig(b, p); return [Number(BigInt.asIntN(64, BigInt(offset) + n)), next]; };
 
@@ -35,7 +35,7 @@ export function chainedImports(m) {
 export function walkChains(m, mem, base, unslidBase, { rebase, bind }, { startsOffset: givenStartsOffset } = {}) {
   const [off] = m.chainedFixups, b = m.bytes, dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
   const startsOffset = givenStartsOffset ?? chainedImports(m).startsOffset, starts = off + startsOffset, segCount = dv.getUint32(starts, true), formats = new Set();
-  const fast = !mem.decodeCache && !mem.watched && !mem.shared && mem.u8;
+  const fast = !mem.watched && !mem.shared && mem.u8;
   const u32 = fast ? (mem._u32 && mem._u32.buffer === mem.u8.buffer && mem._u32.byteLength === mem.u8.byteLength ? mem._u32 : (mem._u32 = new Uint32Array(mem.u8.buffer, mem.u8.byteOffset, mem.u8.byteLength >>> 2))) : null;
   const memBase = mem.base, memSize = mem.size;
   for (let s = 0; s < segCount; s++) {
@@ -61,6 +61,183 @@ export function walkChains(m, mem, base, unslidBase, { rebase, bind }, { startsO
     }
   }
   return [...formats].map(f => CHAINED_PTR[f]);
+}
+
+/**
+ * Inlined fast chained-fixups applier for Dyld.applyFixups: zero per-pointer JS closures, 32-bit integer carry for rebase arithmetic,
+ * and direct Uint32Array read/write when memory is unguarded. Returns { formats, rebases, binds }.
+ */
+export function applyChainedFixups(m, mem, base, unslidBase, imports, resolved, resolveImport, { startsOffset: givenStartsOffset, onZero, onUnresolved, unresolvedBase, staticResolved = null } = {}) {
+  const [off] = m.chainedFixups, b = m.bytes, dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  const startsOffset = givenStartsOffset ?? chainedImports(m).startsOffset, starts = off + startsOffset, segCount = dv.getUint32(starts, true), formats = new Set();
+  const fast = !mem.watched && !mem.watchedPages?.length && !mem.shared && mem.u8;
+  const u32 = fast ? (mem._u32 && mem._u32.buffer === mem.u8.buffer && mem._u32.byteLength === mem.u8.byteLength ? mem._u32 : (mem._u32 = new Uint32Array(mem.u8.buffer, mem.u8.byteOffset, mem.u8.byteLength >>> 2))) : null;
+  const dc = mem.decodeCache;
+  const memBase = mem.base, memSize = mem.size;
+  const slide = base - unslidBase;
+  const baseLo = base >>> 0, baseHi = Math.floor(base / 4294967296);
+  const slideLo = slide >>> 0, slideHi = Math.floor(slide / 4294967296);
+  const minIdx = 1024, maxIdx = memSize >>> 2;
+  let rebases = 0, binds = 0;
+  for (let s = 0; s < segCount; s++) {
+    const infoOffset = dv.getUint32(starts + 4 + 4 * s, true); if (!infoOffset) continue;
+    const si = starts + infoOffset, pageSize = dv.getUint16(si + 4, true), pointerFormat = dv.getUint16(si + 6, true), segmentOffset = Number(dv.getBigUint64(si + 8, true)), pageCount = dv.getUint16(si + 20, true);
+    formats.add(pointerFormat);
+    if (pointerFormat !== 2 && pointerFormat !== 6) throw new APKError(`${m.path}: segment ${m.segments[s]?.name ?? s} uses chained pointer format ${CHAINED_PTR[pointerFormat] ?? pointerFormat}, which the loader does not apply (arm64 runs DYLD_CHAINED_PTR_64 and DYLD_CHAINED_PTR_64_OFFSET; arm64e formats carry pointer authentication)`, { kind: 'macho-fixups', format: CHAINED_PTR[pointerFormat] ?? pointerFormat });
+    const addLo = pointerFormat === 2 ? slideLo : baseLo, addHi = pointerFormat === 2 ? slideHi : baseHi;
+    const seg = m.segments[s];
+    const segBaseAt = base + segmentOffset;
+    if (u32 && dc !== undefined) {
+      const segOff = seg ? seg.vmaddr + slide - memBase : segBaseAt - memBase;
+      const segLen = seg ? seg.vmsize : pageCount * pageSize;
+      if (segOff < dc.high && segOff + segLen > dc.low) dc.writtenAt(segOff, segLen);
+    }
+    const segAligned = u32 !== null && ((segBaseAt - memBase) & 3) === 0 && (pageSize & 3) === 0;
+    const segBaseIdx = segAligned ? ((segBaseAt - memBase) >>> 2) : -1;
+    const pageWords = pageSize >>> 2;
+    for (let p = 0; p < pageCount; p++) {
+      const start = dv.getUint16(si + 22 + 2 * p, true); if (start === 0xffff) continue;
+      if (segAligned && (start & 3) === 0) {
+        let idx = segBaseIdx + p * pageWords + (start >>> 2);
+        for (;;) {
+          if (idx < minIdx || idx + 2 > maxIdx) mem.fault(memBase + idx * 4, 8, 'read');
+          const lo = u32[idx], hi = u32[idx + 1];
+          const next = (hi >>> 19) & 0xfff;
+          if (hi >>> 31) {
+            const index = lo & 0xffffff, addend = lo >> 24;
+            const imp = imports[index]; if (!imp) throw new APKError(`${m.path}: chained bind to import ${index} of ${imports.length}`, { kind: 'macho-fixups' });
+            let target = staticResolved !== null ? staticResolved[index] : -1;
+            if (target < 0) {
+              target = resolved[index];
+              if (target === null) target = resolved[index] = resolveImport(imp.ordinal, imp.name, imp.weak);
+            }
+            if (addend === 0 && imp.addend === 0n && typeof target === 'number' && target >= 0) {
+              const v = target === 0 && imp.weak ? 0 : target;
+              u32[idx] = v >>> 0; u32[idx + 1] = Math.floor(v / 4294967296);
+            } else {
+              mem.write64(memBase + idx * 4, target === 0 && imp.weak ? 0n : BigInt.asUintN(64, BigInt(target) + imp.addend + BigInt(addend)));
+            }
+            binds++;
+            if (target === 0) onZero?.(memBase + idx * 4, imp);
+            else if (target >= unresolvedBase) onUnresolved?.(memBase + idx * 4);
+          } else {
+            const sumLo = addLo + lo;
+            u32[idx] = sumLo >>> 0;
+            u32[idx + 1] = (addHi + (hi & 0xf) + (sumLo >= 4294967296 ? 1 : 0) + (((hi >>> 4) & 0xff) << 24)) >>> 0;
+            rebases++;
+          }
+          if (!next) break;
+          idx += next;
+        }
+        continue;
+      }
+      let at = segBaseAt + p * pageSize + start;
+      for (;;) {
+        let lo, hi, idx = -1;
+        if (u32 && (at & 3) === 0) {
+          const offAt = at - memBase; if (offAt < 4096 || offAt + 8 > memSize) mem.fault(at, 8, 'read');
+          idx = offAt >>> 2; lo = u32[idx]; hi = u32[idx + 1];
+        } else { lo = mem.readU32(at); hi = mem.readU32(at + 4); }
+        const next = (hi >>> 19) & 0xfff;
+        if (hi >>> 31) {
+          const index = lo & 0xffffff, addend = lo >> 24;
+          const imp = imports[index]; if (!imp) throw new APKError(`${m.path}: chained bind to import ${index} of ${imports.length}`, { kind: 'macho-fixups' });
+          let target = staticResolved !== null ? staticResolved[index] : -1;
+          if (target < 0) {
+            target = resolved[index];
+            if (target === null) target = resolved[index] = resolveImport(imp.ordinal, imp.name, imp.weak);
+          }
+          if (addend === 0 && imp.addend === 0n && typeof target === 'number' && target >= 0) {
+            const v = target === 0 && imp.weak ? 0 : target, wlo = v >>> 0, whi = Math.floor(v / 4294967296);
+            if (idx >= 0) { u32[idx] = wlo; u32[idx + 1] = whi; }
+            else { mem.writeU32(at, wlo); mem.writeU32(at + 4, whi); }
+          } else {
+            mem.write64(at, target === 0 && imp.weak ? 0n : BigInt.asUintN(64, BigInt(target) + imp.addend + BigInt(addend)));
+          }
+          binds++;
+          if (target === 0) onZero?.(at, imp);
+          else if (target >= unresolvedBase) onUnresolved?.(at);
+        } else {
+          const sumLo = addLo + lo;
+          const wlo = sumLo >>> 0;
+          const whi = (addHi + (hi & 0xf) + (sumLo >= 4294967296 ? 1 : 0) + (((hi >>> 4) & 0xff) << 24)) >>> 0;
+          if (idx >= 0) { u32[idx] = wlo; u32[idx + 1] = whi; }
+          else { mem.writeU32(at, wlo); mem.writeU32(at + 4, whi); }
+          rebases++;
+        }
+        if (!next) break;
+        at += next * 4;
+      }
+    }
+  }
+  return { formats: [...formats].map(f => CHAINED_PTR[f]), rebases, binds };
+}
+
+/**
+ * Offline pre-linker for canonical system images (warmSystem): applies all chained rebases and static system-to-system
+ * binds directly onto copied segment buffers, collecting dynamic binds (HLE, weak, flat, interposed) into a compact list.
+ */
+export function prelinkChainedFixups(m, base, unslidBase, imports, startsOffset, resolveStatic) {
+  const [off] = m.chainedFixups, b = m.bytes, dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  const starts = off + startsOffset, segCount = dv.getUint32(starts, true), formats = new Set();
+  const slide = base - unslidBase;
+  const baseLo = base >>> 0, baseHi = Math.floor(base / 4294967296);
+  const slideLo = slide >>> 0, slideHi = Math.floor(slide / 4294967296);
+  const resolved = new Array(imports.length).fill(undefined);
+  const segs = [], dynamicBinds = [];
+  let rebases = 0, binds = 0;
+  for (let s = 0; s < segCount; s++) {
+    const infoOffset = dv.getUint32(starts + 4 + 4 * s, true); if (!infoOffset) continue;
+    const seg = m.segments[s];
+    if (!seg || seg.name === '__TEXT' || seg.name === '__LINKEDIT' || seg.filesize <= 0 || seg.fileoff + seg.filesize > b.length) return null;
+    const si = starts + infoOffset, pageSize = dv.getUint16(si + 4, true), pointerFormat = dv.getUint16(si + 6, true), segmentOffset = Number(dv.getBigUint64(si + 8, true)), pageCount = dv.getUint16(si + 20, true);
+    if (pointerFormat !== 2 && pointerFormat !== 6) return null;
+    formats.add(pointerFormat);
+    const segBaseOff = seg.vmaddr - unslidBase;
+    const segBytes = b.slice(seg.fileoff, seg.fileoff + seg.filesize);
+    const segU32 = new Uint32Array(segBytes.buffer, segBytes.byteOffset, segBytes.byteLength >>> 2);
+    const segDv = new DataView(segBytes.buffer, segBytes.byteOffset, segBytes.byteLength);
+    const addLo = pointerFormat === 2 ? slideLo : baseLo, addHi = pointerFormat === 2 ? slideHi : baseHi;
+    for (let p = 0; p < pageCount; p++) {
+      const start = dv.getUint16(si + 22 + 2 * p, true); if (start === 0xffff) continue;
+      let rel = segmentOffset - segBaseOff + p * pageSize + start;
+      for (;;) {
+        if (rel < 0 || rel + 8 > segBytes.length) return null;
+        let lo, hi, idx = -1;
+        if ((rel & 3) === 0) { idx = rel >>> 2; lo = segU32[idx]; hi = segU32[idx + 1]; }
+        else { lo = segDv.getUint32(rel, true); hi = segDv.getUint32(rel + 4, true); }
+        const next = (hi >>> 19) & 0xfff;
+        if (hi >>> 31) {
+          const index = lo & 0xffffff, addend = lo >> 24;
+          const imp = imports[index]; if (!imp) return null;
+          let target = resolved[index];
+          if (target === undefined) target = resolved[index] = resolveStatic(imp.ordinal, imp.name, imp.weak);
+          if (target === null) {
+            dynamicBinds.push(base + segBaseOff + rel, index, addend);
+          } else if (addend === 0 && imp.addend === 0n && typeof target === 'number' && target >= 0) {
+            const wlo = target >>> 0, whi = Math.floor(target / 4294967296);
+            if (idx >= 0) { segU32[idx] = wlo; segU32[idx + 1] = whi; }
+            else { segDv.setUint32(rel, wlo, true); segDv.setUint32(rel + 4, whi, true); }
+          } else {
+            const v = BigInt.asUintN(64, BigInt(target) + imp.addend + BigInt(addend));
+            segDv.setBigUint64(rel, v, true);
+          }
+          binds++;
+        } else {
+          const sumLo = addLo + lo;
+          const wlo = sumLo >>> 0;
+          const whi = (addHi + (hi & 0xf) + (sumLo >= 4294967296 ? 1 : 0) + (((hi >>> 4) & 0xff) << 24)) >>> 0;
+          if (idx >= 0) { segU32[idx] = wlo; segU32[idx + 1] = whi; }
+          else { segDv.setUint32(rel, wlo, true); segDv.setUint32(rel + 4, whi, true); }
+          rebases++;
+        }
+        if (!next) break;
+        rel += next * 4;
+      }
+    }
+    segs.push({ vmaddrOff: segBaseOff, bytes: segBytes });
+  }
+  return { segs, dynamicBinds, formats: [...formats].map(f => CHAINED_PTR[f]), rebases, binds };
 }
 
 /** The rebase opcodes: callback(segmentIndex, segmentOffset) for each pointer to slide. */

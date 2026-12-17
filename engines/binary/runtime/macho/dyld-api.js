@@ -1,16 +1,18 @@
 // The dyld API libobjc, the Swift runtime and apps call (libdyld, re-exported by libSystem), answered from the loader's real image list (macho/dyld.js).
 // There is no shared cache: every image is mapped from its own file. What is not answered here fails by name.
-import { APKError } from '../engine/apk-error.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
-import { n, s32, u32 } from '../libsystem/libc.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';
+import { APKError } from '../engine/apk-error.js?b=77178e625a91feca8f4323010710f98c953061c4';
+import { n, s32, u32 } from '../libsystem/libc.js?b=77178e625a91feca8f4323010710f98c953061c4';
+import { sysImageDepsSig } from './dyld.js?b=77178e625a91feca8f4323010710f98c953061c4';
 
 const RTLD_NEXT = -1n, RTLD_DEFAULT = -2n, RTLD_SELF = -3n, RTLD_MAIN_ONLY = -5n;
-import { VERSION_SETS } from '../libsystem/version-sets.js?b=0ac2466cdf7d358f221bf7b991cd1973af95e2ff';   // dyld's version sets -> iOS versions (AvailabilityVersions DSL, generated)
+import { VERSION_SETS } from '../libsystem/version-sets.js?b=77178e625a91feca8f4323010710f98c953061c4';   // dyld's version sets -> iOS versions (AvailabilityVersions DSL, generated)
 const parseVersion = s => { const [a = 0, b = 0, c = 0] = String(s).split('.').map(Number); return (a << 16) | (b << 8) | c; };
 
 /** The loader's selector table (../objc/README.md): `uniqueSelrefs` false leaves every image's selector references to libobjc's own pass in _read_images
  *  (which registers each through the same table); for A/B checks of the runtime's behaviour with and without the loader's uniquing. */
 export const objcTuning = { uniqueSelrefs: true };
 const SYS_SELREF_CACHE = new Map();
+const SYS_SWIFT_PROTO_CACHE = new Map();
 const d0Hook = (ctx, fn) => { (ctx.onImagesChanged ??= []).push(fn); };
 export function addDyldApi(lib, data, ctx) {
   const d = p => p.dyld;
@@ -168,15 +170,10 @@ export function addDyldApi(lib, data, ctx) {
   const cstrAt = (p, at) => {
     const m = p.memory;
     if (m.u8 && !m.watchedPages?.length) {
-      let off = at - m.base;
-      const limit = Math.min(m.u8.length, off + 4096);
-      let s = '';
-      while (off < limit) {
-        const ch = m.u8[off++];
-        if (ch === 0) break;
-        s += String.fromCharCode(ch);
-      }
-      return s;
+      const u8 = m.u8, off = at - m.base, limit = Math.min(u8.length, off + 4096);
+      let end = u8.indexOf(0, off);
+      if (end < 0 || end > limit) end = limit;
+      return String.fromCharCode.apply(null, u8.subarray(off, end));
     }
     const b = m.bytes(at, Math.min(4096, m.size - (at - m.base)));
     let k = b.indexOf(0); if (k < 0) k = b.length;
@@ -184,17 +181,33 @@ export function addDyldApi(lib, data, ctx) {
   };   // selector names are ASCII
   const uniqueSelrefs = (p, img) => {
     if (img.selrefsUniqued !== undefined) return;
-    const mem = p.memory;
+    const mem = p.memory, memBase = mem.base, memSize = mem.size, dc = mem.decodeCache;
+    const fast = !mem.watched && !mem.watchedPages?.length && !mem.shared && mem.u8;
+    const u32Mem = fast ? (mem._u32 && mem._u32.buffer === mem.u8.buffer && mem._u32.byteLength === mem.u8.byteLength ? mem._u32 : (mem._u32 = new Uint32Array(mem.u8.buffer, mem.u8.byteOffset, mem.u8.byteLength >>> 2))) : null;
     const isSys = !img.main && img.m?.uuid && (img.path.startsWith('/usr/') || img.path.startsWith('/System/'));
     const cacheKey = isSys ? `${img.path}|${img.m.uuid}` : null;
     const cached = cacheKey ? SYS_SELREF_CACHE.get(cacheKey) : null;
     if (cached) {
       img.selrefsUniqued = true;
       const slide = img.slide, offs = cached.offs, ptrs = cached.ptrs, names = cached.names;
-      for (let i = 0; i < names.length; i++) {
-        const at = offs[i] + slide, ptr = ptrs[i] + slide, name = names[i], sel = selectors.get(name);
-        if (sel === undefined) selectors.set(name, ptr);
-        else if (sel !== ptr) mem.writePtr(at, sel);
+      if (u32Mem) {
+        for (let i = 0; i < names.length; i++) {
+          const name = names[i], ptr = ptrs[i] + slide, sel = selectors.get(name);
+          if (sel === undefined) selectors.set(name, ptr);
+          else if (sel !== ptr) {
+            const off = offs[i] + slide - memBase;
+            if ((off & 3) === 0 && off >= 4096 && off + 8 <= memSize) {
+              if (dc !== undefined && off < dc.high && off + 8 > dc.low) dc.writtenAt(off, 8);
+              const idx = off >>> 2; u32Mem[idx] = sel >>> 0; u32Mem[idx + 1] = Math.floor(sel / 4294967296);
+            } else mem.writePtr(offs[i] + slide, sel);
+          }
+        }
+      } else {
+        for (let i = 0; i < names.length; i++) {
+          const at = offs[i] + slide, ptr = ptrs[i] + slide, name = names[i], sel = selectors.get(name);
+          if (sel === undefined) selectors.set(name, ptr);
+          else if (sel !== ptr) mem.writePtr(at, sel);
+        }
       }
       return;
     }
@@ -202,7 +215,12 @@ export function addDyldApi(lib, data, ctx) {
     const pending = [];
     for (const sect of sects) {
       for (let at = sect.addr + img.slide, end = at + sect.size; at + 8 <= end; at += 8) {
-        const ptr = mem.readPtr(at);
+        let ptr;
+        if (u32Mem) {
+          const off = at - memBase;
+          if ((off & 3) === 0 && off >= 4096 && off + 8 <= memSize) { const idx = off >>> 2; ptr = (u32Mem[idx + 1] & 0x00ffffff) * 4294967296 + u32Mem[idx]; }
+          else ptr = mem.readPtr(at);
+        } else ptr = mem.readPtr(at);
         if (!ptr) continue;
         if (!mem.contains(ptr, 1)) { img.selrefsUniqued = false; d(p).events.push(`${img.shortName}: a selector reference at 0x${at.toString(16)} points outside the memory (0x${ptr.toString(16)}): its selectors are left to libobjc`); return; }
         pending.push(at, ptr);
@@ -222,7 +240,13 @@ export function addDyldApi(lib, data, ctx) {
         else canCache = false;
       }
       if (sel === undefined) selectors.set(name, ptr);
-      else if (sel !== ptr) mem.writePtr(at, sel);
+      else if (sel !== ptr) {
+        const off = at - memBase;
+        if (u32Mem && (off & 3) === 0 && off >= 4096 && off + 8 <= memSize) {
+          if (dc !== undefined && off < dc.high && off + 8 > dc.low) dc.writtenAt(off, 8);
+          const idx = off >>> 2; u32Mem[idx] = sel >>> 0; u32Mem[idx + 1] = Math.floor(sel / 4294967296);
+        } else mem.writePtr(at, sel);
+      }
     }
     if (canCache) {
       if (SYS_SELREF_CACHE.size >= 128) SYS_SELREF_CACHE.clear();
@@ -262,11 +286,20 @@ export function addDyldApi(lib, data, ctx) {
   };
   // _dyld_lookup_section_info(mh, locationInfo, kind): the section of that kind in the image, { buffer, size } in X0:X1; { NULL, 0 } when the image lacks it; { NULL, -1 } for an unknown kind
   const KINDS = ['__TEXT,__swift5_protos', '__TEXT,__swift5_proto', '__TEXT,__swift5_types', '__TEXT,__swift5_replace', '__TEXT,__swift5_replac2', '__TEXT,__swift5_acfuncs',
-    'D,__objc_imageinfo', 'D,__objc_selrefs', 'D,__objc_msgrefs', 'D,__objc_classrefs', 'D,__objc_superrefs', 'D,__objc_protorefs', 'D,__objc_classlist', 'D,__objc_nlclslist', 'D,__objc_stublist', 'D,__objc_catlist', 'D,__objc_catlist2', 'D,__objc_nlcatlist', 'D,__objc_protolist', 'D,__objc_fork_ok', 'D,__objc_rawisa'];
+    'D,__objc_imageinfo', 'D,__objc_selrefs', 'D,__objc_msgrefs', 'D,__objc_classrefs', 'D,__objc_superrefs', 'D,__objc_protorefs', 'D,__objc_classlist', 'D,__objc_nlclslist', 'D,__objc_stublist', 'D,__objc_catlist', 'D,__objc_catlist2', 'D,__objc_nlcatlist', 'D,__objc_protolist', 'D,__objc_fork_ok', 'D,__objc_rawisa']
+    .map(k => k.split(','));
   lib._dyld_lookup_section_info = (p, c) => {
-    const img = d(p).imageByHeader(n(c, 0)), kind = KINDS[u32(c, 2)];
+    const img = d(p).imageByHeader(n(c, 0)), kIdx = u32(c, 2), kind = KINDS[kIdx];
     if (!kind) return { pair: [0, BigInt.asUintN(64, -1n)] };
-    const [seg, sect] = kind.split(','), s = img?.m.sections.find(x => x.name === sect && (seg === 'D' ? /^__DATA/.test(x.segname) || x.segname === '__OBJC_RO' || x.segname === '__AUTH_CONST' || x.segname === '__AUTH' : x.segname === seg));
+    if (!img) return { pair: [0, 0] };
+    let cache = img._sectByKind;
+    if (cache === undefined) cache = img._sectByKind = new Array(KINDS.length);
+    let s = cache[kIdx];
+    if (s === undefined) {
+      const seg = kind[0], sect = kind[1];
+      s = img.m.sections.find(x => x.name === sect && (seg === 'D' ? /^__DATA/.test(x.segname) || x.segname === '__OBJC_RO' || x.segname === '__AUTH_CONST' || x.segname === '__AUTH' : x.segname === seg)) ?? null;
+      cache[kIdx] = s;
+    }
     return s ? { pair: [s.addr + img.slide, s.size] } : { pair: [0, 0] };
   };
   addSwiftConformanceTables(lib, ctx, d);
@@ -308,37 +341,147 @@ const CTX_UNIQUE = 0x40, CTX_KIND = 0x1f, KIND_CLASS = 16, FOREIGN_INIT = 2;   /
 // libobjc's load-image functions get, so whatever reports libobjc's mapped images (this file's _dyld_objc_register_callbacks, or an embedder's own, which
 // must call swiftConformanceImagesVisible) makes them visible here; a loaded image with conformance records and ObjC image info the tables have not read
 // is one the runtime may scan: while there is one, every lookup answers not_found (the scan decides), and the trace names it once.
-const swiftState = ctx => ctx.swiftConformances ??= { pending: [], seen: new Set(), unread: [], protocols: new Map(), memo: new Map(), memoDesc: new Map(), memoCount: 0, images: 0, records: 0, checked: 0, off: false, stats: { queries: 0, found: 0, definitive: 0, notFound: 0, unanswered: 0, foreign: 0, unreadImages: 0 }, noted: false, unreadNoted: false };
+const swiftState = ctx => ctx.swiftConformances ??= { pending: [], seen: new Set(), unread: [], imageMaps: [], protocols: new Map(), memo: new Map(), memoDesc: new Map(), memoCount: 0, images: 0, records: 0, checked: 0, off: false, stats: { queries: 0, found: 0, definitive: 0, notFound: 0, unanswered: 0, foreign: 0, unreadImages: 0 }, noted: false, unreadNoted: false };
 function swiftSectionsVisible(ctx, img) { const st = swiftState(ctx); if (!st.seen.has(img)) { st.seen.add(img); st.pending.push(img); } }
 /** For an embedder that reports libobjc's mapped images itself (its own _dyld_objc_register_callbacks): the tables read these images' records too. */
 export function swiftConformanceImagesVisible(ctx, images) { for (const img of images) swiftSectionsVisible(ctx, img); }
-/** Reads the conformance records of the images that became visible since the last lookup into the per-protocol tables. */
-function swiftIndex(p, st) {
+/** Reads the conformance records of the images that became visible since the last lookup into per-image flat maps (cached for canonical system images) and materializes per-protocol tables lazily on first query. */
+function swiftIndex(p, st, dy) {
   if (!st.pending.length) return;
-  st.memo.clear(); st.memoDesc.clear(); st.memoCount = 0;
-  const mem = p.memory, s32 = a => mem.readU32(a) | 0, rel = a => { const o = s32(a); return o ? a + o : 0; };
-  const protoOf = (at, t) => { let t0 = st.protocols.get(at); if (!t0) st.protocols.set(at, t0 = { byDesc: new Map(), bySlot: new Map(), slotDesc: new Map(), dupKeys: new Set(), dup: false, byName: false, objcName: false, records: 0 }); return t0; };
-  for (const img of st.pending.splice(0)) {
+  st.protocols.clear(); st.memo.clear(); st.memoDesc.clear(); st.memoCount = 0;
+  const mem = p.memory, memBase = mem.base, memSize = mem.size;
+  const u32 = mem.u8 && !mem.shared ? (mem._u32 && mem._u32.buffer === mem.u8.buffer && mem._u32.byteLength === mem.u8.byteLength ? mem._u32 : (mem._u32 = new Uint32Array(mem.u8.buffer, mem.u8.byteOffset, mem.u8.byteLength >>> 2))) : null;
+  const pending = st.pending.splice(0);
+  for (let pi = 0; pi < pending.length; pi++) {
+    const img = pending[pi];
     const sect = img.m?.sections?.find(x => x.segname === '__TEXT' && x.name === '__swift5_proto'); if (!sect) continue;
     st.images++;
+    const isSys = !img.main && img.m?.uuid && (img.path.startsWith('/usr/') || img.path.startsWith('/System/'));
+    const cacheKey = isSys ? `${img.path}|${img.m.uuid}|${img.base.toString(16)}|${sysImageDepsSig(img)}` : null;
+    const cached = cacheKey ? SYS_SWIFT_PROTO_CACHE.get(cacheKey) : null;
+    if (cached) {
+      st.records += cached.totalRecords;
+      st.imageMaps.push(cached.byProto);
+      continue;
+    }
+    const byProto = new Map();
+    let totalRecords = 0, canCache = !!cacheKey;
+    const imgStart = img.start, imgEnd = img.end;
+    const checkSysPtr = (addr) => {
+      if (addr >= imgStart && addr < imgEnd) return true;
+      const ti = dy.imageAt(addr);
+      return !!(ti && !ti.main && (ti.path.startsWith('/usr/') || ti.path.startsWith('/System/')));
+    };
     for (let e = sect.addr + img.slide, end = e + sect.size; e + 4 <= end; e += 4) {
-      const rec = rel(e); if (!rec) continue;
-      const po = s32(rec), protocol = po & 1 ? mem.readPtr(rec + (po & ~1)) : po ? rec + po : 0; if (!protocol) continue;   // RelativeIndirectablePointer; a weak-linked absent protocol never matches
-      const flags = mem.readU32(rec + 12), kind = (flags >>> 3) & 7, ref = rel(rec + 4), t = protoOf(protocol);
-      t.records++; st.records++;
-      const add = (map, key, extra) => { if (map.has(key) || extra) { t.dup = true; t.dupKeys.add(key); } else map.set(key, rec); };
-      if (kind === 0 || kind === 1) {   // DirectTypeDescriptor, IndirectTypeDescriptor
-        const desc = kind === 0 ? ref : ref ? mem.readPtr(ref) : 0; if (!desc) continue;   // a weak-linked absent type never matches
-        const cf = mem.readU32(desc);
-        if (!(cf & CTX_UNIQUE) || ((cf >>> 16) & 3) === FOREIGN_INIT) t.byName = true;   // matched by name and context (equalContexts) or asked by identity
-        if (cf & CTX_UNIQUE) add(t.byDesc, desc, t.slotDesc.has(desc));
-      } else if (kind === 3) {   // IndirectObjCClass: the class the reference holds (bound at load)
-        const cls = ref ? mem.readPtr(ref) : 0; if (!cls) continue;
-        add(t.bySlot, cls, false);
-        if (mem.contains(cls, 72) && (mem.readU32(cls + 32) & 3)) { const desc = mem.readPtr(cls + 64); if (desc) { if (t.byDesc.has(desc) || t.slotDesc.has(desc)) { t.dup = true; t.dupKeys.add(desc); } t.slotDesc.set(desc, rec); } }   // a Swift class: its descriptor names it too
-      } else t.objcName = true;   // DirectObjCClassName: objc_lookUpClass at lookup time
+      let off = e - memBase;
+      const eo = (u32 && off >= 4096 && off + 4 <= memSize && (off & 3) === 0 ? u32[off >>> 2] : mem.readU32(e)) | 0;
+      if (!eo) continue;
+      const rec = e + eo;
+      off = rec - memBase;
+      const po = (u32 && off >= 4096 && off + 4 <= memSize && (off & 3) === 0 ? u32[off >>> 2] : mem.readU32(rec)) | 0;
+      let protocol;
+      if (po & 1) {
+        const pa = rec + (po & ~1);
+        off = pa - memBase;
+        if (u32 && off >= 4096 && off + 8 <= memSize && (off & 3) === 0) { const idx = off >>> 2; protocol = (u32[idx + 1] & 0x00ffffff) * 4294967296 + u32[idx]; }
+        else protocol = mem.readPtr(pa);
+        if (canCache && protocol && !checkSysPtr(protocol)) canCache = false;
+      } else protocol = po ? rec + po : 0;
+      if (!protocol) continue;
+      off = rec + 4 - memBase;
+      let ro, flags;
+      if (u32 && off >= 4096 && off + 12 <= memSize && (off & 3) === 0) { const idx = off >>> 2; ro = u32[idx] | 0; flags = u32[idx + 2]; }
+      else { ro = mem.readU32(rec + 4) | 0; flags = mem.readU32(rec + 12); }
+      const kind = (flags >>> 3) & 7, ref = ro ? rec + 4 + ro : 0;
+      let bucket = byProto.get(protocol);
+      if (bucket === undefined) byProto.set(protocol, bucket = { byDesc: null, bySlot: null, slotDesc: null, byName: false, objcName: false, records: 0 });
+      bucket.records++; totalRecords++;
+      if (kind === 0 || kind === 1) {
+        let desc;
+        if (kind === 0) desc = ref;
+        else if (ref) {
+          off = ref - memBase;
+          if (u32 && off >= 4096 && off + 8 <= memSize && (off & 3) === 0) { const idx = off >>> 2; desc = (u32[idx + 1] & 0x00ffffff) * 4294967296 + u32[idx]; }
+          else desc = mem.readPtr(ref);
+          if (canCache && desc && !checkSysPtr(desc)) canCache = false;
+        } else desc = 0;
+        if (!desc) continue;
+        off = desc - memBase;
+        const cf = u32 && off >= 4096 && off + 4 <= memSize && (off & 3) === 0 ? u32[off >>> 2] : mem.readU32(desc);
+        if (!(cf & CTX_UNIQUE) || ((cf >>> 16) & 3) === FOREIGN_INIT) bucket.byName = true;
+        if (cf & CTX_UNIQUE) (bucket.byDesc ??= []).push(desc, rec);
+      } else if (kind === 3) {
+        let cls = 0;
+        if (ref) {
+          off = ref - memBase;
+          if (u32 && off >= 4096 && off + 8 <= memSize && (off & 3) === 0) { const idx = off >>> 2; cls = (u32[idx + 1] & 0x00ffffff) * 4294967296 + u32[idx]; }
+          else cls = mem.readPtr(ref);
+          if (canCache && cls && !checkSysPtr(cls)) canCache = false;
+        }
+        if (!cls) continue;
+        (bucket.bySlot ??= []).push(cls, rec);
+        off = cls - memBase;
+        if (off >= 4096 && off + 72 <= memSize) {
+          const bits = u32 && (off & 3) === 0 ? u32[(off + 32) >>> 2] : mem.readU32(cls + 32);
+          if (bits & 3) {
+            let desc;
+            if (u32 && (off & 3) === 0) { const idx = (off + 64) >>> 2; desc = (u32[idx + 1] & 0x00ffffff) * 4294967296 + u32[idx]; }
+            else desc = mem.readPtr(cls + 64);
+            if (desc) {
+              if (canCache && !checkSysPtr(desc)) canCache = false;
+              (bucket.slotDesc ??= []).push(desc, rec);
+            }
+          }
+        }
+      } else bucket.objcName = true;
+    }
+    st.records += totalRecords;
+    st.imageMaps.push(byProto);
+    if (canCache) {
+      if (SYS_SWIFT_PROTO_CACHE.size >= 128) SYS_SWIFT_PROTO_CACHE.clear();
+      SYS_SWIFT_PROTO_CACHE.set(cacheKey, { byProto, totalRecords });
     }
   }
+}
+function protoTable(st, protocol) {
+  let t = st.protocols.get(protocol);
+  if (t !== undefined) return t;
+  const maps = st.imageMaps;
+  t = null;
+  for (let m = 0; m < maps.length; m++) {
+    const rec = maps[m].get(protocol);
+    if (rec === undefined) continue;
+    if (t === null) t = { byDesc: new Map(), bySlot: new Map(), slotDesc: new Map(), dupKeys: new Set(), dup: false, byName: false, objcName: false, records: 0 };
+    t.records += rec.records;
+    if (rec.byName) t.byName = true;
+    if (rec.objcName) t.objcName = true;
+    const bd = rec.byDesc;
+    if (bd !== null) {
+      for (let i = 0; i < bd.length; i += 2) {
+        const desc = bd[i], r = bd[i + 1];
+        if (t.byDesc.has(desc) || t.slotDesc.has(desc)) { t.dup = true; t.dupKeys.add(desc); }
+        else t.byDesc.set(desc, r);
+      }
+    }
+    const bs = rec.bySlot;
+    if (bs !== null) {
+      for (let i = 0; i < bs.length; i += 2) {
+        const cls = bs[i], r = bs[i + 1];
+        if (t.bySlot.has(cls)) { t.dup = true; t.dupKeys.add(cls); }
+        else t.bySlot.set(cls, r);
+      }
+    }
+    const sd = rec.slotDesc;
+    if (sd !== null) {
+      for (let i = 0; i < sd.length; i += 2) {
+        const desc = sd[i], r = sd[i + 1];
+        if (t.byDesc.has(desc) || t.slotDesc.has(desc)) { t.dup = true; t.dupKeys.add(desc); }
+        t.slotDesc.set(desc, r);
+      }
+    }
+  }
+  st.protocols.set(protocol, t);
+  return t;
 }
 function addSwiftConformanceTables(lib, ctx, d) {
   const answer = (p, kind, value = 0) => { const s = swiftState(ctx).stats; if (kind === FOUND) s.found++; else if (kind === DEFINITIVE) s.definitive++; else s.notFound++; return { pair: [kind, value] }; };
@@ -359,7 +502,7 @@ function addSwiftConformanceTables(lib, ctx, d) {
       if (!st.unreadNoted) { st.unreadNoted = true; d(p).events.push(`Swift protocol conformance lookups: ${st.unread[0].shortName}${st.unread.length > 1 ? ` and ${st.unread.length - 1} more` : ''} ha${st.unread.length > 1 ? 've' : 's'} conformance records the loader's tables have not read (libobjc's mapped images were not reported to them), so while that lasts the tables answer nothing and the runtime scans`); }
       return null;
     }
-    swiftIndex(p, st);
+    swiftIndex(p, st, d(p));
     if (!st.noted) { st.noted = true; d(p).events.push(`Swift protocol conformance lookups: the runtime asks dyld (_dyld_find_protocol_conformance_on_disk) first; the loader's tables hold ${st.records} records of ${st.images} images (more are read as images load), and the runtime's scan answers what they do not`); }
     return st;
   };
@@ -387,7 +530,7 @@ function addSwiftConformanceTables(lib, ctx, d) {
     if (cls === 0) hit = st.memoDesc.get(protocol)?.get(desc);
     else hit = st.memo.get(`${protocol}:${cls}:${desc}`);
     if (hit !== undefined) { if (hit.unanswered) st.stats.unanswered++; return answer(p, hit.kind, hit.value); }
-    const mem = p.memory, t = st.protocols.get(protocol);
+    const mem = p.memory, t = protoTable(st, protocol);
     if (cls) {   // a class or an ObjC class wrapper: every type of its chain is a class
       if (!mem.contains(cls, 72) || !(mem.readU32(cls + 32) & 3)) return memoAnswer(p, st, protocol, cls, desc, NOT_FOUND, 0, true);   // a pure ObjC class: the scan decides
       if (!t) return memoAnswer(p, st, protocol, cls, desc, DEFINITIVE);   // no visible image has a record for the protocol
@@ -406,7 +549,7 @@ function addSwiftConformanceTables(lib, ctx, d) {
   lib._dyld_find_foreign_type_protocol_conformance_on_disk = (p, c) => {
     const st = ready(p); if (!st) return answer(p, NOT_FOUND);
     st.stats.foreign++;
-    const t = st.protocols.get(n(c, 0));
+    const t = protoTable(st, n(c, 0));
     if (t?.byName) { st.stats.unanswered++; return answer(p, NOT_FOUND); }
     return answer(p, DEFINITIVE);   // no record of the protocol is matched by name: a foreign type matches none
   };
