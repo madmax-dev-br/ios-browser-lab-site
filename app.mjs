@@ -1,52 +1,54 @@
 // The iOS Browser Lab page: wires the controls, the device view, the dock panels, input of an .ipa / .app / folder, and the engines (engine-api.mjs).
 // Structure and behaviour follow the Android lab's src/app.js; everything runs in this browser and the page makes no request beyond its own origin.
-import { initCollapsibleSections } from './lib/panel-sections.js?b=77178e625a91feca8f4323010710f98c953061c4';
-import { initHelpTips } from './lib/help-tips.js?b=77178e625a91feca8f4323010710f98c953061c4';
-import { initControlPanelUI } from './lib/control-panel-ui.js?b=77178e625a91feca8f4323010710f98c953061c4';
-import { DEFAULT_RELAY_ORIGIN, loopbackOrigin, probeLocalRelayInfo, localNetworkAccess, watchLocalNetworkAccess } from './local-relay.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { createRelaySimctl } from './relay-simctl.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { createToolDock } from './lib/tool-dock.js?b=77178e625a91feca8f4323010710f98c953061c4';
-import { createDeviceZoom } from './lib/device-zoom.js?b=77178e625a91feca8f4323010710f98c953061c4';
-import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=77178e625a91feca8f4323010710f98c953061c4';
-import { createModalHost } from './lib/lab-modal.js?b=77178e625a91feca8f4323010710f98c953061c4';
-import { DEVICES, deviceById, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor as deviceConfigOf, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { createDeviceView } from './device-view.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { createEngines, EngineUnavailable, PROTOCOL, stallSentence, stallLines } from './engine-api.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { runSimctl, runSimctlArgs } from './simctl.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { createTerminal } from './terminal.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { createAnalysisClient } from './analysis-client.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { describeSymbol } from './engines/source-dev/host/sf-symbols.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { registerFontAlias, unregisterFontAlias, clearFontAliases, perEmMetrics } from './engines/source-dev/host/text-metrics.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { FORMAT, loadContainer, deleteContainer, treeOf, loadKV, kvNode, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { createTrace, createConsole, createNetwork, createDiagnostics, createContainerPanel, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { createLayoutPanel } from './layout-panel.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { diagnosticsSummary, diagnosticsSections, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import * as installedApps from './installed-apps.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { createHomeScreen } from './home-screen.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { createNetRulesPanel } from './net-rules-panel.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { createWebViews } from './web-views.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { createShareRequests } from './share-requests.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { createServicesUI } from './services-ui.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { createWebAuthSheet } from './web-auth-sheet.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { createLayoutBoundsOverlay } from './layout-bounds.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { createPluginHost, layoutBoundsFromFrame, matchFrameTargets } from './plugins/plugin-host.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { createPluginsPanel } from './plugins/plugins-panel.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { createExtensionStore } from './plugins/extension-store.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { NetRouteController } from './plugins/plugin-net-routes.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { SideTabManager } from './plugins/lab-side-tabs.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { OverlayManager } from './plugins/lab-overlays.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { readScrollInfo, scrollToTarget } from './plugins/lab-scroll.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { DebuggerController } from './plugins/debugger-controller.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { renderVariant as renderDeviceVariant } from './plugins/render-variant.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { makeDraggable, installDropTarget } from './plugins/lab-drag.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { createMcpPanel } from './mcp/mcp-panel.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { connectFleet } from './fleet.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { SETTINGS_KEYS, KEPT, RESET_NOTE_KEY, resetStoredSettings, resetTraceLine } from './lab-settings-reset.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
+import { initCollapsibleSections } from './lib/panel-sections.js?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { initHelpTips } from './lib/help-tips.js?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { initControlPanelUI } from './lib/control-panel-ui.js?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { DEFAULT_RELAY_ORIGIN, loopbackOrigin, probeLocalRelayInfo, localNetworkAccess, watchLocalNetworkAccess } from './local-relay.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { createRelaySimctl } from './relay-simctl.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { createToolDock } from './lib/tool-dock.js?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { createDeviceZoom } from './lib/device-zoom.js?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { createDeviceFullscreen } from './lib/device-fullscreen.js?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { createModalHost } from './lib/lab-modal.js?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { DEVICES, deviceById, DYNAMIC_TYPE, LANGUAGES, REGIONS, TIME_ZONES, DEFAULT_SETTINGS, deviceConfigFor as deviceConfigOf, sanitizeSettings, geometryFor, SYSTEM_VERSION } from './devices.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { createDeviceView } from './device-view.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { createEngines, EngineUnavailable, PROTOCOL, stallSentence, stallLines } from './engine-api.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { filesFromEntry, BundleError } from './ios/bundle.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { runSimctl, runSimctlArgs } from './simctl.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { createTerminal } from './terminal.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { createAnalysisClient } from './analysis-client.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { setImageAssets } from './engines/source-dev/host/image-painter.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { describeSymbol } from './engines/source-dev/host/sf-symbols.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { setBitmapPixels } from './engines/source-dev/host/canvas-painter.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { registerFontAlias, unregisterFontAlias, clearFontAliases, perEmMetrics } from './engines/source-dev/host/text-metrics.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { FORMAT, deleteContainer, loadSystem, saveSystem } from './engines/binary/container-store.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { createTrace, createConsole, createNetwork, createDiagnostics, createCodePanel, createExamples, renderSummary, download } from './panels.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { createAppDataPanel } from './app-data-panel.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { createLayoutPanel } from './layout-panel.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { diagnosticsSummary, diagnosticsSections, isDataStop, shortUrls, withoutIdentity, bundleImageNames, importAnalysisLines } from './diagnostics-summary.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import * as installedApps from './installed-apps.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { createHomeScreen } from './home-screen.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { createNetRulesPanel } from './net-rules-panel.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { createAdsPanel } from './ads-panel.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { createWebViews } from './web-views.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { createShareRequests } from './share-requests.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { createServicesUI } from './services-ui.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { createWebAuthSheet } from './web-auth-sheet.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { swiftRuntimeOf, swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { createLayoutBoundsOverlay } from './layout-bounds.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { createPluginHost, layoutBoundsFromFrame, matchFrameTargets } from './plugins/plugin-host.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { createPluginsPanel } from './plugins/plugins-panel.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { createExtensionStore } from './plugins/extension-store.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { NetRouteController } from './plugins/plugin-net-routes.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { SideTabManager } from './plugins/lab-side-tabs.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { OverlayManager } from './plugins/lab-overlays.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { readScrollInfo, scrollToTarget } from './plugins/lab-scroll.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { DebuggerController } from './plugins/debugger-controller.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { renderVariant as renderDeviceVariant } from './plugins/render-variant.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { makeDraggable, installDropTarget } from './plugins/lab-drag.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { createMcpPanel } from './mcp/mcp-panel.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { connectFleet } from './fleet.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { SETTINGS_KEYS, KEPT, RESET_NOTE_KEY, resetStoredSettings, resetTraceLine } from './lab-settings-reset.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = 'iosweb-lab', PERMS_KEY = 'iosweb-permissions';
@@ -61,7 +63,7 @@ const store = {
 const fleet = connectFleet(window);
 const saveSettings = (settings) => { if (fleet.instance) fleet.saveSettings(settings); else store.set(SETTINGS_KEY, settings); fleet.report({ settings }); };
 const deviceConfigFor = (settings) => (fleet.instance ? { ...deviceConfigOf(settings), keepContainer: false } : deviceConfigOf(settings));
-const state = { settings: sanitizeSettings(fleet.instance ? fleet.loadSettings() : store.get(SETTINGS_KEY)), bundle: null, info: null, engine: null, running: false, busy: false, reports: [], files: [], perms: {}, devModuleBytes: null, devModuleName: null, example: null, iconLogs: [] };
+const state = { settings: sanitizeSettings(fleet.instance ? fleet.loadSettings() : store.get(SETTINGS_KEY)), bundle: null, info: null, engine: null, running: false, busy: false, reports: [], files: [], perms: {}, devModuleBytes: null, devModuleName: null, example: null, iconLogs: [], adsState: null };
 const engines = createEngines();
 // keepworker (on by default): the binary engine's Worker is kept between Runs of the same app and lab build instead of being terminated at each Stop (engine-api.mjs stop({ keep }) and
 // beginRun; the Worker releases the ended run: worker.mjs reset). Off with Controls › Execution › Advanced › Keep the engine Worker between Runs (kept in this browser), or
@@ -113,6 +115,21 @@ const network = createNetwork({ root: $('netlog'), openModal: (options) => modal
 const netRules = createNetRulesPanel({ $, onChange: () => pushEnvironment(), trace: (line) => trace.append(line), entries: () => network.entries,
   getHostMap: () => state.settings.network.hostMap,
   setHostMap: (rules) => { state.settings.network.hostMap = rules; state.settings = sanitizeSettings(state.settings); saveSettings(state.settings); syncControls(); pushEnvironment(); } });
+const adsPanel = createAdsPanel({
+  $,
+  getConfig: () => state.settings.ads,
+  onChange: (ads) => {
+    state.settings = sanitizeSettings({ ...state.settings, ads });
+    applySettings({ pushToEngine: false });
+    if (state.running && state.engine?.setAdsConfig) {
+      state.engine.setAdsConfig(state.settings.ads).then((st) => {
+        if (st) { state.adsState = st; adsPanel.updateState(st); scheduleDiagSummary(); }
+      }, () => {});
+    }
+  },
+  onTrigger: (action) => (state.running && state.engine?.triggerAdsAction ? state.engine.triggerAdsAction(action) : Promise.resolve({ ok: false, reason: 'No app is running.' })),
+  trace: (line) => trace.append(line),
+});
 const ruleHitsSeen = new Set(), bitmapIds = new Set();
 const freeBitmaps = () => {
   for (const id of bitmapIds) setBitmapPixels(id, null);
@@ -167,7 +184,7 @@ function recordIconLog(key, msg, { emitTrace = true } = {}) {
 }
 function renderDiagSummary() {
   if (diagTimer) { clearTimeout(diagTimer); diagTimer = null; }
-  const text = diagnosticsSummary({ rules: netRules.active(), installed: state.installed, info: state.info, report: state.lastReport, exit: state.lastExit, reports: state.reports, settings: state.settings, build: state.build, network: network.entries, webViews: [...webViews.summaryLines(), ...shares.summaryLines(), ...webAuth.summaryLines(), ...servicesUI.summaryLines()], steadyMemory: state.steadyMemory, failure: state.failure, traceTail: trace.lines.slice(-60), renderer: view.renderer, storedNotes: trace.lines.filter((l) => /stored data:|app data storage is unavailable|build check:/.test(l)), imageFiles: state.imageFiles, swiftcore: state.swiftcore, swiftLoaded: state.swiftLoaded, sysfwEvents: state.sysfwEvents ?? [], importAnalysis: state.importAnalysis, thrown: state.thrown, iconLogs: state.iconLogs });
+  const text = diagnosticsSummary({ rules: netRules.active(), installed: state.installed, info: state.info, report: state.lastReport, exit: state.lastExit, reports: state.reports, settings: state.settings, build: state.build, network: network.entries, webViews: [...webViews.summaryLines(), ...shares.summaryLines(), ...webAuth.summaryLines(), ...servicesUI.summaryLines()], steadyMemory: state.steadyMemory, failure: state.failure, traceTail: trace.lines.slice(-60), renderer: view.renderer, storedNotes: trace.lines.filter((l) => /stored data:|app data storage is unavailable|build check:/.test(l)), imageFiles: state.imageFiles, swiftcore: state.swiftcore, swiftLoaded: state.swiftLoaded, sysfwEvents: state.sysfwEvents ?? [], importAnalysis: state.importAnalysis, thrown: state.thrown, iconLogs: state.iconLogs, adsState: state.adsState });
   renderDiagSections($('diag-summary'), text); state.diagText = text;
   const dg = state.lastReport?.diagnostics, stubs = dg?.tolerantStubs?.length ?? 0;
   $('diag-summary-badge').textContent = !state.lastReport && !state.lastExit ? 'no run' : state.lastExit ? state.lastExit.reason : 'running';
@@ -211,13 +228,15 @@ $('trace-summary').addEventListener('click', (event) => { event.preventDefault()
 $('diag-copy-anon').addEventListener('click', async () => { try { await navigator.clipboard.writeText(withoutIdentity(state.diagText, state.info, bundleImageNames({ report: state.lastReport, importAnalysis: state.importAnalysis, info: state.info }))); $('diag-copy-status').textContent = 'Copied without the app\'s identity.'; } catch { $('diag-copy-status').textContent = 'The browser refused the clipboard.'; } });
 $('diag-copy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(state.diagText); $('diag-copy-status').textContent = 'Copied.'; } catch { selectDiagText(); $('diag-copy-status').textContent = 'The browser refused the clipboard: the text is selected, copy it with the keyboard.'; } });
 $('diag-download').addEventListener('click', () => { renderDiagSummary(); download(`ios-lab-diagnostics-${(state.info?.bundleId ?? 'run').replace(/[^A-Za-z0-9._-]+/g, '_')}.txt`, `${state.diagText}\n`); });
-const HOME = '/private/var/mobile/Containers/Data/Application/00000000-0000-4000-8000-000000000001';
-const containerPanel = createContainerPanel({ root: $('container'), onDownload: async (node) => {
-  const snap = state.info?.bundleId ? await loadContainer(state.info.bundleId) : null, entry = snap?.[node.path]; if (!entry?.data) return;
-  const url = URL.createObjectURL(new Blob([entry.data])), a = document.createElement('a'); a.href = url; a.download = node.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
-} });
-async function refreshContainer(info = state.info) { const id = fleet.instance ? null : info?.bundleId;   // an extra device keeps no container (see fleet above): the stored one is the first device's
-  const snap = id ? await loadContainer(id) : null; const kv = id ? await loadKV(id) : {}; containerPanel.set(snap || Object.keys(kv).length ? [...(snap ? treeOf(snap, HOME) : []), ...kvNode(kv)] : null); }
+const appDataPanel = createAppDataPanel({
+  $,
+  modals: modalHost,
+  getApp: () => state.info,
+  getEngine: () => state.engine,
+  isRunning: () => state.running,
+  isExtraDevice: () => !!fleet.instance,
+  onTrace: (msg) => trace.append(msg),
+});
 let debugResumeAction = null;
 $('debug-paused')?.addEventListener('click', () => toolDock.open('code'));
 $('dpo-resume')?.addEventListener('click', () => debugResumeAction?.());
@@ -251,16 +270,15 @@ const layoutPanel = createLayoutPanel({
 const OPTIONAL_TABS = { examples: 'scenario-catalog', diagnostics: 'diagnostics' };
 for (const id of Object.values(OPTIONAL_TABS)) $(id).hidden = true;
 // The bottom tabs follow the Android lab's order (its src/app.js tool dock): what the run reports first (Execution log, Logcat -> Console, Network), then the
-// device's own tools (Terminal: adb there, simctl here), Examples, the inspectors (Layout, Code) and Extensions last. The tabs only this lab has sit by their
-// closest counterpart: Diagnostics (the run's report, read from the log) after Network, closing the reports; Container (the app's files, which simctl
-// get_app_container names) right after Terminal. tests/extensions.test.mjs checks the order.
+// device's own tools (Terminal: adb there, simctl here), Examples, the inspectors (Layout, Code) and Extensions last. Diagnostics (the run's report, read from
+// the log) sits after Network, closing the reports. App data (Preferences, SQLite, Keychain, Files) lives in Controls › Files and data › App data modal, matching
+// the Android lab. tests/extensions.test.mjs checks the order.
 const toolDock = createToolDock({ root: $('tool-dock'), tools: [
   { id: 'trace', label: 'Execution log', icon: '☰', details: $('trace'), count: $('trace-count') },
   { id: 'logcat', label: 'Console', icon: '▤', details: $('logcat'), count: $('logcat').querySelector('.logcat-count') },
   { id: 'netlog', label: 'Network', icon: '⇅', details: $('netlog'), count: $('netlog').querySelector('.netlog-count') },
   { id: 'diagnostics', label: 'Diagnostics', icon: '⚑', details: $('diagnostics'), count: $('diagnostics').querySelector('.dg-count') },
   { id: 'terminal', label: 'Terminal', icon: '>_', details: $('simctl-terminal') },
-  { id: 'container', label: 'Container', icon: '▦', details: $('container'), count: $('container').querySelector('.ct-count') },
   { id: 'examples', label: 'Examples', icon: '▤', details: $('scenario-catalog'), count: $('catalog-count') },
   { id: 'compose', label: 'Layout', icon: '◫', details: $('compose-inspector'), count: $('compose-inspector').querySelector('.ci-count') },
   { id: 'code', label: 'Code', icon: '{}', details: $('code-browser'), count: $('code-browser').querySelector('.cb-count') },
@@ -436,9 +454,9 @@ for (const [id, kind, set] of binds) {
     set(state.settings, readControl($(id), kind)); state.settings = sanitizeSettings(state.settings); applySettings();
     if (id === 'vm-engine') updateRunButton(); if (state.running && LAUNCH_SETTINGS.has(id)) { $('relaunch-note').hidden = false; $('relaunch-text').textContent = 'Settings changed that apply at launch.'; } if (id === 'fatal-trap-mode') { state.engine?.debugSetFatalTrapMode?.(state.settings.fatalTrapMode).catch(() => {}); renderDiagSummary(); } if (id === 'tolerate-missing') renderDiagSummary();
   });
-  if ($(id)?.type === 'range') $(id).addEventListener('input', () => { set(state.settings, readControl($(id), kind)); state.settings = sanitizeSettings(state.settings); applySettings(); });
+  if ($(id)?.type === 'range') $(id).addEventListener('input', () => { set(state.settings, readControl($(id), kind)); state.settings = sanitizeSettings(state.settings); applySettings(); if (id === 'dev-font') pushEnvironment(); });
 }
-$('device-reset').addEventListener('click', () => { state.settings = sanitizeSettings(DEFAULT_SETTINGS); applySettings(); netRules.refreshHostMap(); pushEnvironment(); $('device-status').textContent = 'Defaults restored.'; });
+$('device-reset').addEventListener('click', () => { state.settings = sanitizeSettings(DEFAULT_SETTINGS); applySettings(); adsPanel.render(); if (state.running && state.engine?.setAdsConfig) state.engine.setAdsConfig(state.settings.ads).then((st) => { if (st) { state.adsState = st; adsPanel.updateState(st); } }, () => {}); netRules.refreshHostMap(); pushEnvironment(); $('device-status').textContent = 'Defaults restored.'; });
 
 // configuration export / import: the device settings and what the Controls keep for the open app
 // one JSON document: { format: 'ios-lab-config', version: 1, exportedAt, settings, permissions, package?: { name, mocks, blockedCalls }, plugins?: [...] }; a file
@@ -459,7 +477,7 @@ $('cfg-import-file').addEventListener('change', async () => {
     const next = sanitizeSettings(doc.settings);
     state.settings = next; netRules.importPackage(doc.package); netRules.refreshHostMap(); if (doc.permissions && typeof doc.permissions === 'object') state.perms = Object.fromEntries(Object.entries(doc.permissions).filter(([, v]) => ['ask', 'allow', 'deny'].includes(v)));
     if (Array.isArray(doc.plugins) && doc.plugins.length) pluginsPanel?.upsert?.(doc.plugins);
-    applySettings(); renderPermissions(); pushEnvironment(); $('cfg-status').textContent = 'Configuration imported.';
+    applySettings(); adsPanel.render(); if (state.running && state.engine?.setAdsConfig) state.engine.setAdsConfig(state.settings.ads).then((st) => { if (st) { state.adsState = st; adsPanel.updateState(st); } }, () => {}); renderPermissions(); pushEnvironment(); $('cfg-status').textContent = 'Configuration imported.';
   } catch (error) { $('cfg-status').textContent = `Nothing changed: ${error.message}`; }
 });
 // Reset lab settings (lab-settings-reset.mjs): after a confirmation that says what is reset and what is kept, removes the stored settings and preferences, unregisters
@@ -646,8 +664,7 @@ const refreshFiles = () => {
 $('files-add').addEventListener('click', () => $('files-input').click());
 $('files-input').addEventListener('change', () => { state.files.push(...$('files-input').files); $('files-input').value = ''; refreshFiles(); });
 $('files-clear').addEventListener('click', () => { state.files = []; refreshFiles(); });
-$('appdata-open').addEventListener('click', () => toolDock.open('container'));
-$('clear-app-data').addEventListener('click', async () => { const id = state.info?.bundleId; if (id) await deleteContainer(id); servicesUI.setStored({}); containerPanel.set(null); $('app-data-usage').textContent = 'App container: empty.'; trace.append(`App container of ${id ?? 'the app'} cleared (IndexedDB).`); });
+$('clear-app-data').addEventListener('click', async () => { const id = state.info?.bundleId; if (id) await deleteContainer(id); servicesUI.setStored({}); appDataPanel.reset(); if (id) await appDataPanel.refresh(); $('app-data-usage').textContent = 'App data: empty.'; trace.append(`App data of ${id ?? 'the app'} cleared (IndexedDB).`); });
 $('clear-caches').addEventListener('click', async () => { let n = 0; try { for (const name of await caches.keys()) if (/^(ios-lab|lab-translation)/.test(name)) { await caches.delete(name); n++; } } catch (e) { $('cache-status').textContent = `Could not clear: ${e.message}`; return; } $('cache-status').textContent = `Cleared ${n} cache${n === 1 ? '' : 's'}: the next run downloads the system image again and translates cold.`; trace.append($('cache-status').textContent); });
 
 // ------------------------------------------------------------------------------------------------------------------ app
@@ -685,7 +702,6 @@ $('lab-limits').addEventListener('toggle', async () => {
   } catch (error) { limitsLoaded = false; body.textContent = `The list is not in this build of the page (${error.message}).`; }
 });
 function showInfo(info, { deferStatic = false } = {}) {
-  refreshContainer(info);
   state.info = info; renderSummary($('app-summary'), info); netRules.setApp(installedApps.installKey(info) ?? '');
   $('summary-badge').textContent = !info ? 'no app' : info.notAnApp ? 'module' : info.canRun ? 'ready' : `${info.refusals.length} refused`;
   const chip = $('app-info');
@@ -695,8 +711,13 @@ function showInfo(info, { deferStatic = false } = {}) {
   $('unsupported-lead').textContent = info?.refusals?.length ? 'The report names what prevents the attempt. A partial inspection does not prove compatibility.' : '';
   if (info?.bundleId) state.perms = store.get(permsKey()) ?? {}; else state.perms = {};
   renderPermissions(); (info?.bundleId && !fleet.instance ? loadSystem(info.bundleId) : Promise.resolve(null)).then((sys) => servicesUI.setStored(sys?.permissions ?? {})); diagnostics.setApp(info); codePanel.setApp(info, { deferStatic }); layoutPanel.setApp(info);
-  $('appdata-open').disabled = !info || !!info.notAnApp; $('clear-app-data').disabled = !info || !!info.notAnApp; $('appdata-summary').textContent = info && !info.notAnApp ? info.bundleId ?? '—' : '—';
-  $('app-data-usage').textContent = info && !info.notAnApp ? 'App container: empty (the engine reports what the app writes).' : 'App container: open an app to see usage.';
+  $('appdata-open').disabled = !info || !!info.notAnApp; $('clear-app-data').disabled = !info || !!info.notAnApp;
+  if (!info || info.notAnApp) {
+    appDataPanel.reset();
+    $('app-data-usage').textContent = 'App data: open an app to see usage.';
+  } else {
+    appDataPanel.refresh();
+  }
   setHomeText(); updateRunButton(); renderDiagSummary();
   pluginHost?.packageChanged?.(); pluginsPanel?.refresh?.();
 }
@@ -787,7 +808,7 @@ async function removeInstalled(bundleId, withData) {
   if (withData) await deleteContainer(bundleId);
   const msg = `Removed ${bundleId}${withData ? ' and its data' : ' (its data is kept: installing it again restores it)'}.`;
   $('installed-status').textContent = msg; trace.append(msg);
-  if (state.info && installedApps.installKey(state.info) === bundleId) { state.installed = null; if (withData) containerPanel.set(null); }
+  if (state.info && installedApps.installKey(state.info) === bundleId) { state.installed = null; if (withData) { appDataPanel.reset(); appDataPanel.refresh(); } }
   await refreshInstalled();
 }
 // ------------------------------------------------------------------------------------------------------- launching and home
@@ -986,13 +1007,18 @@ function bindEngine(engine) {
   for (const off of offEvents) off(); offEvents = [];
   state.iconLogs = []; seenIcons.clear();
   const on = (name, fn) => offEvents.push(engine.on(name, fn));
+  on('adsState', (st) => {
+    state.adsState = st ?? null;
+    adsPanel.updateState(state.adsState);
+    scheduleDiagSummary();
+  });
   on('frame', (frame) => {
     if (!view.hasFrame) { view.showApp(true); hideLaunchScreen({ immediate: !!frame.launchScreen }); }
     // a frame marked "launchScreen": the app's own launch storyboard / UILaunchScreen laid out by UIKit before the application delegate exists: shown in place of the page's splash until the first real frame (the splash stays for apps without one)
     if (frame.launchScreen) { if (!state.launchFrames) { state.launchFrames = 0; trace.append('launch screen: the app\'s own (UIKit laid out its launch storyboard / UILaunchScreen), shown until its first frame'); } state.launchFrames++; state.onLaunchScreen = true; }
     else {
       if (state.onLaunchScreen) { state.onLaunchScreen = false; state.realFrames = 0; trace.append(`launch screen: replaced by the app's first frame after ${state.launchFrames} launch screen frame${state.launchFrames === 1 ? '' : 's'}`); }
-      if (!state.realFrames) { endOpening(); startRunClock(); }
+      if (!state.realFrames) { endOpening(); startRunClock(); appDataPanel.refresh(); }
       state.realFrames = (state.realFrames ?? 0) + 1; layoutPanel.frameArrived();
       state.guestIdle = {
         frames: state.realFrames,
@@ -1066,7 +1092,7 @@ function bindEngine(engine) {
   // run-time pixels for the painter's `bitmap` op: posted (transferred) before the frame that uses them, so the painter has them when the frame arrives; `release` frees them
   on('bitmap', (b) => { view.resourcesChanged(); if (b.release) { bitmapIds.delete(b.id); setBitmapPixels(b.id, null); } else { bitmapIds.add(b.id); setBitmapPixels(b.id, { width: b.width, height: b.height, bytesPerRow: b.bytesPerRow, data: b.data }); } });
   on('memory', (m) => { state.steadyMemory = m; const mib = (n) => `${(n / 1048576).toFixed(1)} MiB`; trace.append(`memory: guest mapped ${mib(m.first.mapped)} and guest heap ${mib(m.first.heapLive)} at the first frame; ${mib(m.steady.mapped)} and ${mib(m.steady.heapLive)} ${(m.afterMs / 1000).toFixed(1)} s later (the browser's own footprint is larger and not readable by a page)`); scheduleDiagSummary(); });
-  on('container', (tree) => { containerPanel.set(tree); $('app-data-usage').textContent = `App container: ${tree.length} top-level entries (kept in this browser).`; });
+  on('container', () => { appDataPanel.refresh(); });
   // a font the app registered at run time: the same bytes the Worker measures with, as a web font of the document under the same lab family, so the painter draws its glyphs;
   // a font the page cannot load is said in the trace and its text is drawn with the system text style (the Worker's measurement then differs: said too)
   on('font', (f) => {
@@ -1123,6 +1149,7 @@ function bindEngine(engine) {
   });
   on('share', (m) => shares.request(m.id, m));
   on('report', (r) => {
+    if (r.adsState) { state.adsState = r.adsState; adsPanel.updateState(r.adsState); }
     state.lastReport = r; scheduleDiagSummary({ immediate: true });
     const mem = r.memory, mib = (n) => `${(n / 1048576).toFixed(0)} MiB`;
     const tc = r.tcache, mt = r.multithreading;
@@ -1135,7 +1162,7 @@ function bindEngine(engine) {
     clearInterval(state.stallWatch); state.stallWatch = null;
     if (e.terminated) for (const line of stallLines(e.stall)) trace.append(line);   // the Worker was terminated: what its last heartbeat said
     state.lastExit = e; scheduleDiagSummary({ immediate: true }); if (e.reason !== 'stopped') trace.append(`diagnostics summary updated (Execution log › Summary)`);
-    state.running = false; state.exited = true; state.debugPaused = false; state.lastFrame = null; view.setHeadlessBadge(false); restoreHeadlessAfterRecording({ skipWorker: true }); codePanel.setRunning(false); layoutPanel.setRunning(false); updateRunButton(); endOpening(); stopRunClock(); dropLaunchScreen();
+    state.running = false; state.exited = true; state.debugPaused = false; state.lastFrame = null; view.setHeadlessBadge(false); restoreHeadlessAfterRecording({ skipWorker: true }); codePanel.setRunning(false); layoutPanel.setRunning(false); updateRunButton(); endOpening(); stopRunClock(); dropLaunchScreen(); appDataPanel.refresh();
     notifyFrameWaiters();
     pluginHost?.vmChanged?.(); labHighlights?.sync?.(); updateAppModifiedBadge();
     const bad = e.reason === 'crash' || e.reason === 'error';
@@ -1295,7 +1322,7 @@ async function run(launchURL) {
   if (state.running || state.busy) return;
   const relayJob = !relayOrigin && !relayUserDisconnected ? tryAutoConnectRelay({ force: true }) : null;
   void relayJob;
-  hideError(); stopRunClock(); state.runSeq = (state.runSeq ?? 0) + 1; state.guestIdle = { frames: 0, inputSeq: 0, animating: false, idle: false, lifecycle: null }; lastHeadlessApplied = headlessForLoad(); state.runClockStartedAt = performance.now(); state.failure = null; state.watchdogFired = false; state.debugPaused = false; freeBitmaps(); freeFonts(); state.reports = []; state.thrown = null; state.sysfwEvents = []; state.importAnalysis = null; renderImports(); webAuth.reset(); state.launchFrames = 0; state.onLaunchScreen = false; state.realFrames = 0; state.swiftLoaded = null; state.steadyMemory = null; servicesUI.clear(); webViews.clear(); shares.reset(); state.sbNoted = false; view.resetStatus(); state.exited = false; state.lastReport = null; state.lastExit = null; trace.append(`Run: engine mode ${state.settings.tolerate === 'report' ? 'tolerant' : 'strict'}`); trace.append(rendererLine(view.renderer)); if (lastHeadlessApplied) trace.append('Headless rendering (on-demand) enabled'); diagnostics.setApp(state.info); consolePanel.clear(); clearStop(); codePanel.setLoaded(null); codePanel.setRunning(false, { deferStatic: true });
+  hideError(); stopRunClock(); state.runSeq = (state.runSeq ?? 0) + 1; state.guestIdle = { frames: 0, inputSeq: 0, animating: false, idle: false, lifecycle: null }; lastHeadlessApplied = headlessForLoad(); state.runClockStartedAt = performance.now(); state.failure = null; state.watchdogFired = false; state.debugPaused = false; freeBitmaps(); freeFonts(); state.reports = []; state.thrown = null; state.sysfwEvents = []; state.importAnalysis = null; state.adsState = null; adsPanel.updateState(null); renderImports(); webAuth.reset(); state.launchFrames = 0; state.onLaunchScreen = false; state.realFrames = 0; state.swiftLoaded = null; state.steadyMemory = null; servicesUI.clear(); webViews.clear(); shares.reset(); state.sbNoted = false; view.resetStatus(); state.exited = false; state.lastReport = null; state.lastExit = null; trace.append(`Run: engine mode ${state.settings.tolerate === 'report' ? 'tolerant' : 'strict'}`); trace.append(rendererLine(view.renderer)); if (lastHeadlessApplied) trace.append('Headless rendering (on-demand) enabled'); diagnostics.setApp(state.info); consolePanel.clear(); clearStop(); codePanel.setLoaded(null); codePanel.setRunning(false, { deferStatic: true });
   $('engine-report').textContent = 'Which tier ran, how the stop works and what the browser committed are reported here after Run.';
   const choice = state.settings.engine, engine = engines[choice];
   diagnostics.setEngine(engine.label);
@@ -2099,7 +2126,7 @@ for (const id of ['ext-store-open', 'pl-store']) $(id)?.addEventListener('click'
       if (coiEl.checked) {
         store.set(COI_KEY, true);
         if (coiStatus) coiStatus.textContent = 'Enabling Cross-origin isolation (registering coi-sw.js)…';
-        const swUrl = new URL('./coi-sw.js?b=77178e625a91feca8f4323010710f98c953061c4', import.meta.url);
+        const swUrl = new URL('./coi-sw.js?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66', import.meta.url);
         const reg = await navigator.serviceWorker.register(swUrl.href, { scope: './' });
         const worker = reg.installing || reg.waiting || reg.active;
         if (worker && worker.state !== 'activated') {
@@ -2138,7 +2165,7 @@ function startSysWarm() {
     engines.binary.warmSystem({ config: state.settings.swiftuiConfig === 'debug' ? 'debug' : 'release', tcache: state.settings.systemTranslationCache !== false, systemImageManifest: systemImageManifestName() });
     return;
   }
-  import('./engines/binary/sysimage-warm.mjs?b=77178e625a91feca8f4323010710f98c953061c4').then(({ createSystemImageWarm }) => {
+  import('./engines/binary/sysimage-warm.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66').then(({ createSystemImageWarm }) => {
     if (sysWarm || !sysWarmOn() || state.running || state.busy || state.opening) return;
     sysWarm = createSystemImageWarm({ base: new URL('./engines/binary/runtime/system-image/', import.meta.url).href, manifestName: systemImageManifestName(), onEvent: (line) => trace.append(line), paused: () => !!state.opening || state.busy });
     sysWarm.start({ config: state.settings.swiftuiConfig === 'debug' ? 'debug' : 'release', tcache: state.settings.systemTranslationCache !== false });
@@ -2185,4 +2212,4 @@ const fleetUI = fleet.init({ $, modalHost, view, screenPresets: DEVICES.map((d) 
 fleet.report({ settings: state.settings });
 if (fleet.instance) { const keep = $('keep-app-data'); keep.disabled = true; keep.closest('label').title = 'An extra device keeps no app container between runs: its data never mixes with the Default device\'s'; trace.append(`device: ${fleet.label}, an extra virtual device of this page (its own engine, screen, logs and settings; app container and stored permission choices not kept)`); }
 window.lab = Object.assign(window.lab || {}, { draggable: makeDraggable, dropTarget: installDropTarget });
-window.iosLab = { fleet, fleetUI, netRules, netRouteCtrl, sideTabs, overlays, debuggerCtrl, openLink, webViews, state, engines, view, imageBitmaps, toolDock, run, stop: stopEngine, openApp, launch, goHome, relaunch, geometryFor, SYSTEM_VERSION, consolePanel, trace, diagnostics, codePanel, network, installedApps, refreshInstalled, launchInstalled, removeInstalled, plugins: pluginHost, pluginsPanel, extensionStore, mcp: mcpPanel, ensureRenderedFrame, headlessActive: () => headlessForLoad() };
+window.iosLab = { fleet, fleetUI, netRules, adsPanel, appDataPanel, netRouteCtrl, sideTabs, overlays, debuggerCtrl, openLink, webViews, state, engines, view, imageBitmaps, toolDock, run, stop: stopEngine, openApp, launch, goHome, relaunch, geometryFor, SYSTEM_VERSION, consolePanel, trace, diagnostics, codePanel, network, installedApps, refreshInstalled, launchInstalled, removeInstalled, plugins: pluginHost, pluginsPanel, extensionStore, mcp: mcpPanel, ensureRenderedFrame, headlessActive: () => headlessForLoad() };

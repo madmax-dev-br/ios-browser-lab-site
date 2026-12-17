@@ -7,9 +7,9 @@
 //   - Right pane: Debugger toolbar (Pause, Resume F8, Step Over F10, Step Into F11, Step Out
 //     Shift+F11, Run to cursor, Skip, Park, Stop), Call Stack, Variables/Watch/Registers,
 //     Threads, and Breakpoints list.
-import { readContainer, parseMachO, readSymbols, libraryShortName } from './ios/macho.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { readClassMetadata, classRows } from './ios/objc-classes.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { shortSwiftName, shortSwiftNamesIn } from './swift-names.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
+import { readContainer, parseMachO, readSymbols, libraryShortName } from './ios/macho.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { readClassMetadata, classRows } from './ios/objc-classes.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { shortSwiftName, shortSwiftNamesIn } from './swift-names.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
 
 const PANES_KEY = 'iosweb.codePanes.v1';
 const WATCH_KEY = 'iosweb.debugger.watch.v1';

@@ -9,7 +9,7 @@
 //   - Split view: keyboard-navigable indented component tree on the left (highlighting the
 //     element on the device screen), and cropped screenshot preview + full properties &
 //     "Open in Code" jump on the right.
-import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
+import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
 
 const el = (tag, className, text) => {
   const n = document.createElement(tag);
@@ -61,6 +61,23 @@ const containsRect = (outer, inner, tol = 2) => (
   inner[1] + inner[3] <= outer[1] + outer[3] + tol &&
   (outer[2] * outer[3] > inner[2] * inner[3] + 16)
 );
+
+const rgbaToHex = (rgba) => {
+  if (!Array.isArray(rgba) || rgba.length < 3) return null;
+  const c = (x) => Math.max(0, Math.min(255, Math.round((Number(x) || 0) * 255))).toString(16).padStart(2, '0');
+  const a = rgba.length >= 4 ? r2(Math.max(0, Math.min(1, Number(rgba[3])))) : 1;
+  if (a === 0) return null;
+  return { hex: `#${c(rgba[0])}${c(rgba[1])}${c(rgba[2])}`, alpha: a };
+};
+
+const paintDescOf = (c) => {
+  if (c.paint?.t) {
+    const n = Array.isArray(c.paint.stops) ? c.paint.stops.length : 0;
+    return { gradient: `${c.paint.t} gradient${n ? ` (${n} stops)` : ''}` };
+  }
+  const fill = rgbaToHex(c.rgba);
+  return fill ? { fillColor: fill } : null;
+};
 
 /**
  * Builds a structured component hierarchy from the active frame's draw list (`frame.commands`), optionally clipped
@@ -138,10 +155,22 @@ export function renderedHierarchyOf(frame, region = null, maxNodes = 800) {
     if (!b || !(b.right - b.left > 0.1) || !(b.bottom - b.top > 0.1)) continue;
     const rect = [r2(b.left), r2(b.top), r2(b.right - b.left), r2(b.bottom - b.top)];
     const className = c.kind === 'text' ? 'Text' : c.kind === 'symbolPlaceholder' ? 'Symbol' : c.kind === 'image' ? 'Image' : c.kind === 'bitmap' ? 'Bitmap' : c.kind === 'roundedRect' ? 'RoundedRect' : c.kind === 'ellipse' ? 'Circle/Ellipse' : c.kind === 'rect' ? 'Rect' : c.kind === 'stroke' ? 'Stroke' : 'Shape';
+    const paintInfo = paintDescOf(c);
+    const cornerRadius = c.kind === 'roundedRect' && Number.isFinite(c.rx) && c.rx > 0 ? r2(c.rx) : null;
+    const lineWidth = c.kind === 'stroke' && Number.isFinite(c.lineWidth) && c.lineWidth > 0 ? r2(c.lineWidth) : null;
+    const drawFont = c.kind === 'text' && (c.size || c.family || c.weight)
+      ? { ...(c.family ? { family: String(c.family) } : {}), ...(Number.isFinite(c.size) ? { size: r2(c.size) } : {}), ...(c.weight ? { weight: c.weight } : {}), ...(c.italic ? { italic: true } : {}) }
+      : null;
     pushNode({
       kind: 'rendered',
       className,
       screenFrame: rect,
+      cmdIndex: i,
+      drawOp: c.kind,
+      ...(paintInfo ?? {}),
+      ...(cornerRadius !== null ? { cornerRadius } : {}),
+      ...(lineWidth !== null ? { lineWidth } : {}),
+      ...(drawFont ? { font: drawFont } : {}),
       ...(c.kind === 'text' && typeof c.text === 'string' ? { text: c.text } : {}),
       ...((c.kind === 'image' || c.kind === 'symbolPlaceholder') && c.name ? { imageName: String(c.name), isSymbol: c.kind === 'symbolPlaceholder' } : {}),
       ...(c.accessibilityLabel ? { detail: String(c.accessibilityLabel) } : {}),
@@ -372,7 +401,7 @@ export function normalizeSwiftUINodes(rawNodes, { fullTree = false, originOffset
       return [merged];
     }
 
-    const kind = node.kind === 'app-view' ? 'swiftui-app' : (isModifier ? 'swiftui-mod' : 'swiftui');
+    const kind = (node.kind === 'app-view' || (!isModifier && !isInternal && !isSwiftUIMod)) ? 'swiftui-app' : (isModifier ? 'swiftui-mod' : 'swiftui');
     const fullClassName = node.module && node.module !== 'SwiftUI' && node.module !== 'Swift' ? `${node.module}.${name}` : name;
 
     return [{
@@ -382,6 +411,8 @@ export function normalizeSwiftUINodes(rawNodes, { fullTree = false, originOffset
       className: name,
       fullClassName,
       module: node.module || 'SwiftUI',
+      image: node.image || (kind === 'swiftui-app' ? (node.module || null) : 'SwiftUI'),
+      isAppCode: kind === 'swiftui-app',
       swiftType: node.type || fullClassName,
       internal: isInternal,
       screenFrame,
@@ -391,6 +422,8 @@ export function normalizeSwiftUINodes(rawNodes, { fullTree = false, originOffset
       ...(node.text ? { text: node.text } : {}),
       ...(node.imageName ? { imageName: node.imageName, isSymbol: !!node.isSymbol } : {}),
       ...(node.state?.length ? { state: node.state } : {}),
+      ...(node.declaredFields?.length ? { declaredFields: node.declaredFields } : {}),
+      ...(node.swiftMethods?.length ? { swiftMethods: node.swiftMethods } : {}),
       ...(nextMods.length ? { modifiers: nextMods } : {}),
       children,
     }];
@@ -426,14 +459,34 @@ function nodeAbsRect(n, parentAbs) {
   return null;
 }
 
-function buildUnifiedTree({ uikitWindows, swiftuiRoot, hostingTrees, frame, fullTree }) {
+export function buildUnifiedTree({ uikitWindows, swiftuiRoot, hostingTrees, frame, fullTree }) {
   let seq = 0;
   const nextKey = (prefix) => `${prefix}:${++seq}`;
 
-  function wrapSwiftUI(nodes, depth, parentKey) {
+  const hasHostedDescendant = (uikitNode) => {
+    if (!uikitNode || !hostingTrees?.size) return false;
+    for (const c of uikitNode.children ?? []) {
+      if (c.handle && hostingTrees.get(c.handle)?.roots?.length) return true;
+      if (hasHostedDescendant(c)) return true;
+    }
+    return false;
+  };
+
+  function wrapSwiftUI(nodes, depth, parentKey, ownerCtx = null) {
     return (nodes ?? []).map((n) => {
       const key = nextKey('su');
       const rect = n.screenFrame ? { left: n.screenFrame[0], top: n.screenFrame[1], width: n.screenFrame[2], height: n.screenFrame[3] } : null;
+      const isAppCode = n.kind === 'swiftui-app';
+      const selfProducer = isAppCode
+        ? {
+            kind: 'swiftui-app',
+            key,
+            name: n.fullClassName || n.name,
+            shortName: n.name,
+            image: n.image || n.module || null,
+            methods: n.swiftMethods ?? null,
+          }
+        : ownerCtx?.producer ?? null;
       const item = {
         key,
         parentKey,
@@ -444,12 +497,19 @@ function buildUnifiedTree({ uikitWindows, swiftuiRoot, hostingTrees, frame, full
         className: n.className || n.name,
         fullClassName: n.fullClassName || n.name,
         module: n.module || 'SwiftUI',
+        image: n.image || (isAppCode ? (n.module || null) : 'SwiftUI'),
+        isAppCode,
+        isSwift: true,
         swiftType: n.swiftType || n.name,
+        swiftMethods: n.swiftMethods || null,
+        declaredFields: n.declaredFields || null,
         internal: !!n.internal,
         text: n.text || null,
         imageName: n.imageName || null,
         isSymbol: !!n.isSymbol,
         controller: null,
+        ownerController: ownerCtx?.ownerController ?? null,
+        producedBy: isAppCode ? selfProducer : (ownerCtx?.producer ?? null),
         detail: n.detail || null,
         state: n.state || null,
         modifiers: n.modifiers || null,
@@ -462,12 +522,13 @@ function buildUnifiedTree({ uikitWindows, swiftuiRoot, hostingTrees, frame, full
         note: null,
         children: [],
       };
-      item.children = wrapSwiftUI(n.children, depth + 1, key);
+      const nextCtx = { producer: selfProducer, ownerController: ownerCtx?.ownerController ?? null };
+      item.children = wrapSwiftUI(n.children, depth + 1, key, nextCtx);
       return item;
     });
   }
 
-  function wrapRendered(nodes, depth, parentKey, origin = [0, 0]) {
+  function wrapRendered(nodes, depth, parentKey, origin = [0, 0], ownerCtx = null) {
     return (nodes ?? []).map((n) => {
       const key = nextKey('rn');
       const sf = n.screenFrame;
@@ -482,12 +543,23 @@ function buildUnifiedTree({ uikitWindows, swiftuiRoot, hostingTrees, frame, full
         className: n.className || 'Element',
         fullClassName: n.className || 'Element',
         module: 'Canvas',
+        image: ownerCtx?.producer?.image ?? null,
+        isAppCode: false,
         swiftType: null,
         internal: false,
         text: n.text || null,
         imageName: n.imageName || null,
         isSymbol: !!n.isSymbol,
         controller: null,
+        ownerController: ownerCtx?.ownerController ?? null,
+        producedBy: ownerCtx?.producer ?? null,
+        cmdIndex: n.cmdIndex ?? null,
+        drawOp: n.drawOp ?? null,
+        fillColor: n.fillColor ?? null,
+        gradient: n.gradient ?? null,
+        cornerRadius: n.cornerRadius ?? null,
+        lineWidth: n.lineWidth ?? null,
+        font: n.font ?? null,
         detail: n.detail || null,
         state: null,
         modifiers: null,
@@ -500,33 +572,85 @@ function buildUnifiedTree({ uikitWindows, swiftuiRoot, hostingTrees, frame, full
         note: null,
         children: [],
       };
-      item.children = wrapRendered(n.children, depth + 1, key, origin);
+      item.children = wrapRendered(n.children, depth + 1, key, origin, ownerCtx);
       return item;
     });
   }
 
-  function wrapUIKit(node, parentAbs, depth, parentKey) {
+  function wrapUIKit(node, parentAbs, depth, parentKey, ownerCtx = null) {
     if (!fullTree && node.hidden) return null;
     const key = nextKey('uk');
     const abs = nodeAbsRect(node, parentAbs);
     const rect = abs ? { left: r2(abs[0]), top: r2(abs[1]), width: r2(abs[2]), height: r2(abs[3]) } : null;
-    const isSwiftUIHost = SWIFTUI_HOST.test(`${node.className} ${node.controller ?? ''}`);
+    const isSwiftUIHost = !!(node.isSwiftUIHost || SWIFTUI_HOST.test(`${node.className} ${node.controller ?? ''}`));
+    const isAppView = node.library === false && !isSwiftUIHost;
+    const isAppController = !!(node.controllerInfo && node.controllerInfo.library === false);
+    const hasAppAction = !!(node.actions?.some((a) => a.targetLibrary === false) || node.gestures?.some((g) => g.targets?.some((t) => t.targetLibrary === false)));
+    const ownerController = node.controllerInfo ?? node.ownerController ?? ownerCtx?.ownerController ?? null;
+
+    let selfProducer = ownerCtx?.producer ?? null;
+    if (isAppView) {
+      selfProducer = {
+        kind: 'uikit-app-view',
+        key,
+        name: node.className,
+        shortName: node.className.split('.').pop(),
+        image: node.image || null,
+        handle: node.handle || null,
+        overrides: node.overrides ?? null,
+      };
+    } else if (isAppController) {
+      selfProducer = {
+        kind: 'uikit-app-vc',
+        key,
+        name: node.controllerInfo.className,
+        shortName: node.controllerInfo.className.split('.').pop(),
+        image: node.controllerInfo.image || null,
+        handle: node.controllerInfo.handle || null,
+        overrides: node.controllerInfo.overrides ?? null,
+      };
+    }
+
     const item = {
       key,
       parentKey,
       depth,
       source: 'uikit',
-      kind: node.kind && node.kind !== 'view' ? `uikit-${node.kind}` : 'uikit',
+      kind: isAppView ? 'uikit-app' : (node.kind && node.kind !== 'view' ? `uikit-${node.kind}` : 'uikit'),
       name: node.className,
       className: node.className,
       fullClassName: node.className,
-      module: 'UIKit',
+      module: node.image || 'UIKit',
+      image: node.image || 'UIKit',
+      library: node.library !== false,
+      isAppCode: isAppView || isAppController || hasAppAction,
+      isSwift: !!node.isSwift,
+      superclasses: node.superclasses || null,
+      overrides: node.overrides || null,
       swiftType: null,
       internal: false,
       text: node.text || null,
       imageName: node.imageName || null,
       isSymbol: !!node.isSymbol,
       controller: node.controller || null,
+      controllerInfo: node.controllerInfo || null,
+      ownerController,
+      producedBy: selfProducer,
+      actions: node.actions || null,
+      gestures: node.gestures || null,
+      dataSource: node.dataSource || null,
+      delegate: node.delegate || null,
+      font: node.font || null,
+      backgroundColor: node.backgroundColor || null,
+      textColor: node.textColor || null,
+      layer: node.layer || null,
+      tag: node.tag ?? null,
+      userInteractionEnabled: node.userInteractionEnabled ?? true,
+      clipsToBounds: !!node.clipsToBounds,
+      controlState: node.controlState || null,
+      numberOfLines: node.numberOfLines ?? null,
+      reuseIdentifier: node.reuseIdentifier || null,
+      appFields: node.appFields || null,
       detail: node.detail || null,
       state: null,
       modifiers: null,
@@ -539,14 +663,15 @@ function buildUnifiedTree({ uikitWindows, swiftuiRoot, hostingTrees, frame, full
       note: node.note || null,
       children: [],
     };
+    const nextCtx = { producer: selfProducer, ownerController };
     const kids = [];
     for (const c of node.children ?? []) {
-      const wrapped = wrapUIKit(c, abs, depth + 1, key);
+      const wrapped = wrapUIKit(c, abs, depth + 1, key, nextCtx);
       if (wrapped) kids.push(wrapped);
     }
     if (node.subitems?.length) {
       for (const s of node.subitems) {
-        const wrapped = wrapUIKit(s, abs, depth + 1, key);
+        const wrapped = wrapUIKit(s, abs, depth + 1, key, nextCtx);
         if (wrapped) kids.push(wrapped);
       }
     }
@@ -554,10 +679,10 @@ function buildUnifiedTree({ uikitWindows, swiftuiRoot, hostingTrees, frame, full
       const hosted = node.handle ? hostingTrees?.get(node.handle) : null;
       if (hosted?.roots?.length) {
         const norm = normalizeSwiftUINodes(hosted.roots, { fullTree, originOffset: [abs[0], abs[1]] });
-        kids.push(...wrapSwiftUI(norm, depth + 1, key));
-      } else if (frame) {
+        kids.push(...wrapSwiftUI(norm, depth + 1, key, nextCtx));
+      } else if (frame && !hasHostedDescendant(node)) {
         const fallback = renderedHierarchyOf(frame, abs.slice(0, 4));
-        kids.push(...wrapRendered(fallback, depth + 1, key, [abs[0], abs[1]]));
+        kids.push(...wrapRendered(fallback, depth + 1, key, [abs[0], abs[1]], nextCtx));
       }
     }
     item.children = kids;
@@ -568,30 +693,41 @@ function buildUnifiedTree({ uikitWindows, swiftuiRoot, hostingTrees, frame, full
   if (uikitWindows?.length) {
     const ordered = [...uikitWindows].sort((a, b) => Number(!!a.hidden) - Number(!!b.hidden) || (a.level ?? 0) - (b.level ?? 0));
     for (const w of ordered) {
-      const wrapped = wrapUIKit(w, [0, 0, 0, 0, 0, 0], 0, null);
+      const wrapped = wrapUIKit(w, [0, 0, 0, 0, 0, 0], 0, null, null);
       if (wrapped) roots.push(wrapped);
     }
   } else if (swiftuiRoot?.roots?.length) {
     const norm = normalizeSwiftUINodes(swiftuiRoot.roots, { fullTree });
-    roots.push(...wrapSwiftUI(norm, 0, null));
+    roots.push(...wrapSwiftUI(norm, 0, null, null));
   } else if (frame) {
     const fallback = renderedHierarchyOf(frame, null);
-    roots.push(...wrapRendered(fallback, 0, null));
+    roots.push(...wrapRendered(fallback, 0, null, [0, 0], null));
   }
   return roots;
 }
 
-function flattenTree(roots, collapsed, needle) {
+function flattenTree(roots, collapsed, needle, { appOnly = false } = {}) {
   const flat = [];
   const all = [];
   const byKey = new Map();
 
   function matches(node) {
+    if (appOnly && !node.isAppCode) return false;
     if (!needle) return true;
     const hay = [
-      node.name, node.fullClassName, node.module, node.swiftType,
-      node.controller, node.text, node.imageName, node.detail,
-      ...(node.modifiers ?? []), ...(node.state ?? []),
+      node.name, node.fullClassName, node.module, node.image, node.swiftType,
+      node.controller, node.ownerController?.className, node.producedBy?.name,
+      node.text, node.imageName, node.detail, node.reuseIdentifier,
+      node.tag ? `tag=${node.tag}` : '',
+      node.font?.name, node.font?.textStyle,
+      node.dataSource?.className, node.delegate?.className,
+      ...(node.superclasses ?? []),
+      ...(node.overrides ?? []).map((o) => `${o.definedIn}.${o.selector}`),
+      ...(node.swiftMethods ?? []).map((m) => m.name),
+      ...(node.actions ?? []).map((a) => `${a.targetClass ?? ''} ${a.selector ?? ''} ${a.actionTitle ?? ''}`),
+      ...(node.gestures ?? []).flatMap((g) => [g.className, ...(g.targets ?? []).map((t) => `${t.targetClass ?? ''} ${t.selector ?? ''}`)]),
+      ...(node.modifiers ?? []), ...(node.state ?? []), ...(node.declaredFields ?? []),
+      ...(node.appFields ?? []).map((f) => `${f.name} ${f.value}`),
       node.screenRect ? `${Math.round(node.screenRect.width)}x${Math.round(node.screenRect.height)}` : '',
     ].filter(Boolean).join(' ').toLowerCase();
     return hay.includes(needle);
@@ -610,10 +746,11 @@ function flattenTree(roots, collapsed, needle) {
   }
   for (const r of roots) indexAll(r);
 
+  const filtering = !!needle || appOnly;
   function collect(node) {
-    if (needle && !hasMatchingDescendant(node)) return;
+    if (filtering && !hasMatchingDescendant(node)) return;
     flat.push(node);
-    if (!needle && collapsed.has(node.key)) return;
+    if (!filtering && collapsed.has(node.key)) return;
     for (const c of node.children) collect(c);
   }
   for (const r of roots) collect(r);
@@ -640,10 +777,31 @@ const SCREEN_LABELS = {
 
 function kindBadgeOf(node) {
   if (node.kind === 'swiftui-app') return { label: 'App View', cls: 'ci-pill ci-pill-app' };
+  if (node.kind === 'uikit-app') return { label: 'App View', cls: 'ci-pill ci-pill-app' };
   if (node.kind === 'swiftui-mod') return { label: 'Modifier', cls: 'ci-pill ci-pill-mod' };
   if (node.source === 'swiftui') return { label: 'SwiftUI', cls: 'ci-pill ci-pill-swiftui' };
   if (node.source === 'uikit') return { label: 'UIKit', cls: 'ci-pill ci-pill-uikit' };
   return { label: 'Draw', cls: 'ci-pill ci-pill-draw' };
+}
+
+function formatColorBadge(col) {
+  if (!col) return null;
+  const parts = [];
+  if (col.name) parts.push(col.name);
+  if (col.hex) parts.push(col.alpha !== undefined && col.alpha < 1 ? `${col.hex} (${Math.round(col.alpha * 100)}%)` : col.hex);
+  return parts.join(' · ') || null;
+}
+
+function formatFontLine(f) {
+  if (!f) return null;
+  const parts = [];
+  if (f.name) parts.push(f.name);
+  else if (f.family) parts.push(f.family);
+  if (f.size) parts.push(`${fmt(f.size)} pt`);
+  if (f.weight && !f.name) parts.push(`w${f.weight}`);
+  if (f.italic && !f.name) parts.push('italic');
+  if (f.textStyle) parts.push(`Dynamic Type: ${f.textStyle}`);
+  return parts.join(' · ') || null;
 }
 
 function exportTreeJSON(capture) {
@@ -652,13 +810,30 @@ function exportTreeJSON(capture) {
     kind: n.kind,
     source: n.source,
     ...(n.module ? { module: n.module } : {}),
+    ...(n.image ? { image: n.image } : {}),
+    ...(n.isAppCode ? { isAppCode: true } : {}),
     ...(n.swiftType && n.swiftType !== n.name ? { type: n.swiftType } : {}),
+    ...(n.superclasses?.length ? { superclasses: n.superclasses } : {}),
     ...(n.controller ? { controller: n.controller } : {}),
+    ...(n.ownerController ? { ownerController: n.ownerController } : {}),
+    ...(n.producedBy ? { producedBy: { name: n.producedBy.name, kind: n.producedBy.kind, image: n.producedBy.image ?? null } } : {}),
+    ...(n.overrides?.length ? { overrides: n.overrides } : {}),
+    ...(n.swiftMethods?.length ? { swiftMethods: n.swiftMethods } : {}),
+    ...(n.actions?.length ? { actions: n.actions } : {}),
+    ...(n.gestures?.length ? { gestures: n.gestures } : {}),
+    ...(n.dataSource ? { dataSource: n.dataSource } : {}),
+    ...(n.delegate ? { delegate: n.delegate } : {}),
     ...(n.screenRect ? { frame: [n.screenRect.left, n.screenRect.top, n.screenRect.width, n.screenRect.height] } : {}),
     ...(n.text ? { text: n.text } : {}),
     ...(n.imageName ? { imageName: n.imageName, isSymbol: n.isSymbol } : {}),
+    ...(n.font ? { font: n.font } : {}),
+    ...(n.backgroundColor ? { backgroundColor: n.backgroundColor } : {}),
+    ...(n.fillColor ? { fillColor: n.fillColor } : {}),
+    ...(n.gradient ? { gradient: n.gradient } : {}),
+    ...(n.layer ? { layer: n.layer } : {}),
     ...(n.modifiers?.length ? { modifiers: n.modifiers } : {}),
     ...(n.state?.length ? { state: n.state } : {}),
+    ...(n.appFields?.length ? { appFields: n.appFields } : {}),
     ...(n.hidden ? { hidden: true } : {}),
     ...(n.alpha !== 1 ? { alpha: n.alpha } : {}),
     ...(n.children.length ? { children: n.children.map(strip) } : {}),
@@ -704,9 +879,14 @@ export function createLayoutPanel({
   fullTreeLabel.append(fullTreeBox, ' Full tree');
   fullTreeLabel.title = 'Include internal SwiftUI wrappers, modifiers, and hidden views';
 
+  const appOnlyLabel = el('label', 'logcat-auto');
+  const appOnlyBox = el('input'); appOnlyBox.type = 'checkbox'; appOnlyBox.checked = false;
+  appOnlyLabel.append(appOnlyBox, ' App code');
+  appOnlyLabel.title = 'Highlight and filter to app-authored views, controllers, and action targets';
+
   const filter = el('input', 'ci-filter');
   filter.type = 'search';
-  filter.placeholder = 'Filter by component, class, text, module, bounds';
+  filter.placeholder = 'Filter by component, class, controller, action, image, text';
   filter.setAttribute('aria-label', 'Filter layout components');
 
   const copyBtn = el('button', 'ci-copy', 'Copy JSON');
@@ -714,7 +894,7 @@ export function createLayoutPanel({
   copyBtn.disabled = true;
   copyBtn.title = 'Copy the captured hierarchy as JSON';
 
-  bar.append(captureBtn, pickBtn, followLabel, fullTreeLabel, filter, copyBtn);
+  bar.append(captureBtn, pickBtn, followLabel, fullTreeLabel, appOnlyLabel, filter, copyBtn);
   body.before(bar);
 
   const S = {
@@ -896,62 +1076,99 @@ export function createLayoutPanel({
     }
   }
 
-  // ---- Details Pane ----------------------------------------------------------------------------------------
+  // ---- Details Pane (Execution Provenance + Geometry/Style + Live Object Fields) ---------------------------
 
-  function detailRowsOf(node) {
-    const rows = [];
-    const kindLabel = node.kind === 'swiftui-app' ? 'SwiftUI App View'
-      : node.kind === 'swiftui-mod' ? 'SwiftUI Modifier'
-      : node.source === 'swiftui' ? 'SwiftUI Component'
-      : node.source === 'uikit' ? 'UIKit View'
-      : 'Rendered Element';
-    rows.push(['Source', kindLabel]);
-    if (node.swiftType && node.swiftType !== node.name) rows.push(['Swift type', node.swiftType]);
-    else if (node.fullClassName && node.fullClassName !== node.name) rows.push(['Class', node.fullClassName]);
-    if (node.module) rows.push(['Module', node.module]);
-    if (node.controller) rows.push(['Controller', node.controller]);
-    if (node.screenRect) {
-      const r = node.screenRect;
-      rows.push(['Frame (screen)', `(${fmt(r.left)}, ${fmt(r.top)}) · ${fmt(r.width)} × ${fmt(r.height)} pt`]);
-      rows.push(['Bounds', `[${fmt(r.left)}, ${fmt(r.top)}] – [${fmt(r2(r.left + r.width))}, ${fmt(r2(r.top + r.height))}] pt`]);
+  function ancestorChainOf(node) {
+    const chain = [];
+    let cur = node;
+    for (let i = 0; cur && i < 40; i++) {
+      chain.unshift(cur);
+      cur = cur.parentKey ? S.byKey.get(cur.parentKey) : null;
     }
-    if (node.frame && (!node.screenRect || node.frame[0] !== node.screenRect.left || node.frame[1] !== node.screenRect.top)) {
-      rows.push(['Local frame', `(${node.frame.map(fmt).join(', ')})`]);
+    return chain;
+  }
+
+  function codeJumpBtn(className, label = 'Code →') {
+    if (!className || !onOpenClass) return null;
+    const btn = el('button', 'cb-button ci-inline-code', label);
+    btn.type = 'button';
+    btn.title = `Open ${className} in the Code tab`;
+    btn.addEventListener('click', (e) => { e.stopPropagation(); onOpenClass(className); });
+    return btn;
+  }
+
+  function colorChip(col) {
+    const label = formatColorBadge(col);
+    if (!label) return null;
+    const wrap = el('span', 'ci-color-val');
+    if (col.hex) {
+      const sw = el('span', 'ci-swatch');
+      sw.style.backgroundColor = col.hex;
+      if (col.alpha !== undefined && col.alpha < 1) sw.style.opacity = String(col.alpha);
+      wrap.append(sw);
     }
-    if (node.text) rows.push(['Text', `"${node.text}"`]);
-    if (node.imageName) rows.push([node.isSymbol ? 'SF Symbol' : 'Image', node.imageName]);
-    if (node.detail) rows.push(['Detail', node.detail]);
-    if (node.modifiers?.length) rows.push(['Modifiers', node.modifiers.map((m) => `.${m}`).join('  ')]);
-    if (node.state?.length) rows.push(['State / Props', node.state.join(', ')]);
-    if (node.hidden) rows.push(['Visibility', 'hidden']);
-    if (node.alpha !== undefined && node.alpha !== 1) rows.push(['Opacity', fmt(node.alpha)]);
-    rows.push(['Hierarchy', `depth ${node.depth} · ${node.children.length} child${node.children.length === 1 ? '' : 'ren'}`]);
-    if (node.handle) rows.push(['Handle', node.handle]);
-    if (node.note) rows.push(['Note', node.note]);
-    return rows;
+    wrap.append(document.createTextNode(label));
+    return wrap;
+  }
+
+  function appendPropRow(dl, label, content) {
+    if (content === null || content === undefined || content === '') return;
+    dl.append(el('dt', '', label));
+    const dd = el('dd', '');
+    if (content instanceof Node) dd.append(content);
+    else if (Array.isArray(content)) dd.append(...content.filter(Boolean));
+    else dd.textContent = String(content);
+    dl.append(dd);
   }
 
   function renderDetails(pane, node) {
     if (!pane) return;
     if (!node) {
-      pane.replaceChildren(el('p', 'logcat-empty', 'Click a component in the tree (or use Inspect on the screen) to see its crop and properties.'));
+      pane.replaceChildren(el('p', 'logcat-empty', 'Click a component in the tree (or use Inspect on the screen) to see who produced it, handlers, style, and live fields.'));
       return;
     }
     const head = el('div', 'ci-detail-head');
     const title = el('h4', '', node.name);
     const badge = kindBadgeOf(node);
     head.append(title, el('span', badge.cls, badge.label));
+    if (node.image && node.image !== badge.label) {
+      head.append(el('span', `ci-pill ${node.isAppCode ? 'ci-pill-img-app' : 'ci-pill-img'}`, node.image));
+    }
 
-    const openTarget = node.kind === 'swiftui-app'
+    const primaryCodeTarget = node.kind === 'swiftui-app'
       ? node.fullClassName
-      : (node.controller || (node.source === 'uikit' && !node.className.startsWith('UI') && !node.className.startsWith('_UI') ? node.className : null));
-    if (openTarget && onOpenClass) {
+      : node.kind === 'uikit-app'
+        ? node.className
+        : (node.controller || node.producedBy?.name || node.ownerController?.className || (node.source === 'uikit' && !node.className.startsWith('UI') && !node.className.startsWith('_UI') ? node.className : null));
+    if (primaryCodeTarget && onOpenClass) {
       const btn = el('button', 'cb-button ci-open-code', 'Open in Code →');
       btn.type = 'button';
-      btn.title = `Open ${openTarget} in the Code tab to inspect methods and set breakpoints`;
-      btn.addEventListener('click', () => onOpenClass(openTarget));
+      btn.title = `Open ${primaryCodeTarget} in the Code tab to inspect methods and set breakpoints`;
+      btn.addEventListener('click', () => onOpenClass(primaryCodeTarget));
       head.append(btn);
     }
+
+    // Clickable ancestor breadcrumb showing exactly where in the hierarchy this UI element lives
+    const chain = ancestorChainOf(node);
+    const crumb = el('nav', 'ci-breadcrumb');
+    crumb.setAttribute('aria-label', 'Component ancestry');
+    chain.forEach((anc, idx) => {
+      if (idx > 0) crumb.append(el('span', 'ci-crumb-sep', '›'));
+      const label = anc.controller ? `${anc.name} ‹${anc.controller}›` : anc.name;
+      if (anc.key === node.key) {
+        crumb.append(el('span', 'ci-crumb-cur', label));
+      } else {
+        const b = el('button', `ci-crumb${anc.isAppCode ? ' is-app' : ''}`, label);
+        b.type = 'button';
+        b.title = `Select ${anc.fullClassName || anc.name}`;
+        b.addEventListener('click', () => {
+          let p = anc.parentKey;
+          while (p) { S.collapsed.delete(p); p = S.byKey.get(p)?.parentKey ?? null; }
+          selectKey(anc.key, { focus: true, scroll: true });
+        });
+        crumb.append(b);
+      }
+    });
 
     const canvas = el('canvas', 'ci-detail-image');
     const noteEl = el('p', 'ci-noimage');
@@ -959,11 +1176,246 @@ export function createLayoutPanel({
     if (problem) { canvas.hidden = true; noteEl.textContent = `No crop: ${problem}`; }
     else { noteEl.hidden = true; }
 
-    const dl = el('dl', 'ci-props');
-    for (const [k, v] of detailRowsOf(node)) {
-      dl.append(el('dt', '', k), el('dd', '', String(v ?? '—')));
+    // ---- Section 1: Origin & Execution Provenance ("Quem executou / produziu") ----
+    const provSec = el('div', 'ci-section');
+    provSec.append(el('h5', 'ci-sec-title', 'Origin & execution'));
+    const provDl = el('dl', 'ci-props');
+
+    const kindLabel = node.kind === 'swiftui-app' ? 'SwiftUI App View'
+      : node.kind === 'uikit-app' ? 'UIKit App View'
+      : node.kind === 'swiftui-mod' ? 'SwiftUI Modifier'
+      : node.source === 'swiftui' ? 'SwiftUI Component'
+      : node.source === 'uikit' ? (node.kind === 'uikit-layer' ? 'CoreAnimation Layer' : node.kind === 'uikit-item' ? 'UIKit Control Item' : 'UIKit View')
+      : `Canvas Draw Op${node.drawOp ? ` (${node.drawOp})` : ''}`;
+    appendPropRow(provDl, 'Kind', `${kindLabel}${node.isSwift ? ' · Swift' : node.source === 'uikit' ? ' · ObjC/UIKit' : ''}`);
+
+    if (node.producedBy) {
+      const pWrap = el('span', 'ci-prov-row');
+      if (node.producedBy.key && node.producedBy.key !== node.key && S.byKey.has(node.producedBy.key)) {
+        const jump = el('button', 'ci-link-btn', node.producedBy.name);
+        jump.type = 'button';
+        jump.title = 'Jump to producing view/controller in tree';
+        jump.addEventListener('click', () => selectKey(node.producedBy.key, { focus: true, scroll: true }));
+        pWrap.append(jump);
+      } else {
+        pWrap.append(el('strong', '', node.producedBy.name));
+      }
+      if (node.producedBy.image) pWrap.append(el('span', 'ci-meta-dim', ` (${node.producedBy.image})`));
+      const cb = codeJumpBtn(node.producedBy.name);
+      if (cb) pWrap.append(' ', cb);
+      appendPropRow(provDl, 'Produced by', pWrap);
     }
-    pane.replaceChildren(head, canvas, noteEl, dl);
+
+    const vc = node.controllerInfo || node.ownerController;
+    if (vc) {
+      const vcWrap = el('span', 'ci-prov-row');
+      vcWrap.append(document.createTextNode(`${vc.className}${vc.title ? ` "${vc.title}"` : ''}`));
+      if (vc.image) vcWrap.append(el('span', 'ci-meta-dim', ` · ${vc.image}`));
+      const cb = codeJumpBtn(vc.className);
+      if (cb) vcWrap.append(' ', cb);
+      appendPropRow(provDl, node.controllerInfo ? 'Controller' : 'Owner VC', vcWrap);
+    }
+
+    if (node.image) {
+      appendPropRow(provDl, 'Binary / Image', `${node.image}${node.isAppCode ? ' (app code)' : node.library ? ' (system framework)' : ''}`);
+    }
+    if (node.swiftType && node.swiftType !== node.name) appendPropRow(provDl, 'Swift type', node.swiftType);
+    else if (node.fullClassName && node.fullClassName !== node.name) appendPropRow(provDl, 'Class', node.fullClassName);
+    if (node.superclasses?.length) appendPropRow(provDl, 'Inherits', node.superclasses.join(' → '));
+
+    // App-defined UIKit overrides (drawRect:, layoutSubviews, viewDidLoad, etc.)
+    const overrides = node.overrides?.length ? node.overrides : (node.controllerInfo?.overrides?.length ? node.controllerInfo.overrides : null);
+    if (overrides?.length) {
+      const list = el('div', 'ci-exec-list');
+      for (const ov of overrides) {
+        const line = el('div', 'ci-exec-item');
+        line.append(el('code', '', `${ov.definedIn}.${ov.selector}`));
+        if (ov.addr) line.append(el('span', 'ci-meta-dim', ` @ ${ov.addr}`));
+        const cb = codeJumpBtn(ov.definedIn);
+        if (cb) line.append(' ', cb);
+        list.append(line);
+      }
+      appendPropRow(provDl, 'App methods', list);
+    }
+
+    // Compiled SwiftUI methods (body, init, handlers) from Mach-O symtab
+    const swiftMethods = node.swiftMethods?.length ? node.swiftMethods : (node.producedBy?.methods?.length ? node.producedBy.methods : null);
+    if (swiftMethods?.length) {
+      const list = el('div', 'ci-exec-list');
+      const ownerName = node.swiftMethods?.length ? node.fullClassName : node.producedBy?.name;
+      for (const sm of swiftMethods.slice(0, 8)) {
+        const line = el('div', 'ci-exec-item');
+        line.append(el('code', '', `${sm.name}()`));
+        if (sm.addr) line.append(el('span', 'ci-meta-dim', ` @ ${sm.addr}`));
+        list.append(line);
+      }
+      const cb = codeJumpBtn(ownerName, 'Open type in Code →');
+      if (cb) list.append(cb);
+      appendPropRow(provDl, 'Swift symbols', list);
+    }
+
+    // Live UIControl Target -> Action handlers
+    if (node.actions?.length) {
+      const list = el('div', 'ci-exec-list');
+      for (const act of node.actions) {
+        const line = el('div', 'ci-exec-item');
+        const ev = act.events?.length ? `${act.events.join('|')} → ` : '→ ';
+        const who = act.targetClass ? `${act.targetClass}.${act.selector || '?'}` : (act.selector || act.actionTitle || act.actionId || 'UIAction');
+        line.append(el('span', 'ci-meta-dim', ev), el('code', '', who));
+        if (act.targetImage) line.append(el('span', 'ci-meta-dim', ` (${act.targetImage})`));
+        const cb = codeJumpBtn(act.targetClass);
+        if (cb) line.append(' ', cb);
+        list.append(line);
+      }
+      appendPropRow(provDl, 'Actions', list);
+    }
+
+    // Live UIGestureRecognizer handlers
+    if (node.gestures?.length) {
+      const list = el('div', 'ci-exec-list');
+      for (const g of node.gestures) {
+        const line = el('div', 'ci-exec-item');
+        const tDesc = (g.targets ?? []).map((t) => `${t.targetClass ?? '?'}.${t.selector ?? '?'}`).join(', ');
+        line.append(el('code', '', `${g.className}${g.name ? ` "${g.name}"` : ''}`), el('span', 'ci-meta-dim', tDesc ? ` → ${tDesc}` : ''));
+        const targetCls = g.targets?.find((t) => t.targetClass)?.targetClass;
+        const cb = codeJumpBtn(targetCls);
+        if (cb) line.append(' ', cb);
+        list.append(line);
+      }
+      appendPropRow(provDl, 'Gestures', list);
+    }
+
+    // DataSource / Delegate (who produces table/collection cells or handles callbacks)
+    if (node.dataSource) {
+      const w = el('span', 'ci-prov-row');
+      w.append(el('code', '', node.dataSource.className));
+      if (node.dataSource.image) w.append(el('span', 'ci-meta-dim', ` (${node.dataSource.image})`));
+      const cb = codeJumpBtn(node.dataSource.className);
+      if (cb) w.append(' ', cb);
+      appendPropRow(provDl, 'DataSource', w);
+    }
+    if (node.delegate) {
+      const w = el('span', 'ci-prov-row');
+      w.append(el('code', '', node.delegate.className));
+      if (node.delegate.image) w.append(el('span', 'ci-meta-dim', ` (${node.delegate.image})`));
+      const cb = codeJumpBtn(node.delegate.className);
+      if (cb) w.append(' ', cb);
+      appendPropRow(provDl, 'Delegate', w);
+    }
+
+    provSec.append(provDl);
+
+    // ---- Section 2: Geometry, Style & Content ----
+    const styleSec = el('div', 'ci-section');
+    styleSec.append(el('h5', 'ci-sec-title', 'Layout & style'));
+    const styleDl = el('dl', 'ci-props');
+
+    if (node.screenRect) {
+      const r = node.screenRect;
+      appendPropRow(styleDl, 'Frame (screen)', `(${fmt(r.left)}, ${fmt(r.top)}) · ${fmt(r.width)} × ${fmt(r.height)} pt`);
+      appendPropRow(styleDl, 'Bounds', `[${fmt(r.left)}, ${fmt(r.top)}] – [${fmt(r2(r.left + r.width))}, ${fmt(r2(r.top + r.height))}] pt`);
+    }
+    if (node.frame && (!node.screenRect || node.frame[0] !== node.screenRect.left || node.frame[1] !== node.screenRect.top)) {
+      appendPropRow(styleDl, 'Local frame', `(${node.frame.map(fmt).join(', ')})`);
+    }
+    if (node.text) appendPropRow(styleDl, 'Text', `"${node.text}"`);
+    if (node.imageName) appendPropRow(styleDl, node.isSymbol ? 'SF Symbol' : 'Image', node.imageName);
+    const fontStr = formatFontLine(node.font);
+    if (fontStr) appendPropRow(styleDl, 'Font', fontStr);
+    if (node.textColor) appendPropRow(styleDl, 'Text color', colorChip(node.textColor));
+    if (node.backgroundColor) appendPropRow(styleDl, 'Background', colorChip(node.backgroundColor));
+    if (node.fillColor) appendPropRow(styleDl, 'Fill color', colorChip(node.fillColor));
+    if (node.gradient) appendPropRow(styleDl, 'Paint', node.gradient);
+    if (node.cornerRadius) appendPropRow(styleDl, 'Corner radius', `${fmt(node.cornerRadius)} pt`);
+    if (node.lineWidth) appendPropRow(styleDl, 'Stroke width', `${fmt(node.lineWidth)} pt`);
+    if (node.layer) {
+      const lp = [node.layer.className];
+      if (node.layer.cornerRadius) lp.push(`radius ${fmt(node.layer.cornerRadius)} pt`);
+      if (node.layer.borderWidth) lp.push(`border ${fmt(node.layer.borderWidth)} pt`);
+      appendPropRow(styleDl, 'Layer', lp.join(' · '));
+    }
+    if (node.detail) appendPropRow(styleDl, 'Detail', node.detail);
+    if (node.reuseIdentifier) appendPropRow(styleDl, 'Reuse ID', node.reuseIdentifier);
+    if (node.tag) appendPropRow(styleDl, 'Tag', String(node.tag));
+    if (node.controlState) appendPropRow(styleDl, 'Control state', node.controlState);
+    if (node.numberOfLines !== null && node.numberOfLines !== undefined) appendPropRow(styleDl, 'Lines', node.numberOfLines === 0 ? '0 (multiline)' : String(node.numberOfLines));
+    if (node.clipsToBounds) appendPropRow(styleDl, 'Clips', 'clipsToBounds = true');
+    if (node.userInteractionEnabled === false) appendPropRow(styleDl, 'Interaction', 'userInteractionEnabled = false');
+    if (node.modifiers?.length) appendPropRow(styleDl, 'Modifiers', node.modifiers.map((m) => `.${m}`).join('  '));
+    if (node.hidden) appendPropRow(styleDl, 'Visibility', 'hidden');
+    if (node.alpha !== undefined && node.alpha !== 1) appendPropRow(styleDl, 'Opacity', fmt(node.alpha));
+    if (node.cmdIndex !== null && node.cmdIndex !== undefined) appendPropRow(styleDl, 'Draw order', `command #${node.cmdIndex}`);
+    appendPropRow(styleDl, 'Hierarchy', `depth ${node.depth} · ${node.children.length} child${node.children.length === 1 ? '' : 'ren'}`);
+    if (node.handle) appendPropRow(styleDl, 'Handle', node.handle);
+    if (node.note) appendPropRow(styleDl, 'Note', node.note);
+    styleSec.append(styleDl);
+
+    // ---- Section 3: Live State & Runtime Fields ----
+    const stateSec = el('div', 'ci-section');
+    const stateDl = el('dl', 'ci-props');
+    let hasStateRows = false;
+    if (node.state?.length) { appendPropRow(stateDl, 'State / Props', node.state.join(', ')); hasStateRows = true; }
+    if (node.declaredFields?.length) { appendPropRow(stateDl, 'Swift fields', node.declaredFields.join(', ')); hasStateRows = true; }
+    if (node.appFields?.length) {
+      const fl = el('div', 'ci-exec-list');
+      for (const f of node.appFields) {
+        const line = el('div', 'ci-exec-item');
+        line.append(el('code', '', `${f.name}`), el('span', 'ci-meta-dim', ' = '), el('code', '', f.value));
+        fl.append(line);
+      }
+      appendPropRow(stateDl, 'Live ivars', fl);
+      hasStateRows = true;
+    }
+
+    const inspectHost = el('div', 'ci-live-inspect');
+    const inspectHandle = node.handle || node.ownerController?.handle || null;
+    if (inspectHandle && S.running && typeof getEngine()?.pluginQuery === 'function') {
+      const loadBtn = el('button', 'cb-button', node.handle ? 'Inspect all live fields' : `Inspect ${node.ownerController.className} fields`);
+      loadBtn.type = 'button';
+      const outBox = el('div', 'ci-live-fields');
+      loadBtn.addEventListener('click', async () => {
+        loadBtn.disabled = true;
+        loadBtn.textContent = 'Reading memory…';
+        try {
+          const r = await getEngine().pluginQuery('inspect', { handle: inspectHandle, options: { depth: 2, maxFields: 40 } });
+          const v = r?.value ?? r;
+          const entries = Object.entries(v?.fields ?? {});
+          if (!entries.length) {
+            outBox.replaceChildren(el('p', 'ci-meta-dim', 'No readable fields on this object.'));
+          } else {
+            const fdl = el('dl', 'ci-props ci-live-dl');
+            for (const [fk, fv] of entries) {
+              const txt = fv === null || fv === undefined ? 'nil'
+                : typeof fv === 'object' ? (
+                  fv.$type
+                    ? `${fv.$type}${fv.size !== undefined ? ` (${fv.size})` : ''}${fv.$handle ? ` [${fv.$handle}]` : ''}`
+                    : JSON.stringify(fv).slice(0, 140)
+                )
+                : String(fv);
+              appendPropRow(fdl, fk, txt);
+            }
+            outBox.replaceChildren(fdl);
+          }
+          loadBtn.textContent = 'Refresh live fields';
+        } catch (err) {
+          outBox.replaceChildren(el('p', 'ci-meta-dim', `Could not read fields: ${err?.message ?? err}`));
+          loadBtn.textContent = 'Retry live fields';
+        } finally {
+          loadBtn.disabled = false;
+        }
+      });
+      inspectHost.append(loadBtn, outBox);
+      hasStateRows = true;
+    }
+
+    const nodesToRender = [head, crumb, canvas, noteEl, provSec, styleSec];
+    if (hasStateRows) {
+      stateSec.append(el('h5', 'ci-sec-title', 'State & live fields'));
+      if (stateDl.childNodes.length) stateSec.append(stateDl);
+      if (inspectHost.childNodes.length) stateSec.append(inspectHost);
+      nodesToRender.push(stateSec);
+    }
+    pane.replaceChildren(...nodesToRender);
   }
 
   // ---- Tree Rendering & Selection --------------------------------------------------------------------------
@@ -997,7 +1449,7 @@ export function createLayoutPanel({
     row.style.setProperty('--ci-depth', String(Math.min(node.depth, 24)));
     if (node.key === S.selectedKey) row.classList.add('selected');
     if (node.hidden) row.classList.add('is-hidden');
-    if (node.kind === 'swiftui-app') row.classList.add('is-app-view');
+    if (node.isAppCode) row.classList.add('is-app-view');
 
     const hasKids = node.children.length > 0;
     const isCollapsed = S.collapsed.has(node.key);
@@ -1012,21 +1464,39 @@ export function createLayoutPanel({
       });
     }
 
-    const nameEl = el('span', `ci-name ci-class${node.kind === 'swiftui-app' ? ' is-app' : ''}`, node.name);
+    const nameEl = el('span', `ci-name ci-class${node.isAppCode ? ' is-app' : ''}`, node.name);
     row.append(twist, nameEl);
 
     if (node.controller) row.append(el('span', 'ci-vc', `‹${node.controller}›`));
     if (node.text) row.append(el('span', 'ci-text', `"${node.text.length > 48 ? `${node.text.slice(0, 48)}…` : node.text}"`));
     else if (node.imageName) row.append(el('span', 'ci-text', `${node.isSymbol ? 'SF ' : ''}"${node.imageName}"`));
     else if (node.detail) row.append(el('span', 'ci-flag', node.detail));
+    if (node.actions?.length) {
+      const a0 = node.actions[0];
+      const actLabel = a0.selector ? `⚡ ${a0.selector}` : (a0.actionTitle ? `⚡ ${a0.actionTitle}` : '⚡ action');
+      row.append(el('span', 'ci-exec-chip', actLabel));
+    } else if (node.gestures?.length) {
+      const g0 = node.gestures[0];
+      const sel0 = g0.targets?.[0]?.selector;
+      row.append(el('span', 'ci-exec-chip', sel0 ? `⚡ ${sel0}` : `⚡ ${g0.className.replace(/^UI|GestureRecognizer$/g, '') || 'gesture'}`));
+    } else if (node.overrides?.length) {
+      row.append(el('span', 'ci-override-chip', `✎ ${node.overrides[0].selector}`));
+    }
+    if (!node.isAppCode && node.producedBy && node.producedBy.key !== node.key && node.children.length === 0) {
+      row.append(el('span', 'ci-origin-chip', `← ${node.producedBy.shortName}`));
+    }
     if (node.hidden) row.append(el('span', 'ci-flag', 'hidden'));
 
     const badge = kindBadgeOf(node);
     const sizeText = node.screenRect ? `${Math.round(node.screenRect.width)}×${Math.round(node.screenRect.height)}` : '';
-    const kindMeta = el('small', 'ci-kind', sizeText ? `${badge.label} · ${sizeText}` : badge.label);
+    const imgPrefix = node.isAppCode && node.image && node.image !== 'UIKit' && node.image !== 'SwiftUI' ? node.image : badge.label;
+    const kindMeta = el('small', 'ci-kind', sizeText ? `${imgPrefix} · ${sizeText}` : imgPrefix);
     row.append(kindMeta);
 
-    row.title = node.swiftType || node.fullClassName || node.name;
+    const tipParts = [node.swiftType || node.fullClassName || node.name];
+    if (node.image) tipParts.push(`[${node.image}]`);
+    if (node.producedBy && node.producedBy.name !== node.name) tipParts.push(`produced by ${node.producedBy.name}`);
+    row.title = tipParts.join(' ');
     row.addEventListener('click', () => selectKey(node.key, { focus: true }));
     row.addEventListener('mouseenter', () => { if (node.screenRect) paintHighlightBox(node.screenRect, { hover: true }); });
     row.addEventListener('mouseleave', () => clearHighlight(true));
@@ -1064,7 +1534,7 @@ export function createLayoutPanel({
       fullTree: fullTreeBox.checked,
     });
     const needle = filter.value.trim().toLowerCase();
-    const res = flattenTree(S.roots, S.collapsed, needle);
+    const res = flattenTree(S.roots, S.collapsed, needle, { appOnly: appOnlyBox.checked });
     S.flat = res.flat;
     S.all = res.all;
     S.byKey = res.byKey;
@@ -1074,7 +1544,7 @@ export function createLayoutPanel({
   function renderTreeAndDetails({ scrollSelected = false } = {}) {
     if (!S.raw) { render(); return; }
     const needle = filter.value.trim().toLowerCase();
-    const res = flattenTree(S.roots, S.collapsed, needle);
+    const res = flattenTree(S.roots, S.collapsed, needle, { appOnly: appOnlyBox.checked });
     S.flat = res.flat;
     S.all = res.all;
     S.byKey = res.byKey;
@@ -1201,15 +1671,21 @@ export function createLayoutPanel({
             S.scanInfo = uikit.scan;
             S.known = uikit.scan.done ? uikit.windows.map((w) => w.handle) : null;
           }
-          // 3. For any UIHostingController / _LabHostingView in the UIKit tree, query its real SwiftUI component tree!
-          const hostHandles = [];
+          // 3. For any _LabHostingView / UIHostingController in the UIKit tree, query its real SwiftUI component tree!
+          // Prefer exact _LabHostingView handles first (those are the keys in _LabHostingView.activeHostingViews).
+          const directHosts = [];
+          const otherHosts = [];
           const findHosts = (n) => {
             if (!n) return;
-            if (n.handle && SWIFTUI_HOST.test(`${n.className} ${n.controller ?? ''}`)) hostHandles.push(n.handle);
+            if (n.handle) {
+              if (/_LabHostingView|_UIHostingView/.test(n.className)) directHosts.push(n.handle);
+              else if (n.isSwiftUIHost || SWIFTUI_HOST.test(`${n.className} ${n.controller ?? ''}`)) otherHosts.push(n.handle);
+            }
             for (const c of n.children ?? []) findHosts(c);
           };
           for (const w of uikit.windows) findHosts(w);
-          for (const h of hostHandles.slice(0, 8)) {
+          const hostHandles = [...new Set([...directHosts, ...otherHosts])];
+          for (const h of hostHandles.slice(0, 12)) {
             try {
               const hr = await engine.pluginQuery('swiftuiTree', { hostingView: h });
               const hv = hr?.value ?? hr;
@@ -1252,6 +1728,7 @@ export function createLayoutPanel({
   captureBtn.addEventListener('click', () => refresh({ full: true }));
   pickBtn.addEventListener('click', () => setPicking(!S.picking));
   filter.addEventListener('input', () => renderTreeAndDetails());
+  appOnlyBox.addEventListener('change', () => renderTreeAndDetails());
   fullTreeBox.addEventListener('change', () => {
     if (S.raw) {
       S.collapsed.clear();

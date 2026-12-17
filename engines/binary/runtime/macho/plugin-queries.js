@@ -77,6 +77,18 @@ export function parseHandle(process, handle) {
   return addr;
 }
 
+/** Resolves a handle string ("h<hex>.<epoch>"), hex string ("0x..."), decimal string, number, or BigInt to a guest BigInt pointer (0n if empty). */
+export function resolvePointerHandle(process, raw) {
+  if (raw === null || raw === undefined || raw === '' || raw === 0 || raw === 0n) return 0n;
+  if (typeof raw === 'bigint') return raw > 0n ? raw : 0n;
+  if (typeof raw === 'number') return Number.isSafeInteger(raw) && raw > 0 ? BigInt(raw) : 0n;
+  const s = String(raw).trim();
+  if (!s || s === '0' || s === '0x0') return 0n;
+  if (/^h[0-9a-f]{1,16}\.[0-9a-z]{1,8}$/i.test(s)) return BigInt(parseHandle(process, s));
+  if (/^0x[0-9a-f]+$/i.test(s) || /^\d+$/.test(s)) return BigInt(s);
+  throw new PluginQueryError('bad-handle', `Invalid pointer handle: ${s.slice(0, 40)}`);
+}
+
 export function limits(options = {}) {
   const bounded = (v, fb, max, min = 0) => {
     const n = Number(v);
@@ -1301,10 +1313,69 @@ export function readScreenControllers(process, reader = createReader(process)) {
  *   node: { handle, className, library, frame: [x, y, w, h] | null (superview coordinates), boundsOrigin: [x, y] | null, hidden, alpha, text, controller, children, childCount, note }
  */
 export function readViewTree(process, { after = 0, budgetMs = 150, maxNodes = 3000, maxDepth = 64, windows: known = null } = {}, reader = createReader(process)) {
-  const { m, idx, readNSString, readCollection, scanHeap } = reader;
+  const { m, idx, readNSString, readCollection, readTypedValue, scanHeap } = reader;
   const t0 = performance.now();
   const windows = [];
+  const gesturesByView = new Map();
   let cursor = Math.max(0, Number(after) || 0), done = false, scanned = 0;
+
+  const CONTROL_EVENTS = [
+    [1 << 0, 'touchDown'], [1 << 1, 'touchDownRepeat'], [1 << 2, 'touchDragInside'], [1 << 3, 'touchDragOutside'],
+    [1 << 6, 'touchUpInside'], [1 << 7, 'touchUpOutside'], [1 << 8, 'touchCancel'],
+    [1 << 12, 'valueChanged'], [1 << 13, 'primaryActionTriggered'], [1 << 14, 'menuActionTriggered'],
+    [1 << 16, 'editingDidBegin'], [1 << 17, 'editingChanged'], [1 << 18, 'editingDidEnd'], [1 << 19, 'editingDidEndOnExit'],
+  ];
+  const decodeControlEvents = (mask) => {
+    const out = [];
+    for (const [bit, label] of CONTROL_EVENTS) if ((mask & bit) !== 0) out.push(label);
+    return out.length ? out : (mask ? [`0x${mask.toString(16)}`] : []);
+  };
+  const UI_HOOK_SELECTORS = new Set([
+    'drawRect:', 'drawLayer:inContext:', 'layoutSubviews', 'updateConstraints', 'sizeThatFits:', 'intrinsicContentSize',
+    'hitTest:withEvent:', 'pointInside:withEvent:', 'touchesBegan:withEvent:', 'touchesMoved:withEvent:', 'touchesEnded:withEvent:',
+    'didMoveToWindow', 'didMoveToSuperview', 'traitCollectionDidChange:', 'tintColorDidChange',
+    'viewDidLoad', 'viewWillAppear:', 'viewDidAppear:', 'viewWillDisappear:', 'viewWillLayoutSubviews', 'viewDidLayoutSubviews', 'loadView',
+  ]);
+  const SWIFTUI_HOST_RE = /Hosting(View|Controller)|_UIHostingView|_LabHosting/;
+
+  const superChainCache = new Map();
+  const superclassesOf = (cls) => {
+    if (!cls) return [];
+    if (superChainCache.has(cls.addr)) return superChainCache.get(cls.addr);
+    const out = [];
+    let cur = cls.superAddr ? idx.inspectClass(cls.superAddr) : null;
+    for (let i = 0; cur && i < 10; i++) {
+      out.push(cur.name);
+      if (cur.name === 'NSObject' || !cur.superAddr || cur.superAddr === cur.addr) break;
+      cur = idx.inspectClass(cur.superAddr);
+    }
+    superChainCache.set(cls.addr, out);
+    return out;
+  };
+  const overridesCache = new Map();
+  const appOverridesOf = (cls) => {
+    if (!cls || cls.library) return [];
+    if (overridesCache.has(cls.addr)) return overridesCache.get(cls.addr);
+    const out = [], seen = new Set();
+    let cur = cls;
+    for (let i = 0; cur && !cur.library && i < 6; i++) {
+      for (const meth of cur.methods ?? []) {
+        if (!UI_HOOK_SELECTORS.has(meth.name) || seen.has(meth.name)) continue;
+        seen.add(meth.name);
+        out.push({
+          selector: meth.name,
+          definedIn: cur.name,
+          image: cur.image ?? null,
+          ...(meth.imp ? { addr: `0x${BigInt(meth.imp).toString(16)}` } : {}),
+        });
+      }
+      if (!cur.superAddr || cur.superAddr === cur.addr) break;
+      cur = idx.inspectClass(cur.superAddr);
+    }
+    overridesCache.set(cls.addr, out);
+    return out;
+  };
+
   // `windows`: handles of the windows an earlier full scan found: read again without scanning the heap, when every one is still a live UIWindow
   // (else `stale: true` and nothing is read: the caller scans again)
   if (Array.isArray(known) && known.length) {
@@ -1316,22 +1387,95 @@ export function readViewTree(process, { after = 0, budgetMs = 150, maxNodes = 30
     }
     done = true;
   }
-  const deadline = t0 + Math.max(10, Math.min(2000, Number(budgetMs) || 150));
-  while (!done && performance.now() < deadline) {
-    const r = scanHeap({ match: (_a, cls) => idx.isSubclassOf(cls, 'UIWindow'), limit: 64, after: cursor, budgetMs: Math.max(5, deadline - performance.now()) });
-    scanned += r.scanned; windows.push(...r.items);
-    if (r.done) done = true; else cursor = r.next;
-  }
   const f64 = (addr) => bitsToF64(m.u64(addr));
   const ivarOf = (cls, names) => { const all = idx.allIvars(cls); for (const n of names) { const iv = all.find((x) => x.name === n); if (iv) return iv; } return null; };
-  // which controller owns which view
+  const recordGesture = (addr, cls) => {
+    const vIv = ivarOf(cls, ['_view']);
+    const viewPtr = vIv ? m.ptr(addr + vIv.offset) : 0;
+    if (!viewPtr) return;
+    const enIv = ivarOf(cls, ['_enabled']), nmIv = ivarOf(cls, ['_name']), tgtIv = ivarOf(cls, ['_targets']);
+    const enabled = enIv ? m.u8(addr + enIv.offset) !== 0 : true;
+    const namePtr = nmIv ? m.ptr(addr + nmIv.offset) : 0;
+    const name = namePtr ? readNSString(namePtr, 120) : null;
+    const targets = [];
+    const arrPtr = tgtIv ? m.ptr(addr + tgtIv.offset) : 0;
+    const col = arrPtr ? readCollection(arrPtr, 16) : null;
+    for (const it of col?.items ?? []) {
+      const pair = it.rawPtr ? readCollection(it.rawPtr, 4) : null;
+      const valPtr = pair?.items?.[0]?.rawPtr ?? 0;
+      const selPtr = pair?.items?.[1]?.rawPtr ?? 0;
+      const selector = selPtr ? readNSString(selPtr, 160) : null;
+      let targetPtr = 0;
+      if (valPtr && m.ok(valPtr, 8)) {
+        const vcls = idx.resolveIsa(m.u64(valPtr));
+        const bIv = vcls && ivarOf(vcls, ['_bytes']);
+        const bp = bIv ? m.ptr(valPtr + bIv.offset) : 0;
+        if (bp && m.ok(bp, 8)) targetPtr = m.ptr(bp);
+      }
+      const tcls = targetPtr && m.ok(targetPtr, 8) ? idx.resolveIsa(m.u64(targetPtr)) : null;
+      if (selector || tcls) {
+        targets.push({
+          targetClass: tcls?.name ?? null,
+          targetHandle: targetPtr ? handleOf(process, targetPtr) : null,
+          targetImage: tcls?.image ?? null,
+          targetLibrary: tcls ? !!tcls.library : null,
+          selector,
+        });
+      }
+    }
+    let list = gesturesByView.get(viewPtr);
+    if (!list) { list = []; gesturesByView.set(viewPtr, list); }
+    list.push({
+      handle: handleOf(process, addr),
+      className: cls.name,
+      image: cls.image ?? null,
+      library: !!cls.library,
+      enabled,
+      ...(name ? { name } : {}),
+      targets,
+    });
+  };
+  const deadline = t0 + Math.max(10, Math.min(2000, Number(budgetMs) || 150));
+  while (!done && performance.now() < deadline) {
+    const r = scanHeap({
+      match: (_a, cls) => idx.isSubclassOf(cls, 'UIWindow') || idx.isSubclassOf(cls, 'UIGestureRecognizer'),
+      limit: 256,
+      after: cursor,
+      budgetMs: Math.max(5, deadline - performance.now()),
+    });
+    scanned += r.scanned;
+    for (const item of r.items) {
+      if (idx.isSubclassOf(item.cls, 'UIWindow')) windows.push(item);
+      else recordGesture(item.addr, item.cls);
+    }
+    if (r.done) done = true; else cursor = r.next;
+  }
+  if (Array.isArray(known) && known.length) {
+    // Fast bounded gesture pass when reusing known windows
+    const gr = scanHeap({ match: (_a, cls) => idx.isSubclassOf(cls, 'UIGestureRecognizer'), limit: 64, budgetMs: 20 });
+    for (const item of gr.items) recordGesture(item.addr, item.cls);
+  }
+  // which controller owns which view (with full controller metadata: handle, image, title, overrides)
   const controllerOfView = new Map(), seenVC = new Set();
   const walkVC = (vc, depth) => {
     if (!vc || depth > 32 || seenVC.has(vc) || !m.ok(vc, 8)) return;
     const cls = idx.resolveIsa(m.u64(vc)); if (!cls) return;
     seenVC.add(vc);
+    const titleIv = ivarOf(cls, ['_title', 'title']);
+    const titlePtr = titleIv ? m.ptr(vc + titleIv.offset) : 0;
+    const title = titlePtr ? readNSString(titlePtr, 120) : null;
+    const vcInfo = {
+      className: cls.name,
+      handle: handleOf(process, vc),
+      image: cls.image ?? null,
+      library: !!cls.library,
+      isSwift: !!cls.isSwift,
+      ...(title ? { title } : {}),
+      superclasses: superclassesOf(cls),
+      overrides: appOverridesOf(cls),
+    };
     const view = ivarOf(cls, ['_view']); const v = view ? m.ptr(vc + view.offset) : 0;
-    if (v && !controllerOfView.has(v)) controllerOfView.set(v, cls.name);
+    if (v && !controllerOfView.has(v)) controllerOfView.set(v, vcInfo);
     for (const n of ['_children', '_childViewControllers', '_viewControllers', '_vcs']) {
       const iv = ivarOf(cls, [n]); const arr = iv ? m.ptr(vc + iv.offset) : 0;
       for (const it of (arr ? readCollection(arr, 256)?.items : null) ?? []) if (it.rawPtr) walkVC(it.rawPtr, depth + 1);
@@ -1339,6 +1483,118 @@ export function readViewTree(process, { after = 0, budgetMs = 150, maxNodes = 30
     for (const n of ['_presented', '_presentedViewController']) { const iv = ivarOf(cls, [n]); const p = iv ? m.ptr(vc + iv.offset) : 0; if (p) walkVC(p, depth + 1); }
   };
   for (const { addr, cls } of windows) { const iv = ivarOf(cls, ['_root', '_rootViewController']); const root = iv ? m.ptr(addr + iv.offset) : 0; if (root) walkVC(root, 0); }
+
+  const colorHexOf = (colorPtr) => {
+    if (!colorPtr || !m.ok(colorPtr, 8)) return null;
+    const ccls = idx.resolveIsa(m.u64(colorPtr)); if (!ccls) return null;
+    if (!idx.isSubclassOf(ccls, 'UIColor')) return null;
+    const nameIv = ivarOf(ccls, ['_name']);
+    const namePtr = nameIv ? m.ptr(colorPtr + nameIv.offset) : 0;
+    const colorName = namePtr ? readNSString(namePtr, 80) : null;
+    const cIv = ivarOf(ccls, ['_c']), grayIv = ivarOf(ccls, ['_gray']);
+    if (!cIv || !m.ok(colorPtr + cIv.offset, 32)) return colorName ? { name: colorName } : null;
+    const isGray = grayIv ? m.u8(colorPtr + grayIv.offset) !== 0 : false;
+    let r, g, b, a;
+    if (isGray) {
+      r = g = b = f64(colorPtr + cIv.offset);
+      a = f64(colorPtr + cIv.offset + 8);
+    } else {
+      r = f64(colorPtr + cIv.offset);
+      g = f64(colorPtr + cIv.offset + 8);
+      b = f64(colorPtr + cIv.offset + 16);
+      a = f64(colorPtr + cIv.offset + 24);
+    }
+    if (![r, g, b, a].every(Number.isFinite)) return colorName ? { name: colorName } : null;
+    const clamp = (x) => Math.max(0, Math.min(255, Math.round(x * 255)));
+    const hex = `#${clamp(r).toString(16).padStart(2, '0')}${clamp(g).toString(16).padStart(2, '0')}${clamp(b).toString(16).padStart(2, '0')}`;
+    const alpha = Math.round(Math.max(0, Math.min(1, a)) * 100) / 100;
+    if (alpha === 0 && !colorName) return null;
+    return { hex, alpha, ...(colorName ? { name: colorName } : {}) };
+  };
+  const fontInfoOf = (fontPtr) => {
+    if (!fontPtr || !m.ok(fontPtr, 8)) return null;
+    const fcls = idx.resolveIsa(m.u64(fontPtr)); if (!fcls) return null;
+    const szIv = ivarOf(fcls, ['_size']), nmIv = ivarOf(fcls, ['_name']), famIv = ivarOf(fcls, ['_family']), stIv = ivarOf(fcls, ['_textStyle']);
+    const size = szIv ? Math.round(f64(fontPtr + szIv.offset) * 100) / 100 : null;
+    const namePtr = nmIv ? m.ptr(fontPtr + nmIv.offset) : 0;
+    const famPtr = famIv ? m.ptr(fontPtr + famIv.offset) : 0;
+    const stPtr = stIv ? m.ptr(fontPtr + stIv.offset) : 0;
+    const name = namePtr ? readNSString(namePtr, 100) : null;
+    const family = famPtr ? readNSString(famPtr, 100) : null;
+    const textStyle = stPtr ? readNSString(stPtr, 80) : null;
+    if (!size && !name) return null;
+    return { ...(name ? { name } : {}), ...(family ? { family } : {}), ...(size ? { size } : {}), ...(textStyle ? { textStyle: textStyle.replace(/^UICTFontTextStyle/, '') } : {}) };
+  };
+  const refSummaryOf = (ptr) => {
+    if (!ptr || !m.ok(ptr, 8)) return null;
+    const rcls = idx.resolveIsa(m.u64(ptr)); if (!rcls) return null;
+    return { className: rcls.name, handle: handleOf(process, ptr), image: rcls.image ?? null, library: !!rcls.library };
+  };
+  const controlActionsOf = (view, cls) => {
+    if (!idx.isSubclassOf(cls, 'UIControl')) return null;
+    const actIv = ivarOf(cls, ['_actions']);
+    const arrPtr = actIv ? m.ptr(view + actIv.offset) : 0;
+    const col = arrPtr ? readCollection(arrPtr, 32) : null;
+    if (!col?.items?.length) return null;
+    const out = [];
+    for (const it of col.items) {
+      const itemPtr = it.rawPtr; if (!itemPtr || !m.ok(itemPtr, 8)) continue;
+      const icls = idx.resolveIsa(m.u64(itemPtr)); if (!icls) continue;
+      const tIv = ivarOf(icls, ['_target']), sIv = ivarOf(icls, ['_action']), evIv = ivarOf(icls, ['_events']), aoIv = ivarOf(icls, ['_actionObject']);
+      const targetPtr = tIv ? m.ptr(itemPtr + tIv.offset) : 0;
+      const selPtr = sIv ? m.ptr(itemPtr + sIv.offset) : 0;
+      const selector = selPtr ? m.cstr(selPtr, 160) : null;
+      const eventsMask = evIv ? Number(m.u64(itemPtr + evIv.offset)) : 0;
+      const aoPtr = aoIv ? m.ptr(itemPtr + aoIv.offset) : 0;
+      let actionId = null, actionTitle = null;
+      if (aoPtr && m.ok(aoPtr, 8)) {
+        const acls = idx.resolveIsa(m.u64(aoPtr));
+        if (acls) {
+          const idIv = ivarOf(acls, ['_identifier']), tiIv = ivarOf(acls, ['_title']);
+          if (idIv) actionId = readNSString(m.ptr(aoPtr + idIv.offset), 120);
+          if (tiIv) actionTitle = readNSString(m.ptr(aoPtr + tiIv.offset), 120);
+        }
+      }
+      const tcls = targetPtr && m.ok(targetPtr, 8) ? idx.resolveIsa(m.u64(targetPtr)) : null;
+      out.push({
+        targetClass: tcls?.name ?? null,
+        targetHandle: targetPtr ? handleOf(process, targetPtr) : null,
+        targetImage: tcls?.image ?? null,
+        targetLibrary: tcls ? !!tcls.library : null,
+        selector: selector || null,
+        events: decodeControlEvents(eventsMask),
+        ...(actionTitle ? { actionTitle } : {}),
+        ...(actionId ? { actionId } : {}),
+      });
+    }
+    return out.length ? out : null;
+  };
+  const appFieldsOf = (addr, cls) => {
+    if (!cls || cls.library) return null;
+    const previewLimits = limits({ depth: 1, maxFields: 10, maxItems: 4, maxString: 80, budgetMs: 8 });
+    const fState = { fields: 0, nodes: 0, truncated: false, deadline: performance.now() + 8, expanded: new Set() };
+    const fields = [];
+    let cur = cls;
+    for (let g = 0; cur && !cur.library && g < 4 && fields.length < 10; g++) {
+      for (const iv of cur.ivars ?? []) {
+        if (fields.length >= 10 || performance.now() > fState.deadline) break;
+        if (iv.name.startsWith('_$')) continue;
+        try {
+          const val = readTypedValue(addr + iv.offset, iv.type, iv.mangledType, 0, previewLimits, fState, iv.size || 8);
+          let text;
+          if (val === null || val === undefined) text = 'nil';
+          else if (typeof val === 'string') text = `"${val.length > 64 ? `${val.slice(0, 64)}…` : val}"`;
+          else if (typeof val === 'number' || typeof val === 'boolean') text = String(val);
+          else if (typeof val === 'object' && val.className) text = val.preview ? `${val.className}(${val.preview})` : val.className;
+          else text = JSON.stringify(val).slice(0, 80);
+          fields.push({ name: iv.name, value: text, definedIn: cur.name });
+        } catch { /* skip unreadable ivar */ }
+      }
+      if (!cur.superAddr || cur.superAddr === cur.addr) break;
+      cur = idx.inspectClass(cur.superAddr);
+    }
+    return fields.length ? fields : null;
+  };
 
   let nodes = 0, truncated = false;
   const visited = new Set();
@@ -1500,13 +1756,74 @@ export function readViewTree(process, { after = 0, budgetMs = 150, maxNodes = 30
     }
     return out;
   }
-  function node(view, depth) {
+  function node(view, depth, activeController = null) {
     if (!view || !m.ok(view, 8)) return null;
     const cls = idx.resolveIsa(m.u64(view)); if (!cls) return null;
     if (visited.has(view)) return { handle: handleOf(process, view), className: cls.name, frame: null, children: [], childCount: 0, note: 'already shown above (a cycle in _subviews)' };
     visited.add(view); nodes++;
     const g = geometry(view, cls);
-    const out = { handle: handleOf(process, view), className: cls.name, library: cls.library, frame: g.frame, boundsOrigin: g.bounds ?? null, hidden: g.hidden ?? false, alpha: g.alpha ?? 1, text: textOf(view, cls), controller: controllerOfView.get(view) ?? null, children: [], childCount: 0, note: g.note ?? null };
+    const vcInfo = controllerOfView.get(view) ?? null;
+    const nextController = vcInfo ?? activeController;
+    const overrides = appOverridesOf(cls);
+    const supers = superclassesOf(cls);
+    const out = {
+      handle: handleOf(process, view),
+      className: cls.name,
+      library: cls.library,
+      image: cls.image ?? null,
+      isSwift: !!cls.isSwift,
+      ...(supers.length ? { superclasses: supers } : {}),
+      ...(overrides.length ? { overrides } : {}),
+      frame: g.frame,
+      boundsOrigin: g.bounds ?? null,
+      hidden: g.hidden ?? false,
+      alpha: g.alpha ?? 1,
+      text: textOf(view, cls),
+      controller: vcInfo?.className ?? null,
+      ...(vcInfo ? { controllerInfo: vcInfo } : {}),
+      ...(nextController ? { ownerController: { className: nextController.className, handle: nextController.handle, image: nextController.image, library: nextController.library, ...(nextController.title ? { title: nextController.title } : {}) } } : {}),
+      ...(SWIFTUI_HOST_RE.test(cls.name) ? { isSwiftUIHost: true } : {}),
+      children: [],
+      childCount: 0,
+      note: g.note ?? null,
+    };
+
+    // Visual, typography, tag & layer details
+    const tagIv = ivarOf(cls, ['_tag']);
+    if (tagIv) { const tVal = Number(BigInt.asIntN(64, m.u64(view + tagIv.offset))); if (tVal !== 0) out.tag = tVal; }
+    const uieIv = ivarOf(cls, ['_userInteractionEnabled']);
+    if (uieIv && m.u8(view + uieIv.offset) === 0) out.userInteractionEnabled = false;
+    const bgIv = ivarOf(cls, ['_backgroundColor']);
+    if (bgIv) { const bg = colorHexOf(m.ptr(view + bgIv.offset)); if (bg) out.backgroundColor = bg; }
+    if (g.layer && g.lcls) {
+      const crIv = ivarOf(g.lcls, ['_cornerRadius']), bwIv = ivarOf(g.lcls, ['_borderWidth']), mtbIv = ivarOf(g.lcls, ['_masksToBounds']);
+      const cornerRadius = crIv ? round2(f64(g.layer + crIv.offset)) : 0;
+      const borderWidth = bwIv ? round2(f64(g.layer + bwIv.offset)) : 0;
+      const masksToBounds = mtbIv ? m.u8(g.layer + mtbIv.offset) !== 0 : false;
+      if (masksToBounds) out.clipsToBounds = true;
+      if (cornerRadius > 0 || borderWidth > 0 || (g.lcls.name !== 'CALayer' && !g.lcls.library)) {
+        out.layer = { className: g.lcls.name, ...(cornerRadius > 0 ? { cornerRadius } : {}), ...(borderWidth > 0 ? { borderWidth } : {}) };
+      }
+    }
+
+    // View-specific typography, control actions, delegates & reuse ids
+    if (idx.isSubclassOf(cls, 'UILabel') || idx.isSubclassOf(cls, 'UITextField')) {
+      const fIv = ivarOf(cls, ['_font']), tcIv = ivarOf(cls, ['_textColor']), nlIv = ivarOf(cls, ['_numberOfLines']);
+      const fi = fIv ? fontInfoOf(m.ptr(view + fIv.offset)) : null;
+      if (fi) out.font = fi;
+      const tc = tcIv ? colorHexOf(m.ptr(view + tcIv.offset)) : null;
+      if (tc) out.textColor = tc;
+      if (nlIv) { const nl = Number(BigInt.asIntN(64, m.u64(view + nlIv.offset))); if (nl !== 1) out.numberOfLines = nl; }
+    } else if (idx.isSubclassOf(cls, 'UIButton')) {
+      const tlIv = ivarOf(cls, ['_titleLabel']);
+      const tlPtr = tlIv ? m.ptr(view + tlIv.offset) : 0;
+      if (tlPtr && m.ok(tlPtr, 8)) {
+        const tlCls = idx.resolveIsa(m.u64(tlPtr));
+        const fIv = tlCls && ivarOf(tlCls, ['_font']);
+        const fi = fIv ? fontInfoOf(m.ptr(tlPtr + fIv.offset)) : null;
+        if (fi) out.font = fi;
+      }
+    }
     if (idx.isSubclassOf(cls, 'UIImageView')) {
       const imIv = ivarOf(cls, ['_configured']) || ivarOf(cls, ['_image']);
       const imPtr = (ivarOf(cls, ['_configured']) && m.ptr(view + ivarOf(cls, ['_configured']).offset)) || (ivarOf(cls, ['_image']) ? m.ptr(view + ivarOf(cls, ['_image']).offset) : 0);
@@ -1517,6 +1834,31 @@ export function readViewTree(process, { after = 0, budgetMs = 150, maxNodes = 30
       const onIv = ivarOf(cls, ['_on']);
       if (onIv) out.detail = m.u8(view + onIv.offset) !== 0 ? 'on' : 'off';
     }
+    if (idx.isSubclassOf(cls, 'UIControl')) {
+      const enIv = ivarOf(cls, ['_enabled']), selIv = ivarOf(cls, ['_selected']);
+      const flags = [];
+      if (enIv && m.u8(view + enIv.offset) === 0) flags.push('disabled');
+      if (selIv && m.u8(view + selIv.offset) !== 0) flags.push('selected');
+      if (flags.length) out.controlState = flags.join(', ');
+      const actions = controlActionsOf(view, cls);
+      if (actions) out.actions = actions;
+    }
+    const gestures = gesturesByView.get(view);
+    if (gestures?.length) out.gestures = gestures;
+
+    const dsIv = ivarOf(cls, ['_dataSource']);
+    if (dsIv) { const ds = refSummaryOf(m.ptr(view + dsIv.offset)); if (ds) out.dataSource = ds; }
+    const delIv = ivarOf(cls, ['_tvDelegate', '_delegate']);
+    if (delIv) { const del = refSummaryOf(m.ptr(view + delIv.offset)); if (del && del.handle !== out.handle) out.delegate = del; }
+    const ridIv = ivarOf(cls, ['_reuseIdentifier']);
+    if (ridIv) { const rid = readNSString(m.ptr(view + ridIv.offset), 120); if (rid) out.reuseIdentifier = rid; }
+
+    // App-defined subclass live ivars (shows live data driving custom UIViews)
+    if (!cls.library && !out.isSwiftUIHost) {
+      const af = appFieldsOf(view, cls);
+      if (af) out.appFields = af;
+    }
+
     const sub = ivarOf(cls, ['_subviews']); const arr = sub ? m.ptr(view + sub.offset) : 0;
     const col = arr ? readCollection(arr, 4096) : null;
     if (sub && arr && !col) out.note = [out.note, 'its _subviews array could not be read'].filter(Boolean).join('; ');
@@ -1526,7 +1868,7 @@ export function readViewTree(process, { after = 0, budgetMs = 150, maxNodes = 30
     if (depth >= maxDepth && out.childCount) { truncated = true; out.note = [out.note, `children not read: depth limit ${maxDepth}`].filter(Boolean).join('; '); return out; }
     for (const it of col?.items ?? []) {
       if (nodes >= maxNodes) { truncated = true; break; }
-      const c = it.rawPtr ? node(it.rawPtr, depth + 1) : null;
+      const c = it.rawPtr ? node(it.rawPtr, depth + 1, nextController) : null;
       if (c) out.children.push(c);
     }
     const subitems = [...controlSubitems(view, cls, g.frame), ...collectLayerSubitems(g.layer, g.lcls, childPtrs, 0)];
@@ -1534,11 +1876,334 @@ export function readViewTree(process, { after = 0, budgetMs = 150, maxNodes = 30
     return out;
   }
   const trees = windows.map(({ addr, cls }) => {
-    const n = node(addr, 0); if (!n) return null;
+    const n = node(addr, 0, null); if (!n) return null;
     const lvl = ivarOf(cls, ['_level']); if (lvl && (lvl.type ?? '') === 'd') n.level = f64(addr + lvl.offset);
     return n;
   }).filter(Boolean);
   return { windows: trees, scan: { scanned, done, next: done ? null : cursor, ms: Math.round(performance.now() - t0) }, maxNodes, truncated };
+}
+
+const NON_CODE_SWIFT_SUFFIX = /(?:Mn|Ma|MN|Mf|Mm|MF|MV|MXM|WV|WP|Wvd|Mc|Mp|TL|M[RdLl]|H[nrc]|_WZ|_Wz|W[lL]|WO[chy]|WT|w[A-Za-z]{2}|fA\d*_)$/;
+
+/** Extracts CamelCase / underscore-delimited words (>= 2 chars) matching Swift 5 mangling word-substitution table. */
+function pushSwiftWords(id, words) {
+  let i = 0;
+  const n = id.length;
+  const isUpper = (c) => c >= 'A' && c <= 'Z';
+  const isLower = (c) => c >= 'a' && c <= 'z';
+  const isDigit = (c) => c >= '0' && c <= '9';
+  while (i < n) {
+    while (i < n && id[i] === '_') i++;
+    if (i >= n) break;
+    const start = i;
+    if (isDigit(id[i])) {
+      while (i < n && isDigit(id[i])) i++;
+    } else if (isUpper(id[i])) {
+      i++;
+      if (i < n && isUpper(id[i])) {
+        while (i < n && isUpper(id[i])) i++;
+        if (i < n && isLower(id[i])) i--;
+      } else {
+        while (i < n && isLower(id[i])) i++;
+      }
+    } else if (isLower(id[i])) {
+      while (i < n && isLower(id[i])) i++;
+    } else {
+      i++;
+    }
+    if (i - start >= 2) words.push(id.slice(start, i));
+  }
+}
+
+/** Reads one Swift 5 mangled identifier (plain `<len><chars>` or `0`-prefixed word-substituted) at `state.pos`. */
+function readSwiftIdentifier(str, state, words) {
+  const isDigit = (c) => c >= '0' && c <= '9';
+  if (state.pos >= str.length || !isDigit(str[state.pos])) return null;
+  if (str[state.pos] !== '0') {
+    let digits = '';
+    while (state.pos < str.length && isDigit(str[state.pos])) digits += str[state.pos++];
+    const len = Number(digits);
+    if (!(len > 0) || state.pos + len > str.length) return null;
+    const id = str.slice(state.pos, state.pos + len);
+    state.pos += len;
+    pushSwiftWords(id, words);
+    return id;
+  }
+  state.pos++; // consume leading '0'
+  let out = '';
+  let hasWordSubsts = true;
+  while (state.pos < str.length) {
+    const ch = str[state.pos];
+    if (ch === '0') {
+      state.pos++;
+      return out || null;
+    }
+    if (isDigit(ch)) {
+      let digits = '';
+      while (state.pos < str.length && isDigit(str[state.pos])) digits += str[state.pos++];
+      const len = Number(digits);
+      if (!(len > 0) || state.pos + len > str.length) return null;
+      const chunk = str.slice(state.pos, state.pos + len);
+      state.pos += len;
+      out += chunk;
+      pushSwiftWords(chunk, words);
+      if (!hasWordSubsts) return out;
+      continue;
+    }
+    if (hasWordSubsts && ch >= 'a' && ch <= 'z') {
+      const idx = ch.charCodeAt(0) - 97;
+      if (idx >= words.length) return null;
+      out += words[idx];
+      state.pos++;
+      continue;
+    }
+    if (hasWordSubsts && ch >= 'A' && ch <= 'Z') {
+      const idx = ch.charCodeAt(0) - 65;
+      if (idx >= words.length) return null;
+      out += words[idx];
+      state.pos++;
+      hasWordSubsts = false;
+      continue;
+    }
+    return null;
+  }
+  return out || null;
+}
+
+/**
+ * Decodes the owning Swift module + nominal type path from a Swift 5 mangled symbol (including word-substituted names
+ * like `_$s10LabCounter0B4ViewV4bodyQrvg` -> `{ owner: 'LabCounter.CounterView', tail: '4bodyQrvg', words }`).
+ */
+export function decodeSwiftSymbolOwner(sym) {
+  let start = 0;
+  if (sym.startsWith('_$s')) start = 3;
+  else if (sym.startsWith('$s')) start = 2;
+  else if (sym.startsWith('_$S')) start = 3;
+  else if (sym.startsWith('$S')) start = 2;
+  else return null;
+
+  const state = { pos: start };
+  const words = [];
+  const mod = readSwiftIdentifier(sym, state, words);
+  if (!mod) return null;
+
+  const parts = [mod];
+  let lastOwner = null;
+  let lastTailPos = state.pos;
+  while (parts.length < 5) {
+    const saved = state.pos;
+    const savedWordsLen = words.length;
+    const seg = readSwiftIdentifier(sym, state, words);
+    if (!seg) { state.pos = saved; words.length = savedWordsLen; break; }
+    const kind = sym[state.pos];
+    if (kind === 'C' || kind === 'V' || kind === 'O') {
+      state.pos++;
+      parts.push(seg);
+      lastOwner = parts.join('.');
+      lastTailPos = state.pos;
+    } else {
+      state.pos = saved;
+      words.length = savedWordsLen;
+      break;
+    }
+  }
+  if (!lastOwner) return null;
+  return {
+    owner: lastOwner,
+    module: mod,
+    parts,
+    tail: sym.slice(lastTailPos),
+    words,
+  };
+}
+
+/** Extracts a concise human-readable member name from a Swift 5 mangled symbol after its `Module.Type[CVO]` prefix. */
+export function parseSwiftMemberTail(tail, sym, words = []) {
+  if (!tail || NON_CODE_SWIFT_SUFFIX.test(tail)) return null;
+  const state = { pos: 0 };
+  const localWords = words.slice();
+  const peek = (k = 0) => tail[state.pos + k] ?? '';
+  const isDigit = (c) => c >= '0' && c <= '9';
+  const readId = () => readSwiftIdentifier(tail, state, localWords);
+
+  if (isDigit(peek())) {
+    const saved = state.pos, wl = localWords.length;
+    const maybeMod = readId();
+    if (maybeMod && peek() === 'E') state.pos++;
+    else { state.pos = saved; localWords.length = wl; }
+  } else if (peek() === 'E') {
+    state.pos++;
+  }
+
+  const skipPrivateDisc = () => {
+    if (!isDigit(peek())) return false;
+    const saved = state.pos, wl = localWords.length;
+    const id = readId();
+    if (id && id.startsWith('_') && peek() === 'L' && peek(1) === 'L') { state.pos += 2; return true; }
+    state.pos = saved; localWords.length = wl;
+    return false;
+  };
+  skipPrivateDisc();
+
+  const member = readId();
+  if (member) skipPrivateDisc();
+
+  const rest = tail.slice(state.pos);
+  const closureMatches = [...tail.matchAll(/f[Uu](\d*)_/g)];
+  const isClosure = closureMatches.length > 0;
+  const isThunk = /(?:TA|Ta|To|TW|Tj|TR|Tr)$/.test(tail);
+  const isStatic = /Z(?:[A-Z]|$)/.test(rest);
+
+  let closureSuffix = '';
+  if (isClosure) {
+    const isAction = /yyScMYccfU|yyccfU/.test(tail);
+    const nums = closureMatches.map((m) => (Number(m[1] || 0)) + 1);
+    const tag = nums.join('.');
+    closureSuffix = isAction ? ` (action #${tag})` : ` (closure #${tag})`;
+  }
+
+  if (member) {
+    let accessor = null;
+    if (/v[gG](?:[A-Z]|$)/.test(rest) || /vg$/.test(rest) || /Qrvg/.test(rest) || rest.includes('vg')) accessor = 'getter';
+    else if (/v[sS](?:[A-Z]|$)/.test(rest) || rest.includes('vs')) accessor = 'setter';
+    else if (/v[iI](?:[A-Z]|$)/.test(rest) || rest.endsWith('vi')) accessor = 'init';
+    else if (/vM(?:[A-Z]|$)/.test(rest)) accessor = 'modify';
+    else if (/vW(?:[A-Z]|$)/.test(rest)) accessor = 'didSet';
+    else if (/vw(?:[A-Z]|$)/.test(rest)) accessor = 'willSet';
+    else if (/f[Cc]/.test(rest) && !isClosure) accessor = 'init';
+    const label = accessor === 'init' && !member.startsWith('_') && !rest.endsWith('vi') ? `init(${member}:)${closureSuffix}`
+      : accessor === 'init' && rest.endsWith('vi') ? `${member}.defaultValue`
+      : accessor && !isClosure ? `${member}.${accessor}`
+      : `${member}${closureSuffix}`;
+    return { name: member, displayName: label, accessor: rest.endsWith('vi') ? 'getter' : accessor, isClosure, isThunk, isStatic, symbol: sym };
+  }
+  if (/^(?:AC)?[A-Za-z0-9_]*f[Cc]/.test(tail)) {
+    return { name: 'init', displayName: `init${closureSuffix}`, accessor: 'init', isClosure, isThunk, isStatic: false, symbol: sym };
+  }
+  if (/^fD/.test(tail)) {
+    return { name: 'deinit', displayName: 'deinit', accessor: 'deinit', isClosure: false, isThunk, isStatic: false, symbol: sym };
+  }
+  return null;
+}
+
+/**
+ * Enriches SwiftUI ViewGraph tree nodes (returned by _swiftui_lab_copy_view_tree_json) with Mach-O image provenance,
+ * Swift declared stored fields (__swift5_fieldmd), and compiled Swift methods (body, init, handlers) from symtab.
+ * Cached per process so repeated layout captures stay < 1 ms.
+ */
+export function enrichSwiftUITree(process, roots) {
+  if (!process || !Array.isArray(roots) || !roots.length) return roots;
+  const idx = getClassIndex(process);
+  const dyld = process.dyld;
+  const imgCount = dyld?.images?.length ?? 0;
+
+  let cache = process._swiftuiProvCache;
+  if (!cache || cache.imgCount !== imgCount) {
+    const byType = new Map(); // "Module.Name" or "Name" -> { image, fields, methods }
+    const addDesc = (d) => {
+      if (!d?.name) return;
+      const entry = byType.get(d.name) ?? { image: d.image?.shortName ?? null, fields: [], methods: [] };
+      if (!entry.image && d.image?.shortName) entry.image = d.image.shortName;
+      if (!entry.fields.length && d.fields?.length) {
+        entry.fields = d.fields.slice(0, 16).map((f) => f.name).filter(Boolean);
+      }
+      byType.set(d.name, entry);
+      const short = d.name.split('.').pop();
+      if (short && !byType.has(short)) byType.set(short, entry);
+    };
+    for (const d of idx.swiftDescs.values()) addDesc(d);
+    for (const c of idx.byAddr.values()) {
+      if (c.library) continue;
+      const entry = byType.get(c.name) ?? { image: c.image ?? null, fields: [], methods: [] };
+      if (!entry.image && c.image) entry.image = c.image;
+      if (!entry.fields.length && c.ivars?.length) entry.fields = c.ivars.slice(0, 16).map((iv) => iv.name);
+      byType.set(c.name, entry);
+    }
+
+    // Index executable Swift symbols in non-system Mach-O images using full Swift 5 word-substitution decoding
+    const nonSysImages = (dyld?.images ?? []).filter((img) => !isSystemImage(img));
+    for (const img of nonSysImages) {
+      const symtab = img.m?.symtab;
+      if (!symtab || !img.m?.bytes) continue;
+      try {
+        const bytes = img.m.bytes, dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+        const end = symtab.stroff + symtab.strsize;
+        if (symtab.symoff + 16 * symtab.nsyms > bytes.length || end > bytes.length) continue;
+        const textSeg = img.m?.segments?.find((s) => s.name === '__TEXT');
+        const textSec = textSeg?.sections?.find((s) => (s.name ?? s.sectname) === '__text');
+        const textStart = textSec ? textSec.addr : (textSeg ? textSeg.vmaddr : 0);
+        const textEnd = textSec ? textSec.addr + textSec.size : (textSeg ? textSeg.vmaddr + textSeg.vmsize : Infinity);
+        for (let i = 0, off = symtab.symoff; i < symtab.nsyms; i++, off += 16) {
+          const type = bytes[off + 4];
+          if ((type & 0xe0) !== 0 || (type & 0x0e) !== 0x0e) continue;
+          const strx = dv.getUint32(off, true);
+          if (!strx) continue;
+          const vmaddr = Number(dv.getBigUint64(off + 8, true));
+          if (!vmaddr || vmaddr < textStart || vmaddr >= textEnd) continue;
+          let e = symtab.stroff + strx;
+          if (e + 4 > end || bytes[e] !== 0x5f || bytes[e + 1] !== 0x24 || (bytes[e + 2] !== 0x73 && bytes[e + 2] !== 0x53)) continue;
+          while (e < end && bytes[e] !== 0) e++;
+          const len = e - (symtab.stroff + strx);
+          if (len < 10 || len > 1024) continue;
+          let sym = '';
+          for (let k = symtab.stroff + strx; k < e; k++) sym += String.fromCharCode(bytes[k]);
+          const decoded = decodeSwiftSymbolOwner(sym);
+          if (!decoded?.owner) continue;
+          const member = parseSwiftMemberTail(decoded.tail, sym, decoded.words);
+          if (!member || member.isThunk) continue;
+          // Skip anonymous non-action ViewBuilder closures when we already have body/methods; keep explicit actions & named members
+          const isActionClosure = member.isClosure && member.displayName.includes('(action');
+          if (member.isClosure && !isActionClosure) continue;
+          const full = decoded.owner;
+          let entry = byType.get(full);
+          if (!entry) {
+            entry = { image: img.shortName ?? decoded.module, fields: [], methods: [] };
+            byType.set(full, entry);
+            const short = full.split('.').pop();
+            if (short && !byType.has(short)) byType.set(short, entry);
+          }
+          if (!entry.image) entry.image = img.shortName ?? decoded.module;
+          const label = member.displayName;
+          if (!entry.methods.some((x) => x.name === label)) {
+            const addr = vmaddr + (img.slide ?? 0);
+            entry.methods.push({
+              name: label,
+              member: member.name,
+              isAction: isActionClosure,
+              symbol: sym,
+              addr: `0x${BigInt(addr).toString(16)}`,
+            });
+          }
+        }
+      } catch { /* skip unreadable symtab */ }
+    }
+    // Sort methods per type: body first, then named methods/init, then action closures, capped at 12
+    const rankMethod = (m) => (m.member === 'body' && !m.isAction ? 0 : !m.isAction ? 1 : 2);
+    for (const entry of new Set(byType.values())) {
+      if (entry.methods.length > 1) entry.methods.sort((a, b) => rankMethod(a) - rankMethod(b));
+      if (entry.methods.length > 12) entry.methods.length = 12;
+    }
+    cache = { imgCount, byType, mainImage: dyld?.main?.shortName ?? null };
+    process._swiftuiProvCache = cache;
+  }
+
+  const walk = (list) => {
+    for (const n of list ?? []) {
+      if (!n) continue;
+      const mod = n.module || '';
+      if (mod && mod !== 'SwiftUI' && mod !== 'Swift' && mod !== 'Foundation' && mod !== 'UIKit') {
+        const full = `${mod}.${n.name}`;
+        const info = cache.byType.get(full) ?? cache.byType.get(n.name);
+        if (info?.image) n.image = info.image;
+        else if (cache.mainImage && n.kind === 'app-view') n.image = cache.mainImage;
+        if (info?.methods?.length) n.swiftMethods = info.methods;
+        if (info?.fields?.length) n.declaredFields = info.fields;
+      }
+      if (Array.isArray(n.children) && n.children.length) walk(n.children);
+    }
+  };
+  walk(roots);
+  return roots;
 }
 
 /**

@@ -35,7 +35,7 @@
 //   worker -> page   { event, data }    the events above; the worker also answers { id } requests
 //   A Worker engine is a module Worker (type: 'module'); it may import anything under its own directory. It receives files as ArrayBuffers (transferred).
 
-import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
+import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
 
 export const PROTOCOL = 6;   // the page <-> Worker messages; the Worker answers `hello` with its own (worker.mjs PROTOCOL): a difference is a tab with an older copy of one of them
 export class EngineUnavailable extends Error {
@@ -213,6 +213,18 @@ export class WorkerEngine extends Emitter {
   debugOp(op, args = {}) {
     if (!this.worker) return Promise.reject(Object.assign(new Error('No app is running.'), { code: 'no-app' }));
     return this.call('debugOp', { op, args });
+  }
+  setAdsConfig(config) {
+    if (!this.worker) return Promise.resolve(null);
+    return this.call('setAdsConfig', { config });
+  }
+  triggerAdsAction(action = {}) {
+    if (!this.worker) return Promise.resolve({ ok: false, reason: 'No app is running.' });
+    return this.call('triggerAdsAction', action);
+  }
+  appStorage(payload = {}) {
+    if (!this.worker) return Promise.resolve(null);
+    return this.call('appStorage', payload);
   }
   setPluginPower(level) {
     this._pluginPower = level;

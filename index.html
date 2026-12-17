@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en">
-<head><meta name="lab-build" content="77178e625a91feca8f4323010710f98c953061c4">
+<head><meta name="lab-build" content="0b07619b0c9375b0d7363e7017f9e71fd614bf66">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="dark light">
@@ -151,6 +151,167 @@
                 <label class="cp-field" for="cam-source"><span>What the cameras see<small>Applies to the back and front cameras</small></span><select id="cam-source" aria-describedby="cam-note"><option value="pattern">Generated test pattern</option><option value="webcam">Computer webcam</option><option value="image">Image from computer…</option></select></label>
                 <p id="cam-note" class="cp-note">The webcam is only requested from the browser when you choose it here. Frames stay in the browser. The app still needs the camera permission (App › Permissions). The engine does not provide AVCaptureSession yet, so this setting is only recorded.</p>
               </section>
+              <section class="cp-sub" id="cp-sub-ads" aria-labelledby="cp-ads-title" data-keywords="ads admob google mobile ads gad banner interstitial rewarded app open native ecpm fill no fill inspector advertising id idfa"><h4 class="cp-subtitle" id="cp-ads-title">Google Ads<span id="ads-summary" class="cp-badge">off</span></h4>
+                <div class="cp-item" data-keywords="admob engine test ads googlemobileads"><label for="ads-enabled">Enable Google Ads test engine</label><input id="ads-enabled" type="checkbox" role="switch" aria-describedby="ads-status"></div>
+                <p id="ads-status" class="cp-note" role="status" aria-live="polite">Google Ads test engine armed: activates automatically for any iOS app linking GoogleMobileAds.</p>
+                <div id="ads-controls-body" class="ads-controls-body">
+                  <label class="cp-field" for="ads-preset"><span>Scenario preset<small id="ads-preset-desc">Quickly switch between fill, no-fill, errors, latency and reward scenarios; applies immediately</small></span><select id="ads-preset"></select></label>
+                  <div class="ads-tabs" role="tablist" aria-label="Google Ads controls">
+                    <button id="ads-tab-sdk" class="ads-tab is-active" type="button" role="tab" aria-selected="true" aria-controls="ads-pane-sdk">SDK</button>
+                    <button id="ads-tab-formats" class="ads-tab" type="button" role="tab" aria-selected="false" aria-controls="ads-pane-formats" tabindex="-1">Formats</button>
+                    <button id="ads-tab-rules" class="ads-tab" type="button" role="tab" aria-selected="false" aria-controls="ads-pane-rules" tabindex="-1">Rules</button>
+                    <button id="ads-tab-events" class="ads-tab" type="button" role="tab" aria-selected="false" aria-controls="ads-pane-events" tabindex="-1">Events</button>
+                  </div>
+                  <div id="ads-pane-sdk" class="ads-pane" role="tabpanel" aria-labelledby="ads-tab-sdk">
+                    <label class="cp-field" for="ads-init-state"><span>GADMobileAds start state</span><select id="ads-init-state"></select></label>
+                    <div class="ads-grid-2">
+                      <label class="cp-field" for="ads-init-latency"><span>Init latency (ms)</span><input id="ads-init-latency" type="number" min="0" max="60000" step="50" inputmode="numeric"></label>
+                      <label class="cp-field" for="ads-global-latency"><span>Load latency (ms)</span><input id="ads-global-latency" type="number" min="0" max="60000" step="50" inputmode="numeric"></label>
+                    </div>
+                    <label class="cp-field" for="ads-init-desc"><span>Adapter status description</span><input id="ads-init-desc" type="text" spellcheck="false" autocomplete="off" placeholder="empty for default"></label>
+                    <label class="cp-field" for="ads-global-outcome"><span>Default load outcome</span><select id="ads-global-outcome"></select></label>
+                    <div class="cp-item"><label for="ads-fill-rate">Fill rate <output id="ads-fill-rate-out">100%</output></label><input id="ads-fill-rate" type="range" min="0" max="100" step="5"></div>
+                    <div class="cp-item"><label for="ads-auto-impression">Auto-fire DidRecordImpression</label><input id="ads-auto-impression" type="checkbox" role="switch"></div>
+                    <div class="cp-item"><label for="ads-emit-paid">Emit paidEventHandler (eCPM)</label><input id="ads-emit-paid" type="checkbox" role="switch"></div>
+                    <div class="ads-grid-3">
+                      <label class="cp-field" for="ads-paid-micros"><span>Micros</span><input id="ads-paid-micros" type="number" min="0" max="1000000000" step="100" inputmode="numeric"></label>
+                      <label class="cp-field" for="ads-paid-currency"><span>Currency</span><input id="ads-paid-currency" type="text" maxlength="3" spellcheck="false" autocomplete="off" placeholder="USD"></label>
+                      <label class="cp-field" for="ads-paid-precision"><span>Precision</span><select id="ads-paid-precision"></select></label>
+                    </div>
+                    <div class="cp-item"><label for="ads-test-badge">Show "Test Ad" badge</label><input id="ads-test-badge" type="checkbox" role="switch"></div>
+                    <label class="cp-field" for="ads-inspector-err"><span>Ad Inspector result</span><select id="ads-inspector-err"></select></label>
+                    <label class="cp-field" for="ads-ad-id"><span>Advertising ID (IDFA)</span><input id="ads-ad-id" type="text" spellcheck="false" autocomplete="off"></label>
+                    <div class="cp-item"><label for="ads-limit-tracking">Limit Ad Tracking (zero IDFA)</label><input id="ads-limit-tracking" type="checkbox" role="switch"></div>
+                    <div class="cp-item"><label for="ads-extra-adapter">Include extra mediation adapter</label><input id="ads-extra-adapter" type="checkbox" role="switch"></div>
+                    <div class="ads-grid-2">
+                      <label class="cp-field" for="ads-extra-adapter-name"><span>Adapter class</span><input id="ads-extra-adapter-name" type="text" spellcheck="false" autocomplete="off"></label>
+                      <label class="cp-field" for="ads-extra-adapter-state"><span>Adapter state</span><select id="ads-extra-adapter-state"></select></label>
+                    </div>
+                    <p id="ads-req-config-note" class="cp-note">GADRequestConfiguration: open an iOS app using GoogleMobileAds to inspect runtime settings.</p>
+                  </div>
+                  <div id="ads-pane-formats" class="ads-pane" role="tabpanel" aria-labelledby="ads-tab-formats" hidden>
+                    <label class="cp-field" for="ads-format-select"><span>Format to configure</span><select id="ads-format-select"></select></label>
+                    <div class="ads-grid-2">
+                      <label class="cp-field" for="ads-fmt-outcome"><span>Load outcome</span><select id="ads-fmt-outcome"></select></label>
+                      <label class="cp-field" for="ads-fmt-latency"><span>Latency override (ms)</span><input id="ads-fmt-latency" type="number" min="0" max="60000" step="50" inputmode="numeric" placeholder="inherit"></label>
+                    </div>
+                    <div id="ads-fmt-fs-box" class="ads-subbox" hidden>
+                      <div class="ads-grid-2">
+                        <label class="cp-field" for="ads-fmt-show"><span>Present outcome</span><select id="ads-fmt-show"></select></label>
+                        <label class="cp-field" for="ads-fmt-countdown"><span>Countdown (s)</span><input id="ads-fmt-countdown" type="number" min="0" max="60" step="1" inputmode="numeric"></label>
+                      </div>
+                    </div>
+                    <div id="ads-fmt-reward-box" class="ads-subbox" hidden>
+                      <div class="ads-grid-2">
+                        <label class="cp-field" for="ads-fmt-reward-amt"><span>Reward amount</span><input id="ads-fmt-reward-amt" type="number" min="0" max="1000000" step="1" inputmode="numeric"></label>
+                        <label class="cp-field" for="ads-fmt-reward-type"><span>Reward type</span><input id="ads-fmt-reward-type" type="text" spellcheck="false" autocomplete="off" placeholder="coins"></label>
+                      </div>
+                      <div class="cp-item"><label for="ads-fmt-early-skip">Allow early skip (no reward)</label><input id="ads-fmt-early-skip" type="checkbox" role="switch"></div>
+                      <div class="cp-item"><label for="ads-fmt-grant-complete">Grant reward on countdown end</label><input id="ads-fmt-grant-complete" type="checkbox" role="switch"></div>
+                    </div>
+                    <div id="ads-fmt-banner-box" class="ads-subbox">
+                      <div class="cp-item"><label for="ads-fmt-collapsible">Collapsible banner flag</label><input id="ads-fmt-collapsible" type="checkbox" role="switch"></div>
+                    </div>
+                    <div id="ads-fmt-native-box" class="ads-subbox" hidden>
+                      <div class="ads-grid-2">
+                        <label class="cp-field" for="ads-fmt-store"><span>Store</span><input id="ads-fmt-store" type="text" spellcheck="false"></label>
+                        <label class="cp-field" for="ads-fmt-price"><span>Price</span><input id="ads-fmt-price" type="text" spellcheck="false"></label>
+                      </div>
+                      <div class="ads-grid-2">
+                        <label class="cp-field" for="ads-fmt-rating"><span>Star rating (0–5)</span><input id="ads-fmt-rating" type="number" min="0" max="5" step="0.5" inputmode="decimal"></label>
+                        <label class="cp-field" for="ads-fmt-aspect"><span>Media aspect ratio</span><input id="ads-fmt-aspect" type="number" min="0.5" max="3" step="0.05" inputmode="decimal"></label>
+                      </div>
+                      <div class="cp-item"><label for="ads-fmt-custom-mute">Enable custom mute reasons</label><input id="ads-fmt-custom-mute" type="checkbox" role="switch"></div>
+                    </div>
+                    <label class="cp-field" for="ads-fmt-headline"><span>Creative headline</span><input id="ads-fmt-headline" type="text" spellcheck="false"></label>
+                    <label class="cp-field" for="ads-fmt-body"><span>Creative body</span><input id="ads-fmt-body" type="text" spellcheck="false"></label>
+                    <div class="ads-grid-3">
+                      <label class="cp-field" for="ads-fmt-cta"><span>CTA button</span><input id="ads-fmt-cta" type="text" spellcheck="false"></label>
+                      <label class="cp-field" for="ads-fmt-advertiser"><span>Advertiser</span><input id="ads-fmt-advertiser" type="text" spellcheck="false"></label>
+                      <label class="cp-field" for="ads-fmt-color"><span>Accent</span><input id="ads-fmt-color" type="color" value="#1a73e8"></label>
+                    </div>
+                  </div>
+                  <div id="ads-pane-rules" class="ads-pane" role="tabpanel" aria-labelledby="ads-tab-rules" hidden>
+                    <p class="cp-note">Override behavior for specific Ad Unit IDs (exact or <code>*</code> wildcard). First matching enabled rule wins.</p>
+                    <div id="ads-detected-units" class="ads-unit-chips" hidden></div>
+                    <ul id="ads-rules-list" class="lr-list ads-rules-list" aria-label="Per-ad-unit rules" hidden></ul>
+                    <p id="ads-rules-empty" class="cp-note">No per-unit rules yet.</p>
+                    <div id="ads-rule-form" class="ads-rule-form" hidden>
+                      <label class="cp-field" for="ads-rule-unit"><span>Ad Unit ID pattern</span><input id="ads-rule-unit" type="text" spellcheck="false" autocomplete="off" placeholder="ca-app-pub-3940256099942544/2934735716 or *"></label>
+                      <div class="ads-grid-2">
+                        <label class="cp-field" for="ads-rule-format"><span>Format</span><select id="ads-rule-format"></select></label>
+                        <label class="cp-field" for="ads-rule-outcome"><span>Load outcome</span><select id="ads-rule-outcome"></select></label>
+                      </div>
+                      <div class="ads-grid-2">
+                        <label class="cp-field" for="ads-rule-latency"><span>Latency (ms)</span><input id="ads-rule-latency" type="number" min="0" max="60000" step="50" placeholder="inherit"></label>
+                        <label class="cp-field" for="ads-rule-show"><span>Present outcome</span><select id="ads-rule-show"></select></label>
+                      </div>
+                      <label class="cp-field" for="ads-rule-error-msg"><span>Custom error message (optional)</span><input id="ads-rule-error-msg" type="text" spellcheck="false" placeholder="default message"></label>
+                      <div class="ads-grid-3">
+                        <label class="cp-field" for="ads-rule-reward-amt"><span>Reward</span><input id="ads-rule-reward-amt" type="number" min="0" max="1000000" placeholder="inherit"></label>
+                        <label class="cp-field" for="ads-rule-reward-type"><span>Type</span><input id="ads-rule-reward-type" type="text" spellcheck="false" placeholder="inherit"></label>
+                        <label class="cp-field" for="ads-rule-paid-micros"><span>Paid μ</span><input id="ads-rule-paid-micros" type="number" min="0" max="1000000000" placeholder="inherit"></label>
+                      </div>
+                      <div class="ads-grid-2">
+                        <label class="cp-field" for="ads-rule-headline"><span>Custom headline</span><input id="ads-rule-headline" type="text" spellcheck="false" placeholder="inherit"></label>
+                        <label class="cp-field" for="ads-rule-cta"><span>Custom CTA</span><input id="ads-rule-cta" type="text" spellcheck="false" placeholder="inherit"></label>
+                      </div>
+                      <div class="cp-item"><label for="ads-rule-once">Apply once (fail/override next load only)</label><input id="ads-rule-once" type="checkbox" role="switch"></div>
+                      <p id="ads-rule-err" class="cp-note" data-state="error" hidden></p>
+                      <div class="ads-btn-row">
+                        <button id="ads-rule-save" class="cp-button primary" type="button">Save rule</button>
+                        <button id="ads-rule-cancel" class="cp-button" type="button">Cancel</button>
+                      </div>
+                    </div>
+                    <div class="lr-foot"><button id="ads-rule-add" class="cp-button lr-add" type="button">+ Add unit rule</button></div>
+                  </div>
+                  <div id="ads-pane-events" class="ads-pane" role="tabpanel" aria-labelledby="ads-tab-events" hidden>
+                    <p id="ads-counters" class="cp-note ads-counters">Loads 0 · Fills 0 · Fails 0 · Impr 0 · Clicks 0 · Rewards 0 · Paid 0μ</p>
+                    <div class="ads-trigger-group">
+                      <span class="ads-trigger-label">Banner</span>
+                      <div class="ads-btn-row">
+                        <button id="ads-act-click-banner" class="cp-button" type="button" disabled>Click</button>
+                        <button id="ads-act-impr-banner" class="cp-button" type="button" disabled>Impression</button>
+                        <button id="ads-act-paid-banner" class="cp-button" type="button" disabled>Paid event</button>
+                        <button id="ads-act-swipe-banner" class="cp-button" type="button" disabled>Swipe</button>
+                      </div>
+                    </div>
+                    <div class="ads-trigger-group">
+                      <span class="ads-trigger-label">Full-screen</span>
+                      <div class="ads-btn-row">
+                        <button id="ads-act-grant-reward" class="cp-button" type="button" disabled>Grant reward</button>
+                        <button id="ads-act-click-fs" class="cp-button" type="button" disabled>Click</button>
+                        <button id="ads-act-paid-fs" class="cp-button" type="button" disabled>Paid event</button>
+                        <button id="ads-act-dismiss-fs" class="cp-button" type="button" disabled>Dismiss</button>
+                      </div>
+                    </div>
+                    <div class="ads-trigger-group">
+                      <span class="ads-trigger-label">Native</span>
+                      <div class="ads-btn-row">
+                        <button id="ads-act-click-native" class="cp-button" type="button" disabled>Click</button>
+                        <button id="ads-act-impr-native" class="cp-button" type="button" disabled>Impression</button>
+                        <button id="ads-act-paid-native" class="cp-button" type="button" disabled>Paid event</button>
+                      </div>
+                    </div>
+                    <div class="ads-trigger-group">
+                      <span class="ads-trigger-label">Ad Manager AppEvent</span>
+                      <div class="ads-grid-2">
+                        <input id="ads-appevent-name" type="text" spellcheck="false" placeholder="event name" value="promo">
+                        <input id="ads-appevent-info" type="text" spellcheck="false" placeholder="info" value="clicked">
+                      </div>
+                      <button id="ads-act-app-event" class="cp-button" type="button" disabled>Send AppEvent</button>
+                    </div>
+                    <p id="ads-action-status" class="cp-note" role="status" aria-live="polite"></p>
+                    <div class="ads-events-head">
+                      <span class="ads-trigger-label">Live SDK event log</span>
+                      <div class="ads-btn-row"><button id="ads-events-copy" class="cp-button" type="button">Copy JSON</button><button id="ads-events-clear" class="cp-button" type="button">Clear</button></div>
+                    </div>
+                    <p id="ads-events-empty" class="cp-note">No Google Ads events yet.</p>
+                    <ul id="ads-events-list" class="ads-events-list" aria-label="Google Ads live events" hidden></ul>
+                  </div>
+                </div>
+                <button id="ads-reset" class="cp-button" type="button">Reset Ads defaults</button>
+              </section>
               <section class="cp-sub" id="cp-sub-summary" aria-labelledby="cp-summary-title" data-keywords="bundle id version architecture encryption libraries summary info plist mach-o"><h4 class="cp-subtitle" id="cp-summary-title">Summary<span id="summary-badge" class="cp-badge">no app</span></h4>
                 <dl id="app-summary" class="app-summary-grid"><dt>App</dt><dd>No app is open.</dd></dl>
                 <details id="imports-missing" class="imports-missing" hidden><summary>What this app imports that the lab lacks: <span class="imports-total"></span></summary><div class="imports-body"></div></details>
@@ -170,13 +331,13 @@
                 <p id="files-note" class="cp-note" role="status" aria-live="polite"></p>
                 <button id="files-clear" class="cp-button" type="button" disabled>Remove all</button>
               </section>
-              <section class="cp-sub" id="cp-sub-appdata" aria-labelledby="cp-appdata-title" data-keywords="userdefaults documents library tmp container sqlite storage cache"><h4 class="cp-subtitle" id="cp-appdata-title">App container<span id="appdata-summary" class="cp-badge">—</span></h4>
-                <p id="appdata-note" class="cp-note" role="status" aria-live="polite">Open and start an app to see the data it stored (Documents, Library, tmp and UserDefaults).</p>
-                <button id="appdata-open" class="cp-button primary" type="button" disabled>Open app container</button>
+              <section class="cp-sub" id="cp-sub-appdata" aria-labelledby="cp-appdata-title" data-keywords="userdefaults appstorage preferences sqlite database keychain documents library tmp container storage cache"><h4 class="cp-subtitle" id="cp-appdata-title">App data<span id="appdata-summary" class="cp-badge">—</span></h4>
+                <p id="appdata-note" class="cp-note" role="status" aria-live="polite">Open an app to inspect and edit its UserDefaults, SQLite databases, Keychain and files.</p>
+                <button id="appdata-open" class="cp-button primary" type="button" aria-haspopup="dialog" disabled>Open app data</button>
                 <div id="app-data-row" class="app-data-row">
-                  <label class="cp-check" for="keep-app-data"><input id="keep-app-data" type="checkbox" role="switch" checked><span>Keep app container between reloads<small>The app's Documents, Library, tmp and UserDefaults, per bundle id</small></span></label>
-                  <p id="app-data-usage" class="cp-note" role="status" aria-live="polite">App container: open an app to see usage.</p>
-                  <button id="clear-app-data" class="cp-button" type="button" disabled>Clear app container</button>
+                  <label class="cp-check" for="keep-app-data"><input id="keep-app-data" type="checkbox" role="switch" checked><span>Keep app data between reloads<small>UserDefaults, SQLite databases, Keychain, Documents and Library, per bundle id</small></span></label>
+                  <p id="app-data-usage" class="cp-note" role="status" aria-live="polite">App data: open an app to see usage.</p>
+                  <button id="clear-app-data" class="cp-button" type="button" disabled>Clear app data</button>
                 </div>
               </section>
             </div></details>
@@ -377,8 +538,6 @@
           <div class="netlog-rows" role="log" aria-live="off"></div></details>
         <details id="diagnostics" class="trace logcat diagnostics"><summary><span>Diagnostics</span><span class="dg-count">no app</span><span class="trace-actions"><button id="dg-copy" type="button" title="Copies the diagnostics summary">Copy</button></span><span class="trace-chevron">⌄</span></summary>
           <pre id="dg-output" class="dg-output">The summary (what the app needs that the engine lacks, by name) appears here once an app is open.</pre></details>
-        <details id="container" class="trace logcat container-panel"><summary><span>Container</span><span class="ct-count">no app</span><span class="trace-chevron">⌄</span></summary>
-          <div class="ct-body"><p class="cp-note">The app's sandbox: Documents, Library, tmp and UserDefaults. The engine reports what the app wrote; nothing is here before the app runs.</p><div id="ct-tree" class="ct-tree"></div></div></details>
         <details id="scenario-catalog" class="scenario-catalog">
           <summary><h2>Examples</h2><span id="catalog-count" class="catalog-count"></span><span class="catalog-toggle trace-chevron" aria-hidden="true">⌄</span></summary>
           <div class="catalog-body">
@@ -474,6 +633,6 @@
       </form>
     </div>
   </div>
-  <script type="module" src="./app.mjs?b=77178e625a91feca8f4323010710f98c953061c4"></script>
+  <script type="module" src="./app.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66"></script>
 </body>
 </html>

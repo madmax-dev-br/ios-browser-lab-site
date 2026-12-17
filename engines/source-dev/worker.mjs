@@ -3,8 +3,8 @@
 // everything it reports is labelled "source-built module".
 //
 // Speaks the Worker protocol of ../../engine-api.mjs. The host files in ./host are copies of ios-swiftui/web/*.mjs (tools/sync-source-dev.sh).
-import { loadSwiftUI } from './host/swiftui-runtime.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { canvasTextMetrics } from './host/text-metrics.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
+import { loadSwiftUI } from './host/swiftui-runtime.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { canvasTextMetrics } from './host/text-metrics.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
 
 const emit = (event, data) => self.postMessage({ event, data });
 const log = (stream) => (message) => emit('log', { stream, level: stream === 'stderr' ? 'error' : 'default', message: String(message), time: performance.now(), subsystem: 'source-built module' });
@@ -74,15 +74,14 @@ const handlers = {
   setDevice(config) {
     device = config;
     if (!swiftui) return;
-    swiftui.setEnvironment({ colorScheme: config.appearance, displayScale: config.scale }); swiftui.setSafeArea(config.safeArea);
-    if (config.reduceMotion) reportNotApplied('Reduce Motion'); if (config.dynamicType !== 'large') reportNotApplied(`Dynamic Type ${config.dynamicType}`);
+    swiftui.setEnvironment({ colorScheme: config.appearance, displayScale: config.scale, ...(config.dynamicType ? { dynamicTypeSize: config.dynamicType } : {}) }); swiftui.setSafeArea(config.safeArea);
+    if (config.reduceMotion) reportNotApplied('Reduce Motion');
     requestRender(0);
   },
   setEnvironment(env) {
     if (!swiftui) return;
-    if (env.appearance) { swiftui.setEnvironment({ colorScheme: env.appearance, displayScale: device?.scale ?? 1 }); requestRender(0); }
+    if (env.appearance || env.dynamicType) { swiftui.setEnvironment({ colorScheme: env.appearance ?? device?.appearance ?? 'light', displayScale: device?.scale ?? 1, ...(env.dynamicType ? { dynamicTypeSize: env.dynamicType } : {}) }); requestRender(0); }
     if (env.reduceMotion) reportNotApplied('Reduce Motion');
-    if (env.dynamicType && env.dynamicType !== 'large') reportNotApplied(`Dynamic Type ${env.dynamicType}`);
     if (env.locale && env.locale !== 'en_US') reportNotApplied(`locale ${env.locale}`);
   },
   pointer({ kind, x, y, timeStamp, origin, id = 0 }) { if (!swiftui || !started || id > 0) return;   // one pointer: a second touch is not delivered

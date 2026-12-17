@@ -5,26 +5,26 @@
 //   launchSliced(options)    async: main runs in slices of instructions with the embedder's turn between them (a browser Worker handles messages there); the
 //                            main thread is suspendable, so its waits (dispatch_main, a mutex, a join) return to the embedder, which runs the other threads
 //                            and sleeps (a timer, not a spin) until the wait can end. Same start-up code, same result record.
-import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=77178e625a91feca8f4323010710f98c953061c4';
+import { scanInstructions, formatInstructionScan } from './insn-scan.js?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
 export { formatInstructionScan };
-import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=77178e625a91feca8f4323010710f98c953061c4';
-import { APKError } from '../engine/apk-error.js?b=77178e625a91feca8f4323010710f98c953061c4';
-import { RETURN_SENTINEL } from '../engine/cpu.js?b=77178e625a91feca8f4323010710f98c953061c4';
-import { schedRuns, schedWoken } from '../engine/threads.js?b=77178e625a91feca8f4323010710f98c953061c4';
-import { MachProcess } from './process.js?b=77178e625a91feca8f4323010710f98c953061c4';
-import { VirtualClock } from '../engine/clock.js?b=77178e625a91feca8f4323010710f98c953061c4';
-import { Dyld, asBytes, prewarmMacho, prewarmSystemFixups } from './dyld.js?b=77178e625a91feca8f4323010710f98c953061c4';
+import { SYSTEM_CONFIGURATION, NETWORK, createSystemConfiguration, createNetwork } from '../libsystem/reachability.js?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { APKError } from '../engine/apk-error.js?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { RETURN_SENTINEL } from '../engine/cpu.js?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { schedRuns, schedWoken } from '../engine/threads.js?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { MachProcess } from './process.js?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { VirtualClock } from '../engine/clock.js?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { Dyld, asBytes, prewarmMacho, prewarmSystemFixups } from './dyld.js?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
 export { prewarmMacho, prewarmSystemFixups };
-import { parseMachO } from './macho.js?b=77178e625a91feca8f4323010710f98c953061c4';
-import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=77178e625a91feca8f4323010710f98c953061c4';
-import { ProcessExit } from '../libsystem/libc.js?b=77178e625a91feca8f4323010710f98c953061c4';
-import { provenance, decode, threadsReport, threadsLines, weakSymbolicReference } from './provenance.js?b=77178e625a91feca8f4323010710f98c953061c4';
-import { sampleProgress, recentRate, stallReport } from './stall.js?b=77178e625a91feca8f4323010710f98c953061c4';
-import { Profiler, profileReport, profileLines } from './profile.js?b=77178e625a91feca8f4323010710f98c953061c4';
-import { ApiAccounts, apiAccountsReport, apiAccountsLines } from './api-accounts.js?b=77178e625a91feca8f4323010710f98c953061c4';
-import { memoryCensus } from './memory-census.js?b=77178e625a91feca8f4323010710f98c953061c4';
-import { cgRasterOption, cgRasterReport, cgRasterLines } from '../libsystem/cg-raster.js?b=77178e625a91feca8f4323010710f98c953061c4';
-import { ThrownErrors } from './thrown-errors.js?b=77178e625a91feca8f4323010710f98c953061c4';
+import { parseMachO } from './macho.js?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { createLibSystem, LIBSYSTEM } from '../libsystem/index.js?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { ProcessExit } from '../libsystem/libc.js?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { provenance, decode, threadsReport, threadsLines, weakSymbolicReference } from './provenance.js?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { sampleProgress, recentRate, stallReport } from './stall.js?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { Profiler, profileReport, profileLines } from './profile.js?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { ApiAccounts, apiAccountsReport, apiAccountsLines } from './api-accounts.js?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { memoryCensus } from './memory-census.js?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { cgRasterOption, cgRasterReport, cgRasterLines } from '../libsystem/cg-raster.js?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { ThrownErrors } from './thrown-errors.js?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
 export { threadsLines, profileLines };
 
 /** The persistent translation cache provider for runs that do not pass one: { load(executable) -> Uint8Array | null, save(executable, Uint8Array) }. */
@@ -58,7 +58,7 @@ export function metadataVfs(vfs) {
   rec.meta = path => seen.get(path) ?? own?.(path) ?? null; rec.meta.labRecorder = true;
   return rec;
 }
-function prepare({ executable, args = [], env = {}, vfs, exists = null, release = () => {}, identity = null, isDir = () => false, write = () => {}, osLog = () => {}, osSignpost = null, log = () => {}, translate = true, extraHle = [], home = null, stopFlag = null, onLoaded = null, translationCache = defaultTranslationCache, systemTranslationCache = null, compiledModules = null, recycledMemory = null, sharedDecode = null, sysImageLayout = null, verbose = false, container = null, tolerant = false, network = null, clock = defaultClock, device = null, faultReport = false, apiAccounts = true, hostCrypto = true, cgRasterWasm = undefined, heartbeat = null, fatalTrapMode = 'stop', debugger: dbg = null, onTrapParked = null, sharedMemory = false, compilerPool = null, prewarmPool = null, timeProfile = true, onImageMapped = null, thrownErrors = true, onThrow = null }, result) {
+function prepare({ executable, args = [], env = {}, vfs, exists = null, release = () => {}, identity = null, isDir = () => false, write = () => {}, osLog = () => {}, osSignpost = null, log = () => {}, translate = true, extraHle = [], home = null, stopFlag = null, onLoaded = null, onObjcReady = null, translationCache = defaultTranslationCache, systemTranslationCache = null, compiledModules = null, recycledMemory = null, sharedDecode = null, sysImageLayout = null, verbose = false, container = null, tolerant = false, network = null, clock = defaultClock, device = null, faultReport = false, apiAccounts = true, hostCrypto = true, cgRasterWasm = undefined, heartbeat = null, fatalTrapMode = 'stop', debugger: dbg = null, onTrapParked = null, sharedMemory = false, compilerPool = null, prewarmPool = null, timeProfile = true, onImageMapped = null, thrownErrors = true, onThrow = null }, result) {
   // clock: 'virtual' (or { nsPerInstruction, readNs, startEpochMs }): guest time from the instructions run and the waits, not the host's (engine/clock.js);
   // a scripted run (tests, an embedder replaying events) is then the same at any host speed. Default: the host's clocks.
   // clock: 'hybrid': the same while a thread can run, host time 1:1 while every thread waits (engine/clock.js): proposed for a live app, not the default
@@ -98,6 +98,7 @@ function prepare({ executable, args = [], env = {}, vfs, exists = null, release 
   process.cpu.progress = stopFlag ? (cpu) => { profiler.sample(cpu); if (beat !== null) beat(cpu, 'guest'); if (Atomics.load(stopFlag, 0) !== 0) throw new StopRequested('atomics'); } : beat !== null ? (cpu) => { profiler.sample(cpu); beat(cpu, 'guest'); } : (cpu) => profiler.sample(cpu);
   const ctx = { env: { ...env }, vfs, isDir, write, osLog, osSignpost, home, container, network, wallMs: () => process.wallMs(), ...(device ? { device } : {}) }; process.ctx = ctx;   // device: fields over libsystem/device.js (an embedder's, the same for every app)   // network: { transport, settings(), report(entry), onChange(fn) } (libsystem/sockets.js, NOTES-FOR-LAB-UI.md)   // container: { load(), save(snapshot) } persists the app's data container (libsystem/container.js)
   const libSystem = createLibSystem(process, ctx);
+  if (typeof onObjcReady === 'function') (ctx.objcReady ??= []).push(onObjcReady);
   const hle = new Map([[LIBSYSTEM, libSystem]]);
   extraHle.forEach((h, i) => {   // the embedder's host libraries: each { name, create(process, ctx, libSystem) }; a malformed entry is refused by name
     if (!h || typeof h.name !== 'string' || typeof h.create !== 'function') throw new APKError(`launch: extraHle[${i}] of ${extraHle.length} is not a host library ({ name, create }): ${h === undefined ? 'undefined' : h === null ? 'null' : `an object with keys ${Object.keys(h).join(', ') || 'none'}`}`, { kind: 'embedder', phase: 'prepare' });
@@ -718,9 +719,12 @@ async function launchSlicedInner(options) {
     const idleWarm = (ms) => { const w0 = performance.now(); tier.idleWork(ms); const dt = performance.now() - w0; acct.warmMs += dt; result.idleMs += dt; if (process.clock?.hybrid) process.clock.idle(dt); };
     const runOthers = (...a) => { const t = performance.now(); try { return threads.runOthers(...a); } finally { acct.othersMs += performance.now() - t; } };
     const prof = process.profiler?.time ? process.profiler : null, idle = async (promise) => { const t = performance.now(); prof?.setBase('idle'); try { return await promise; } finally { prof?.setBase('engine'); acct.idleMs += performance.now() - t; acct.idles++; } };   // the time profile's outside buckets (macho/profile.js)
+    const mainSafeForJobs = () => mainRecord.state === 'waiting' && (mainRecord.external === true || mainRecord.embedderWait === true || mainRecord.what === 'a sleep');
     const drainMainThreadJobs = () => {
       const q = process.mainThreadJobs;
-      if (!q?.length) return false;
+      // Never inject guest calls on the main thread while it was preempted mid-slice or blocked on a user-space lock
+      // (could recursively re-enter libobjc _runtimeLock, malloc, NSUserDefaults or sqlite3 locks).
+      if (!q?.length || !mainSafeForJobs()) return false;
       let ranAny = false;
       const savedCurrent = threads.current;
       const savedActive = process.activeCpu;
@@ -845,6 +849,7 @@ async function launchSlicedInner(options) {
             await idle(wakeable && options.waitForEmbedder ? Promise.race([sleep, options.waitForEmbedder()]).finally(() => { if (tid !== null) { clearTimeout(tid); tid = null; } }) : sleep); result.idleMs += Math.min(ms, performance.now() - t3); if (shouldStop()) throw new StopRequested('message');
           } else if (performance.now() - lastYield >= sliceNow()) await turn();
         }
+        drainMainThreadJobs();
         mainRecord.state = 'running'; mainRecord.embedderWait = false; result.idle = null; schedWoken(mainRecord);
         if (performance.now() - lastYield >= sliceNow()) await turn();
         continue;

@@ -9,16 +9,16 @@ import {
   PluginQueryError,
   getClassIndex,
   runPluginQuery,
-} from './plugin-queries.js?b=77178e625a91feca8f4323010710f98c953061c4';
-import { listAppMethods, resolveInvokableMethod, lookupSym } from './app-invoke.js?b=77178e625a91feca8f4323010710f98c953061c4';
-import { applyMethodHook } from './method-hooks.js?b=77178e625a91feca8f4323010710f98c953061c4';
-import { decode } from './provenance.js?b=77178e625a91feca8f4323010710f98c953061c4';
-import { utf8 } from '../engine/text.js?b=77178e625a91feca8f4323010710f98c953061c4';
-import { readSymbols } from './macho.js?b=77178e625a91feca8f4323010710f98c953061c4';
+  decodeSwiftSymbolOwner,
+  parseSwiftMemberTail,
+} from './plugin-queries.js?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { listAppMethods, resolveInvokableMethod, lookupSym } from './app-invoke.js?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { applyMethodHook } from './method-hooks.js?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { decode } from './provenance.js?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { utf8 } from '../engine/text.js?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { readSymbols } from './macho.js?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
 
 const fail = (code, message) => new PluginQueryError(code, message);
-
-const NON_CODE_SWIFT_SUFFIX = /(?:Mn|Ma|MN|Mf|Mm|MF|MV|MXM|WV|WP|Wvd|Mc|Mp|TL|M[RdLl]|H[nrc]|_WZ|_Wz|W[lL]|WO[chy]|WT|w[A-Za-z]{2}|fA\d*_)$/;
 
 function makeMatcher(raw) {
   const q = String(raw ?? '').trim();
@@ -32,212 +32,6 @@ function makeMatcher(raw) {
   }
   const lower = q.toLowerCase();
   return (s) => String(s).toLowerCase().includes(lower);
-}
-
-/** Extracts CamelCase / underscore-delimited words (>= 2 chars) matching Swift 5 mangling word-substitution table. */
-function pushSwiftWords(id, words) {
-  let i = 0;
-  const n = id.length;
-  const isUpper = (c) => c >= 'A' && c <= 'Z';
-  const isLower = (c) => c >= 'a' && c <= 'z';
-  const isDigit = (c) => c >= '0' && c <= '9';
-  while (i < n) {
-    while (i < n && id[i] === '_') i++;
-    if (i >= n) break;
-    const start = i;
-    if (isDigit(id[i])) {
-      while (i < n && isDigit(id[i])) i++;
-    } else if (isUpper(id[i])) {
-      i++;
-      if (i < n && isUpper(id[i])) {
-        while (i < n && isUpper(id[i])) i++;
-        if (i < n && isLower(id[i])) i--;
-      } else {
-        while (i < n && isLower(id[i])) i++;
-      }
-    } else if (isLower(id[i])) {
-      while (i < n && isLower(id[i])) i++;
-    } else {
-      i++;
-    }
-    if (i - start >= 2) words.push(id.slice(start, i));
-  }
-}
-
-/** Reads one Swift 5 mangled identifier (plain `<len><chars>` or `0`-prefixed word-substituted) at `state.pos`. */
-function readSwiftIdentifier(str, state, words) {
-  const isDigit = (c) => c >= '0' && c <= '9';
-  if (state.pos >= str.length || !isDigit(str[state.pos])) return null;
-  if (str[state.pos] !== '0') {
-    let digits = '';
-    while (state.pos < str.length && isDigit(str[state.pos])) digits += str[state.pos++];
-    const len = Number(digits);
-    if (!(len > 0) || state.pos + len > str.length) return null;
-    const id = str.slice(state.pos, state.pos + len);
-    state.pos += len;
-    pushSwiftWords(id, words);
-    return id;
-  }
-  // Word-substituted identifier starting with '0'
-  state.pos++; // consume leading '0'
-  let out = '';
-  let hasWordSubsts = true;
-  while (state.pos < str.length) {
-    const ch = str[state.pos];
-    if (ch === '0') {
-      state.pos++;
-      return out || null;
-    }
-    if (isDigit(ch)) {
-      let digits = '';
-      while (state.pos < str.length && isDigit(str[state.pos])) digits += str[state.pos++];
-      const len = Number(digits);
-      if (!(len > 0) || state.pos + len > str.length) return null;
-      const chunk = str.slice(state.pos, state.pos + len);
-      state.pos += len;
-      out += chunk;
-      pushSwiftWords(chunk, words);
-      if (!hasWordSubsts) return out;
-      continue;
-    }
-    if (hasWordSubsts && ch >= 'a' && ch <= 'z') {
-      const idx = ch.charCodeAt(0) - 97;
-      if (idx >= words.length) return null;
-      out += words[idx];
-      state.pos++;
-      continue;
-    }
-    if (hasWordSubsts && ch >= 'A' && ch <= 'Z') {
-      const idx = ch.charCodeAt(0) - 65;
-      if (idx >= words.length) return null;
-      out += words[idx];
-      state.pos++;
-      hasWordSubsts = false;
-      continue;
-    }
-    return null;
-  }
-  return out || null;
-}
-
-/**
- * Decodes the owning Swift module + nominal type path from a Swift 5 mangled symbol (including word-substituted names
- * like `_$s10LabCounter0B4ViewV4bodyQrvg` -> `{ owner: 'LabCounter.CounterView', tail: '4bodyQrvg', words }`).
- */
-function decodeSwiftSymbolOwner(sym) {
-  let start = 0;
-  if (sym.startsWith('_$s')) start = 3;
-  else if (sym.startsWith('$s')) start = 2;
-  else if (sym.startsWith('_$S')) start = 3;
-  else if (sym.startsWith('$S')) start = 2;
-  else return null;
-
-  const state = { pos: start };
-  const words = [];
-  const mod = readSwiftIdentifier(sym, state, words);
-  if (!mod) return null;
-
-  // Read one or more nominal type segments (`<id>[CVO]`)
-  const parts = [mod];
-  let lastOwner = null;
-  let lastTailPos = state.pos;
-  while (parts.length < 5) {
-    const saved = state.pos;
-    const savedWordsLen = words.length;
-    const seg = readSwiftIdentifier(sym, state, words);
-    if (!seg) { state.pos = saved; words.length = savedWordsLen; break; }
-    const kind = sym[state.pos];
-    if (kind === 'C' || kind === 'V' || kind === 'O') {
-      state.pos++;
-      parts.push(seg);
-      lastOwner = parts.join('.');
-      lastTailPos = state.pos;
-    } else {
-      state.pos = saved;
-      words.length = savedWordsLen;
-      break;
-    }
-  }
-  if (!lastOwner) return null;
-  return {
-    owner: lastOwner,
-    module: mod,
-    parts,
-    tail: sym.slice(lastTailPos),
-    words,
-  };
-}
-
-/** Extracts a concise human-readable member name from a Swift 5 mangled symbol after its `Module.Type[CVO]` prefix. */
-function parseSwiftMemberTail(tail, sym, words = []) {
-  if (!tail || NON_CODE_SWIFT_SUFFIX.test(tail)) return null;
-  const state = { pos: 0 };
-  const localWords = words.slice();
-  const peek = (k = 0) => tail[state.pos + k] ?? '';
-  const isDigit = (c) => c >= '0' && c <= '9';
-  const readId = () => readSwiftIdentifier(tail, state, localWords);
-
-  // Skip extension marker (`<mod>E` or `E`)
-  if (isDigit(peek())) {
-    const saved = state.pos, wl = localWords.length;
-    const maybeMod = readId();
-    if (maybeMod && peek() === 'E') state.pos++;
-    else { state.pos = saved; localWords.length = wl; }
-  } else if (peek() === 'E') {
-    state.pos++;
-  }
-
-  // Skip optional leading private file discriminator (`33_HEXLL`)
-  const skipPrivateDisc = () => {
-    if (!isDigit(peek())) return false;
-    const saved = state.pos, wl = localWords.length;
-    const id = readId();
-    if (id && id.startsWith('_') && peek() === 'L' && peek(1) === 'L') { state.pos += 2; return true; }
-    state.pos = saved; localWords.length = wl;
-    return false;
-  };
-  skipPrivateDisc();
-
-  const member = readId();
-  if (member) skipPrivateDisc(); // Swift puts fileprivate discriminator AFTER member name (`5count33_HEXLL...`)
-
-  const rest = tail.slice(state.pos);
-  const closureMatches = [...tail.matchAll(/f[Uu](\d*)_/g)];
-  const isClosure = closureMatches.length > 0;
-  const isThunk = /(?:TA|Ta|To|TW|Tj|TR|Tr)$/.test(tail);
-  const isStatic = /Z(?:[A-Z]|$)/.test(rest);
-
-  // Distinguish nested closures cleanly (e.g. body -> closure #1, action closure #2)
-  let closureSuffix = '';
-  if (isClosure) {
-    const isAction = /yyScMYccfU|yyccfU/.test(tail);
-    const nums = closureMatches.map((m) => (Number(m[1] || 0)) + 1);
-    const tag = nums.join('.');
-    closureSuffix = isAction ? ` (action #${tag})` : ` (closure #${tag})`;
-  }
-
-  if (member) {
-    let accessor = null;
-    if (/v[gG](?:[A-Z]|$)/.test(rest) || /vg$/.test(rest) || /Qrvg/.test(rest) || rest.includes('vg')) accessor = 'getter';
-    else if (/v[sS](?:[A-Z]|$)/.test(rest) || rest.includes('vs')) accessor = 'setter';
-    else if (/v[iI](?:[A-Z]|$)/.test(rest) || rest.endsWith('vi')) accessor = 'init';
-    else if (/vM(?:[A-Z]|$)/.test(rest)) accessor = 'modify';
-    else if (/vW(?:[A-Z]|$)/.test(rest)) accessor = 'didSet';
-    else if (/vw(?:[A-Z]|$)/.test(rest)) accessor = 'willSet';
-    else if (/f[Cc]/.test(rest) && !isClosure) accessor = 'init';
-    const label = accessor === 'init' && !member.startsWith('_') && !rest.endsWith('vi') ? `init(${member}:)${closureSuffix}`
-      : accessor === 'init' && rest.endsWith('vi') ? `${member}.defaultValue`
-      : accessor && !isClosure ? `${member}.${accessor}`
-      : `${member}${closureSuffix}`;
-    return { name: member, displayName: label, accessor: rest.endsWith('vi') ? 'getter' : accessor, isClosure, isThunk, isStatic, symbol: sym };
-  }
-  if (/^(?:AC)?[A-Za-z0-9_]*f[Cc]/.test(tail)) {
-    return { name: 'init', displayName: `init${closureSuffix}`, accessor: 'init', isClosure, isThunk, isStatic: false, symbol: sym };
-  }
-  if (/^fD/.test(tail)) {
-    return { name: 'deinit', displayName: 'deinit', accessor: 'deinit', isClosure: false, isThunk, isStatic: false, symbol: sym };
-  }
-  return null;
 }
 
 /** Indexes all defined code symbols in loaded non-system images (plus requested image) for fast class method discovery. */

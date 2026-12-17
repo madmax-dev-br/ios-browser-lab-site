@@ -5,18 +5,18 @@
 // as `imagebitmap` events before the frame that names them.
 // Waiting for input needs no SharedArrayBuffer: with an empty queue `events` answers `{ kind: 'wait', ms }`, the guest's main thread idles on a timer (a resumable work item), the sliced launcher
 // returns to the Worker's message loop, and the page's messages fill the queue meanwhile. The frame timer the graph asks for (`nextUpdate` seconds) is a `frame` event once it is due.
-import { swiftuiHost } from './runtime/host/swiftui-host.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { createHostServices } from './runtime/host/host-services.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { createCarAssets } from './runtime/host/assets-car.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { installLibSystemAdditions } from './runtime/host/libsystem-additions.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { installFoundationHost } from './runtime/host/foundation-host.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { installNetworkHost } from './runtime/host/network-host.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { installWebSocketHost } from './runtime/libsystem/websocket.js?b=77178e625a91feca8f4323010710f98c953061c4';
-import { resolveDocument, toPath } from './web-files.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { takeCoalesced, frameBeforePhase } from './input-coalesce.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
+import { swiftuiHost } from './runtime/host/swiftui-host.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { createHostServices } from './runtime/host/host-services.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { createCarAssets } from './runtime/host/assets-car.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { installLibSystemAdditions } from './runtime/host/libsystem-additions.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { installFoundationHost } from './runtime/host/foundation-host.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { installNetworkHost } from './runtime/host/network-host.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { installWebSocketHost } from './runtime/libsystem/websocket.js?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { resolveDocument, toPath } from './web-files.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { takeCoalesced, frameBeforePhase } from './input-coalesce.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
 // the UIKit host (../uikit/host-additions/uikit-host.mjs, copied by tools/sync-binary-engine.sh when that front has it): a UIKit-lifecycle app's main loop
 // (UIApplicationMain) asks it for events and presents through it; a SwiftUI-lifecycle app asks swiftui-host. Both read the one queue below.
-let uikitHle = null; try { ({ uikitHle } = await import('./runtime/host/uikit-host.mjs?b=77178e625a91feca8f4323010710f98c953061c4')); } catch { /* not in this runtime: a UIKit-lifecycle app stops at its first uikit_host_* call, by name */ }
+let uikitHle = null; try { ({ uikitHle } = await import('./runtime/host/uikit-host.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66')); } catch { /* not in this runtime: a UIKit-lifecycle app stops at its first uikit_host_* call, by name */ }
 export const UIKIT_HOST_AVAILABLE = () => !!uikitHle;
 
 const IDLE_WAIT_MS = 16;
@@ -132,12 +132,22 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
     noteInput(event);
     if (tlOn && event.kind !== 'frame') tlNote(`pushed ${event.kind}${event.phase ? ` ${event.phase}` : ''} (page time ${event.timeMs !== undefined ? (performance.now() - t0 - event.timeMs).toFixed(1) + ' ago' : '?'})`);
     if (event.kind === 'frame' && queue.length && queue[queue.length - 1].kind === 'frame') { queue[queue.length - 1] = event; onWake(); return; }
+    // Coalesce rapid back-to-back environment changes (e.g. dragging the Dynamic Type slider) so the guest renders the latest value immediately without backlog.
+    if (event.kind === 'environment' && queue.length) {
+      const envIdx = queue.findIndex((q) => q.kind === 'environment');
+      if (envIdx >= 0) {
+        queue[envIdx] = { ...queue[envIdx], ...event };
+        stats.events.environment = (stats.events.environment ?? 0) + 1;
+        if (!queue.some((q, i) => i > envIdx && q.kind === 'frame')) queue.push({ kind: 'frame', timeMs: performance.now() - t0 });
+        wakeGuest('input'); onWake(); return;
+      }
+    }
     // Headless UIKit tap: drop the intermediate down->frame before an immediate up/cancel so UIKit draws once after up instead of rendering a throwaway press highlight frame.
     if (headlessRender && stats.lifecycle?.startsWith('UIKit') && event.kind === 'pointer' && (event.phase === 'up' || event.phase === 'cancel') && queue.length >= 2) {
       const f = queue[queue.length - 1], d = queue[queue.length - 2];
       if (f.kind === 'frame' && d.kind === 'pointer' && d.phase === 'down' && (d.id ?? 0) === (event.id ?? 0)) queue.pop();
     }
-    queue.push(event); stats.events[event.kind] = (stats.events[event.kind] ?? 0) + 1; if ((stats.lifecycle?.startsWith('UIKit') || event.kind === 'screen') && event.kind !== 'frame' && event.kind !== 'wait') queue.push({ kind: 'frame', timeMs: performance.now() - t0 }); wakeGuest('input'); onWake(); } };   // a resized screen is drawn at once (both lifecycles)
+    queue.push(event); stats.events[event.kind] = (stats.events[event.kind] ?? 0) + 1; if ((stats.lifecycle?.startsWith('UIKit') || event.kind === 'screen' || event.kind === 'environment') && event.kind !== 'frame' && event.kind !== 'wait') queue.push({ kind: 'frame', timeMs: performance.now() - t0 }); wakeGuest('input'); onWake(); } };   // a resized screen or environment change (Dynamic Type / Dark Mode) is drawn at once (both lifecycles)
   // a display refresh of the page (its requestAnimationFrame time, in this Worker's performance.now() ms): the refresh interval is measured from them (a refresh the
   // page skipped counts as several), and a frame due by now begins at once (the guest's frame wait is ended at the refresh, not when its timer comes)
   const vsync = (t) => {

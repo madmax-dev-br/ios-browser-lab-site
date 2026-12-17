@@ -1,11 +1,11 @@
 // The text of Controls › Execution › Diagnostics summary: what the last run did and where it stopped, in one text the visitor copies and sends.
 // It names nothing of the visitor's machine beyond the browser's name and version, and any host path that reaches it is cut (scrubPaths).
 
-import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { stallSentence, stallLines, stallThreadLines } from './engine-api.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { shortSymbol, shortSwiftNamesIn } from './swift-names.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { thrownPriorityLine, thrownSectionLines } from './thrown-errors.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { memorySectionLines } from './memory-section.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
+import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { stallSentence, stallLines, stallThreadLines } from './engine-api.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { shortSymbol, shortSwiftNamesIn } from './swift-names.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { thrownPriorityLine, thrownSectionLines } from './thrown-errors.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { memorySectionLines } from './memory-section.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
 
 /** What an end message adds to the stop it repeats (the last line the app wrote to stderr before abort(), as the Worker appends it):
  *  printed after 'as in "stopped at" above', so the reason of an uncaught exception is never hidden. */
@@ -373,7 +373,7 @@ export function nextStopFullLines({ dg, failure, exit, reports = [] }) {
   if (libs.length > LIBS) L.push(`  … ${libs.length - LIBS} more libraries (${libs.slice(LIBS).reduce((a, [, e]) => a + e.size, 0)} symbols)`);
   return L;
 }
-export function diagnosticsSummary({ rules = null, installed = null, info, report, exit, reports = [], settings, build, network = [], webViews = [], steadyMemory = null, failure = null, traceTail = [], imageFiles = null, swiftcore = null, swiftLoaded = null, sysfwEvents = [], importAnalysis = null, storedNotes = [], thrown = null, iconLogs = [] }) {
+export function diagnosticsSummary({ rules = null, installed = null, info, report, exit, reports = [], settings, build, network = [], webViews = [], steadyMemory = null, failure = null, traceTail = [], imageFiles = null, swiftcore = null, swiftLoaded = null, sysfwEvents = [], importAnalysis = null, storedNotes = [], thrown = null, iconLogs = [], adsState = null }) {
   const mib = (n) => `${((n ?? 0) / 1048576).toFixed(1)} MiB`, dg = report?.diagnostics ?? null, ran = !!(report || exit);
   const mode = dg?.mode ?? report?.mode ?? (settings?.tolerate === 'report' ? 'tolerant' : 'strict');
   const S = Object.fromEntries(Object.keys(SECTIONS).map((k) => [k, []]));
@@ -504,6 +504,11 @@ export function diagnosticsSummary({ rules = null, installed = null, info, repor
       const ev = report.pageEvents; if (ev && (ev.background || ev.foreground || ev.memoryWarning || ev.contentSizeCategory || ev.openURL || ev.screen || ev.notDelivered?.length)) L.push(`device events sent to the app: background ${ev.background}, foreground ${ev.foreground}${ev.scenePhase ? ` (${ev.scenePhase} as SwiftUI scenePhase)` : ''}, memory warnings ${ev.memoryWarning}, Dynamic Type changes ${ev.contentSizeCategory}${ev.screen ? `, screen resizes ${ev.screen} (another model or orientation, applied to the running app)` : ''}${ev.openURL ? `, links opened ${ev.openURL}` : ''}${ev.notDelivered?.length ? `; NOT delivered (the app's main loop takes no such event): ${ev.notDelivered.join(', ')}` : ''}`);
     }
     if (dataNotes.length) L.push(`stored data: ${dataNotes.slice(0, 8).map((l) => l.replace(/^stored data:\s*/, '')).join(' | ')}`);
+    const ads = report?.adsState ?? adsState;
+    if (ads?.enabled && ads?.sdkDetected) {
+      const c = ads.counters ?? {};
+      L.push(`Google Ads test engine: active (preset=${ads.preset ?? 'custom'}, appId=${ads.appId ?? 'none'}, initialized=${ads.initialized ? (ads.initStatus?.state ?? 'READY') : 'no'}) — loads=${c.loads ?? 0} fills=${c.fills ?? 0} fails=${c.failures ?? 0} impressions=${c.impressions ?? 0} clicks=${c.clicks ?? 0} rewards=${c.rewards ?? 0} paid=${c.paidEvents ?? 0} (${c.paidTotalMicros ?? 0} micros)`);
+    }
     L.push(...webViews);
     if (ran) {
       if (rules && (rules.mocks.length || rules.blocks.length)) {

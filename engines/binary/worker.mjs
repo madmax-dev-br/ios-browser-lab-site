@@ -33,20 +33,20 @@ const orientationOf = (c, bridge) => {
   return asked === 2 ? 2 : 1;
 };
 const clockOf = (timeStamp, origin) => (origin + timeStamp) - performance.timeOrigin;   // the page's event time on this Worker's clock
-import { loadContainer, saveContainer, persistable, treeOf, loadKV, saveKV, kvNode, loadAllForLaunch, preloadContainerDB } from './container-store.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { createFetchTransport } from './net-transport.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { createWebSocketTransport } from './ws-transport.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { webAuthenticationHle } from './web-auth-host.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { groupByReason } from './import-reasons.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { loadSystemChecked, saveSystem, emptySystem, loadContainerChecked, FORMAT, storageStatus } from './container-store.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { ArchiveFiles, BlobFiles } from './archive-files.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { postBounded, omittedText } from './post-bounded.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { createCompilerPool } from './compiler-pool.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { createGuestThreadPool } from './guest-thread-pool.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { createStreamingScan, appImages } from './scan-client.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { createInflatePool } from './inflate-pool.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { sanitizePower, powerParams, planPluginServe, withScanDefaults } from '../../plugins/plugin-power.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { createNetworkRoutes } from '../../network-routes.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
+import { loadContainer, saveContainer, persistable, treeOf, loadKV, saveKV, kvNode, loadAllForLaunch, preloadContainerDB } from './container-store.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { createFetchTransport } from './net-transport.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { createWebSocketTransport } from './ws-transport.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { webAuthenticationHle } from './web-auth-host.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { groupByReason } from './import-reasons.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { loadSystemChecked, saveSystem, emptySystem, loadContainerChecked, FORMAT, storageStatus } from './container-store.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { ArchiveFiles, BlobFiles } from './archive-files.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { postBounded, omittedText } from './post-bounded.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { createCompilerPool } from './compiler-pool.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { createGuestThreadPool } from './guest-thread-pool.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { createStreamingScan, appImages } from './scan-client.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { createInflatePool } from './inflate-pool.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { sanitizePower, powerParams, planPluginServe, withScanDefaults } from '../../plugins/plugin-power.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { createNetworkRoutes } from '../../network-routes.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
 let lastStderr = '', ignoredKeys = 0, phase = 'loading images';
 let step = 'idle';   // the last step the Worker reached: every failure report names it
 const at = (name) => { step = name; };
@@ -61,6 +61,20 @@ let lastDebugSnap = null;
 // what the page told the app about the device (lifecycle, memory warnings, Dynamic Type): counted for the report; an app that is not UIKit-lifecycle has no such events in the engine yet: named, not delivered
 const pageEvents = { background: 0, foreground: 0, memoryWarning: 0, contentSizeCategory: 0, scenePhase: 0, openURL: 0, screen: 0, notDelivered: [], last: null };   // last: the last lifecycle phase the page sent { phase, source ('home' | 'visibility' | null), delivered, atMs } (the report says whether the app was in the background at the end, and why)
 const SIZE_CATEGORY = { xSmall: 'XS', small: 'S', medium: 'M', large: 'L', xLarge: 'XL', xxLarge: 'XXL', xxxLarge: 'XXXL', accessibility1: 'AX1', accessibility2: 'AX2', accessibility3: 'AX3', accessibility4: 'AX4', accessibility5: 'AX5' };
+let sentEnv = { appearance: null, dynamicType: 'large' };
+function pushEnvIfChanged(appearance, dynamicType, scale) {
+  const b = run?.bridge;
+  if (!b) return;
+  const nextAppearance = appearance ?? sentEnv.appearance ?? device?.appearance ?? 'light';
+  const nextDynamicType = dynamicType ?? sentEnv.dynamicType ?? 'large';
+  if (sentEnv.appearance === nextAppearance && sentEnv.dynamicType === nextDynamicType) return;
+  const category = SIZE_CATEGORY[nextDynamicType];
+  if (!category) throw new Error(`the page has no Dynamic Type category for ${nextDynamicType}`);
+  const dtChanged = sentEnv.dynamicType !== nextDynamicType;
+  sentEnv = { appearance: nextAppearance, dynamicType: nextDynamicType };
+  b.push({ kind: 'environment', scheme: nextAppearance, scale: scale ?? device?.scale ?? 3, dynamicTypeSize: nextDynamicType, contentSizeCategory: category });   // SwiftUI reads dynamicTypeSize, UIKit contentSizeCategory
+  if (dtChanged) { pageEvents.contentSizeCategory++; trace(`device: Dynamic Type ${nextDynamicType} (UIKit contentSizeCategory ${category}) sent to the app`); }
+}
 const uikitRun = () => !!run?.bridge?.stats.lifecycle?.startsWith('UIKit');
 /** A SwiftUI-lifecycle app: the SwiftUI host loop is the one that asked for events (its scenePhase and openURL host events, abi/host-additions/swiftui-host.mjs). */
 const swiftuiRun = () => { const l = run?.bridge?.stats.lifecycle; return !!l && !l.startsWith('UIKit'); };
@@ -147,7 +161,7 @@ function manifestAhead(core = null) {
     if (options.get('b') || performance.now() - manifestAheadAt < 30000) return manifestAheadJob;
   }
   manifestAheadCore = core ?? null; manifestAheadAt = performance.now();
-  manifestAheadJob = import('./sysimage.mjs?b=77178e625a91feca8f4323010710f98c953061c4').then((m) => m.fetchManifest(new URL('./runtime/system-image/', import.meta.url).href, core)).catch(() => null);
+  manifestAheadJob = import('./sysimage.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66').then((m) => m.fetchManifest(new URL('./runtime/system-image/', import.meta.url).href, core)).catch(() => null);
   return manifestAheadJob;
 }
 // Kept-Worker bounded caches (survive reset(); zero guest-process or heap references retained):
@@ -284,38 +298,40 @@ const scheduleIdleEvict = () => {
 async function loadRuntime() {
   if (runtime) return runtime;
   try {
-    const [launch, sysimage, translate, bridge, metrics, tcache, libsys, heartbeat, pluginQueries, appInvoke, methodHooks, codeService, unavailable, hostServices, servicesMod, securityMod, sysfwMod] = await Promise.all([
-      import('./runtime/macho/launch.js?b=77178e625a91feca8f4323010710f98c953061c4'),
-      import('./sysimage.mjs?b=77178e625a91feca8f4323010710f98c953061c4'),
-      import('./runtime/engine/translate.js?b=77178e625a91feca8f4323010710f98c953061c4'),
-      import('./bridge.mjs?b=77178e625a91feca8f4323010710f98c953061c4'),
-      import('../source-dev/host/text-metrics.mjs?b=77178e625a91feca8f4323010710f98c953061c4'),
-      import('./runtime/macho/tcache-browser.js?b=77178e625a91feca8f4323010710f98c953061c4'),
-      import('./runtime/libsystem/index.js?b=77178e625a91feca8f4323010710f98c953061c4'),
-      import('./runtime/macho/heartbeat.js?b=77178e625a91feca8f4323010710f98c953061c4').catch(() => null),
-      import('./runtime/macho/plugin-queries.js?b=77178e625a91feca8f4323010710f98c953061c4').catch(() => null),
-      import('./runtime/macho/app-invoke.js?b=77178e625a91feca8f4323010710f98c953061c4').catch(() => null),
-      import('./runtime/macho/method-hooks.js?b=77178e625a91feca8f4323010710f98c953061c4').catch(() => null),
-      import('./runtime/macho/code-service.js?b=77178e625a91feca8f4323010710f98c953061c4').catch(() => null),
-      import('./runtime/libsystem/unavailable.js?b=77178e625a91feca8f4323010710f98c953061c4').catch(() => null),
-      import('./runtime/host/host-services.mjs?b=77178e625a91feca8f4323010710f98c953061c4'),
-      import('./runtime/host/services-host.mjs?b=77178e625a91feca8f4323010710f98c953061c4'),
-      import('./runtime/host/security-host.mjs?b=77178e625a91feca8f4323010710f98c953061c4'),
-      import('./runtime/host/sysframeworks-host.mjs?b=77178e625a91feca8f4323010710f98c953061c4').catch(() => null),
+    const [launch, sysimage, translate, bridge, metrics, tcache, libsys, heartbeat, pluginQueries, appInvoke, methodHooks, googleAds, appStorage, codeService, unavailable, hostServices, servicesMod, securityMod, sysfwMod] = await Promise.all([
+      import('./runtime/macho/launch.js?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66'),
+      import('./sysimage.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66'),
+      import('./runtime/engine/translate.js?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66'),
+      import('./bridge.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66'),
+      import('../source-dev/host/text-metrics.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66'),
+      import('./runtime/macho/tcache-browser.js?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66'),
+      import('./runtime/libsystem/index.js?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66'),
+      import('./runtime/macho/heartbeat.js?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66').catch(() => null),
+      import('./runtime/macho/plugin-queries.js?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66').catch(() => null),
+      import('./runtime/macho/app-invoke.js?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66').catch(() => null),
+      import('./runtime/macho/method-hooks.js?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66').catch(() => null),
+      import('./runtime/macho/google-ads-host.js?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66').catch(() => null),
+      import('./runtime/macho/app-storage-host.js?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66').catch(() => null),
+      import('./runtime/macho/code-service.js?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66').catch(() => null),
+      import('./runtime/libsystem/unavailable.js?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66').catch(() => null),
+      import('./runtime/host/host-services.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66'),
+      import('./runtime/host/services-host.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66'),
+      import('./runtime/host/security-host.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66'),
+      import('./runtime/host/sysframeworks-host.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66').catch(() => null),
     ]);
     const rt0 = { launchSliced: launch.launchSliced, createBridge: bridge.createBridge, openBrowserTranslationCache: tcache.openBrowserTranslationCache, tierSupported: translate.tierSupported, fetchDependencies: sysimage.fetchDependencies, SystemImage: sysimage.SystemImage };
     for (const [name, v] of Object.entries(rt0)) if (typeof v !== 'function') throw Object.assign(new Error(`the engine modules disagree: ${name} is not exported by the copy of its module this Worker loaded (a module from another build of the lab, probably an older cached copy): reload the page`), { kind: 'skew', phase: 'start' });
     const reqExport = (mod, path, name) => { const f = mod?.[name]; if (typeof f !== 'function') throw Object.assign(new Error(`the engine modules disagree: ${path} does not export ${name} (a module from another build of the lab, probably an older cached copy): reload the page`), { kind: 'skew', phase: 'start' }); return f; };
     return (runtime = {
-      heartbeat, pluginQueries, appInvoke, methodHooks, codeService, missingLibSystemSymbol: unavailable?.missingLibSystemSymbol ?? null,
+      heartbeat, pluginQueries, appInvoke, methodHooks, googleAds, appStorage, codeService, missingLibSystemSymbol: unavailable?.missingLibSystemSymbol ?? null,
       launchSliced: launch.launchSliced, importSystemCachePart: launch.importSystemCachePart ?? null, prewarmMacho: launch.prewarmMacho ?? null, prewarmSystemFixups: launch.prewarmSystemFixups ?? null,
       analyzeImports: launch.analyzeImports, analyzeLoadedImports: launch.analyzeLoadedImports ?? null,
       formatImportAnalysis: launch.formatImportAnalysis, formatInstructionScan: launch.formatInstructionScan,
       ...sysimage, createBridge: bridge.createBridge, tierTuning: translate.tierTuning ?? null, metrics,
       readTierBlob: translate.readTierBlob ?? null, defaultSystemTierLayout: translate.defaultSystemTierLayout ?? null, computeSystemBatchKey: translate.computeSystemBatchKey ?? null,
       openBrowserTranslationCache: tcache.openBrowserTranslationCache, preloadBrowserTranslationCache: tcache.preloadBrowserTranslationCache ?? null, memoryStorage: hostServices.memoryStorage,
-      servicesHle: reqExport(servicesMod, './runtime/host/services-host.mjs?b=77178e625a91feca8f4323010710f98c953061c4', 'servicesHle'),
-      securityHle: reqExport(securityMod, './runtime/host/security-host.mjs?b=77178e625a91feca8f4323010710f98c953061c4', 'securityHle'),
+      servicesHle: reqExport(servicesMod, './runtime/host/services-host.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66', 'servicesHle'),
+      securityHle: reqExport(securityMod, './runtime/host/security-host.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66', 'securityHle'),
       sysframeworksHle: typeof sysfwMod?.sysframeworksHle === 'function' ? sysfwMod.sysframeworksHle : null,
       tierSupported: translate.tierSupported, LIBSYSTEM: libsys.LIBSYSTEM, createLibSystem: libsys.createLibSystem ?? null,
     });
@@ -424,7 +440,7 @@ const ops = {
     if ((run && !run.finished) || starting) throw new Error('a program is already running');
     warmAbort = true;
     stopIdleTierUp();
-    at('start: settings'); device = deviceConfig; environment = null; starting = true; abortStart = false;
+    at('start: settings'); device = deviceConfig; environment = null; sentEnv = { appearance: deviceConfig?.appearance ?? 'light', dynamicType: 'large' }; starting = true; abortStart = false;
     const headlessRender = deviceConfig?.headlessRender === true;
     const t0 = performance.now(); firstOutputAt = null; runStartedAt = t0;
     send('state', { state: 'starting', text: 'Checking what this browser offers the engine…' });
@@ -469,7 +485,7 @@ const ops = {
     if (rt.tierTuning) trace(rt.tierTuning.idleWarm > 0 ? `translation tier idle warm-up: on (code reached ${rt.tierTuning.idleWarm} times is translated while every guest thread waits; ?engine-query=tune=idleWarm:0 turns it off)` : 'translation tier idle warm-up: off (?engine-query=tune=idleWarm:0): code is translated at the hot threshold only');
     // ?engine-query=regs=big runs the interpreter's hot forms on BigInt register values (the decode cache's BigInt closures) instead of on the registers' 32-bit
     // halves (engine/decode-num.js, the default: DESIGN-NUMBER-REGISTERS.md), for an A/B on the owner's side; the same registers either way. Recorded in the trace.
-    const regsQuery = options.get('regs'), decode = await import('./runtime/engine/decode-cache.js?b=77178e625a91feca8f4323010710f98c953061c4');
+    const regsQuery = options.get('regs'), decode = await import('./runtime/engine/decode-cache.js?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66');
     if (regsQuery === 'big' || regsQuery === 'num') decode.decodeTuning.numRegs = regsQuery === 'num';
     else if (regsQuery !== null) trace(`?engine-query=regs=${regsQuery}: unknown (big or num); the default runs`);
     trace(`interpreted instructions: registers as ${decode.decodeTuning.numRegs ? '32-bit halves (number closures)' : 'BigInt values'}${regsQuery === 'big' || regsQuery === 'num' ? ` (?engine-query=regs=${regsQuery})` : ' (default)'}`);
@@ -477,7 +493,7 @@ const ops = {
     // (engine/wasm-host.js wasmHostOff), to compare the two on the owner's side; the names are listed in the trace
     const wasmLabOff = disabled.filter((d) => d === 'wasmlab' || d.startsWith('wasmlab-')).map((d) => (d === 'wasmlab' ? 'all' : d.slice(8)));
     if (wasmLabOff.length) {
-      const wh = await import('./runtime/engine/wasm-host.js?b=77178e625a91feca8f4323010710f98c953061c4').catch(() => null);
+      const wh = await import('./runtime/engine/wasm-host.js?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66').catch(() => null);
       if (wh?.wasmHostOff) { wh.wasmHostOff.clear(); for (const n of wasmLabOff) wh.wasmHostOff.add(n); trace(`lab functions in WebAssembly: off for ${wasmLabOff.join(', ')} (?engine-query=disable=wasmlab...): their JavaScript twins answer`); }
       else trace('?engine-query=disable=wasmlab...: this engine build has no per-function switch; the default runs');
     }
@@ -733,7 +749,7 @@ const ops = {
     if (compilerWorkersOn) (workerCompilerPool ??= createCompilerPool({ query: self.location.search }))?.warm?.(2);
     trace(options.get('swiftuicull') === '0' ? 'SwiftUI paint: every leaf is painted, also off-screen ones (?engine-query=swiftuicull=0)' : 'SwiftUI paint: off-screen leaves are left out of the frames (on by default; ?engine-query=swiftuicull=0 paints them all)');
     trace(`multithreading: compiler Workers ${compilerWorkersOn ? `on (${tcompileWhy}: regions emitted and compiled in them)` : `off (${!tcompileWorker ? `translation on this thread (${tcompileWhy}; Translate on compiler Workers or ?engine-query=tcompile=worker moves emitting and compiling to them)` : !translate ? 'translation is off' : !features.nestedWorkers ? 'no nested Workers' : 'disabled'})`}; parallel guest threads ${parallelThreadsOn ? 'on (SharedArrayBuffer + crossOriginIsolated)' : `off (${!features.crossOriginIsolated ? 'no COOP/COEP' : !features.sharedMemory64 ? 'no shared memory64' : deviceConfig?.parallelThreads === false ? 'disabled in Controls' : 'disabled'})`}`);
-    const state = { tierTuningText, engineWorker, scope, faultReport, thrownErrors, fatalTrapMode, servicesHles, clock: clockMode, network, networkRoutes, tolerant, bundleId, keep, snapshot, storage, kv0, translationCache, systemTcache, warmed, cgRasterBytes, args, stopRequested: false, finished: false, image, features, translate, fetched, fetchMs, startedAt: t0, stopFlag, bridge: bridge, metricsKind, textMetrics, compilerWorkersOn, compilerWorkersWhy: tcompileWhy, prewarmWorkersOn, cgRaster, parallelThreadsOn, headlessRender, userSetWarmThreshold, compilerPool: null, prewarmPool: null, guestPool: null };
+    const state = { tierTuningText, engineWorker, scope, faultReport, thrownErrors, fatalTrapMode, servicesHles, clock: clockMode, network, networkRoutes, tolerant, bundleId, keep, snapshot, storage, kv0, translationCache, systemTcache, warmed, cgRasterBytes, args, adsConfig: deviceConfig?.ads ?? null, stopRequested: false, finished: false, image, features, translate, fetched, fetchMs, startedAt: t0, stopFlag, bridge: bridge, metricsKind, textMetrics, compilerWorkersOn, compilerWorkersWhy: tcompileWhy, prewarmWorkersOn, cgRaster, parallelThreadsOn, headlessRender, userSetWarmThreshold, compilerPool: null, prewarmPool: null, guestPool: null };
     at('start: handing over to the run'); run = state; starting = false;
     state.done = execute(state, rt, features, translate, image, stopFlag, stopPath);
     return { fetched: fetched.length, networkBytes: image.stats.networkBytes, cacheBytes: image.stats.cacheBytes };
@@ -741,9 +757,9 @@ const ops = {
 
   /** Test hook: blocks the Worker for `ms` (a host function that never returns to the message loop), to exercise the page's terminate fallback of Stop. */
   debugHang({ ms }) { const end = performance.now() + ms; while (performance.now() < end); },
-  setDevice(config) {   // size/scale/safe-area changes reach the guest as the bridge's environment and safeArea events
+  setDevice(config) {   // size/scale/safe-area/appearance/Dynamic Type changes reach the guest as the bridge's environment and screen events
     const before = device; device = config; if (before?.network?.connectivity !== config?.network?.connectivity) notifyNetworkChange?.(); const b = run?.bridge; if (!b || !before) return;
-    if (before.appearance !== config.appearance) b.push({ kind: 'environment', scheme: config.appearance, scale: config.scale });
+    pushEnvIfChanged(config.appearance, config.dynamicType, config.scale);
     // a new screen size, scale or safe area (another iPhone model, the orientation) reaches the running app as a resize ('screen' event): UIKit resizes the scene's windows with
     // viewWillTransitionToSize:, trait and safe-area changes and a layout pass; SwiftUI's App host lays the scene out at the new size. The app is not launched again.
     if (before.widthPt !== config.widthPt || before.heightPt !== config.heightPt || before.scale !== config.scale || JSON.stringify(before.safeArea) !== JSON.stringify(config.safeArea) || before.orientation !== config.orientation) {
@@ -753,12 +769,8 @@ const ops = {
     }
   },
   setEnvironment(env) {   // appearance and Dynamic Type reach the guest as `environment` events (dynamicTypeSize: xSmall ... accessibility5)
-    const before = environment ?? { appearance: device?.appearance, dynamicType: 'large' }; const wasConnectivity = networkSettings().connectivity; environment = env; if (networkSettings().connectivity !== wasConnectivity) notifyNetworkChange?.(); const b = run?.bridge; if (!b) return;
-    if (before.appearance !== env.appearance || before.dynamicType !== env.dynamicType) {
-      const category = SIZE_CATEGORY[env.dynamicType]; if (!category) throw new Error(`the page has no Dynamic Type category for ${env.dynamicType}`);
-      b.push({ kind: 'environment', scheme: env.appearance, scale: device?.scale ?? 3, dynamicTypeSize: env.dynamicType, contentSizeCategory: category });   // SwiftUI reads dynamicTypeSize, UIKit contentSizeCategory
-      if (before.dynamicType !== env.dynamicType) { pageEvents.contentSizeCategory++; trace(`device: Dynamic Type ${env.dynamicType} (UIKit contentSizeCategory ${category}) sent to the app`); }
-    }
+    const wasConnectivity = networkSettings().connectivity; environment = env; if (networkSettings().connectivity !== wasConnectivity) notifyNetworkChange?.();
+    pushEnvIfChanged(env.appearance, env.dynamicType, device?.scale ?? 3);
   },
   /** The page's Home gesture and the tab's visibility: { phase: 'background' | 'foreground', settleMs }. A UIKit-lifecycle app gets the scene and application notifications; `settleMs` lets it handle them before a stop. */
   async lifecycle({ phase, settleMs = 0, source = null }) {
@@ -1232,7 +1244,7 @@ const ops = {
       for (const k of ['libSystem', 'textMetrics', 'loaded', 'bridge', 'snapshot', 'saved', 'storage', 'kv0', 'translationCache', 'systemTcache', 'image', 'stopFlag', 'servicesHles', 'network', 'networkRoutes', 'fetched', 'done', 'compilerPool', 'prewarmPool', 'guestPool']) ended[k] = null;
     }
     if (pendingWrites.size) await Promise.race([Promise.allSettled([...pendingWrites]), new Promise((r) => setTimeout(r, 1000))]);
-    run = null; app = null; device = null; environment = null; wakeResolve = null; notifyNetworkChange = null;
+    run = null; app = null; device = null; environment = null; sentEnv = { appearance: null, dynamicType: 'large' }; wakeResolve = null; notifyNetworkChange = null;
     debugState.pauseRequested = false; debugState.onPause = null; debugState.breakpoints.clear(); debugPauseResolve = null; lastDebugSnap = null; debugAttached = false;
     if (hookFlushTimer !== null) { clearTimeout(hookFlushTimer); hookFlushTimer = null; }
     workerVfsOverrides.clear();
@@ -1298,10 +1310,46 @@ const ops = {
       const fnAddr = proc.dyld?.flatLookup('_swiftui_lab_copy_view_tree_json')?.value ?? 0;
       if (!fnAddr) return { value: { available: false, recording: false, roots: [] }, powerStatus: pluginPowerStatus() };
       const freeAddr = proc.dyld?.flatLookup('_free')?.value ?? 0;
-      const hostingPtr = args?.hostingView ? BigInt(args.hostingView) : 0n;
+      const resolvePtr = runtime?.pluginQueries?.resolvePointerHandle;
+      let hostingPtr = 0n;
+      if (args?.hostingView) {
+        if (resolvePtr) hostingPtr = resolvePtr(proc, args.hostingView);
+        else {
+          const hm = /^h([0-9a-f]{1,16})\./i.exec(String(args.hostingView));
+          hostingPtr = hm ? BigInt(`0x${hm[1]}`) : BigInt(args.hostingView);
+        }
+      }
+      const callGuestSafe = (p, addr, callArgs = []) => {
+        let sentinel = p._layoutReturnSentinel || p._storageReturnSentinel || p._adsReturnSentinel;
+        if (!sentinel) {
+          sentinel = p.mapRegion(0x4000, 0x4000, 'layout-return-sentinel', 5);
+          p.memory.write64(sentinel, 0xd503201fd503201fn);
+          p._layoutReturnSentinel = sentinel;
+        }
+        const cpu = p.activeCpu;
+        const context = cpu.parked === true ? cpu.saveContext() : null;
+        const args0 = cpu.x.slice(0, 19);
+        const vargs0 = cpu.vbuf.slice(0, 128);
+        const saved = cpu.beginCall(addr, callArgs);
+        cpu.x[30] = BigInt(sentinel);
+        cpu.nested = (cpu.nested ?? 0) + 1;
+        let ended = false, res = 0n;
+        try {
+          const outcome = cpu.run(sentinel);
+          if (outcome !== 'done') throw new Error(`swiftuiTree call ended as ${outcome}`);
+          res = cpu.endCall(saved);
+          ended = true;
+        } finally {
+          cpu.nested--;
+          if (!ended) cpu.endCall(saved);
+          if (context !== null) cpu.restoreContext(context);
+          else { for (let i = 0; i < 19; i++) cpu.x[i] = args0[i]; cpu.vbuf.set(vargs0, 0); }
+        }
+        return res;
+      };
       const t0 = performance.now();
       const value = await runOnGuestMain(proc, (p) => {
-        const ptr = Number(p.call(fnAddr, [hostingPtr]));
+        const ptr = Number(BigInt.asUintN(64, callGuestSafe(p, fnAddr, [hostingPtr])) & 0x00ffffffffffffffn);
         if (!ptr) return { available: true, recording: false, roots: [] };
         try {
           const mem = p.memory;
@@ -1321,9 +1369,12 @@ const ops = {
           let pos = 0;
           for (const c of chunks) { all.set(c, pos); pos += c.length; }
           const parsed = JSON.parse(new TextDecoder().decode(all));
+          if (parsed?.roots?.length && runtime?.pluginQueries?.enrichSwiftUITree) {
+            runtime.pluginQueries.enrichSwiftUITree(p, parsed.roots);
+          }
           return { available: true, ms: Math.round(performance.now() - t0), ...parsed };
         } finally {
-          if (freeAddr) { try { p.call(freeAddr, [BigInt(ptr)]); } catch { /* ignore */ } }
+          if (freeAddr) { try { callGuestSafe(p, freeAddr, [BigInt(ptr)]); } catch { /* ignore */ } }
         }
       });
       return { value, powerStatus: pluginPowerStatus() };
@@ -1384,6 +1435,116 @@ const ops = {
   },
   async debugOp({ op, args = {} } = {}) {
     return await handleDebugOp(op, args);
+  },
+  async setAdsConfig({ config } = {}) {
+    if (run) run.adsConfig = config ?? null;
+    const proc = run?.loaded?.process ?? null;
+    const ga = runtime?.googleAds;
+    if (!proc || run?.finished || !ga?.applyAdsConfig) return null;
+    const snap = await runOnGuestMain(proc, (p) => ga.applyAdsConfig(p, config));
+    run?.bridge?.push({ kind: 'frame', timeMs: performance.now() - runStartedAt });
+    wake();
+    return snap;
+  },
+  async triggerAdsAction(action = {}) {
+    const proc = run?.loaded?.process ?? null;
+    const ga = runtime?.googleAds;
+    if (!proc || run?.finished || !ga?.triggerAdsAction) {
+      return { ok: false, reason: 'No app is running.' };
+    }
+    const res = await runOnGuestMain(proc, (p) => ga.triggerAdsAction(p, action));
+    run?.bridge?.push({ kind: 'frame', timeMs: performance.now() - runStartedAt });
+    wake();
+    return res;
+  },
+  async appStorage(payload = {}) {
+    const rt = await loadRuntime();
+    const mod = rt?.appStorage;
+    if (!mod?.handleAppStorageOp) {
+      throw Object.assign(new Error('App storage engine is not in this runtime build (run lab-ui/tools/sync-binary-engine.sh).'), { code: 'unsupported' });
+    }
+    const op = String(payload?.op ?? 'overview');
+    const proc = run && !run.finished ? (run.loaded?.process ?? null) : null;
+    const bundleId = payload?.bundleId ?? run?.bundleId ?? app?.info?.bundleId ?? sysBundle ?? '';
+    if (proc) {
+      // Pre-ensure libsqlite3 / Security in the system image before entering synchronous guest main queue if needed
+      const ensureLib = async (libPath) => {
+        if (!run?.image?.has?.(libPath) || run.image.isLoaded(libPath)) return;
+        const deps = rt.closureOf ? rt.closureOf(run.image.files, [libPath]) : [libPath];
+        await Promise.all(deps.map((p) => (run.image.isLoaded(p) ? null : run.image.ensure(p).catch(() => null))));
+      };
+      if (['overview', 'rows', 'sql', 'edit-row'].includes(op)) {
+        // Only fetch libsqlite3 if a SQLite file is actually present in the container
+        const hasSqlite = [...(proc.ctx?.scratch?.values() ?? [])].some((node) => !node.dir && node.data?.length >= 16
+          && node.data[0] === 0x53 && node.data[1] === 0x51 && node.data[2] === 0x4c && node.data[3] === 0x69);
+        if (hasSqlite) await ensureLib('/usr/lib/libsqlite3.dylib');
+      }
+      if (op === 'edit-keychain') {
+        await ensureLib('/System/Library/Frameworks/Security.framework/Security');
+      }
+      const persistLiveContainer = (snap) => {
+        if (!run?.keep || !run.bundleId) return;
+        const clean = persistable(snap, HOME);
+        run.saved = clean;
+        if (clean) {
+          const p = saveContainer(run.bundleId, clean).catch(() => {});
+          pendingWrites.add(p); p.finally(() => pendingWrites.delete(p));
+        }
+      };
+      const persistLiveKv = (kv) => {
+        if (!run?.keep || !run.bundleId) return;
+        const p = saveKV(run.bundleId, kv).catch(() => {});
+        pendingWrites.add(p); p.finally(() => pendingWrites.delete(p));
+      };
+      const appData = await runOnGuestMain(proc, (p) => mod.handleAppStorageOp({
+        process: p,
+        home: HOME,
+        bundleId,
+        kvStore: run.storage,
+        keychain: {
+          load: () => (sys.keychain ? new Uint8Array(sys.keychain) : null),
+          save: (bytes) => { sys.keychain = new Uint8Array(bytes); persistSystem(); },
+        },
+        onContainerChanged: persistLiveContainer,
+        onKvChanged: persistLiveKv,
+        onRedraw: () => { run?.bridge?.push({ kind: 'frame', timeMs: performance.now() - runStartedAt }); wake(); },
+      }, payload));
+      return { appData };
+    }
+    // Offline path (app loaded or stopped): read & edit persisted IndexedDB container, KV, and keychain
+    if (!bundleId) throw Object.assign(new Error('No app is open.'), { code: 'no-app' });
+    const [snapLoaded, kvObj, sysLoaded] = await Promise.all([
+      loadContainerChecked(bundleId),
+      loadKV(bundleId),
+      loadSystemChecked(bundleId),
+    ]);
+    const snap = snapLoaded.snapshot ? { ...snapLoaded.snapshot } : {};
+    const kvMap = { ...kvObj };
+    const sysObj = sysLoaded.system;
+    const kvStore = {
+      entries: () => ({ ...kvMap }),
+      get: (k) => (Object.prototype.hasOwnProperty.call(kvMap, k) ? kvMap[k] : null),
+      set: (k, v) => { kvMap[k] = String(v); },
+      remove: (k) => { delete kvMap[k]; },
+    };
+    let dirtySnap = false, dirtyKv = false, dirtySys = false;
+    const appData = mod.handleAppStorageOp({
+      process: null,
+      home: HOME,
+      bundleId,
+      snapshot: snap,
+      kvStore,
+      keychain: {
+        load: () => (sysObj.keychain ? new Uint8Array(sysObj.keychain) : null),
+        save: (bytes) => { sysObj.keychain = new Uint8Array(bytes); dirtySys = true; },
+      },
+      onContainerChanged: () => { dirtySnap = true; },
+      onKvChanged: () => { dirtyKv = true; },
+    }, payload);
+    if (dirtySnap) await saveContainer(bundleId, persistable(snap, HOME) ?? {});
+    if (dirtyKv) await saveKV(bundleId, kvMap);
+    if (dirtySys) await saveSystem(bundleId, sysObj);
+    return { appData };
   },
 };
 
@@ -2058,6 +2219,22 @@ at('execute: virtual file system over the app files'); if (options.get('inject')
       }, load: (i) => { const k = image.canon(i.path), b = state.systemTcache.blobs?.get(k); state.systemTcache.blobs?.delete(k); return b ?? null; } } } : {}), container: state.keep ? { load: () => state.snapshot, save: (snap) => { state.saved = persistable(snap, HOME); } } : null, env: { HOME, TMPDIR: `${HOME}/tmp/`, CFFIXED_USER_HOME: HOME, ...(options.get('swiftuitree') === '0' ? {} : { IAG_TREE: '1' }), ...(options.get('swiftuicull') === '0' ? {} : { LAB_SWIFTUI_CULL: '1' }) /* SwiftUI (an App and SwiftUI hosted in UIKit) leaves off-screen leaves out of its paint (on by default, measured: same pixels, about a third less paint work per scroll step; ?engine-query=swiftuicull=0 paints every leaf) */ }, vfs, isDir, translate, stopFlag, extraHle: checkedHles([...(bridge.hles ?? [bridge.hle]), ...state.servicesHles, ...(options.get('inject') === 'hle' ? [undefined] : [])]).map((h) => (state.engineWorker && h ? { name: h.name, create: (proc, ctx, lib) => { state.libSystem = lib; return h.create(proc, ctx, lib); } } : h)), network: state.network, /* inject=hle: a test hook that adds an undefined host entry */
       heartbeat: beat, write: writeFd, osLog: (e) => logLine({ stream: 'oslog', level: e.type, subsystem: e.subsystem, category: e.category, message: e.message }),
       log: (line) => { if (phase === 'initializers' && /^dyld: calling main at/.test(line)) { phase = 'run'; at('execute: the app\'s main is running'); } trace(line); }, shouldStop: () => state.stopRequested,
+      onObjcReady: (proc) => {
+        if (!rt.googleAds?.applyAdsConfig) return;
+        proc.onAdsRedraw = () => {
+          if (state.scope?.live && !state.finished && !state.stopRequested) {
+            state.bridge?.push({ kind: 'frame', timeMs: performance.now() - state.startedAt });
+            wake();
+          }
+        };
+        proc.onAdsStateChange = (st) => {
+          if (state.scope?.live && !state.finished) send('adsState', st);
+        };
+        const st = rt.googleAds.applyAdsConfig(proc, state.adsConfig ?? { enabled: false });
+        if (st.sdkDetected) {
+          trace(`Google Ads: GoogleMobileAds SDK detected (appId=${st.appId ?? 'none'}); test engine ${st.enabled ? `active (preset=${st.preset})` : 'off'}`);
+        }
+      },
       onLoaded: ({ process, dyld, loadMs }) => {
         if (rt.tierTuning && !state.userSetWarmThreshold && !state.headlessRender && (process.memory.tier?.persistedOrder?.length ?? 0) > 0) {
           rt.tierTuning.warmThreshold = 64;
@@ -2155,7 +2332,7 @@ at('execute: virtual file system over the app files'); if (options.get('inject')
   extra.push(sysTc ? `${sysTc.text}; ${sysStats?.sysCacheHits ?? 0} regions used when first reached (${(sysStats?.sysCacheMs ?? 0).toFixed(0)} ms compiling them), ${sysStats?.sysCacheMisses ?? 0} refused by the instruction check, ${sysStats?.sysCacheOverlaps ?? 0} already translated${loaded?.process?.memory?.tier?.sysCacheRejected ? `; dropped: ${loaded.process.memory.tier.sysCacheRejected}` : ''}` : `system translation cache: ${state.systemTcache ? 'on, but the launch did not reach the images' : 'off'}`);
   { const ip = state.systemTcache?.interactPart; if (ip) extra.push(ip.off ? `system translation cache, interaction part: not fetched (${ip.off})` : `system translation cache, interaction part: ${ip.regions} regions imported for ${ip.images} images after ${ip.after} (${mib(ip.bytes)}, fetched in ${ip.fetchMs.toFixed(0)} ms; ${ip.compiledAhead ?? 0} compiled ahead of need or reached${options.get('systcacheahead') === '0' ? ', ?engine-query=systcacheahead=0' : ''})${ip.rejected.length ? `, ${ip.rejected.length} rejected` : ''}`); else if (state.systemTcache && !state.systemTcache.skipped && image.hasTcacheInteract?.()) extra.push('system translation cache, interaction part: not imported (the run ended before it arrived)'); }
   extra.push(`translation cache: ${state.translationCache ? (tcn ? `warm (${tcn} regions imported${result.translationCacheLoadMs ? ` in ${result.translationCacheLoadMs.toFixed(0)} ms` : ''})` : 'cold (nothing to import; written back after this run)') : 'off'}`);
-  let deviceIdentity = null; try { const d = (await import('./runtime/libsystem/device.js?b=77178e625a91feca8f4323010710f98c953061c4')).DEFAULT_DEVICE; deviceIdentity = { osVersion: d.osVersion, osBuild: d.osBuild, machine: d.machine, cpuCount: d.cpuCount, memoryBytes: Number(d.memoryBytes), appMemoryLimitBytes: Number(d.appMemoryLimitBytes), pageSize: d.pageSize, diskBytes: Number(d.diskBytes), diskFreeBytes: Number(d.diskFreeBytes) }; } catch { /* a runtime without device.js */ }   // the ONE device identity (macho/libsystem/device.js), as the app sees it
+  let deviceIdentity = null; try { const d = (await import('./runtime/libsystem/device.js?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66')).DEFAULT_DEVICE; deviceIdentity = { osVersion: d.osVersion, osBuild: d.osBuild, machine: d.machine, cpuCount: d.cpuCount, memoryBytes: Number(d.memoryBytes), appMemoryLimitBytes: Number(d.appMemoryLimitBytes), pageSize: d.pageSize, diskBytes: Number(d.diskBytes), diskFreeBytes: Number(d.diskFreeBytes) }; } catch { /* a runtime without device.js */ }   // the ONE device identity (macho/libsystem/device.js), as the app sees it
   if (deviceIdentity) extra.push(`device identity: iOS ${deviceIdentity.osVersion} (${deviceIdentity.osBuild}), ${deviceIdentity.machine}, ${deviceIdentity.cpuCount} CPUs, memory ${(deviceIdentity.memoryBytes / 1073741824).toFixed(2)} GiB, app memory limit ${(deviceIdentity.appMemoryLimitBytes / 1073741824).toFixed(2)} GiB (appMemoryLimitBytes ${deviceIdentity.appMemoryLimitBytes})`);
   if (releasedBytes) extra.push(`app files released after mapping: ${mib(releasedBytes)} (${released.size} images)${files.stats?.rereads ? `; read again afterwards: ${files.stats.rereads} (${mib(files.stats.bytesReread)})` : ''}`);
   if (files.stats) extra.push(`app files read from the archive on demand: ${files.stats.stored} stored (views, no copy), ${files.stats.inflated} expanded (${mib(files.stats.bytesExpanded)}${files.stats.inflatedNative ? `; ${files.stats.inflatedNative} by the browser's deflate${files.stats.inflated > files.stats.inflatedNative ? `, ${files.stats.inflated - files.stats.inflatedNative} by the page's inflate` : ''}` : files.native === false ? '; by the page\'s inflate (?disable=appinflate)' : ''}) of ${files.size}`);
@@ -2179,13 +2356,16 @@ at('execute: virtual file system over the app files'); if (options.get('inject')
   if (state.engineWorker) extra.push(`engine Worker: ${state.engineWorker.text}`);
   // every UIImage/UIColor lookup by name that answered nil (UIKit's imageLookupNil reports): counted, the last ones kept with their reasons
   // the guest memory census (made by the engine when it built its diagnostics) learns the sizes of the lists this Worker keeps for the page: counts only, the ones that grew large (macho/memory-census.js addHostLists)
-  try { const mc = result.diagnostics?.memory; if (mc && !mc.error) (await import('./runtime/macho/memory-census.js?b=77178e625a91feca8f4323010710f98c953061c4')).addHostLists(mc, { 'page event list (uikitEvents)': state.bridge.uikitEvents?.length ?? 0, 'network log': state.bridge.networkLog?.length ?? 0 }); } catch { /* an older runtime copy: the census keeps the engine's own lists */ }
+  try { const mc = result.diagnostics?.memory; if (mc && !mc.error) (await import('./runtime/macho/memory-census.js?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66')).addHostLists(mc, { 'page event list (uikitEvents)': state.bridge.uikitEvents?.length ?? 0, 'network log': state.bridge.networkLog?.length ?? 0 }); } catch { /* an older runtime copy: the census keeps the engine's own lists */ }
   const nilLookups = (state.bridge.uikitEvents ?? []).filter((e) => e.kind === 'imageLookupNil').map((e) => e.detail ?? {});
   if (nilLookups.length) extra.push(`asset lookups that answered nil: ${nilLookups.length}; last: ${nilLookups.slice(-4).map((d) => `${d.api} "${d.name}" in ${d.bundle}: ${d.reason}`).join(' | ')}`);
   const hookLines = rt.methodHooks?.methodHookSummaryLines?.(loaded?.process) ?? [];
+  const adsLines = rt.googleAds?.adsSummaryLines?.(loaded?.process) ?? [];
+  const adsState = rt.googleAds?.describeAdsState?.(loaded?.process) ?? null;
   const routeLines = state.networkRoutes?.summaryLines?.() ?? [];
   const editedFilesList = [...workerVfsOverrides.keys()].map((p) => (p.startsWith(`${app.appDir}/`) ? p.slice(app.appDir.length + 1) : p));
   if (hookLines.length) extra.push(`method hooks (${hookLines.length}): ${hookLines.join('; ')}`);
+  for (const line of adsLines) extra.push(line);
   if (routeLines.length) extra.push(`network routes (${routeLines.length}): ${routeLines.join('; ')}`);
   if (editedFilesList.length) extra.push(`edited files (${editedFilesList.length}): ${editedFilesList.join(', ')}`);
   flushHooksNow(loaded?.process);
@@ -2193,7 +2373,7 @@ at('execute: virtual file system over the app files'); if (options.get('inject')
   const text = summary(result, extra);
   const appImageNames = loaded?.dyld.images.filter((img) => img.path.startsWith(`${app.appDir}/`)).map((img) => img.shortName) ?? [];
   if (thrownTimer !== null) { clearTimeout(thrownTimer); sendThrown(); }   // the last throws reach the page before the report
-  send('report', { appImageNames, fatalTrapMode: state.fatalTrapMode, parkedTraps: result.diagnostics?.parkedTraps ?? [], assetLookups: { nil: nilLookups.length, last: nilLookups.slice(-8) }, tierTuning: state.tierTuningText, cgRaster: state.cgRaster, multithreading: { translateOnWorkers: { on: !!state.compilerWorkersOn, why: state.compilerWorkersWhy }, compilerWorkers: compilerPoolStats, parallelThreads: guestPoolStats, sharedMemory: !!loaded?.process?.memory?.shared }, engineWorker: state.engineWorker, deviceIdentity, pageEvents: { ...pageEvents, notDelivered: [...pageEvents.notDelivered], last: pageEvents.last ? { ...pageEvents.last, msBeforeEnd: Math.round(performance.now() - pageEvents.last.atMs) } : null }, appFiles: { preloaded: files.stats?.preloaded ?? 0, bytesPreloaded: files.stats?.bytesPreloaded ?? 0, releasedBytes, releasedImages: released.size, rereads: files.stats?.rereads ?? 0, bytesReread: files.stats?.bytesReread ?? 0, expanded: files.stats?.inflated ?? 0, bytesExpanded: files.stats?.bytesExpanded ?? 0 }, refused: [...(result.refused ?? [])], sysctlMisses: [...(result.sysctlMisses ?? [])], clock: state.clock, toleratedNotes: [...(result.tolerated ?? [])], diagnostics: result.diagnostics ?? null, mode: state.tolerant ? 'tolerant' : 'strict', network: state.bridge.networkLog?.length ?? 0, inputPath: 'messages', swiftuiConfig: image.config, launchArgs: state.args, tcache: { enabled: !!state.translationCache, regionsImported: tcn ?? 0, warm: !!tcn, loadMs: result.translationCacheLoadMs ?? null, rejected: result.translationCacheRejected ?? null }, systcache: { enabled: !!state.systemTcache, skipped: state.systemTcache?.skipped ?? null, images: sysTc?.images ?? 0, regions: sysTc?.regions ?? 0, rejected: sysTc?.rejected ?? [], offered: sysTc?.offered ?? 0, mapped: sysTc?.mapped ?? 0, used: sysStats?.sysCacheHits ?? 0, refused: sysStats?.sysCacheMisses ?? 0, compileMs: sysStats?.sysCacheMs ?? 0, text: sysTc?.text ?? null, interactPart: state.systemTcache?.interactPart ? { ...state.systemTcache.interactPart } : null }, container: { kept: !!state.keep, restored: !!state.snapshot }, ui: { ...state.bridge.stats, metrics: state.metricsKind, keysIgnored: ignoredKeys }, tier: report?.tier ?? null, tierReason: report?.reason ?? null, counters: report?.counters ?? null, memory: memoryReport, features, stopPath, timings, stats: { ...s, fetched: s.fetched }, instructions: result.steps, slices: result.slices, maxSliceMs: result.maxSliceMs, waits: result.waits, text });
+  send('report', { appImageNames, adsState, fatalTrapMode: state.fatalTrapMode, parkedTraps: result.diagnostics?.parkedTraps ?? [], assetLookups: { nil: nilLookups.length, last: nilLookups.slice(-8) }, tierTuning: state.tierTuningText, cgRaster: state.cgRaster, multithreading: { translateOnWorkers: { on: !!state.compilerWorkersOn, why: state.compilerWorkersWhy }, compilerWorkers: compilerPoolStats, parallelThreads: guestPoolStats, sharedMemory: !!loaded?.process?.memory?.shared }, engineWorker: state.engineWorker, deviceIdentity, pageEvents: { ...pageEvents, notDelivered: [...pageEvents.notDelivered], last: pageEvents.last ? { ...pageEvents.last, msBeforeEnd: Math.round(performance.now() - pageEvents.last.atMs) } : null }, appFiles: { preloaded: files.stats?.preloaded ?? 0, bytesPreloaded: files.stats?.bytesPreloaded ?? 0, releasedBytes, releasedImages: released.size, rereads: files.stats?.rereads ?? 0, bytesReread: files.stats?.bytesReread ?? 0, expanded: files.stats?.inflated ?? 0, bytesExpanded: files.stats?.bytesExpanded ?? 0 }, refused: [...(result.refused ?? [])], sysctlMisses: [...(result.sysctlMisses ?? [])], clock: state.clock, toleratedNotes: [...(result.tolerated ?? [])], diagnostics: result.diagnostics ?? null, mode: state.tolerant ? 'tolerant' : 'strict', network: state.bridge.networkLog?.length ?? 0, inputPath: 'messages', swiftuiConfig: image.config, launchArgs: state.args, tcache: { enabled: !!state.translationCache, regionsImported: tcn ?? 0, warm: !!tcn, loadMs: result.translationCacheLoadMs ?? null, rejected: result.translationCacheRejected ?? null }, systcache: { enabled: !!state.systemTcache, skipped: state.systemTcache?.skipped ?? null, images: sysTc?.images ?? 0, regions: sysTc?.regions ?? 0, rejected: sysTc?.rejected ?? [], offered: sysTc?.offered ?? 0, mapped: sysTc?.mapped ?? 0, used: sysStats?.sysCacheHits ?? 0, refused: sysStats?.sysCacheMisses ?? 0, compileMs: sysStats?.sysCacheMs ?? 0, text: sysTc?.text ?? null, interactPart: state.systemTcache?.interactPart ? { ...state.systemTcache.interactPart } : null }, container: { kept: !!state.keep, restored: !!state.snapshot }, ui: { ...state.bridge.stats, metrics: state.metricsKind, keysIgnored: ignoredKeys }, tier: report?.tier ?? null, tierReason: report?.reason ?? null, counters: report?.counters ?? null, memory: memoryReport, features, stopPath, timings, stats: { ...s, fetched: s.fetched }, instructions: result.steps, slices: result.slices, maxSliceMs: result.maxSliceMs, waits: result.waits, text });
   // diagnostics: the unresolved imports by library, and the stop itself
   const unsupported = result.unresolved.map((u) => ({ kind: 'symbol', name: `${u.symbols.slice(0, 8).join(' ')}${u.count > 8 ? ' …' : ''}`, symbols: u.symbols.slice(0, 400), library: u.library, count: u.count, where: `imported by ${u.requesters.join(', ')}` }));
   const err = result.error;

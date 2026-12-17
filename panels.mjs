@@ -1,10 +1,10 @@
 // The dock panels and the App summary: the iOS counterparts of the Android page's Execution log, Logcat, Network, Code and Examples tools.
-import { readContainer, parseMachO, readSymbols, libraryShortName } from './ios/macho.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { readClassMetadata, classRows } from './ios/objc-classes.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { formatBytes } from './ios/analyze.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { scrubPaths } from './diagnostics-summary.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
-import { renderRequestDetails } from './lib/netlog-details.js?b=77178e625a91feca8f4323010710f98c953061c4';
-import { REASONS } from './lib/http-reasons.js?b=77178e625a91feca8f4323010710f98c953061c4';
+import { readContainer, parseMachO, readSymbols, libraryShortName } from './ios/macho.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { readClassMetadata, classRows } from './ios/objc-classes.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { formatBytes } from './ios/analyze.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { scrubPaths } from './diagnostics-summary.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { renderRequestDetails } from './lib/netlog-details.js?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
+import { REASONS } from './lib/http-reasons.js?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
 
 const el = (tag, className, text) => { const n = document.createElement(tag); if (className) n.className = className; if (text !== undefined) n.textContent = text; return n; };
 const pad = (n, w = 2) => String(n).padStart(w, '0');
@@ -232,27 +232,8 @@ export function createDiagnostics({ $ }) {
   return { setApp(i) { info = i; reports = []; engineLabel = null; render(); }, report(d) { reports.push(d); render(); }, setEngine(label) { engineLabel = label; render(); }, get text() { return out.textContent; } };
 }
 
-// ------------------------------------------------------------------------------------------------------------------- container
-export function createContainerPanel({ root, onDownload = null }) {
-  const tree = root.querySelector('#ct-tree'), count = root.querySelector('.ct-count');
-  const render = (data) => {
-    if (!data || !data.length) { tree.textContent = 'Nothing yet: the engine reports the files and UserDefaults the app wrote while it runs.'; count.textContent = 'no app'; return; }
-    const rows = []; let n = 0;
-    const walk = (node, depth) => {
-      n++; const row = el('div', 'ct-row'); row.style.paddingLeft = `${depth * 14}px`;
-      row.append(el('span', '', `${node.name}${node.children ? '/' : ''}${node.size !== undefined ? `  (${formatBytes(node.size)})` : ''}${node.value !== undefined ? `  = ${JSON.stringify(node.value).slice(0, 240)}` : ''}`));
-      if (!node.children && onDownload) { const b = el('button', '', 'Download'); b.type = 'button'; b.addEventListener('click', () => onDownload(node)); row.append(' ', b); }
-      rows.push(row); for (const child of node.children ?? []) walk(child, depth + 1);
-    };
-    for (const root of data) walk(root, 0);
-    tree.replaceChildren(...rows); count.textContent = `${n} items`;
-  };
-  render(null);
-  return { set: render };
-}
-
 // ------------------------------------------------------------------------------------------------------------ code explorer & debugger
-export { parseBreakpointSpec, createCodeBrowser as createCodePanel } from './code-browser.mjs?b=77178e625a91feca8f4323010710f98c953061c4';
+export { parseBreakpointSpec, createCodeBrowser as createCodePanel } from './code-browser.mjs?b=0b07619b0c9375b0d7363e7017f9e71fd614bf66';
 
 // ---------------------------------------------------------------------------------------------------------- the App summary
 /** The rows of the App summary, from the appInfo of the analysis (or of a source-built module). Each row: [label, value, state]. */
