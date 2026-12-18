@@ -19,9 +19,19 @@
 // change port and scheme; the app still sees its own URL (response.url is reported as the URL the app asked for, rewritten back); every redirected request
 // shows where it went. The transport adds no request of its own (no retry, no prefetch) and sends cookies or credentials of this page to nobody (credentials: 'omit').
 
-import { compile, matchBlock, matchMockRecord, label, redirectFor } from '../../net-rules.mjs?b=27f4515186197ca7f6c5e6d4ee0a6245b962f6c7';
-import { localRelayUrl } from '../../local-relay.mjs?b=27f4515186197ca7f6c5e6d4ee0a6245b962f6c7';
-import { createRelayMuxPool } from './relay-mux.mjs?b=27f4515186197ca7f6c5e6d4ee0a6245b962f6c7';
+import { compile, matchBlock, matchMockRecord, label, redirectFor } from '../../net-rules.mjs?b=bf13a64bffef56abbd00514aa813130154dc3019';
+import { localRelayUrl } from '../../local-relay.mjs?b=bf13a64bffef56abbd00514aa813130154dc3019';
+import { createRelayMuxPool } from './relay-mux.mjs?b=bf13a64bffef56abbd00514aa813130154dc3019';
+import {
+  NO_IDENTITY_CODE,
+  clientCertHostMatches,
+  decodeGuestClientIdentity,
+  destinationOfUrl,
+  forgetClientIdentities,
+  identityKey,
+  parseClientCertHosts,
+  registerClientIdentity,
+} from '../../client-identity.mjs?b=bf13a64bffef56abbd00514aa813130154dc3019';
 
 // header names fetch refuses to send from a page (Fetch standard, forbidden request-header names) and the prefixes it refuses
 const FORBIDDEN = new Set(['accept-charset', 'accept-encoding', 'access-control-request-headers', 'access-control-request-method', 'connection', 'content-length', 'cookie', 'cookie2', 'date', 'dnt', 'expect', 'host', 'keep-alive', 'origin', 'referer', 'set-cookie', 'te', 'trailer', 'transfer-encoding', 'upgrade', 'via']);
@@ -43,11 +53,21 @@ const failureOutcome = (code) => (code === -1001 ? 'timeout' : code === -1009 ? 
 const hostMatches = (pattern, host) => (pattern.startsWith('*.') ? host.endsWith(pattern.slice(1)) || host === pattern.slice(2) : host === pattern);
 
 function mapRelayError(relayCode) {
-  if (relayCode === 'ETIMEDOUT') return [-1001, 'The request timed out.'];
-  if (['ENOTFOUND', 'EAI_AGAIN'].includes(relayCode)) return [-1003, 'A server with the specified hostname could not be found.'];
-  if (relayCode === 'ECONNRESET') return [-1005, 'The network connection was lost.'];
-  if (/^(?:CERT_|ERR_TLS_|DEPTH_ZERO_SELF_SIGNED_CERT|SELF_SIGNED_CERT_IN_CHAIN|UNABLE_TO_VERIFY_LEAF_SIGNATURE)/.test(relayCode)) {
+  const code = String(relayCode ?? '');
+  if (code === 'ETIMEDOUT') return [-1001, 'The request timed out.'];
+  if (['ENOTFOUND', 'EAI_AGAIN'].includes(code)) return [-1003, 'A server with the specified hostname could not be found.'];
+  if (code === 'ECONNRESET') return [-1005, 'The network connection was lost.'];
+  if (code === NO_IDENTITY_CODE || /CERT_REQUIRED|CERTIFICATE_REQUIRED/i.test(code)) {
+    return [-1206, 'The server requires a client certificate.'];
+  }
+  if (/BAD_CERTIFICATE|UNKNOWN_CA|CERTIFICATE_EXPIRED|CERTIFICATE_REVOKED|UNSUPPORTED_CERTIFICATE|HANDSHAKE_FAILURE/i.test(code)) {
+    return [-1205, 'The server rejected the client certificate.'];
+  }
+  if (/^(?:CERT_|ERR_TLS_|DEPTH_ZERO_SELF_SIGNED_CERT|SELF_SIGNED_CERT_IN_CHAIN|UNABLE_TO_VERIFY_LEAF_SIGNATURE)/.test(code)) {
     return [-1202, 'The certificate for this server is invalid.'];
+  }
+  if (/^ERR_SSL_/.test(code)) {
+    return [-1200, 'An SSL error has occurred and a secure connection to the server cannot be made.'];
   }
   return [-1004, 'Could not connect to the server.'];
 }
@@ -77,9 +97,88 @@ function normalizeResponseHeaders(rawEntries, isRelay) {
  * `getSettings()` -> { connectivity: 'online'|'metered'|'offline', allowAll, hosts (text), hostMap ([{ from, to, enabled }]; or, saved before it, redirects (text)), mocks, blocks }, read at each request (a change on the page applies to
  * the next request). `log(entry)` receives the Network panel's entry at the start and at each change: { id, method, url, status, size, ms, error, via, note, done }.
  */
-export function createFetchTransport({ getSettings, log, routes = null, now = () => performance.now(), WebSocketImpl = globalThis.WebSocket }) {
+export function createFetchTransport({ getSettings, log, routes = null, now = () => performance.now(), WebSocketImpl = globalThis.WebSocket, onClientIdentity = null, onTrace = null }) {
   const live = new Map();   // id -> { controller, timer }
   const muxPool = createRelayMuxPool({ WebSocketImpl });
+  let identityReset = null;   // { relayOrigin, job }
+  const registeredIdentities = new Map();   // dest -> { key, relayOrigin, job, identity }
+  const clientIdentityStatusMap = new Map();   // dest -> { dest, state, alias, detail, auto, notAfter, subject, uses, without }
+  const clientIdentitySummary = () => [...clientIdentityStatusMap.values()].map((e) => ({ ...e }));
+  const notifyClientIdentity = () => { try { onClientIdentity?.(clientIdentitySummary()); } catch { /* ignore */ } };
+  const noteClientIdentityStatus = (dest, { state, alias = null, detail = '', auto = false, notAfter = null, subject = null }) => {
+    const previous = clientIdentityStatusMap.get(dest);
+    if (state === 'none' && (previous?.state === 'presented' || previous?.state === 'pending' || previous?.state === 'no-relay')) {
+      previous.without = detail;
+      notifyClientIdentity();
+      return;
+    }
+    clientIdentityStatusMap.set(dest, {
+      dest, state, alias, detail, auto, notAfter, subject,
+      uses: state === 'presented' && previous?.state === 'presented' ? previous.uses : 0,
+      without: state === 'none' ? null : previous?.without ?? (previous?.state === 'none' ? previous.detail : null),
+    });
+    notifyClientIdentity();
+  };
+  const noteClientIdentityUse = (dest) => {
+    const entry = clientIdentityStatusMap.get(dest);
+    if (entry?.state === 'presented') { entry.uses++; notifyClientIdentity(); }
+  };
+  const relayReset = (relayOrigin) => {
+    if (!relayOrigin) return null;
+    if (identityReset?.relayOrigin !== relayOrigin) {
+      identityReset = { relayOrigin, job: forgetClientIdentities({ relayOrigin, fetch: (...a) => globalThis.fetch(...a) }) };
+    }
+    return identityReset;
+  };
+  const ensureRegisteredIdentity = async (dest, decoded, relayOrigin) => {
+    const keyId = identityKey(decoded.identity);
+    const meta = { auto: decoded.auto === true, notAfter: decoded.notAfter, subject: decoded.subject };
+    const who = decoded.subject ? `CN=${decoded.subject}` : decoded.alias ? `"${decoded.alias}"` : 'client identity';
+    const traceLine = (text) => onTrace?.(`NET tls client certificate for ${dest}${meta.auto ? ' (automatic: the app supplied a client certificate through URLSession)' : ''}: ${text}${meta.notAfter !== null ? `; certificate ${meta.subject ? `CN=${meta.subject} ` : ''}valid until ${new Date(meta.notAfter).toISOString()}` : ''}`);
+    if (!relayOrigin) {
+      const prev = registeredIdentities.get(dest);
+      if (prev && prev.key === keyId && prev.relayOrigin === '') return { keyId, presented: false };
+      registeredIdentities.set(dest, { key: keyId, relayOrigin: '', job: null, identity: decoded.identity });
+      noteClientIdentityStatus(dest, { ...meta, state: 'no-relay', alias: decoded.alias, detail: 'the browser cannot present a client certificate: connect APK Lab Relay' });
+      traceLine(`${who} (${decoded.identity.chain.length} certificate(s)) NOT presented: a browser cannot present a client certificate; connect APK Lab Relay (Controls › Network)`);
+      return { keyId, presented: false };
+    }
+    const existing = registeredIdentities.get(dest);
+    if (existing && existing.key === keyId && existing.relayOrigin === relayOrigin && existing.job) {
+      await existing.job;
+      return { keyId, presented: true, identity: existing.identity };
+    }
+    const reset = relayReset(relayOrigin);
+    noteClientIdentityStatus(dest, { ...meta, state: 'pending', alias: decoded.alias, detail: 'handing the certificate to the relay' });
+    const job = reset.job
+      .then((answer) => {
+        if (!answer?.supported) {
+          if (identityReset === reset) identityReset = null;
+          throw new Error(answer?.reason ?? 'the local relay did not answer');
+        }
+        return registerClientIdentity({ relayOrigin, fetch: (...a) => globalThis.fetch(...a), dest, identity: decoded.identity });
+      })
+      .then(() => {
+        noteClientIdentityStatus(dest, { ...meta, state: 'presented', alias: decoded.alias, detail: `${decoded.identity.chain.length} certificate(s) at the relay` });
+        traceLine(`${who} (${decoded.identity.chain.length} certificate(s)) handed to the relay, presented in TLS handshakes to this destination only`);
+        return true;
+      })
+      .catch((error) => {
+        const detail = String(error?.message ?? error).slice(0, 200);
+        noteClientIdentityStatus(dest, { ...meta, state: 'failed', alias: decoded.alias, detail });
+        traceLine(`${who} NOT presented: ${detail}`);
+        if (registeredIdentities.get(dest)?.job === job) registeredIdentities.delete(dest);
+        throw error;
+      });
+    registeredIdentities.set(dest, { key: keyId, relayOrigin, job, identity: decoded.identity });
+    await job;
+    return { keyId, presented: true, identity: decoded.identity };
+  };
+  const reregisterIdentity = async (dest, relayOrigin, identity, keyId) => {
+    await registerClientIdentity({ relayOrigin, fetch: (...a) => globalThis.fetch(...a), dest, identity });
+    registeredIdentities.set(dest, { key: keyId, relayOrigin, job: Promise.resolve(true), identity });
+    onTrace?.(`NET tls client certificate for ${dest}: the relay no longer held it (restarted); handed to it again and the request repeated`);
+  };
   const decodeBase64 = (b64) => {
     const bin = atob(b64);
     const out = new Uint8Array(bin.length);
@@ -87,6 +186,28 @@ export function createFetchTransport({ getSettings, log, routes = null, now = ()
     return out;
   };
   return {
+    clientCertPolicy(urlStr) {
+      let u; try { u = new URL(urlStr); } catch { return 0; }
+      if (u.protocol !== 'https:') return 0;
+      const s = getSettings() ?? {};
+      if (clientCertHostMatches(parseClientCertHosts(s.clientCertHosts), u.hostname, u.port || 443)) return 2;
+      if (s.clientCertAuto === true) return 1;
+      return 0;
+    },
+    noteClientCert(note) {
+      if (!note?.url) return;
+      const s = getSettings() ?? {};
+      let u; try { u = new URL(note.url); } catch { return; }
+      const rule = redirectFor(s, u);
+      const dest = destinationOfUrl((rule ? rule.url : u).href);
+      if (!dest) return;
+      const state = note.state === 'failed' ? 'failed' : 'none';
+      const detail = String(note.detail ?? '');
+      noteClientIdentityStatus(dest, { state, detail, auto: false });
+      onTrace?.(`NET tls client certificate for ${dest}: ${state === 'failed' ? 'NOT presented' : 'the app offered none'} (${detail})`);
+    },
+    clientIdentitySummary,
+    close() { muxPool.closeAll(); },
     start(request, emit) {
       const t0 = now(), entry = { id: request.id, method: request.method, url: request.url, status: null, size: 0, done: false, wall: Date.now(), api: request.via === 'socket' ? 'BSD socket' : 'URLSession', outcome: 'pending', ...(request.via === 'socket' ? { socket: true } : {}) };   // request.via === 'socket': carried for a BSD socket (macho/libsystem/sockets.js); `via` of the entry stays the Redirect hosts' target
       const update = (patch) => { Object.assign(entry, patch); log({ ...entry }); };
@@ -205,17 +326,57 @@ export function createFetchTransport({ getSettings, log, routes = null, now = ()
           headers.set('x-apkweb-user-agent', 'CFNetwork/1568 Darwin/27.2.0');
           muxHeaders.push(['x-apkweb-user-agent', 'CFNetwork/1568 Darwin/27.2.0']);
         }
-        const notes = [entry.note, relay ? `through APK Lab Relay at ${relay.host}` : null, dropped.length ? `headers a browser does not send: ${dropped.join(', ')}` : null, s.connectivity === 'metered' ? 'constrained (cellular) network' : null].filter(Boolean);
-        update({ via, ...(rule ? { redirectKey: rule.key, mappedUrl: target.href } : {}), ...(relay ? { relay: true } : {}), note: notes.join(' · ') || undefined });
+        let clientIdentityCtx = null;
+        let clientCertNote = null;
+        if (relay && (request.clientIdentity || s.clientCertAuto === true || parseClientCertHosts(s.clientCertHosts).length > 0)) {
+          const reset = relayReset(s.relayOrigin);
+          if (!request.clientIdentity && reset) await reset.job;
+        }
+        if (request.clientIdentity && target.protocol === 'https:') {
+          const dest = destinationOfUrl(target.href);
+          let decoded;
+          try { decoded = decodeGuestClientIdentity(request.clientIdentity); }
+          catch (error) {
+            clearTimeout(timer);
+            const detail = String(error?.message ?? error);
+            if (dest) noteClientIdentityStatus(dest, { state: 'failed', detail, auto: request.clientIdentity.auto === true });
+            fail(-1200, 'An SSL error has occurred and a secure connection to the server cannot be made.', `invalid client certificate: ${detail}`);
+            return;
+          }
+          if (dest && decoded) {
+            if (relay) {
+              try {
+                const reg = await ensureRegisteredIdentity(dest, decoded, s.relayOrigin);
+                if (controller.signal.aborted && !timedOut) return;
+                if (timedOut) { fail(-1001, 'The request timed out.', `no answer within ${timeout} s`); return; }
+                clientIdentityCtx = { dest, keyId: reg.keyId, identity: reg.identity, subject: decoded.subject, auto: decoded.auto };
+                noteClientIdentityUse(dest);
+                clientCertNote = `mTLS client certificate${decoded.subject ? ` (CN=${decoded.subject})` : ''}`;
+              } catch (error) {
+                clearTimeout(timer);
+                if (controller.signal.aborted && !timedOut) return;
+                fail(-1200, 'An SSL error has occurred and a secure connection to the server cannot be made.', `client certificate registration failed: ${String(error?.message ?? error)}`);
+                return;
+              }
+            } else {
+              await ensureRegisteredIdentity(dest, decoded, '');
+              clientCertNote = `mTLS client certificate${decoded.subject ? ` (CN=${decoded.subject})` : ''} NOT presented (connect APK Lab Relay)`;
+            }
+          }
+        }
+        const notes = [entry.note, relay ? `through APK Lab Relay at ${relay.host}` : null, clientCertNote, dropped.length ? `headers a browser does not send: ${dropped.join(', ')}` : null, s.connectivity === 'metered' ? 'constrained (cellular) network' : null].filter(Boolean);
+        update({ via, ...(rule ? { redirectKey: rule.key, mappedUrl: target.href } : {}), ...(relay ? { relay: true } : {}), ...(clientIdentityCtx ? { clientCert: { dest: clientIdentityCtx.dest, key: clientIdentityCtx.keyId, subject: clientIdentityCtx.subject, auto: clientIdentityCtx.auto, presented: true } } : request.clientIdentity ? { clientCert: { dest: destinationOfUrl(target.href), subject: request.clientIdentity.subject ?? null, auto: request.clientIdentity.auto === true, presented: false } } : {}), note: notes.join(' · ') || undefined });
         const method = effMethod, body = request.body?.length && !['GET', 'HEAD'].includes(method) ? request.body.slice() : undefined;
-        if (relay) {
+        const sendViaRelay = async (renewed) => {
           let respType = null, headReceived = false;
           const captured = capture();
+          let muxRetrying = false;
           const muxHandle = await muxPool.request(s.relayOrigin, {
             method,
             targetUrl: target.href,
             headers: muxHeaders,
             body,
+            clientIdentityKey: clientIdentityCtx?.keyId ?? null,
             onHead(status, rawHeaders) {
               if (entry.done || (controller.signal.aborted && !timedOut)) return;
               headReceived = true;
@@ -238,9 +399,22 @@ export function createFetchTransport({ getSettings, log, routes = null, now = ()
               emit({ kind: 'finished' });
             },
             onError(relayCode, relayMessage) {
+              if (controller.signal.aborted && !timedOut) { clearTimeout(timer); return; }
+              if (timedOut) { clearTimeout(timer); fail(-1001, 'The request timed out.', `no answer within ${timeout} s`); return; }
+              if (!headReceived && !renewed && relayCode === NO_IDENTITY_CODE && clientIdentityCtx) {
+                muxRetrying = true;
+                reregisterIdentity(clientIdentityCtx.dest, s.relayOrigin, clientIdentityCtx.identity, clientIdentityCtx.keyId)
+                  .then(() => {
+                    if (entry.done || controller.signal.aborted) return;
+                    return sendViaRelay(true);
+                  })
+                  .catch((error) => {
+                    clearTimeout(timer);
+                    fail(-1206, 'The server requires a client certificate.', `re-registering client certificate failed: ${String(error?.message ?? error)}`);
+                  });
+                return;
+              }
               clearTimeout(timer);
-              if (controller.signal.aborted && !timedOut) return;
-              if (timedOut) { fail(-1001, 'The request timed out.', `no answer within ${timeout} s`); return; }
               const [code, message] = headReceived ? [-1005, 'The network connection was lost.'] : mapRelayError(relayCode);
               fail(code, message, `the relay reported ${relayCode}${relayMessage ? `: ${relayMessage}` : ''}`);
             },
@@ -252,39 +426,79 @@ export function createFetchTransport({ getSettings, log, routes = null, now = ()
               return;
             }
             controller.signal.addEventListener('abort', () => {
-              muxHandle.abort();
+              if (!muxRetrying) muxHandle.abort();
               if (timedOut) fail(-1001, 'The request timed out.', `no answer within ${timeout} s`);
             }, { once: true });
             return;
           }
           if (controller.signal.aborted && !timedOut) return;
           if (timedOut) { fail(-1001, 'The request timed out.', `no answer within ${timeout} s`); return; }
-        }
+
+          const fetchRelayUrl = clientIdentityCtx
+            ? localRelayUrl(s.relayOrigin, target, { 'client-identity-key': clientIdentityCtx.keyId })
+            : relay;
+          let response;
+          try { response = await fetch(fetchRelayUrl.href, { method, headers, body, signal: controller.signal, redirect: 'error', credentials: 'omit', cache: 'no-store', mode: 'cors' }); }
+          catch (error) {
+            clearTimeout(timer);
+            if (controller.signal.aborted && !timedOut) return;
+            if (timedOut) { fail(-1001, 'The request timed out.', `no answer within ${timeout} s`); return; }
+            if (!(error instanceof TypeError)) { fail(-1, error.message ?? String(error)); return; }
+            if (self.navigator?.onLine === false) fail(-1009, 'The Internet connection appears to be offline.', 'the browser is offline');
+            else fail(-1004, 'Could not connect to the server.', 'the browser could not reach the local relay');
+            return;
+          }
+          const relayCode = response.headers.get('x-apkweb-relay-error-code');
+          if (relayCode) {
+            response.body?.cancel().catch(() => {});
+            if (!renewed && relayCode === NO_IDENTITY_CODE && clientIdentityCtx) {
+              try {
+                await reregisterIdentity(clientIdentityCtx.dest, s.relayOrigin, clientIdentityCtx.identity, clientIdentityCtx.keyId);
+                if (entry.done || controller.signal.aborted) return;
+                return await sendViaRelay(true);
+              } catch (error) {
+                clearTimeout(timer);
+                fail(-1206, 'The server requires a client certificate.', `re-registering client certificate failed: ${String(error?.message ?? error)}`);
+                return;
+              }
+            }
+            clearTimeout(timer);
+            const [code, message] = mapRelayError(relayCode);
+            fail(code, message, `the relay reported ${relayCode}`);
+            return;
+          }
+          const capturedHttp = capture();
+          const { responseHeaders, emitHeaders, contentType: respTypeHttp } = normalizeResponseHeaders([...response.headers], true);
+          update({ status: response.status, outcome: 'response', responseHeaders, contentType: respTypeHttp });
+          emit({ kind: 'response', status: response.status, url: url.href, headers: emitHeaders });
+          try {
+            if (response.body) { const reader = response.body.getReader(); for (;;) { const { done, value } = await reader.read(); if (done) break; entry.size += value.length; if (method !== 'HEAD') capturedHttp.add(value); emit({ kind: 'data', bytes: value }); } }
+            clearTimeout(timer); live.delete(request.id);
+            const text = textOf(capturedHttp.bytes(), respTypeHttp);
+            update({ done: true, responseBytes: entry.size, ...(text ? { responseBody: text, ...(capturedHttp.truncated ? { responseBodyTruncated: true } : {}) } : {}), ms: now() - t0 }); emit({ kind: 'finished' });
+          } catch (error) {
+            clearTimeout(timer);
+            if (controller.signal.aborted && !timedOut) return;
+            if (timedOut) fail(-1001, 'The request timed out.', `the body did not finish within ${timeout} s`); else fail(-1005, 'The network connection was lost.', error.message);
+          }
+        };
+        if (relay) { await sendViaRelay(false); return; }
         let response;
-        try { response = await fetch((relay ?? target).href, { method, headers, body, signal: controller.signal, redirect: relay ? 'error' : 'follow', credentials: 'omit', cache: 'no-store', mode: 'cors' }); }
+        try { response = await fetch(target.href, { method, headers, body, signal: controller.signal, redirect: 'follow', credentials: 'omit', cache: 'no-store', mode: 'cors' }); }
         catch (error) {
           clearTimeout(timer);
           if (controller.signal.aborted && !timedOut) return;   // cancelled by the app: network-host.mjs already queued -999
           if (timedOut) { fail(-1001, 'The request timed out.', `no answer within ${timeout} s`); return; }
           if (!(error instanceof TypeError)) { fail(-1, error.message ?? String(error)); return; }
           if (self.navigator?.onLine === false) fail(-1009, 'The Internet connection appears to be offline.', 'the browser is offline');
-          else if (relay) fail(-1004, 'Could not connect to the server.', 'the browser could not reach the local relay');
           else fail(-1004, 'Could not connect to the server.', `blocked or unreachable: the browser does not say which (for example, CORS, DNS, TLS or connection failure)${via ? `; sent to ${via}` : ''}`, 'browser-fetch-rejected');
           return;
         }
         // the app sees the URL it asked for (a redirect host is the lab's routing, not the server's); a redirect the server made shows its own URL
-        const relayCode = relay ? response.headers.get('x-apkweb-relay-error-code') : null;
-        if (relayCode) {
-          clearTimeout(timer);
-          response.body?.cancel().catch(() => {});
-          const [code, message] = mapRelayError(relayCode);
-          fail(code, message, `the relay reported ${relayCode}`);
-          return;
-        }
-        let finalUrl = relay ? url.href : response.url || target.href;
-        if (!relay && rule && new URL(finalUrl).origin === rule.origin) finalUrl = new URL(new URL(finalUrl).pathname + new URL(finalUrl).search, url.origin).href;
+        let finalUrl = response.url || target.href;
+        if (rule && new URL(finalUrl).origin === rule.origin) finalUrl = new URL(new URL(finalUrl).pathname + new URL(finalUrl).search, url.origin).href;
         const captured = capture();
-        const { responseHeaders, emitHeaders, contentType: respType } = normalizeResponseHeaders([...response.headers], Boolean(relay));
+        const { responseHeaders, emitHeaders, contentType: respType } = normalizeResponseHeaders([...response.headers], false);
         update({ status: response.status, outcome: 'response', responseHeaders, contentType: respType, ...(response.redirected ? { finalUrl } : {}), redirected: response.redirected || undefined, ...(response.redirected ? { note: [entry.note, `redirected by the server: the browser followed it itself, so the intermediate responses (status, Location) are not visible; final URL ${finalUrl}`].filter(Boolean).join(' · ') } : {}) });
         emit({ kind: 'response', status: response.status, url: finalUrl, headers: emitHeaders });
         try {

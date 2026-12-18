@@ -16,16 +16,16 @@
 //   onScreen     ({ width, height, scale, safe, orientation }) => void: a 'screen' event (the screen resized while the app runs) was handed to UIKit
 //   onEvent      (kind, detail) => void: every reported event (pasteboard writes, haptics, symbol placeholders, unsupported
 //                APIs, layout reports); they are also kept in ctx.uikitEvents
-import { fakeTextMetrics } from '../../../source-dev/host/text-metrics.mjs?b=27f4515186197ca7f6c5e6d4ee0a6245b962f6c7';
-import { BLOCKED } from '../engine/cpu.js?b=27f4515186197ca7f6c5e6d4ee0a6245b962f6c7';
-import { symbolGlyph } from './symbol-glyph.mjs?b=27f4515186197ca7f6c5e6d4ee0a6245b962f6c7';
+import { fakeTextMetrics } from '../../../source-dev/host/text-metrics.mjs?b=bf13a64bffef56abbd00514aa813130154dc3019';
+import { BLOCKED } from '../engine/cpu.js?b=bf13a64bffef56abbd00514aa813130154dc3019';
+import { symbolGlyph } from './symbol-glyph.mjs?b=bf13a64bffef56abbd00514aa813130154dc3019';
 
 const dec = new TextDecoder();
 // The compiled asset catalog reader for the catalogs of bundles other than the main one (an embedded framework's
 // Assets.car, read by UIKit from the app's files and handed over once): options.createCarAssets, else the abi front's
 // assets-car.mjs, found next to this file (the page's runtime/host copy) or in the repository's layout.
 let createCarAssetsShared = null;
-for (const rel of ['./assets-car.mjs?b=27f4515186197ca7f6c5e6d4ee0a6245b962f6c7']) {
+for (const rel of ['./assets-car.mjs?b=bf13a64bffef56abbd00514aa813130154dc3019']) {
   try { ({ createCarAssets: createCarAssetsShared } = await import(new URL(rel, import.meta.url).href)); break; } catch {}
 }
 

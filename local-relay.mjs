@@ -52,11 +52,16 @@ export async function probeLocalRelay(origin, options) {
   return (await probeLocalRelayInfo(origin, options)).version;
 }
 
-export function localRelayUrl(origin, target) {
+export function localRelayUrl(origin, target, extra = null) {
   if (!origin || loopbackOrigin(origin) !== origin) return null;
   if (!target || !['http:', 'https:'].includes(target.protocol)) return null;
   const url = new URL(origin);
   if (target.origin === url.origin) return null;
   url.searchParams.set('url', target.href);
+  if (extra && typeof extra === 'object') {
+    for (const [name, value] of Object.entries(extra)) {
+      if (value !== undefined && value !== null && value !== '') url.searchParams.set(name, String(value));
+    }
+  }
   return url;
 }

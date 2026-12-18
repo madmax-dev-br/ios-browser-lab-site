@@ -4,7 +4,11 @@
 // NSURLErrorNotConnectedToInternet and says so.
 //
 //   int64_t lab_net_start(const char *requestJSON, const void *body, uint64_t bodyLength)
-//       requestJSON: {"method","url","headers":{name:value},"timeout"(seconds)}. Returns the request id (> 0).
+//       requestJSON: {"method","url","headers":{name:value},"timeout"(seconds),"clientIdentity"?:{...}}. Returns the request id (> 0).
+//   int32_t lab_net_client_cert_policy(const char *url)
+//       Returns 0 (mTLS off), 1 (automatic mode), or 2 (host explicitly configured for mTLS).
+//   void lab_net_client_cert_note(const char *noteJSON)
+//       Reports a client-certificate outcome (e.g. listed host offered no cert) back to the transport/page.
 //   int32_t lab_net_next(int64_t id, struct lab_net_event *event)
 //       Blocks the calling guest thread (process.waitForEmbedder) until the request's next event and fills `event`:
 //       struct lab_net_event { int32_t kind; int32_t status; int64_t code; const char *text; void *bytes; uint64_t length; }
@@ -20,7 +24,7 @@
 // timeout }; `emit(event)` queues { kind: 'response', status, url, headers } | { kind: 'data', bytes } | { kind: 'finished' }
 // | { kind: 'failed', code, message } for that request, in order, from any later point (a promise, a timer). Each started
 // request is recorded in ctx.labNetworkLog ({ id, method, url, status, bytes, error }) for the run's trace.
-import { n, s32 } from '../libsystem/libc.js?b=27f4515186197ca7f6c5e6d4ee0a6245b962f6c7';
+import { n, s32 } from '../libsystem/libc.js?b=bf13a64bffef56abbd00514aa813130154dc3019';
 
 const KIND = { response: 1, data: 2, finished: 3, failed: 4 };
 
@@ -43,8 +47,17 @@ export function installNetworkHost(libSystem, ctx, process, transport = defaultT
       q.push(ev); process?.threads?.wake?.(); ctx.wakeThreads?.(); ctx.labNetworkNotify?.();
     };
     if (!transport) emit({ kind: 'failed', code: -1009, message: 'The lab has no network transport attached (no request leaves the page without one).' });
-    else transport.start({ id, method: req.method, url: req.url, headers: req.headers ?? {}, body, timeout: req.timeout }, emit);
+    else transport.start({ id, method: req.method, url: req.url, headers: req.headers ?? {}, body, timeout: req.timeout, ...(req.clientIdentity ? { clientIdentity: req.clientIdentity } : {}) }, emit);
     return id;
+  };
+  lib.lab_net_client_cert_policy = (p, c) => {
+    const url = p.readString(n(c, 0));
+    return Number(transport?.clientCertPolicy?.(url) ?? 0);
+  };
+  lib.lab_net_client_cert_note = (p, c) => {
+    const raw = p.readString(n(c, 0));
+    try { transport?.noteClientCert?.(JSON.parse(raw)); } catch { /* ignore malformed note */ }
+    return 0;
   };
   lib.lab_net_next = (p, c) => {
     const id = Number(c.x[0]), out = n(c, 1), q = queues.get(id);
@@ -85,15 +98,38 @@ export function installNetworkHost(libSystem, ctx, process, transport = defaultT
  *  once; the rest of the body and the end follow when a request for that route starts, so a test can show that the app read the
  *  first chunk before the rest existed. An unknown URL fails with -1003 (cannot find host), as a lookup of a name that does not
  *  exist does. No network is used. */
-export function createFakeTransport(routes) {
+export function createFakeTransport(routes, options = {}) {
   const held = new Map();   // "METHOD URL" of a releasing route -> [() => void] the held bodies' rest
+  const clientCertNotes = [];
+  const seenClientIdentities = [];
   return {
+    clientCertNotes,
+    seenClientIdentities,
+    clientCertPolicy(url) {
+      if (typeof options.clientCertPolicy === 'function') return options.clientCertPolicy(url);
+      if (typeof url === 'string' && /^https:/i.test(url)) {
+        for (const [key, route] of Object.entries(routes)) {
+          if (route?.clientCertPolicy !== undefined && key.endsWith(` ${url}`)) return route.clientCertPolicy;
+          if (route?.requireClientCert && key.endsWith(` ${url}`)) return 2;
+        }
+        if (options.clientCertAuto) return 1;
+      }
+      return 0;
+    },
+    noteClientCert(note) {
+      clientCertNotes.push(note);
+      options.onClientCertNote?.(note);
+    },
     start(req, emit) {
       const key = `${req.method} ${req.url}`, route = routes[key];
+      if (req.clientIdentity) seenClientIdentities.push({ url: req.url, method: req.method, clientIdentity: req.clientIdentity });
       for (const f of held.get(key) ?? []) f();
       held.delete(key);
       if (!route) { emit({ kind: 'failed', code: -1003, message: 'A server with the specified hostname could not be found.' }); return; }
       if (route.failure) { emit({ kind: 'failed', code: route.failure.code, message: route.failure.message }); return; }
+      if (route.requireClientCert && !req.clientIdentity) {
+        emit({ kind: 'failed', code: -1206, message: 'The server requires a client certificate.' }); return;
+      }
       // `authorization`: the Authorization header the route wants; without it the answer is 401 with `challenge` as WWW-Authenticate
       const sent = Object.entries(req.headers ?? {}).find(([k]) => k.toLowerCase() === 'authorization')?.[1];
       if (route.authorization && sent !== route.authorization) {
@@ -101,7 +137,7 @@ export function createFakeTransport(routes) {
         emit({ kind: 'data', bytes: new TextEncoder().encode('unauthorized') }); emit({ kind: 'finished' }); return;
       }
       const headers = { ...(route.headers ?? {}) };
-      if (route.echo) headers['X-Echo-Request'] = JSON.stringify({ method: req.method, headers: req.headers, body: new TextDecoder().decode(req.body) });
+      if (route.echo) headers['X-Echo-Request'] = JSON.stringify({ method: req.method, headers: req.headers, body: new TextDecoder().decode(req.body), ...(req.clientIdentity ? { clientIdentity: { keyType: req.clientIdentity.keyType, keyBits: req.clientIdentity.keyBits, subject: req.clientIdentity.subject, chainCount: req.clientIdentity.chainBase64?.length ?? 0, auto: req.clientIdentity.auto === true } } : {}) });
       emit({ kind: 'response', status: route.status ?? 200, url: route.url ?? req.url, headers });   // `url`: as a transport that followed a redirect itself
       const body = new TextEncoder().encode(route.body ?? '');
       const parts = route.chunks ?? 1, size = Math.ceil(body.length / parts) || 0;

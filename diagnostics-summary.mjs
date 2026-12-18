@@ -1,11 +1,11 @@
 // The text of Controls › Execution › Diagnostics summary: what the last run did and where it stopped, in one text the visitor copies and sends.
 // It names nothing of the visitor's machine beyond the browser's name and version, and any host path that reaches it is cut (scrubPaths).
 
-import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=27f4515186197ca7f6c5e6d4ee0a6245b962f6c7';
-import { stallSentence, stallLines, stallThreadLines } from './engine-api.mjs?b=27f4515186197ca7f6c5e6d4ee0a6245b962f6c7';
-import { shortSymbol, shortSwiftNamesIn } from './swift-names.mjs?b=27f4515186197ca7f6c5e6d4ee0a6245b962f6c7';
-import { thrownPriorityLine, thrownSectionLines } from './thrown-errors.mjs?b=27f4515186197ca7f6c5e6d4ee0a6245b962f6c7';
-import { memorySectionLines } from './memory-section.mjs?b=27f4515186197ca7f6c5e6d4ee0a6245b962f6c7';
+import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=bf13a64bffef56abbd00514aa813130154dc3019';
+import { stallSentence, stallLines, stallThreadLines } from './engine-api.mjs?b=bf13a64bffef56abbd00514aa813130154dc3019';
+import { shortSymbol, shortSwiftNamesIn } from './swift-names.mjs?b=bf13a64bffef56abbd00514aa813130154dc3019';
+import { thrownPriorityLine, thrownSectionLines } from './thrown-errors.mjs?b=bf13a64bffef56abbd00514aa813130154dc3019';
+import { memorySectionLines } from './memory-section.mjs?b=bf13a64bffef56abbd00514aa813130154dc3019';
 
 /** What an end message adds to the stop it repeats (the last line the app wrote to stderr before abort(), as the Worker appends it):
  *  printed after 'as in "stopped at" above', so the reason of an uncaught exception is never hidden. */
@@ -373,7 +373,7 @@ export function nextStopFullLines({ dg, failure, exit, reports = [] }) {
   if (libs.length > LIBS) L.push(`  … ${libs.length - LIBS} more libraries (${libs.slice(LIBS).reduce((a, [, e]) => a + e.size, 0)} symbols)`);
   return L;
 }
-export function diagnosticsSummary({ rules = null, installed = null, info, report, exit, reports = [], settings, build, network = [], webViews = [], steadyMemory = null, failure = null, traceTail = [], imageFiles = null, swiftcore = null, swiftLoaded = null, sysfwEvents = [], importAnalysis = null, storedNotes = [], thrown = null, iconLogs = [], adsState = null }) {
+export function diagnosticsSummary({ rules = null, installed = null, info, report, exit, reports = [], settings, build, network = [], webViews = [], steadyMemory = null, failure = null, traceTail = [], imageFiles = null, swiftcore = null, swiftLoaded = null, sysfwEvents = [], importAnalysis = null, storedNotes = [], thrown = null, iconLogs = [], adsState = null, clientIdentities = null }) {
   const mib = (n) => `${((n ?? 0) / 1048576).toFixed(1)} MiB`, dg = report?.diagnostics ?? null, ran = !!(report || exit);
   const mode = dg?.mode ?? report?.mode ?? (settings?.tolerate === 'report' ? 'tolerant' : 'strict');
   const S = Object.fromEntries(Object.keys(SECTIONS).map((k) => [k, []]));
@@ -520,6 +520,14 @@ export function diagnosticsSummary({ rules = null, installed = null, info, repor
       const failed = network.filter((e) => e.error);
       const relayed = network.filter((e) => e.relay).length;
       if (relayed) L.push(`APK Lab Relay: ${relayed} URLSession requests routed through the local relay`);
+      const mtls = Array.isArray(clientIdentities) && clientIdentities.length ? clientIdentities : (Array.isArray(report?.clientIdentities) && report.clientIdentities.length ? report.clientIdentities : []);
+      if (mtls.length || settings?.network?.clientCertHosts) {
+        const items = mtls.map((c) => {
+          const exp = c.notAfter !== null && c.notAfter !== undefined ? `, expires ${new Date(c.notAfter).toISOString().slice(0, 10)}` : '';
+          return `${c.dest}${c.auto ? ' [auto]' : ''}: ${c.state}${c.subject ? ` (CN=${c.subject}${exp})` : ''}${c.uses ? ` (${c.uses} req)` : ''}${c.detail && c.state !== 'presented' ? ` — ${c.detail}` : ''}`;
+        });
+        L.push(`client certificates (mTLS): ${items.length ? items.join('; ') : `configured for ${settings.network.clientCertHosts} (none presented)`}`);
+      }
       if (network.some((e) => !e.socket && !e.webView && !e.ws && !e.relay)) L.push(`not observable through the browser's fetch (URLSession): redirects are followed by the browser (${network.filter((e) => e.redirected).length} seen; intermediate status and Location are not visible); Set-Cookie and the browser's cookie jar (cookies are neither sent nor stored for the app: credentials omitted); the browser's own login dialog (never shown; a 401 reaches the app); server trust / TLS details (the browser's, not reported)`);
       { const wss = network.filter((e) => e.ws); if (wss.length) L.push(`WebSockets: ${wss.length} (${wss.filter((e) => e.status === 101).length} opened, ${wss.filter((e) => e.error).length} failed); a browser cannot carry: request headers (only subprotocols), the app's cookies, ping and pong frames (sendPing fails by name), close codes other than 1000 and 3000-4999, maximumMessageSize, the reason of a failure before the handshake${wss.some((e) => /headers a browser does not send/.test(e.note ?? '')) ? '; this run set headers that were not sent' : ''}`); }
       const sockets = network.filter((e) => e.socket);

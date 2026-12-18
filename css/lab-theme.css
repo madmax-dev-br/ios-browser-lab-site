@@ -48,7 +48,7 @@
 :where(.controls-column,.trace,.tool-dock,.em-scrim,.lab-modal-scrim) :where([data-state=ok]){color:var(--ok)}
 :where(.controls-column,.trace,.tool-dock,.em-scrim,.lab-modal-scrim) :where([data-state=warn]){color:var(--amber-ink)}
 /* values that are code: URIs, hosts, class and file names */
-#deeplink-input,#deeplink-component,#dev-hosts,#dev-proxy,#mcp-script,#mcp-url,#em-url,#em-body,#em-body-contains,.ov-method,.ov-value,.ia-name,.hm-from,.hm-to,.em-header input,.pl-code,#ov-search,#ia-filter{font-family:var(--mono);font-size:12px}
+#deeplink-input,#deeplink-component,#dev-hosts,#dev-proxy,#dev-client-cert,#mcp-script,#mcp-url,#em-url,#em-body,#em-body-contains,.ov-method,.ov-value,.ia-name,.hm-from,.hm-to,.em-header input,.pl-code,#ov-search,#ia-filter{font-family:var(--mono);font-size:12px}
 /* primary actions */
 .cp-button.primary,.pb-button.pb-primary{background-color:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:500}
 .cp-button.primary:hover:not(:disabled),.pb-button.pb-primary:hover:not(:disabled){background-color:var(--accent-hover);border-color:var(--accent-hover)}

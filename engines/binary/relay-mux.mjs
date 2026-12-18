@@ -143,7 +143,7 @@ export function createRelayMuxPool({ WebSocketImpl = globalThis.WebSocket } = {}
   }
 
   return {
-    async request(origin, { method, targetUrl, headers, body, onHead, onData, onEnd, onError }) {
+    async request(origin, { method, targetUrl, headers, body, clientIdentityKey = null, onHead, onData, onEnd, onError }) {
       const ch = await getChannel(origin);
       if (!ch || ch.closed || ch.ws.readyState !== 1) return null;
       const bodyBytes = body?.length ? body : null;
@@ -154,7 +154,7 @@ export function createRelayMuxPool({ WebSocketImpl = globalThis.WebSocket } = {}
       ch.nextId = ch.nextId >= 0xffffffff ? 1 : ch.nextId + 1;
       ch.exchanges.set(id, { onHead, onData, onEnd, onError });
 
-      const query = `?url=${encodeURIComponent(targetUrl)}`;
+      const query = `?url=${encodeURIComponent(targetUrl)}${clientIdentityKey ? `&client-identity-key=${encodeURIComponent(clientIdentityKey)}` : ''}`;
       try {
         ch.ws.send(JSON.stringify({ t: 'req', id, method, query, headers, length }));
         if (bodyBytes) {

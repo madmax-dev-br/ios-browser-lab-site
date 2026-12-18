@@ -1,10 +1,10 @@
 // The dock panels and the App summary: the iOS counterparts of the Android page's Execution log, Logcat, Network, Code and Examples tools.
-import { readContainer, parseMachO, readSymbols, libraryShortName } from './ios/macho.mjs?b=27f4515186197ca7f6c5e6d4ee0a6245b962f6c7';
-import { readClassMetadata, classRows } from './ios/objc-classes.mjs?b=27f4515186197ca7f6c5e6d4ee0a6245b962f6c7';
-import { formatBytes } from './ios/analyze.mjs?b=27f4515186197ca7f6c5e6d4ee0a6245b962f6c7';
-import { scrubPaths } from './diagnostics-summary.mjs?b=27f4515186197ca7f6c5e6d4ee0a6245b962f6c7';
-import { renderRequestDetails } from './lib/netlog-details.js?b=27f4515186197ca7f6c5e6d4ee0a6245b962f6c7';
-import { REASONS } from './lib/http-reasons.js?b=27f4515186197ca7f6c5e6d4ee0a6245b962f6c7';
+import { readContainer, parseMachO, readSymbols, libraryShortName } from './ios/macho.mjs?b=bf13a64bffef56abbd00514aa813130154dc3019';
+import { readClassMetadata, classRows } from './ios/objc-classes.mjs?b=bf13a64bffef56abbd00514aa813130154dc3019';
+import { formatBytes } from './ios/analyze.mjs?b=bf13a64bffef56abbd00514aa813130154dc3019';
+import { scrubPaths } from './diagnostics-summary.mjs?b=bf13a64bffef56abbd00514aa813130154dc3019';
+import { renderRequestDetails } from './lib/netlog-details.js?b=bf13a64bffef56abbd00514aa813130154dc3019';
+import { REASONS } from './lib/http-reasons.js?b=bf13a64bffef56abbd00514aa813130154dc3019';
 
 const el = (tag, className, text) => { const n = document.createElement(tag); if (className) n.className = className; if (text !== undefined) n.textContent = text; return n; };
 const pad = (n, w = 2) => String(n).padStart(w, '0');
@@ -91,6 +91,7 @@ export function createNetwork({ root, openModal = null, createMock = null, redir
     if (d.blockedBy) out.push(['nld-note-blocked', `Stopped by you: Controls › Network › Blocked calls (${d.blockedBy}). The request was not sent; the app got the error below.`]);
     if (d.mockedBy) out.push(['nld-note-mock', `Answered by the lab, not sent: Controls › Network › Endpoint mocks (${d.mockedBy}).`]);
     if (d.via) out.push(['nld-note-redirect', `Redirect hosts (Controls › Network): sent to ${d.mappedUrl ?? d.via}${d.redirectKey ? ` by the rule ${d.redirectKey}` : ''}. The app sees the URL it asked for; only the browser request went to the target.`]);
+    if (d.clientCert) out.push(d.clientCert.presented === false ? ['nld-note-error', `Client certificate (mTLS)${d.clientCert.subject ? ` (CN=${d.clientCert.subject})` : ''}: NOT presented — connect APK Lab Relay (Controls › Network).`] : ['', `Client certificate (mTLS): presented${d.clientCert.subject ? ` (CN=${d.clientCert.subject})` : ''}${d.clientCert.auto ? ' [automatic]' : ''}.`]);
     if (d.finalUrl) out.push(['', `The server redirected (3xx) and the browser followed to ${d.finalUrl}; the intermediate responses are not visible to a page.`]);
     if (d.ws) out.push(['', 'WebSocket (NSURLSessionWebSocketTask, carried by the browser\'s WebSocket)']);
     if (d.socket) out.push(['', 'Socket traffic (BSD sockets, carried by the same transport as URLSession)']);
@@ -102,7 +103,7 @@ export function createNetwork({ root, openModal = null, createMock = null, redir
   // what the open window shows of a request: rebuilt only when this changes (another request arriving re-renders the
   // list, not the window, so a scrolled response stays where it is)
   const detailSignature = (d, view) => [view.tab, view.raw, d.status, d.done, d.complete, d.error, d.outcome, d.note, d.finalUrl, d.mappedUrl, d.durationMs,
-    d.requestBytes, d.responseBytes, d.requestBody?.length, d.responseBody?.length, d.requestHeaders?.length, d.responseHeaders?.length, d.contentType].join('\u0001');
+    d.requestBytes, d.responseBytes, d.requestBody?.length, d.responseBody?.length, d.requestHeaders?.length, d.responseHeaders?.length, d.contentType, d.clientCert?.presented, d.clientCert?.subject].join('\u0001');
   const renderDetails = () => {
     if (!details) return; const e = entries.find((x) => keyOf(x) === details.key); if (!e) return;
     const d = detailEntryOf(e), signature = detailSignature(d, details.view);
@@ -233,7 +234,7 @@ export function createDiagnostics({ $ }) {
 }
 
 // ------------------------------------------------------------------------------------------------------------ code explorer & debugger
-export { parseBreakpointSpec, createCodeBrowser as createCodePanel } from './code-browser.mjs?b=27f4515186197ca7f6c5e6d4ee0a6245b962f6c7';
+export { parseBreakpointSpec, createCodeBrowser as createCodePanel } from './code-browser.mjs?b=bf13a64bffef56abbd00514aa813130154dc3019';
 
 // ---------------------------------------------------------------------------------------------------------- the App summary
 /** The rows of the App summary, from the appInfo of the analysis (or of a source-built module). Each row: [label, value, state]. */

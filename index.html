@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en">
-<head><meta name="lab-build" content="27f4515186197ca7f6c5e6d4ee0a6245b962f6c7">
+<head><meta name="lab-build" content="bf13a64bffef56abbd00514aa813130154dc3019">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="dark light">
@@ -100,6 +100,9 @@
               </section>
               <section class="cp-sub" id="cp-sub-proxy" aria-labelledby="cp-sub-proxy-title"><h4 class="cp-subtitle" id="cp-sub-proxy-title">Proxy and relay</h4>
                 <div class="cp-item cp-stack" data-keywords="relay cors http"><label for="dev-proxy">Local relay address</label><input id="dev-proxy" type="text" spellcheck="false" autocomplete="off" placeholder="http://127.0.0.1:8787" aria-describedby="dev-proxy-note"><button id="dev-proxy-toggle" type="button">Connect relay</button><p id="dev-proxy-note" class="cp-note" role="status">Optional. Routes HTTP/HTTPS requests through APK Lab Relay without CORS. Connects automatically when the local relay is available (default 127.0.0.1:8787).</p></div>
+                <div class="cp-item cp-stack" data-keywords="mtls tls client certificate keychain pkcs12 p12 secidentity urlsession"><label for="dev-client-cert">Client certificate (mTLS) <span id="dev-client-cert-state" class="mtls-pill" data-state="off" title="Whether the client certificate (mTLS) is on and was presented">Off</span></label><input id="dev-client-cert" type="text" spellcheck="false" autocomplete="off" placeholder="automatic; or hosts: api.example.com, mtls.example.com:8443" aria-describedby="dev-client-cert-note"><p id="dev-client-cert-status" class="cp-note" role="status"></p></div>
+                <div class="cp-item" data-keywords="mtls tls client certificate automatic urlsession"><label for="dev-client-cert-auto">Client certificate: automatic</label><input id="dev-client-cert-auto" type="checkbox" role="switch" checked aria-describedby="dev-client-cert-note"></div>
+                <p id="dev-client-cert-note" class="cp-note">Client certificate: on an HTTPS request the lab dispatches an NSURLAuthenticationMethodClientCertificate challenge to the app's URLSession delegate (or reads a stored credential from URLCredentialStorage) and presents the SecIdentity (loaded via SecPKCS12Import or the Security keychain) to the server. Automatic (on by default): asks any URLSession that has a challenge delegate or stored identity; nothing to type, and the line above shows which host received which certificate and when it expires. The hosts field adds hosts where the lab always asks and reports if no certificate was offered. It requires APK Lab Relay (the browser cannot present a client certificate): the private key (PKCS#8) and certificate chain go only to the relay on this computer, only for the matching destination, and live there in memory only. Other hosts never see them.</p>
               </section>
               <section class="cp-sub" id="cp-sub-hostmap" aria-labelledby="cp-hostmap-title" data-keywords="redirect hosts etc hosts rewrite port localhost"><h4 class="cp-subtitle" id="cp-hostmap-title">Redirect hosts<span id="hm-summary" class="cp-badge">0 active</span></h4>
                 <p class="cp-note">Each rule sends the app's requests for one host to another destination, like an /etc/hosts entry that can also change the port and scheme. The app still sees the original URL; only the request the browser makes goes to the destination, and it does not need to be in “Allowed network hosts” (offline mode still applies). Source: <code>https://api.example.com</code>, <code>api.example.com</code>, <code>host:port</code> or <code>*.domain</code>. Destination: <code>host</code>, <code>host:port</code> or <code>http(s)://host:port</code>; without a scheme, <code>localhost</code> and <code>127.0.0.1</code> use http. A local server must answer CORS for the lab page. Applies to URLSession, the app's sockets and WebSockets and the web views; applies immediately, counts the responses of each rule and marks the requests in the Network panel.</p>
@@ -633,6 +636,6 @@
       </form>
     </div>
   </div>
-  <script type="module" src="./app.mjs?b=27f4515186197ca7f6c5e6d4ee0a6245b962f6c7"></script>
+  <script type="module" src="./app.mjs?b=bf13a64bffef56abbd00514aa813130154dc3019"></script>
 </body>
 </html>

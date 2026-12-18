@@ -5,8 +5,8 @@
 // Every other entry is marked `measured: false`: the size and scale are Apple's published logical resolutions, the insets and corner radius are estimates
 // until they are measured the same way. The page shows that mark next to the name.
 
-import { sanitizeHostMap, redirectsTextToHostMap } from './net-rules.mjs?b=27f4515186197ca7f6c5e6d4ee0a6245b962f6c7';
-import { defaultAdsConfig, sanitizeAdsConfig } from './lib/google-ads-config.js?b=27f4515186197ca7f6c5e6d4ee0a6245b962f6c7';
+import { sanitizeHostMap, redirectsTextToHostMap } from './net-rules.mjs?b=bf13a64bffef56abbd00514aa813130154dc3019';
+import { defaultAdsConfig, sanitizeAdsConfig } from './lib/google-ads-config.js?b=bf13a64bffef56abbd00514aa813130154dc3019';
 /** The enabled Redirect hosts rules as "from = to" lines (the engine's trace names them). */
 export const hostMapText = (rules) => (rules ?? []).filter((r) => r.enabled !== false && r.from && r.to).map((r) => `${r.from} = ${r.to}`).join('\n');
 
@@ -54,7 +54,7 @@ export const TIME_ZONES = Object.freeze(['UTC', 'America/Sao_Paulo', 'America/Ne
 export const DEFAULT_SETTINGS = Object.freeze({
   device: DEFAULT_DEVICE, custom: { width: 402, height: 874, scale: 3 }, orientation: 'portrait', dynamicType: 3, dark: false, reduceMotion: false,
   locale: 'en', region: 'US', timeZone: 'UTC', hour24: false, battery: 100, charging: true, statusClock: 'fixed', statusTime: '09:41',   // full and charging, as the simulator references show it
-  network: { connectivity: 'online', allowAll: true, hosts: '', proxy: '', hostMap: [] },   // hostMap: Redirect hosts, [{ from, to, enabled }] (the Android lab's shape, lib/host-map.js)
+  network: { connectivity: 'online', allowAll: true, hosts: '', proxy: '', hostMap: [], clientCertHosts: '', clientCertAuto: true },   // hostMap: Redirect hosts, [{ from, to, enabled }] (the Android lab's shape, lib/host-map.js); clientCertHosts / clientCertAuto: mTLS client certificate hosts & automatic detection
   arm64Translate: true, translateOnWorkers: false, cgRasterWasm: false, parallelThreads: true, engine: 'binary', memoryMiB: 0, tolerate: 'off', fatalTrapMode: 'stop', faultReport: false, thrownErrors: true, eventSeconds: 25,
   // translateOnWorkers: hot regions emitted and compiled on compiler Workers (?engine-query=tcompile=worker); cgRasterWasm: CoreGraphics' fills as native WebAssembly
   // (?engine-query=cgwasm=1). Both off by default (new modes); the key replaces compilerWorkers, whose stored true (the old default) is dropped by sanitizeSettings
@@ -90,7 +90,7 @@ export function deviceConfigFor(settings) {
     model: g.name, widthPt: g.width, heightPt: g.height, scale: g.scale, safeArea: g.safeArea, cornerRadius: g.cornerRadius, orientation: settings.orientation,
     appearance: settings.dark ? 'dark' : 'light', dynamicType: dt.id, locale: `${settings.locale}_${settings.region}`, language: settings.locale, region: settings.region, timeZone: settings.timeZone, hour24: settings.hour24,
     reduceMotion: settings.reduceMotion, systemVersion: SYSTEM_VERSION, battery: { level: settings.battery, charging: settings.charging },
-    network: { connectivity: settings.network.connectivity, allowAll: settings.network.allowAll, hosts: settings.network.hosts, hostMap: settings.network.hostMap, redirects: hostMapText(settings.network.hostMap) },   // redirects: the same rules as text, for the engine's trace line
+    network: { connectivity: settings.network.connectivity, allowAll: settings.network.allowAll, hosts: settings.network.hosts, hostMap: settings.network.hostMap, redirects: hostMapText(settings.network.hostMap), clientCertHosts: settings.network.clientCertHosts ?? '', clientCertAuto: settings.network.clientCertAuto === true },   // redirects: the same rules as text, for the engine's trace line
     swiftuiConfig: settings.swiftuiConfig, launchArgs: parseArgs(settings.launchArgs), translationCache: settings.translationCache, systemTranslationCache: settings.systemTranslationCache === true, clock: settings.clock, keepContainer: settings.keepContainer, arm64Translate: settings.arm64Translate, translateOnWorkers: settings.translateOnWorkers === true, cgRasterWasm: settings.cgRasterWasm === true, parallelThreads: settings.parallelThreads !== false, memoryMiB: settings.memoryMiB, tolerate: settings.tolerate, fatalTrapMode: settings.fatalTrapMode ?? 'stop', faultReport: settings.faultReport === true, thrownErrors: settings.thrownErrors !== false, eventSeconds: settings.eventSeconds,
     ads: sanitizeAdsConfig(settings.ads, { defaultEnabled: true }),
   };
@@ -111,6 +111,7 @@ export function sanitizeSettings(raw) {
   walk(out, raw);
   // Redirect hosts: the list as kept; settings saved before it (a text "host = http://127.0.0.1:8080" per line, network.redirects) are read into the same rules
   out.network.hostMap = Array.isArray(raw?.network?.hostMap) ? sanitizeHostMap(raw.network.hostMap) : redirectsTextToHostMap(typeof raw?.network?.redirects === 'string' ? raw.network.redirects : '');
+  if (Array.isArray(raw?.network?.clientCertHosts)) out.network.clientCertHosts = raw.network.clientCertHosts.map((v) => String(v ?? '').trim()).filter(Boolean).join(', ');
   out.ads = sanitizeAdsConfig(raw?.ads, { defaultEnabled: true });
   if (out.device !== 'custom' && !DEVICES.some((d) => d.id === out.device)) out.device = DEFAULT_DEVICE;
   if (out.clock !== 'hybrid' && out.clock !== 'host' && out.clock !== 'paced') out.clock = 'hybrid';
