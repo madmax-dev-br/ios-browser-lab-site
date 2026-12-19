@@ -160,1022 +160,1024 @@
 932c _cycleTime
 9624 _keyframeValue
 a404 _CALabApply
-a71c _CALabPathLength
-a794 _segmentsOf
-a81c _CALabPointAlongPath
-ab04 _bez
-abd4 _bezD
-aca0 _CALabTrimPath
-aff4 _collectPath
-b064 _segApply
-b170 _lengthTo
-b280 _CALabUnsupported
-b2bc _CALabReport
-b46c +[NSValue(CATransform3DAdditions) valueWithCATransform3D:]
-b494 -[NSValue(CATransform3DAdditions) CATransform3DValue]
-b50c -[NSNull(CAActionAdditions) runActionForKey:object:arguments:]
-b510 _CALabPropFor
-b584 _tableFor
-b80c _CALabPropKeys
-b844 _CALabBoxType
-b980 _CALabBox
-b9c0 _CALabUnbox
-bba4 _structMatches
-bdd8 _CALabIsDynamicKey
-be84 _findProperty
-bf64 _dynInfo
-c108 _CALabResolveDynamic
-c718 _dynObj
-c798 _dynSetCopy
-c82c _dynSetObj
-c8bc _dynD
-c954 _dynSetD
-ca00 _dynF
-ca98 _dynSetF
-cb44 _dynQ
-cbd4 _dynSetQ
-cc78 _dynUQ
-cd08 _dynSetUQ
-cdac _dynI
-ce3c _dynSetI
-cee0 _dynUI
-cf70 _dynSetUI
-d014 _dynB
-d0a4 _dynSetB
-d148 _dynPoint
-d1fc _dynSetPoint
-d2a8 _dynSize
-d35c _dynSetSize
-d408 _dynRect
-d4c4 _dynSetRect
-d574 _dynT3D
-d638 _dynSetT3D
-d6e4 _dynAffine
-d7a0 _dynSetAffine
-d84c _CALabFieldGet
-dde4 _isStruct
-de88 _CALabFieldSet
-e560 _eulerToQuat
-e608 +[CALayer _labPropDefs]
-e614 -[CALayer _labSetDefaults]
-e838 +[CALayer layer]
-e84c -[CALayer init]
-ea20 -[CALayer initWithLayer:]
-eb80 -[CALayer dealloc]
-ebb4 +[CALayer accessInstanceVariablesDirectly]
-ebbc +[CALayer defaultValueForKey:]
-ec14 ___30+[CALayer defaultValueForKey:]_block_invoke
-efd4 +[CALayer needsDisplayForKey:]
-efdc -[CALayer shouldArchiveValueForKey:]
-efe4 +[CALayer resolveInstanceMethod:]
-f054 -[CALayer _labContainerValue:]
-f0d0 -[CALayer _labContainerSet:forKey:]
-f184 _CALabWillChange
-f1f4 _CALabDidChange
-f2a0 -[CALayer valueForKey:]
-f384 -[CALayer valueForUndefinedKey:]
-f39c -[CALayer setValue:forKey:]
-f528 -[CALayer setValue:forUndefinedKey:]
-f52c -[CALayer valueForKeyPath:]
-f628 _splitPath
-f6bc -[CALayer setValue:forKeyPath:]
-f7d0 -[CALayer _labValueForKeyPath:]
-f940 -[CALayer _labStoreValue:forKeyPath:]
-faf8 +[CALayer defaultActionForKey:]
-fb00 -[CALayer actionForKey:]
-feac _CALabNotifyChanged
-ff8c -[CALayer bounds]
-ff98 -[CALayer setBounds:]
-10064 -[CALayer position]
-1006c -[CALayer setPosition:]
-100d0 -[CALayer zPosition]
-100d8 -[CALayer setZPosition:]
-10138 -[CALayer anchorPoint]
-10140 -[CALayer setAnchorPoint:]
-101a4 -[CALayer anchorPointZ]
-101ac -[CALayer setAnchorPointZ:]
-1020c -[CALayer transform]
-1023c -[CALayer setTransform:]
-102c4 -[CALayer sublayerTransform]
-102ec -[CALayer setSublayerTransform:]
-1036c -[CALayer affineTransform]
-103b8 -[CALayer setAffineTransform:]
-10424 -[CALayer _labToSuperlayer]
-10428 _toParentSpace
-10688 -[CALayer frame]
-10724 -[CALayer setFrame:]
-10780 -[CALayer convertPoint:fromLayer:]
-108bc _toRoot
-10998 _rootOf
-10a10 -[CALayer convertPoint:toLayer:]
-10a7c -[CALayer convertRect:fromLayer:]
-10b90 -[CALayer convertRect:toLayer:]
-10c04 -[CALayer _labLocalTimeAt:]
-10d78 _timeParent
-10ddc -[CALayer convertTime:fromLayer:]
-10e84 -[CALayer convertTime:toLayer:]
-10f34 -[CALayer containsPoint:]
-10f48 -[CALayer hitTest:]
-11124 -[CALayer _labSublayersInDrawingOrder]
-1144c ___38-[CALayer _labSublayersInDrawingOrder]_block_invoke
-11528 -[CALayer contentsAreFlipped]
-11584 -[CALayer isHidden]
-1158c -[CALayer setHidden:]
-115ec -[CALayer isDoubleSided]
-115f4 -[CALayer setDoubleSided:]
-11654 -[CALayer isGeometryFlipped]
-1165c -[CALayer setGeometryFlipped:]
-116bc -[CALayer masksToBounds]
-116c4 -[CALayer setMasksToBounds:]
-11724 -[CALayer superlayer]
-11804 -[CALayer sublayers]
-119a0 -[CALayer setSublayers:]
-11ce8 -[CALayer _labRemoveSublayer:]
-11d34 -[CALayer insertSublayer:atIndex:]
-11e88 _runOrderAction
-11efc -[CALayer addSublayer:]
-11f88 -[CALayer insertSublayer:above:]
-1205c -[CALayer insertSublayer:below:]
-12118 -[CALayer replaceSublayer:with:]
-121fc -[CALayer removeFromSuperlayerKeepingActions:]
-12274 -[CALayer removeFromSuperlayer]
-122cc -[CALayer mask]
-122d4 -[CALayer setMask:]
-12460 -[CALayer _labMaskOwner]
-12478 -[CALayer contents]
-12480 -[CALayer setContents:]
-124f0 -[CALayer contentsRect]
-124fc -[CALayer setContentsRect:]
-12574 -[CALayer contentsGravity]
-1257c -[CALayer setContentsGravity:]
-125fc -[CALayer contentsScale]
-12604 -[CALayer setContentsScale:]
-12664 -[CALayer contentsCenter]
-12670 -[CALayer setContentsCenter:]
-126e8 -[CALayer contentsFormat]
-126f0 -[CALayer setContentsFormat:]
-12770 -[CALayer minificationFilter]
-12778 -[CALayer setMinificationFilter:]
-127f8 -[CALayer magnificationFilter]
-12800 -[CALayer setMagnificationFilter:]
-12880 -[CALayer minificationFilterBias]
-12888 -[CALayer setMinificationFilterBias:]
-128e8 -[CALayer isOpaque]
-128f0 -[CALayer setOpaque:]
-12950 -[CALayer needsDisplayOnBoundsChange]
-12958 -[CALayer setNeedsDisplayOnBoundsChange:]
-129b8 -[CALayer drawsAsynchronously]
-129c0 -[CALayer setDrawsAsynchronously:]
-12a20 -[CALayer edgeAntialiasingMask]
-12a28 -[CALayer setEdgeAntialiasingMask:]
-12a88 -[CALayer allowsEdgeAntialiasing]
-12a90 -[CALayer setAllowsEdgeAntialiasing:]
-12af0 -[CALayer backgroundColor]
-12af8 -[CALayer setBackgroundColor:]
-12b60 -[CALayer cornerRadius]
-12b68 -[CALayer setCornerRadius:]
-12bc8 -[CALayer maskedCorners]
-12bd0 -[CALayer setMaskedCorners:]
-12c30 -[CALayer cornerCurve]
-12c38 -[CALayer setCornerCurve:]
-12cb8 +[CALayer cornerCurveExpansionFactor:]
-12cec -[CALayer borderWidth]
-12cf4 -[CALayer setBorderWidth:]
-12d54 -[CALayer borderColor]
-12d5c -[CALayer setBorderColor:]
-12dc4 -[CALayer opacity]
-12dcc -[CALayer setOpacity:]
-12e2c -[CALayer allowsGroupOpacity]
-12e34 -[CALayer setAllowsGroupOpacity:]
-12e94 -[CALayer compositingFilter]
-12e9c -[CALayer setCompositingFilter:]
-12f0c -[CALayer filters]
-12f14 -[CALayer setFilters:]
-12f94 -[CALayer backgroundFilters]
-12f9c -[CALayer setBackgroundFilters:]
-1301c -[CALayer shouldRasterize]
-13024 -[CALayer setShouldRasterize:]
-13084 -[CALayer rasterizationScale]
-1308c -[CALayer setRasterizationScale:]
-130ec -[CALayer shadowColor]
-130f4 -[CALayer setShadowColor:]
-1315c -[CALayer shadowOpacity]
-13164 -[CALayer setShadowOpacity:]
-131c4 -[CALayer shadowOffset]
-131d0 -[CALayer setShadowOffset:]
-13238 -[CALayer shadowRadius]
-13240 -[CALayer setShadowRadius:]
-132a0 -[CALayer shadowPath]
-132a8 -[CALayer setShadowPath:]
-13330 -[CALayer wantsExtendedDynamicRangeContent]
-13338 -[CALayer setWantsExtendedDynamicRangeContent:]
-13398 -[CALayer wantsDynamicContentScaling]
-133a0 -[CALayer setWantsDynamicContentScaling:]
-13400 -[CALayer toneMapMode]
-13408 -[CALayer setToneMapMode:]
-13488 -[CALayer preferredDynamicRange]
-13490 -[CALayer setPreferredDynamicRange:]
-13510 -[CALayer contentsHeadroom]
-13518 -[CALayer setContentsHeadroom:]
-13578 -[CALayer actions]
-13580 -[CALayer setActions:]
-13600 -[CALayer name]
-13608 -[CALayer setName:]
-13688 -[CALayer style]
-13690 -[CALayer setStyle:]
-13710 -[CALayer delegate]
-13728 -[CALayer setDelegate:]
-1379c -[CALayer beginTime]
-137a4 -[CALayer setBeginTime:]
-13804 -[CALayer duration]
-1380c -[CALayer setDuration:]
-1386c -[CALayer speed]
-13874 -[CALayer setSpeed:]
-138d4 -[CALayer timeOffset]
-138dc -[CALayer setTimeOffset:]
-1393c -[CALayer repeatCount]
-13944 -[CALayer setRepeatCount:]
-139a4 -[CALayer repeatDuration]
-139ac -[CALayer setRepeatDuration:]
-13a0c -[CALayer autoreverses]
-13a14 -[CALayer setAutoreverses:]
-13a74 -[CALayer fillMode]
-13a7c -[CALayer setFillMode:]
-13afc -[CALayer setNeedsDisplay]
-13b94 -[CALayer setNeedsDisplayInRect:]
-13b98 -[CALayer needsDisplay]
-13ba0 -[CALayer displayIfNeeded]
-13bb4 -[CALayer display]
-13c14 -[CALayer drawInContext:]
-13c6c -[CALayer _labDrawn]
-13c74 -[CALayer _labSetDrawn:]
-13cac -[CALayer setNeedsLayout]
-13d38 -[CALayer needsLayout]
-13d40 -[CALayer layoutIfNeeded]
-13e9c -[CALayer layoutSublayers]
-13eec -[CALayer preferredFrameSize]
-13f54 -[CALayer _labAnimationEntries]
-13f5c -[CALayer addAnimation:forKey:]
-14438 -[CALayer animationKeys]
-14580 -[CALayer animationForKey:]
-146b8 -[CALayer removeAnimationForKey:]
-1479c -[CALayer removeAllAnimations]
-148cc -[CALayer _labAnimationsChanged]
-148dc -[CALayer _labIsPresentation]
-148e4 -[CALayer _labCommitted]
-148ec -[CALayer _labMarkCommitted]
-148f8 -[CALayer modelLayer]
-14954 -[CALayer presentationLayer]
-149a8 -[CALayer _labPresentationAt:]
-14c2c -[CALayer _labAnimatingAt:]
-14eb8 -[CALayer _labRenderLayerAt:]
-14f10 +[CALayer supportsSecureCoding]
-14f18 -[CALayer encodeWithCoder:]
-150d0 -[CALayer initWithCoder:]
-15320 -[CALayer layoutManager]
-1532c -[CALayer setLayoutManager:]
-15334 -[CALayer .cxx_destruct]
-154a4 -[CALayer(CALayerScrolling) scrollPoint:]
-15580 -[CALayer(CALayerScrolling) scrollRectToVisible:]
-15644 -[CALayer(CALayerScrolling) visibleRect]
-15758 +[CAShapeLayer _labPropDefs]
-15764 -[CAShapeLayer init]
-15898 +[CAShapeLayer defaultValueForKey:]
-15948 ___35+[CAShapeLayer defaultValueForKey:]_block_invoke
-15a8c -[CAShapeLayer path]
-15a9c -[CAShapeLayer setPath:]
-15b2c -[CAShapeLayer fillColor]
-15b3c -[CAShapeLayer setFillColor:]
-15bac -[CAShapeLayer fillRule]
-15bbc -[CAShapeLayer setFillRule:]
-15c44 -[CAShapeLayer strokeColor]
-15c54 -[CAShapeLayer setStrokeColor:]
-15cc4 -[CAShapeLayer strokeStart]
-15cd4 -[CAShapeLayer setStrokeStart:]
-15d3c -[CAShapeLayer strokeEnd]
-15d4c -[CAShapeLayer setStrokeEnd:]
-15db4 -[CAShapeLayer lineWidth]
-15dc4 -[CAShapeLayer setLineWidth:]
-15e2c -[CAShapeLayer miterLimit]
-15e3c -[CAShapeLayer setMiterLimit:]
-15ea4 -[CAShapeLayer lineCap]
-15eb4 -[CAShapeLayer setLineCap:]
-15f3c -[CAShapeLayer lineJoin]
-15f4c -[CAShapeLayer setLineJoin:]
-15fd4 -[CAShapeLayer lineDashPhase]
-15fe4 -[CAShapeLayer setLineDashPhase:]
-1604c -[CAShapeLayer lineDashPattern]
-1605c -[CAShapeLayer setLineDashPattern:]
-160e4 -[CAShapeLayer .cxx_destruct]
-16188 _CALabDrawShape
-164dc +[CATextLayer _labPropDefs]
-164e8 -[CATextLayer init]
-16600 +[CATextLayer needsDisplayForKey:]
-1668c ___34+[CATextLayer needsDisplayForKey:]_block_invoke
-166c0 -[CATextLayer string]
-166d0 -[CATextLayer setString:]
-16748 -[CATextLayer font]
-16758 -[CATextLayer setFont:]
-167c8 -[CATextLayer fontSize]
-167d8 -[CATextLayer setFontSize:]
-16840 -[CATextLayer foregroundColor]
-16850 -[CATextLayer setForegroundColor:]
-168c0 -[CATextLayer isWrapped]
-168d0 -[CATextLayer setWrapped:]
-16938 -[CATextLayer truncationMode]
-16948 -[CATextLayer setTruncationMode:]
-169d0 -[CATextLayer alignmentMode]
-169e0 -[CATextLayer setAlignmentMode:]
-16a68 -[CATextLayer allowsFontSubpixelQuantization]
-16a78 -[CATextLayer setAllowsFontSubpixelQuantization:]
-16ae0 -[CATextLayer .cxx_destruct]
-16b5c +[CAGradientLayer _labPropDefs]
-16b68 -[CAGradientLayer init]
-16bf4 -[CAGradientLayer colors]
-16c04 -[CAGradientLayer setColors:]
-16c8c -[CAGradientLayer locations]
-16c9c -[CAGradientLayer setLocations:]
-16d24 -[CAGradientLayer startPoint]
-16d38 -[CAGradientLayer setStartPoint:]
-16da8 -[CAGradientLayer endPoint]
-16dbc -[CAGradientLayer setEndPoint:]
-16e2c -[CAGradientLayer type]
-16e3c -[CAGradientLayer setType:]
-16f1c -[CAGradientLayer .cxx_destruct]
-16f70 _CALabDrawGradient
-172e8 +[CAReplicatorLayer _labPropDefs]
-172f4 -[CAReplicatorLayer init]
-173ec -[CAReplicatorLayer instanceCount]
-173fc -[CAReplicatorLayer setInstanceCount:]
-17464 -[CAReplicatorLayer preservesDepth]
-17474 -[CAReplicatorLayer setPreservesDepth:]
-174dc -[CAReplicatorLayer instanceDelay]
-174ec -[CAReplicatorLayer setInstanceDelay:]
-17554 -[CAReplicatorLayer instanceTransform]
-17584 -[CAReplicatorLayer setInstanceTransform:]
-1760c -[CAReplicatorLayer instanceColor]
-1761c -[CAReplicatorLayer setInstanceColor:]
-1768c -[CAReplicatorLayer instanceRedOffset]
-1769c -[CAReplicatorLayer setInstanceRedOffset:]
-17704 -[CAReplicatorLayer instanceGreenOffset]
-17714 -[CAReplicatorLayer setInstanceGreenOffset:]
-1777c -[CAReplicatorLayer instanceBlueOffset]
-1778c -[CAReplicatorLayer setInstanceBlueOffset:]
-177f4 -[CAReplicatorLayer instanceAlphaOffset]
-17804 -[CAReplicatorLayer setInstanceAlphaOffset:]
-1786c -[CAReplicatorLayer .cxx_destruct]
-17880 +[CAScrollLayer _labPropDefs]
-1788c -[CAScrollLayer init]
-178f0 -[CAScrollLayer scrollMode]
-17900 -[CAScrollLayer setScrollMode:]
-17988 -[CAScrollLayer scrollToPoint:]
-17a58 -[CAScrollLayer scrollToRect:]
-17b8c -[CAScrollLayer .cxx_destruct]
-17ba0 +[CATiledLayer _labPropDefs]
-17bac +[CATiledLayer fadeDuration]
-17bb4 -[CATiledLayer init]
-17c10 -[CATiledLayer levelsOfDetail]
-17c20 -[CATiledLayer setLevelsOfDetail:]
-17c88 -[CATiledLayer levelsOfDetailBias]
-17c98 -[CATiledLayer setLevelsOfDetailBias:]
-17d00 -[CATiledLayer tileSize]
-17d14 -[CATiledLayer setTileSize:]
-17d84 +[CAEmitterLayer _labPropDefs]
-17d90 -[CAEmitterLayer init]
-17e6c -[CAEmitterLayer emitterCells]
-17e7c -[CAEmitterLayer setEmitterCells:]
-17f04 -[CAEmitterLayer birthRate]
-17f14 -[CAEmitterLayer setBirthRate:]
-17f7c -[CAEmitterLayer lifetime]
-17f8c -[CAEmitterLayer setLifetime:]
-17ff4 -[CAEmitterLayer emitterPosition]
-18008 -[CAEmitterLayer setEmitterPosition:]
-18078 -[CAEmitterLayer emitterZPosition]
-18088 -[CAEmitterLayer setEmitterZPosition:]
-180f0 -[CAEmitterLayer emitterSize]
-18104 -[CAEmitterLayer setEmitterSize:]
-18174 -[CAEmitterLayer emitterDepth]
-18184 -[CAEmitterLayer setEmitterDepth:]
-181ec -[CAEmitterLayer emitterShape]
-181fc -[CAEmitterLayer setEmitterShape:]
-18284 -[CAEmitterLayer emitterMode]
-18294 -[CAEmitterLayer setEmitterMode:]
-1831c -[CAEmitterLayer renderMode]
-1832c -[CAEmitterLayer setRenderMode:]
-183b4 -[CAEmitterLayer preservesDepth]
-183c4 -[CAEmitterLayer setPreservesDepth:]
-1842c -[CAEmitterLayer velocity]
-1843c -[CAEmitterLayer setVelocity:]
-184a4 -[CAEmitterLayer scale]
-184b4 -[CAEmitterLayer setScale:]
-1851c -[CAEmitterLayer spin]
-1852c -[CAEmitterLayer setSpin:]
-18594 -[CAEmitterLayer seed]
-185a4 -[CAEmitterLayer setSeed:]
-1860c -[CAEmitterLayer .cxx_destruct]
-18674 +[CAEmitterCell _labPropDefs]
-18680 +[CAEmitterCell emitterCell]
-18694 -[CAEmitterCell init]
-187a8 +[CAEmitterCell defaultValueForKey:]
-187b0 -[CAEmitterCell shouldArchiveValueForKey:]
-187b8 +[CAEmitterCell accessInstanceVariablesDirectly]
-187c0 +[CAEmitterCell resolveInstanceMethod:]
-18830 -[CAEmitterCell _labContainerValue:]
-188ac -[CAEmitterCell _labContainerSet:forKey:]
-18930 -[CAEmitterCell valueForKey:]
-189bc -[CAEmitterCell valueForUndefinedKey:]
-189d4 -[CAEmitterCell setValue:forUndefinedKey:]
-189d8 -[CAEmitterCell isEnabled]
-189e0 -[CAEmitterCell setEnabled:]
-189e8 -[CAEmitterCell name]
-189f0 -[CAEmitterCell setName:]
-189fc -[CAEmitterCell birthRate]
-18a04 -[CAEmitterCell setBirthRate:]
-18a0c -[CAEmitterCell lifetime]
-18a14 -[CAEmitterCell setLifetime:]
-18a1c -[CAEmitterCell lifetimeRange]
-18a24 -[CAEmitterCell setLifetimeRange:]
-18a2c -[CAEmitterCell emissionLatitude]
-18a34 -[CAEmitterCell setEmissionLatitude:]
-18a3c -[CAEmitterCell emissionLongitude]
-18a44 -[CAEmitterCell setEmissionLongitude:]
-18a4c -[CAEmitterCell emissionRange]
-18a54 -[CAEmitterCell setEmissionRange:]
-18a5c -[CAEmitterCell velocity]
-18a64 -[CAEmitterCell setVelocity:]
-18a6c -[CAEmitterCell velocityRange]
-18a74 -[CAEmitterCell setVelocityRange:]
-18a7c -[CAEmitterCell xAcceleration]
-18a84 -[CAEmitterCell setXAcceleration:]
-18a8c -[CAEmitterCell yAcceleration]
-18a94 -[CAEmitterCell setYAcceleration:]
-18a9c -[CAEmitterCell zAcceleration]
-18aa4 -[CAEmitterCell setZAcceleration:]
-18aac -[CAEmitterCell scale]
-18ab4 -[CAEmitterCell setScale:]
-18abc -[CAEmitterCell scaleRange]
-18ac4 -[CAEmitterCell setScaleRange:]
-18acc -[CAEmitterCell scaleSpeed]
-18ad4 -[CAEmitterCell setScaleSpeed:]
-18adc -[CAEmitterCell spin]
-18ae4 -[CAEmitterCell setSpin:]
-18aec -[CAEmitterCell spinRange]
-18af4 -[CAEmitterCell setSpinRange:]
-18afc -[CAEmitterCell color]
-18b04 -[CAEmitterCell setColor:]
-18b10 -[CAEmitterCell redRange]
-18b18 -[CAEmitterCell setRedRange:]
-18b20 -[CAEmitterCell greenRange]
-18b28 -[CAEmitterCell setGreenRange:]
-18b30 -[CAEmitterCell blueRange]
-18b38 -[CAEmitterCell setBlueRange:]
-18b40 -[CAEmitterCell alphaRange]
-18b48 -[CAEmitterCell setAlphaRange:]
-18b50 -[CAEmitterCell redSpeed]
-18b58 -[CAEmitterCell setRedSpeed:]
-18b60 -[CAEmitterCell greenSpeed]
-18b68 -[CAEmitterCell setGreenSpeed:]
-18b70 -[CAEmitterCell blueSpeed]
-18b78 -[CAEmitterCell setBlueSpeed:]
-18b80 -[CAEmitterCell alphaSpeed]
-18b88 -[CAEmitterCell setAlphaSpeed:]
-18b90 -[CAEmitterCell contents]
-18b98 -[CAEmitterCell setContents:]
-18ba4 -[CAEmitterCell contentsRect]
-18bb0 -[CAEmitterCell setContentsRect:]
-18bbc -[CAEmitterCell contentsScale]
-18bc4 -[CAEmitterCell setContentsScale:]
-18bcc -[CAEmitterCell minificationFilter]
-18bd4 -[CAEmitterCell setMinificationFilter:]
-18be0 -[CAEmitterCell magnificationFilter]
-18be8 -[CAEmitterCell setMagnificationFilter:]
-18bf4 -[CAEmitterCell minificationFilterBias]
-18bfc -[CAEmitterCell setMinificationFilterBias:]
-18c04 -[CAEmitterCell emitterCells]
-18c0c -[CAEmitterCell setEmitterCells:]
-18c18 -[CAEmitterCell style]
-18c20 -[CAEmitterCell setStyle:]
-18c2c -[CAEmitterCell beginTime]
-18c34 -[CAEmitterCell setBeginTime:]
-18c3c -[CAEmitterCell duration]
-18c44 -[CAEmitterCell setDuration:]
-18c4c -[CAEmitterCell timeOffset]
-18c54 -[CAEmitterCell setTimeOffset:]
-18c5c -[CAEmitterCell repeatDuration]
-18c64 -[CAEmitterCell setRepeatDuration:]
-18c6c -[CAEmitterCell speed]
-18c74 -[CAEmitterCell setSpeed:]
-18c7c -[CAEmitterCell repeatCount]
-18c84 -[CAEmitterCell setRepeatCount:]
-18c8c -[CAEmitterCell autoreverses]
-18c94 -[CAEmitterCell setAutoreverses:]
-18c9c -[CAEmitterCell fillMode]
-18ca4 -[CAEmitterCell setFillMode:]
-18cb0 +[CAEmitterCell supportsSecureCoding]
-18cb8 -[CAEmitterCell encodeWithCoder:]
-18e08 -[CAEmitterCell initWithCoder:]
-18f84 -[CAEmitterCell .cxx_destruct]
-19008 -[CATransformLayer hitTest:]
-19178 -[CAMetalLayer init]
-191ec -[CAMetalLayer device]
-191fc -[CAMetalLayer setDevice:]
-19210 -[CAMetalLayer preferredDevice]
-19218 -[CAMetalLayer pixelFormat]
-19228 -[CAMetalLayer setPixelFormat:]
-19238 -[CAMetalLayer framebufferOnly]
-19248 -[CAMetalLayer setFramebufferOnly:]
-19258 -[CAMetalLayer drawableSize]
-1926c -[CAMetalLayer setDrawableSize:]
-19280 -[CAMetalLayer nextDrawable]
-19294 -[CAMetalLayer maximumDrawableCount]
-192a4 -[CAMetalLayer setMaximumDrawableCount:]
-192b4 -[CAMetalLayer presentsWithTransaction]
-192c4 -[CAMetalLayer setPresentsWithTransaction:]
-192d4 -[CAMetalLayer colorspace]
-192e4 -[CAMetalLayer setColorspace:]
-19330 -[CAMetalLayer EDRMetadata]
-19340 -[CAMetalLayer setEDRMetadata:]
-19354 -[CAMetalLayer allowsNextDrawableTimeout]
-19364 -[CAMetalLayer setAllowsNextDrawableTimeout:]
-19374 -[CAMetalLayer developerHUDProperties]
-19384 -[CAMetalLayer setDeveloperHUDProperties:]
-193b8 -[CAMetalLayer dealloc]
-1940c -[CAMetalLayer displaySyncEnabled]
-19420 -[CAMetalLayer setDisplaySyncEnabled:]
-19430 -[CAMetalLayer residencySet]
-19440 -[CAMetalLayer .cxx_destruct]
-194a8 -[CAEAGLLayer presentsWithTransaction]
-194b8 -[CAEAGLLayer setPresentsWithTransaction:]
-194c8 -[CAEAGLLayer drawableProperties]
-194d8 -[CAEAGLLayer setDrawableProperties:]
-1950c -[CAEAGLLayer .cxx_destruct]
-19520 +[CAEDRMetadata HDR10MetadataWithDisplayInfo:contentInfo:opticalOutputScale:]
-195b0 +[CAEDRMetadata HDR10MetadataWithMinLuminance:maxLuminance:opticalOutputScale:]
-1960c +[CAEDRMetadata HLGMetadata]
-19644 +[CAEDRMetadata HLGMetadataWithAmbientViewingEnvironment:]
-19698 +[CAEDRMetadata isAvailable]
-196a0 -[CAEDRMetadata copyWithZone:]
-196a4 +[CAEDRMetadata supportsSecureCoding]
-196ac -[CAEDRMetadata encodeWithCoder:]
-196c4 -[CAEDRMetadata initWithCoder:]
-1974c -[CAEDRMetadata .cxx_destruct]
-19788 +[CARenderer rendererWithMTLTexture:options:]
-197ac -[CARenderer layer]
-197b4 -[CARenderer setLayer:]
-197cc -[CARenderer bounds]
-197e0 -[CARenderer setBounds:]
-197f4 -[CARenderer beginFrameAtTime:timeStamp:]
-19808 -[CARenderer updateBounds]
-1981c -[CARenderer addUpdateRect:]
-19830 -[CARenderer render]
-19844 -[CARenderer nextFrameTime]
-19858 -[CARenderer endFrame]
-1986c -[CARenderer setDestination:]
-19884 -[CAMetalDisplayLinkUpdate drawable]
-1988c -[CAMetalDisplayLinkUpdate targetTimestamp]
-19894 -[CAMetalDisplayLinkUpdate targetPresentationTimestamp]
-1989c -[CAMetalDisplayLink initWithMetalLayer:]
-198b4 -[CAMetalDisplayLink addToRunLoop:forMode:]
-198d8 -[CAMetalDisplayLink removeFromRunLoop:forMode:]
-198dc -[CAMetalDisplayLink invalidate]
-198e0 -[CAMetalDisplayLink delegate]
-198f8 -[CAMetalDisplayLink setDelegate:]
-19904 -[CAMetalDisplayLink preferredFrameLatency]
-1990c -[CAMetalDisplayLink setPreferredFrameLatency:]
-19914 -[CAMetalDisplayLink preferredFrameRateRange]
-19920 -[CAMetalDisplayLink setPreferredFrameRateRange:]
-1992c -[CAMetalDisplayLink isPaused]
-19934 -[CAMetalDisplayLink setPaused:]
-1993c -[CAMetalDisplayLink .cxx_destruct]
-19944 _CALabDrawLayerContent
-19bb4 _CALabContentsGravityRect
-19bb8 _gravityRect
-19e10 -[CALayer(LabRender) renderInContext:]
-19e24 _renderTree
-1aa6c -[CALabContentCache .cxx_destruct]
-1aa9c -[CALayer(LabContent) _labContentRecordingsAtScale:]
-1b4f8 _cached
-1b768 ___52-[CALayer(LabContent) _labContentRecordingsAtScale:]_block_invoke
-1b9a8 _newRecording
-1ba70 ___copy_helper_block_e8_32s
-1ba78 ___destroy_helper_block_e8_32s
-1ba80 ___52-[CALayer(LabContent) _labContentRecordingsAtScale:]_block_invoke.1023
-1bb54 _addRoundedRect
-1bd10 -[CALabCompletionGroup .cxx_destruct]
-1bd1c -[CALabTransactionLevel .cxx_destruct]
-1bd4c _CALabTransactionTouch
-1be08 _stack
-1be8c _CALabActionsDisabled
-1becc _valueFor
-1c008 _CALabOpenCompletionGroups
-1c11c _CALabNoteNewLayer
-1c184 _CALabNoteNeedsDisplay
-1c1ec _CALabNoteNeedsLayout
-1c254 _CALabRegisterAnimatingLayer
-1c2bc _CALabGroupAnimationDone
-1c2d0 _CALabRunGroupsIfDone
-1c448 _CALabEntryRemoved
-1c628 _CALabScheduleTick
-1c738 _CALabResolvePendingAnimations
-1c9a0 ___CALabScheduleTick_block_invoke
-1c9a8 _tickFired
-1c9dc _CALabTick
-1d504 _CALabAnyRunningAnimation
-1d62c _inWindow
-1d74c +[CATransaction begin]
-1d7a0 +[CATransaction commit]
-1d848 _commitAll
-1db5c +[CATransaction flush]
-1dbe0 +[CATransaction lock]
-1dbec +[CATransaction unlock]
-1dbf8 +[CATransaction valueForKey:]
-1dda4 +[CATransaction setValue:forKey:]
-1dea4 +[CATransaction animationDuration]
-1deec +[CATransaction setAnimationDuration:]
-1df40 +[CATransaction animationTimingFunction]
-1df64 +[CATransaction setAnimationTimingFunction:]
-1df74 +[CATransaction disableActions]
-1dfb4 +[CATransaction setDisableActions:]
-1e008 +[CATransaction completionBlock]
-1e02c +[CATransaction setCompletionBlock:]
-1e078 +[CATransaction _labCommitImplicit]
-1e0f4 +[CATransaction _labPrepareFrame]
-1e108 +[CATransaction _labWantsFrames]
-1e260 +[CADisplayLink displayLinkWithTarget:selector:]
-1e320 -[CADisplayLink _labScheduled]
-1e364 -[CADisplayLink addToRunLoop:forMode:]
-1e458 _linkFired
-1e460 -[CADisplayLink removeFromRunLoop:forMode:]
-1e4bc -[CADisplayLink invalidate]
-1e508 -[CADisplayLink _labInterval]
-1e55c -[CADisplayLink _labFire]
-1e608 -[CADisplayLink timestamp]
-1e610 -[CADisplayLink duration]
-1e618 -[CADisplayLink targetTimestamp]
-1e620 -[CADisplayLink isPaused]
-1e628 -[CADisplayLink setPaused:]
-1e630 -[CADisplayLink frameInterval]
-1e638 -[CADisplayLink setFrameInterval:]
-1e648 -[CADisplayLink preferredFramesPerSecond]
-1e650 -[CADisplayLink setPreferredFramesPerSecond:]
-1e65c -[CADisplayLink preferredFrameRateRange]
-1e668 -[CADisplayLink setPreferredFrameRateRange:]
-1e674 -[CADisplayLink .cxx_destruct]
-1e6a4 _observe
-1e784 _$sSo16CAFrameRateRangeV10QuartzCoreE9preferredSfSgvpABTK
-1e7a4 _$sSo16CAFrameRateRangeV10QuartzCoreE9preferredSfSgvpABTk
-1e810 _$sSo16CAFrameRateRangeV10QuartzCoreE9preferredSfSgvM.resume.0
-1e844 _$sSo16CAFrameRateRangeVSQ10QuartzCoreSQ2eeoiySbx_xtFZTW
-1e920 _$sSo13CATransform3DVSgWOi_
-1e980 _$sSo13CATransform3DVs21_ObjectiveCBridgeable10QuartzCoresACP09_bridgeToB1C01_B5CTypeQzyFTW
-1e9cc _$sSo13CATransform3DVs21_ObjectiveCBridgeable10QuartzCoresACP016_forceBridgeFromB1C_6resulty01_B5CTypeQz_xSgztFZTW
-1ea38 _$sSo13CATransform3DVs21_ObjectiveCBridgeable10QuartzCoresACP024_conditionallyBridgeFromB1C_6resultSb01_B5CTypeQz_xSgztFZTW
-1ea3c _$sSo13CATransform3DVs21_ObjectiveCBridgeable10QuartzCoresACP026_unconditionallyBridgeFromB1Cyx01_B5CTypeQzSgFZTW
-1ea90 _$sSo13CATransform3DV10QuartzCoreE34_conditionallyBridgeFromObjectiveC_6resultSbSo7NSValueC_ABSgztFZTf4nnd_n
-1ebb8 _$sSo13CATransform3DVwCP
-1ebe0 ___swift_noop_void_return
-1ebe4 ___swift_memcpy128_8
-1ec08 _$sSo13CATransform3DVwet
-1ec28 _$sSo13CATransform3DVwst
-1ec74 _$sSo13CATransform3DVMa
-1ec88 ___swift_memcpy12_4
-1ec9c _$sSo16CAFrameRateRangeVwet
-1ecbc _$sSo16CAFrameRateRangeVwst
-1ece8 _$sSo16CAFrameRateRangeVMa
-1ecfc _$sSo13CATransform3DVMaTm
-1ed40 _$sSo13CATransform3DVSgWOi0_
-1ed60 +[CAValueFunction functionWithName:].cold.1
-1ed74 _tableFor.cold.1
-1eda8 +[CALayer defaultValueForKey:].cold.1
-1edbc +[CAShapeLayer defaultValueForKey:].cold.1
-1edd0 +[CATextLayer needsDisplayForKey:].cold.1
-1ede8 __OBJC_$_CATEGORY_CLASS_METHODS_NSValue_$_CATransform3DAdditions
-1ee00 __OBJC_$_CATEGORY_INSTANCE_METHODS_NSNull_$_CAActionAdditions
-1ee18 __OBJC_$_CATEGORY_INSTANCE_METHODS_NSValue_$_CATransform3DAdditions
-1ee30 __OBJC_$_CLASS_METHODS_CAAnimation
-1ee80 __OBJC_$_CLASS_METHODS_CAAnimationGroup
-1ee98 __OBJC_$_CLASS_METHODS_CABasicAnimation
-1eeb0 __OBJC_$_CLASS_METHODS_CADisplayLink
-1eec8 __OBJC_$_CLASS_METHODS_CAEDRMetadata
-1ef18 __OBJC_$_CLASS_METHODS_CAEmitterCell
-1ef68 __OBJC_$_CLASS_METHODS_CAEmitterLayer
-1ef80 __OBJC_$_CLASS_METHODS_CAGradientLayer
-1ef98 __OBJC_$_CLASS_METHODS_CAKeyframeAnimation
-1efb0 __OBJC_$_CLASS_METHODS_CALayer
-1f028 __OBJC_$_CLASS_METHODS_CAMediaTimingFunction
-1f058 __OBJC_$_CLASS_METHODS_CAPropertyAnimation
-1f078 __OBJC_$_CLASS_METHODS_CARenderer
-1f090 __OBJC_$_CLASS_METHODS_CAReplicatorLayer
-1f0a8 __OBJC_$_CLASS_METHODS_CAScrollLayer
-1f0c0 __OBJC_$_CLASS_METHODS_CAShapeLayer
-1f0e0 __OBJC_$_CLASS_METHODS_CASpringAnimation
-1f0f8 __OBJC_$_CLASS_METHODS_CATextLayer
-1f118 __OBJC_$_CLASS_METHODS_CATiledLayer
-1f138 __OBJC_$_CLASS_METHODS_CATransaction
-1f218 __OBJC_$_CLASS_METHODS_CATransition
-1f230 __OBJC_$_CLASS_METHODS_CAValueFunction
-1f250 __OBJC_$_INSTANCE_METHODS_CAAnimation
-1f408 __OBJC_$_INSTANCE_METHODS_CAAnimationGroup
-1f440 __OBJC_$_INSTANCE_METHODS_CABasicAnimation
-1f4a0 __OBJC_$_INSTANCE_METHODS_CADisplayLink
-1f580 __OBJC_$_INSTANCE_METHODS_CAEAGLLayer
-1f5c8 __OBJC_$_INSTANCE_METHODS_CAEDRMetadata
-1f600 __OBJC_$_INSTANCE_METHODS_CAEmitterCell
-1fa88 __OBJC_$_INSTANCE_METHODS_CAEmitterLayer
-1fc10 __OBJC_$_INSTANCE_METHODS_CAGradientLayer
-1fca8 __OBJC_$_INSTANCE_METHODS_CAKeyframeAnimation
-1fda0 __OBJC_$_INSTANCE_METHODS_CALabAnimEntry
-1fdb8 __OBJC_$_INSTANCE_METHODS_CALabCompletionGroup
-1fdd0 __OBJC_$_INSTANCE_METHODS_CALabContentCache
-1fde8 __OBJC_$_INSTANCE_METHODS_CALabTransactionLevel
-1fe00 __OBJC_$_INSTANCE_METHODS_CALayer(CALayerScrolling|LabRender|LabContent)
-20798 __OBJC_$_INSTANCE_METHODS_CAMediaTimingFunction
-207f8 __OBJC_$_INSTANCE_METHODS_CAMetalDisplayLink
-208a0 __OBJC_$_INSTANCE_METHODS_CAMetalDisplayLinkUpdate
-208d0 __OBJC_$_INSTANCE_METHODS_CAMetalLayer
-20a28 __OBJC_$_INSTANCE_METHODS_CAPropertyAnimation
-20aa0 __OBJC_$_INSTANCE_METHODS_CARenderer
-20b30 __OBJC_$_INSTANCE_METHODS_CAReplicatorLayer
-20c28 __OBJC_$_INSTANCE_METHODS_CAScrollLayer
-20c78 __OBJC_$_INSTANCE_METHODS_CAShapeLayer
-20db8 __OBJC_$_INSTANCE_METHODS_CASpringAnimation
-20e78 __OBJC_$_INSTANCE_METHODS_CATextLayer
-20f58 __OBJC_$_INSTANCE_METHODS_CATiledLayer
-20fb8 __OBJC_$_INSTANCE_METHODS_CATransformLayer
-20fd0 __OBJC_$_INSTANCE_METHODS_CATransition
-21068 __OBJC_$_INSTANCE_METHODS_CAValueFunction
-210a0 __OBJC_$_PROTOCOL_CLASS_METHODS_NSSecureCoding
-210b8 __OBJC_$_PROTOCOL_INSTANCE_METHODS_CAAction
-210d0 __OBJC_$_PROTOCOL_INSTANCE_METHODS_CAMediaTiming
-21198 __OBJC_$_PROTOCOL_INSTANCE_METHODS_EAGLDrawable
-211b8 __OBJC_$_PROTOCOL_INSTANCE_METHODS_NSCoding
-211d8 __OBJC_$_PROTOCOL_INSTANCE_METHODS_NSCopying
-212d0 _lengthTo.x
-21310 _lengthTo.w
-214a2 ___swift_reflection_version
-232a4 GCC_except_table163
-232b4 GCC_except_table71
-232d4 _symbolic So7NSValueC
-232e0 _symbolic _____ So13CATransform3DV
-232e6 _symbolic $ss21_ObjectiveCBridgeableP
-23302 _symbolic _____ So16CAFrameRateRangeV
-23308 _symbolic Sf
-2330c _symbolic _____ 12CoreGraphics7CGFloatV
-23380 _$sSo13CATransform3DVs21_ObjectiveCBridgeable10QuartzCoreMA
-23398 _$sSoMXM
-233a4 _$sSo13CATransform3DVMn
-233c4 _$sSo16CAFrameRateRangeVMn
-233e4 _$sSo16CAFrameRateRangeVMB
-233f8 _$sSo13CATransform3DVMB
-2340c _$sSo16CAFrameRateRangeVMF
-23440 _$sSo13CATransform3DVMF
-23f20 _objc_msgSend$CATransform3DValue
-23f40 _objc_msgSend$UTF8String
-23f60 _objc_msgSend$_labAnimatingAt:
-23f80 _objc_msgSend$_labAnimationEntries
-23fa0 _objc_msgSend$_labAnimationsChanged
-23fc0 _objc_msgSend$_labCommitImplicit
-23fe0 _objc_msgSend$_labCommitted
-24000 _objc_msgSend$_labContainerSet:forKey:
-24020 _objc_msgSend$_labContainerValue:
-24040 _objc_msgSend$_labControlPoints
-24060 _objc_msgSend$_labDrawn
-24080 _objc_msgSend$_labFire
-240a0 _objc_msgSend$_labInterval
-240c0 _objc_msgSend$_labLayerChanged
-240e0 _objc_msgSend$_labLocalTimeAt:
-24100 _objc_msgSend$_labMarkCommitted
-24120 _objc_msgSend$_labMaskOwner
-24140 _objc_msgSend$_labPresentationAt:
-24160 _objc_msgSend$_labRemoveSublayer:
-24180 _objc_msgSend$_labScheduled
-241a0 _objc_msgSend$_labSetDefaults
-241c0 _objc_msgSend$_labSetDrawn:
-241e0 _objc_msgSend$_labStoreValue:forKeyPath:
-24200 _objc_msgSend$_labSublayersInDrawingOrder
-24220 _objc_msgSend$_labToSuperlayer
-24240 _objc_msgSend$_labValueForKeyPath:
-24260 _objc_msgSend$actionForKey:
-24280 _objc_msgSend$actionForLayer:forKey:
-242a0 _objc_msgSend$addAnimation:forKey:
-242c0 _objc_msgSend$addObject:
-242e0 _objc_msgSend$addSublayer:
-24300 _objc_msgSend$allKeys
-24320 _objc_msgSend$allObjects
-24340 _objc_msgSend$allocWithZone:
-24360 _objc_msgSend$allowsOverdamping
-24380 _objc_msgSend$animationDidStart:
-243a0 _objc_msgSend$animationDidStop:finished:
-243c0 _objc_msgSend$animationDuration
-243e0 _objc_msgSend$animationTimingFunction
-24400 _objc_msgSend$animationWithKeyPath:
-24420 _objc_msgSend$animations
-24440 _objc_msgSend$appendBytes:length:
-24460 _objc_msgSend$arrayWithObject:
-24480 _objc_msgSend$arrayWithObjects:count:
-244a0 _objc_msgSend$autoreverses
-244c0 _objc_msgSend$backgroundColor
-244e0 _objc_msgSend$backgroundFilters
-24500 _objc_msgSend$beginTime
-24520 _objc_msgSend$biasValues
-24540 _objc_msgSend$birthRate
-24560 _objc_msgSend$boolValue
-24580 _objc_msgSend$borderColor
-245a0 _objc_msgSend$borderWidth
-245c0 _objc_msgSend$bounds
-245e0 _objc_msgSend$byValue
-24600 _objc_msgSend$bytes
-24620 _objc_msgSend$calculationMode
-24640 _objc_msgSend$colors
-24660 _objc_msgSend$commit
-24680 _objc_msgSend$compare:
-246a0 _objc_msgSend$compositingFilter
-246c0 _objc_msgSend$conformsToProtocol:
-246e0 _objc_msgSend$containsObject:
-24700 _objc_msgSend$containsPoint:
-24720 _objc_msgSend$contents
-24740 _objc_msgSend$contentsGravity
-24760 _objc_msgSend$contentsRect
-24780 _objc_msgSend$contentsScale
-247a0 _objc_msgSend$continuityValues
-247c0 _objc_msgSend$convertPoint:fromLayer:
-247e0 _objc_msgSend$convertPoint:toLayer:
-24800 _objc_msgSend$convertRect:fromLayer:
-24820 _objc_msgSend$convertRect:toLayer:
-24840 _objc_msgSend$copy
-24860 _objc_msgSend$cornerRadius
-24880 _objc_msgSend$count
-248a0 _objc_msgSend$countByEnumeratingWithState:objects:count:
-248c0 _objc_msgSend$currentThread
-248e0 _objc_msgSend$damping
-24900 _objc_msgSend$decodeFloatForKey:
-24920 _objc_msgSend$decodeObjectForKey:
-24940 _objc_msgSend$decodeObjectOfClass:forKey:
-24960 _objc_msgSend$defaultActionForKey:
-24980 _objc_msgSend$defaultValueForKey:
-249a0 _objc_msgSend$delegate
-249c0 _objc_msgSend$dictionaryWithObjects:forKeys:count:
-249e0 _objc_msgSend$display
-24a00 _objc_msgSend$displayIfNeeded
-24a20 _objc_msgSend$displayLayer:
-24a40 _objc_msgSend$doubleValue
-24a60 _objc_msgSend$drawInContext:
-24a80 _objc_msgSend$drawLayer:inContext:
-24aa0 _objc_msgSend$duration
-24ac0 _objc_msgSend$emitterCells
-24ae0 _objc_msgSend$encodeFloat:forKey:
-24b00 _objc_msgSend$encodeObject:forKey:
-24b20 _objc_msgSend$endPoint
-24b40 _objc_msgSend$fillColor
-24b60 _objc_msgSend$fillMode
-24b80 _objc_msgSend$fillRule
-24ba0 _objc_msgSend$filters
-24bc0 _objc_msgSend$firstObject
-24be0 _objc_msgSend$floatValue
-24c00 _objc_msgSend$fromValue
-24c20 _objc_msgSend$functionWithName:
-24c40 _objc_msgSend$getCFRunLoop
-24c60 _objc_msgSend$getValue:size:
-24c80 _objc_msgSend$hasPrefix:
-24ca0 _objc_msgSend$hasSuffix:
-24cc0 _objc_msgSend$hitTest:
-24ce0 _objc_msgSend$indexOfObjectIdenticalTo:
-24d00 _objc_msgSend$init
-24d20 _objc_msgSend$initWithControlPoints::::
-24d40 _objc_msgSend$initWithLayer:
-24d60 _objc_msgSend$initWithUTF8String:
-24d80 _objc_msgSend$initialVelocity
-24da0 _objc_msgSend$insertObject:atIndex:
-24dc0 _objc_msgSend$insertSublayer:atIndex:
-24de0 _objc_msgSend$instanceAlphaOffset
-24e00 _objc_msgSend$instanceCount
-24e20 _objc_msgSend$instanceTransform
-24e40 _objc_msgSend$intValue
-24e60 _objc_msgSend$isAdditive
-24e80 _objc_msgSend$isCumulative
-24ea0 _objc_msgSend$isEqual:
-24ec0 _objc_msgSend$isEqualToString:
-24ee0 _objc_msgSend$isHidden
-24f00 _objc_msgSend$isMainThread
-24f20 _objc_msgSend$isPaused
-24f40 _objc_msgSend$isRemovedOnCompletion
-24f60 _objc_msgSend$keyPath
-24f80 _objc_msgSend$keyTimes
-24fa0 _objc_msgSend$lastObject
-24fc0 _objc_msgSend$layerWillDraw:
-24fe0 _objc_msgSend$layoutIfNeeded
-25000 _objc_msgSend$layoutSublayers
-25020 _objc_msgSend$layoutSublayersOfLayer:
-25040 _objc_msgSend$length
-25060 _objc_msgSend$lineCap
-25080 _objc_msgSend$lineDashPattern
-250a0 _objc_msgSend$lineDashPhase
-250c0 _objc_msgSend$lineJoin
-250e0 _objc_msgSend$lineWidth
-25100 _objc_msgSend$locations
-25120 _objc_msgSend$longLongValue
-25140 _objc_msgSend$longValue
-25160 _objc_msgSend$mask
-25180 _objc_msgSend$maskedCorners
-251a0 _objc_msgSend$masksToBounds
-251c0 _objc_msgSend$mass
-251e0 _objc_msgSend$methodForSelector:
-25200 _objc_msgSend$miterLimit
-25220 _objc_msgSend$modelLayer
-25240 _objc_msgSend$mutableCopy
-25260 _objc_msgSend$name
-25280 _objc_msgSend$needsDisplayForKey:
-252a0 _objc_msgSend$null
-252c0 _objc_msgSend$numberWithBool:
-252e0 _objc_msgSend$numberWithDouble:
-25300 _objc_msgSend$numberWithFloat:
-25320 _objc_msgSend$numberWithInt:
-25340 _objc_msgSend$numberWithInteger:
-25360 _objc_msgSend$numberWithLongLong:
-25380 _objc_msgSend$numberWithUnsignedInt:
-253a0 _objc_msgSend$numberWithUnsignedInteger:
-253c0 _objc_msgSend$numberWithUnsignedLongLong:
-253e0 _objc_msgSend$objCType
-25400 _objc_msgSend$objectAtIndexedSubscript:
-25420 _objc_msgSend$objectForKeyedSubscript:
-25440 _objc_msgSend$opacity
-25460 _objc_msgSend$path
-25480 _objc_msgSend$pointerValue
-254a0 _objc_msgSend$preferredSizeOfLayer:
-254c0 _objc_msgSend$presentationLayer
-254e0 _objc_msgSend$raise:format:
-25500 _objc_msgSend$rangeOfString:
-25520 _objc_msgSend$removeAllObjects
-25540 _objc_msgSend$removeFromSuperlayer
-25560 _objc_msgSend$removeFromSuperlayerKeepingActions:
-25580 _objc_msgSend$removeLastObject
-255a0 _objc_msgSend$removeObject:
-255c0 _objc_msgSend$removeObjectAtIndex:
-255e0 _objc_msgSend$removeObjectForKey:
-25600 _objc_msgSend$removeObjectIdenticalTo:
-25620 _objc_msgSend$repeatCount
-25640 _objc_msgSend$repeatDuration
-25660 _objc_msgSend$reverseObjectEnumerator
-25680 _objc_msgSend$rotationMode
-256a0 _objc_msgSend$runActionForKey:object:arguments:
-256c0 _objc_msgSend$scrollToPoint:
-256e0 _objc_msgSend$scrollToRect:
-25700 _objc_msgSend$setBeginTime:
-25720 _objc_msgSend$setBounds:
-25740 _objc_msgSend$setDuration:
-25760 _objc_msgSend$setFillMode:
-25780 _objc_msgSend$setFromValue:
-257a0 _objc_msgSend$setKeyPath:
-257c0 _objc_msgSend$setNeedsDisplay
-257e0 _objc_msgSend$setNeedsLayout
-25800 _objc_msgSend$setNilValueForKey:
-25820 _objc_msgSend$setObject:forKeyedSubscript:
-25840 _objc_msgSend$setPosition:
-25860 _objc_msgSend$setTimingFunction:
-25880 _objc_msgSend$setTransform:
-258a0 _objc_msgSend$setValue:forKey:
-258c0 _objc_msgSend$setWithArray:
-258e0 _objc_msgSend$settlingDuration
-25900 _objc_msgSend$shadowColor
-25920 _objc_msgSend$shadowOffset
-25940 _objc_msgSend$shadowOpacity
-25960 _objc_msgSend$shadowPath
-25980 _objc_msgSend$shadowRadius
-259a0 _objc_msgSend$shouldArchiveValueForKey:
-259c0 _objc_msgSend$sortUsingComparator:
-259e0 _objc_msgSend$speed
-25a00 _objc_msgSend$startPoint
-25a20 _objc_msgSend$stiffness
-25a40 _objc_msgSend$string
-25a60 _objc_msgSend$stringByAppendingString:
-25a80 _objc_msgSend$stringWithFormat:
-25aa0 _objc_msgSend$stringWithUTF8String:
-25ac0 _objc_msgSend$strokeColor
-25ae0 _objc_msgSend$strokeEnd
-25b00 _objc_msgSend$strokeStart
-25b20 _objc_msgSend$sublayerTransform
-25b40 _objc_msgSend$sublayers
-25b60 _objc_msgSend$substringFromIndex:
-25b80 _objc_msgSend$substringToIndex:
-25ba0 _objc_msgSend$superlayer
-25bc0 _objc_msgSend$tensionValues
-25be0 _objc_msgSend$threadDictionary
-25c00 _objc_msgSend$timeOffset
-25c20 _objc_msgSend$timingFunction
-25c40 _objc_msgSend$timingFunctions
-25c60 _objc_msgSend$toValue
-25c80 _objc_msgSend$transform
-25ca0 _objc_msgSend$type
-25cc0 _objc_msgSend$unsignedIntValue
-25ce0 _objc_msgSend$unsignedLongLongValue
-25d00 _objc_msgSend$unsignedLongValue
-25d20 _objc_msgSend$valueForKey:
-25d40 _objc_msgSend$valueFunction
-25d60 _objc_msgSend$valueWithBytes:objCType:
-25d80 _objc_msgSend$valueWithCATransform3D:
-25da0 _objc_msgSend$valueWithPointer:
-25dc0 _objc_msgSend$values
-25de0 _objc_msgSend$weakObjectsHashTable
+a76c _CALabPathLength
+a7e4 _segmentsOf
+a86c _CALabPointAlongPath
+ab54 _bez
+ac24 _bezD
+acf0 _CALabTrimPath
+b044 _collectPath
+b0b4 _segApply
+b1c0 _lengthTo
+b2d0 _CALabUnsupported
+b30c _CALabReport
+b4bc +[NSValue(CATransform3DAdditions) valueWithCATransform3D:]
+b4e4 -[NSValue(CATransform3DAdditions) CATransform3DValue]
+b55c -[NSNull(CAActionAdditions) runActionForKey:object:arguments:]
+b560 _CALabPropFor
+b5d4 _tableFor
+b85c _CALabPropKeys
+b894 _CALabBoxType
+b9d0 _CALabBox
+ba10 _CALabUnbox
+bbf4 _structMatches
+be28 _CALabIsDynamicKey
+bed4 _findProperty
+bfb4 _dynInfo
+c158 _CALabResolveDynamic
+c768 _dynObj
+c7e8 _dynSetCopy
+c87c _dynSetObj
+c90c _dynD
+c9a4 _dynSetD
+ca50 _dynF
+cae8 _dynSetF
+cb94 _dynQ
+cc24 _dynSetQ
+ccc8 _dynUQ
+cd58 _dynSetUQ
+cdfc _dynI
+ce8c _dynSetI
+cf30 _dynUI
+cfc0 _dynSetUI
+d064 _dynB
+d0f4 _dynSetB
+d198 _dynPoint
+d24c _dynSetPoint
+d2f8 _dynSize
+d3ac _dynSetSize
+d458 _dynRect
+d514 _dynSetRect
+d5c4 _dynT3D
+d688 _dynSetT3D
+d734 _dynAffine
+d7f0 _dynSetAffine
+d89c _CALabFieldGet
+de34 _isStruct
+ded8 _CALabFieldSet
+e5b0 _eulerToQuat
+e658 +[CALayer _labPropDefs]
+e664 -[CALayer _labSetDefaults]
+e888 +[CALayer layer]
+e89c -[CALayer init]
+ea70 -[CALayer initWithLayer:]
+ebd0 -[CALayer dealloc]
+ec04 +[CALayer accessInstanceVariablesDirectly]
+ec0c +[CALayer defaultValueForKey:]
+ec64 ___30+[CALayer defaultValueForKey:]_block_invoke
+f024 +[CALayer needsDisplayForKey:]
+f02c -[CALayer shouldArchiveValueForKey:]
+f034 +[CALayer resolveInstanceMethod:]
+f0a4 -[CALayer _labContainerValue:]
+f120 -[CALayer _labContainerSet:forKey:]
+f1d4 _CALabWillChange
+f244 _CALabDidChange
+f2f0 -[CALayer valueForKey:]
+f3d4 -[CALayer valueForUndefinedKey:]
+f3ec -[CALayer setValue:forKey:]
+f578 -[CALayer setValue:forUndefinedKey:]
+f57c -[CALayer valueForKeyPath:]
+f678 _splitPath
+f70c -[CALayer setValue:forKeyPath:]
+f820 -[CALayer _labValueForKeyPath:]
+f990 -[CALayer _labStoreValue:forKeyPath:]
+fb48 +[CALayer defaultActionForKey:]
+fb50 -[CALayer actionForKey:]
+fefc _CALabNotifyChanged
+ffdc -[CALayer bounds]
+ffe8 -[CALayer setBounds:]
+100b4 -[CALayer position]
+100bc -[CALayer setPosition:]
+10120 -[CALayer zPosition]
+10128 -[CALayer setZPosition:]
+10188 -[CALayer anchorPoint]
+10190 -[CALayer setAnchorPoint:]
+101f4 -[CALayer anchorPointZ]
+101fc -[CALayer setAnchorPointZ:]
+1025c -[CALayer transform]
+1028c -[CALayer setTransform:]
+10314 -[CALayer sublayerTransform]
+1033c -[CALayer setSublayerTransform:]
+103bc -[CALayer affineTransform]
+10408 -[CALayer setAffineTransform:]
+10474 -[CALayer _labToSuperlayer]
+10478 _toParentSpace
+106d8 -[CALayer frame]
+10774 -[CALayer setFrame:]
+107d0 -[CALayer convertPoint:fromLayer:]
+1090c _toRoot
+109e8 _rootOf
+10a60 -[CALayer convertPoint:toLayer:]
+10acc -[CALayer convertRect:fromLayer:]
+10be0 -[CALayer convertRect:toLayer:]
+10c54 -[CALayer _labLocalTimeAt:]
+10dc8 _timeParent
+10e2c -[CALayer convertTime:fromLayer:]
+10ed4 -[CALayer convertTime:toLayer:]
+10f84 -[CALayer containsPoint:]
+10f98 -[CALayer hitTest:]
+11174 -[CALayer _labSublayersInDrawingOrder]
+1149c ___38-[CALayer _labSublayersInDrawingOrder]_block_invoke
+11578 -[CALayer contentsAreFlipped]
+115d4 -[CALayer isHidden]
+115dc -[CALayer setHidden:]
+1163c -[CALayer isDoubleSided]
+11644 -[CALayer setDoubleSided:]
+116a4 -[CALayer isGeometryFlipped]
+116ac -[CALayer setGeometryFlipped:]
+1170c -[CALayer masksToBounds]
+11714 -[CALayer setMasksToBounds:]
+11774 -[CALayer superlayer]
+11854 -[CALayer sublayers]
+119f0 -[CALayer setSublayers:]
+11d38 -[CALayer _labRemoveSublayer:]
+11d84 -[CALayer insertSublayer:atIndex:]
+11ed8 _runOrderAction
+11f4c -[CALayer addSublayer:]
+11fd8 -[CALayer insertSublayer:above:]
+120ac -[CALayer insertSublayer:below:]
+12168 -[CALayer replaceSublayer:with:]
+1224c -[CALayer removeFromSuperlayerKeepingActions:]
+122c4 -[CALayer removeFromSuperlayer]
+1231c -[CALayer mask]
+12324 -[CALayer setMask:]
+124b0 -[CALayer _labMaskOwner]
+124c8 -[CALayer contents]
+124d0 -[CALayer setContents:]
+12540 -[CALayer contentsRect]
+1254c -[CALayer setContentsRect:]
+125c4 -[CALayer contentsGravity]
+125cc -[CALayer setContentsGravity:]
+1264c -[CALayer contentsScale]
+12654 -[CALayer setContentsScale:]
+126b4 -[CALayer contentsCenter]
+126c0 -[CALayer setContentsCenter:]
+12738 -[CALayer contentsFormat]
+12740 -[CALayer setContentsFormat:]
+127c0 -[CALayer minificationFilter]
+127c8 -[CALayer setMinificationFilter:]
+12848 -[CALayer magnificationFilter]
+12850 -[CALayer setMagnificationFilter:]
+128d0 -[CALayer minificationFilterBias]
+128d8 -[CALayer setMinificationFilterBias:]
+12938 -[CALayer isOpaque]
+12940 -[CALayer setOpaque:]
+129a0 -[CALayer needsDisplayOnBoundsChange]
+129a8 -[CALayer setNeedsDisplayOnBoundsChange:]
+12a08 -[CALayer drawsAsynchronously]
+12a10 -[CALayer setDrawsAsynchronously:]
+12a70 -[CALayer edgeAntialiasingMask]
+12a78 -[CALayer setEdgeAntialiasingMask:]
+12ad8 -[CALayer allowsEdgeAntialiasing]
+12ae0 -[CALayer setAllowsEdgeAntialiasing:]
+12b40 -[CALayer backgroundColor]
+12b48 -[CALayer setBackgroundColor:]
+12bb0 -[CALayer cornerRadius]
+12bb8 -[CALayer setCornerRadius:]
+12c18 -[CALayer maskedCorners]
+12c20 -[CALayer setMaskedCorners:]
+12c80 -[CALayer cornerCurve]
+12c88 -[CALayer setCornerCurve:]
+12d08 +[CALayer cornerCurveExpansionFactor:]
+12d3c -[CALayer borderWidth]
+12d44 -[CALayer setBorderWidth:]
+12da4 -[CALayer borderColor]
+12dac -[CALayer setBorderColor:]
+12e14 -[CALayer opacity]
+12e1c -[CALayer setOpacity:]
+12e7c -[CALayer allowsGroupOpacity]
+12e84 -[CALayer setAllowsGroupOpacity:]
+12ee4 -[CALayer compositingFilter]
+12eec -[CALayer setCompositingFilter:]
+12f5c -[CALayer filters]
+12f64 -[CALayer setFilters:]
+12fe4 -[CALayer backgroundFilters]
+12fec -[CALayer setBackgroundFilters:]
+1306c -[CALayer shouldRasterize]
+13074 -[CALayer setShouldRasterize:]
+130d4 -[CALayer rasterizationScale]
+130dc -[CALayer setRasterizationScale:]
+1313c -[CALayer shadowColor]
+13144 -[CALayer setShadowColor:]
+131ac -[CALayer shadowOpacity]
+131b4 -[CALayer setShadowOpacity:]
+13214 -[CALayer shadowOffset]
+13220 -[CALayer setShadowOffset:]
+13288 -[CALayer shadowRadius]
+13290 -[CALayer setShadowRadius:]
+132f0 -[CALayer shadowPath]
+132f8 -[CALayer setShadowPath:]
+13380 -[CALayer wantsExtendedDynamicRangeContent]
+13388 -[CALayer setWantsExtendedDynamicRangeContent:]
+133e8 -[CALayer wantsDynamicContentScaling]
+133f0 -[CALayer setWantsDynamicContentScaling:]
+13450 -[CALayer toneMapMode]
+13458 -[CALayer setToneMapMode:]
+134d8 -[CALayer preferredDynamicRange]
+134e0 -[CALayer setPreferredDynamicRange:]
+13560 -[CALayer contentsHeadroom]
+13568 -[CALayer setContentsHeadroom:]
+135c8 -[CALayer actions]
+135d0 -[CALayer setActions:]
+13650 -[CALayer name]
+13658 -[CALayer setName:]
+136d8 -[CALayer style]
+136e0 -[CALayer setStyle:]
+13760 -[CALayer delegate]
+13778 -[CALayer setDelegate:]
+137ec -[CALayer beginTime]
+137f4 -[CALayer setBeginTime:]
+13854 -[CALayer duration]
+1385c -[CALayer setDuration:]
+138bc -[CALayer speed]
+138c4 -[CALayer setSpeed:]
+13924 -[CALayer timeOffset]
+1392c -[CALayer setTimeOffset:]
+1398c -[CALayer repeatCount]
+13994 -[CALayer setRepeatCount:]
+139f4 -[CALayer repeatDuration]
+139fc -[CALayer setRepeatDuration:]
+13a5c -[CALayer autoreverses]
+13a64 -[CALayer setAutoreverses:]
+13ac4 -[CALayer fillMode]
+13acc -[CALayer setFillMode:]
+13b4c -[CALayer setNeedsDisplay]
+13be4 -[CALayer setNeedsDisplayInRect:]
+13be8 -[CALayer needsDisplay]
+13bf0 -[CALayer displayIfNeeded]
+13c04 -[CALayer display]
+13c64 -[CALayer drawInContext:]
+13cbc -[CALayer _labDrawn]
+13cc4 -[CALayer _labSetDrawn:]
+13cfc -[CALayer setNeedsLayout]
+13d88 -[CALayer needsLayout]
+13d90 -[CALayer layoutIfNeeded]
+13eec -[CALayer layoutSublayers]
+13f3c -[CALayer preferredFrameSize]
+13fa4 -[CALayer _labAnimationEntries]
+13fac -[CALayer addAnimation:forKey:]
+14488 -[CALayer animationKeys]
+145d0 -[CALayer animationForKey:]
+14708 -[CALayer removeAnimationForKey:]
+147ec -[CALayer removeAllAnimations]
+1491c -[CALayer _labAnimationsChanged]
+1492c -[CALayer _labIsPresentation]
+14934 -[CALayer _labCommitted]
+1493c -[CALayer _labMarkCommitted]
+14948 -[CALayer modelLayer]
+149a4 -[CALayer presentationLayer]
+149f8 -[CALayer _labPresentationAt:]
+14c7c -[CALayer _labPaused]
+14cf0 -[CALayer _labAnimatingAt:]
+14f7c -[CALayer _labRenderLayerAt:]
+14fd4 +[CALayer supportsSecureCoding]
+14fdc -[CALayer encodeWithCoder:]
+15194 -[CALayer initWithCoder:]
+153e4 -[CALayer layoutManager]
+153f0 -[CALayer setLayoutManager:]
+153f8 -[CALayer .cxx_destruct]
+15568 -[CALayer(CALayerScrolling) scrollPoint:]
+15644 -[CALayer(CALayerScrolling) scrollRectToVisible:]
+15708 -[CALayer(CALayerScrolling) visibleRect]
+1581c +[CAShapeLayer _labPropDefs]
+15828 -[CAShapeLayer init]
+1595c +[CAShapeLayer defaultValueForKey:]
+15a0c ___35+[CAShapeLayer defaultValueForKey:]_block_invoke
+15b50 -[CAShapeLayer path]
+15b60 -[CAShapeLayer setPath:]
+15bf0 -[CAShapeLayer fillColor]
+15c00 -[CAShapeLayer setFillColor:]
+15c70 -[CAShapeLayer fillRule]
+15c80 -[CAShapeLayer setFillRule:]
+15d08 -[CAShapeLayer strokeColor]
+15d18 -[CAShapeLayer setStrokeColor:]
+15d88 -[CAShapeLayer strokeStart]
+15d98 -[CAShapeLayer setStrokeStart:]
+15e00 -[CAShapeLayer strokeEnd]
+15e10 -[CAShapeLayer setStrokeEnd:]
+15e78 -[CAShapeLayer lineWidth]
+15e88 -[CAShapeLayer setLineWidth:]
+15ef0 -[CAShapeLayer miterLimit]
+15f00 -[CAShapeLayer setMiterLimit:]
+15f68 -[CAShapeLayer lineCap]
+15f78 -[CAShapeLayer setLineCap:]
+16000 -[CAShapeLayer lineJoin]
+16010 -[CAShapeLayer setLineJoin:]
+16098 -[CAShapeLayer lineDashPhase]
+160a8 -[CAShapeLayer setLineDashPhase:]
+16110 -[CAShapeLayer lineDashPattern]
+16120 -[CAShapeLayer setLineDashPattern:]
+161a8 -[CAShapeLayer .cxx_destruct]
+1624c _CALabDrawShape
+165a0 +[CATextLayer _labPropDefs]
+165ac -[CATextLayer init]
+166c4 +[CATextLayer needsDisplayForKey:]
+16750 ___34+[CATextLayer needsDisplayForKey:]_block_invoke
+16784 -[CATextLayer string]
+16794 -[CATextLayer setString:]
+1680c -[CATextLayer font]
+1681c -[CATextLayer setFont:]
+1688c -[CATextLayer fontSize]
+1689c -[CATextLayer setFontSize:]
+16904 -[CATextLayer foregroundColor]
+16914 -[CATextLayer setForegroundColor:]
+16984 -[CATextLayer isWrapped]
+16994 -[CATextLayer setWrapped:]
+169fc -[CATextLayer truncationMode]
+16a0c -[CATextLayer setTruncationMode:]
+16a94 -[CATextLayer alignmentMode]
+16aa4 -[CATextLayer setAlignmentMode:]
+16b2c -[CATextLayer allowsFontSubpixelQuantization]
+16b3c -[CATextLayer setAllowsFontSubpixelQuantization:]
+16ba4 -[CATextLayer .cxx_destruct]
+16c20 +[CAGradientLayer _labPropDefs]
+16c2c -[CAGradientLayer init]
+16cb8 -[CAGradientLayer colors]
+16cc8 -[CAGradientLayer setColors:]
+16d50 -[CAGradientLayer locations]
+16d60 -[CAGradientLayer setLocations:]
+16de8 -[CAGradientLayer startPoint]
+16dfc -[CAGradientLayer setStartPoint:]
+16e6c -[CAGradientLayer endPoint]
+16e80 -[CAGradientLayer setEndPoint:]
+16ef0 -[CAGradientLayer type]
+16f00 -[CAGradientLayer setType:]
+16fe0 -[CAGradientLayer .cxx_destruct]
+17034 _CALabDrawGradient
+173ac +[CAReplicatorLayer _labPropDefs]
+173b8 -[CAReplicatorLayer init]
+174b0 -[CAReplicatorLayer instanceCount]
+174c0 -[CAReplicatorLayer setInstanceCount:]
+17528 -[CAReplicatorLayer preservesDepth]
+17538 -[CAReplicatorLayer setPreservesDepth:]
+175a0 -[CAReplicatorLayer instanceDelay]
+175b0 -[CAReplicatorLayer setInstanceDelay:]
+17618 -[CAReplicatorLayer instanceTransform]
+17648 -[CAReplicatorLayer setInstanceTransform:]
+176d0 -[CAReplicatorLayer instanceColor]
+176e0 -[CAReplicatorLayer setInstanceColor:]
+17750 -[CAReplicatorLayer instanceRedOffset]
+17760 -[CAReplicatorLayer setInstanceRedOffset:]
+177c8 -[CAReplicatorLayer instanceGreenOffset]
+177d8 -[CAReplicatorLayer setInstanceGreenOffset:]
+17840 -[CAReplicatorLayer instanceBlueOffset]
+17850 -[CAReplicatorLayer setInstanceBlueOffset:]
+178b8 -[CAReplicatorLayer instanceAlphaOffset]
+178c8 -[CAReplicatorLayer setInstanceAlphaOffset:]
+17930 -[CAReplicatorLayer .cxx_destruct]
+17944 +[CAScrollLayer _labPropDefs]
+17950 -[CAScrollLayer init]
+179b4 -[CAScrollLayer scrollMode]
+179c4 -[CAScrollLayer setScrollMode:]
+17a4c -[CAScrollLayer scrollToPoint:]
+17b1c -[CAScrollLayer scrollToRect:]
+17c50 -[CAScrollLayer .cxx_destruct]
+17c64 +[CATiledLayer _labPropDefs]
+17c70 +[CATiledLayer fadeDuration]
+17c78 -[CATiledLayer init]
+17cd4 -[CATiledLayer levelsOfDetail]
+17ce4 -[CATiledLayer setLevelsOfDetail:]
+17d4c -[CATiledLayer levelsOfDetailBias]
+17d5c -[CATiledLayer setLevelsOfDetailBias:]
+17dc4 -[CATiledLayer tileSize]
+17dd8 -[CATiledLayer setTileSize:]
+17e48 +[CAEmitterLayer _labPropDefs]
+17e54 -[CAEmitterLayer init]
+17f30 -[CAEmitterLayer emitterCells]
+17f40 -[CAEmitterLayer setEmitterCells:]
+17fc8 -[CAEmitterLayer birthRate]
+17fd8 -[CAEmitterLayer setBirthRate:]
+18040 -[CAEmitterLayer lifetime]
+18050 -[CAEmitterLayer setLifetime:]
+180b8 -[CAEmitterLayer emitterPosition]
+180cc -[CAEmitterLayer setEmitterPosition:]
+1813c -[CAEmitterLayer emitterZPosition]
+1814c -[CAEmitterLayer setEmitterZPosition:]
+181b4 -[CAEmitterLayer emitterSize]
+181c8 -[CAEmitterLayer setEmitterSize:]
+18238 -[CAEmitterLayer emitterDepth]
+18248 -[CAEmitterLayer setEmitterDepth:]
+182b0 -[CAEmitterLayer emitterShape]
+182c0 -[CAEmitterLayer setEmitterShape:]
+18348 -[CAEmitterLayer emitterMode]
+18358 -[CAEmitterLayer setEmitterMode:]
+183e0 -[CAEmitterLayer renderMode]
+183f0 -[CAEmitterLayer setRenderMode:]
+18478 -[CAEmitterLayer preservesDepth]
+18488 -[CAEmitterLayer setPreservesDepth:]
+184f0 -[CAEmitterLayer velocity]
+18500 -[CAEmitterLayer setVelocity:]
+18568 -[CAEmitterLayer scale]
+18578 -[CAEmitterLayer setScale:]
+185e0 -[CAEmitterLayer spin]
+185f0 -[CAEmitterLayer setSpin:]
+18658 -[CAEmitterLayer seed]
+18668 -[CAEmitterLayer setSeed:]
+186d0 -[CAEmitterLayer .cxx_destruct]
+18738 +[CAEmitterCell _labPropDefs]
+18744 +[CAEmitterCell emitterCell]
+18758 -[CAEmitterCell init]
+1886c +[CAEmitterCell defaultValueForKey:]
+18874 -[CAEmitterCell shouldArchiveValueForKey:]
+1887c +[CAEmitterCell accessInstanceVariablesDirectly]
+18884 +[CAEmitterCell resolveInstanceMethod:]
+188f4 -[CAEmitterCell _labContainerValue:]
+18970 -[CAEmitterCell _labContainerSet:forKey:]
+189f4 -[CAEmitterCell valueForKey:]
+18a80 -[CAEmitterCell valueForUndefinedKey:]
+18a98 -[CAEmitterCell setValue:forUndefinedKey:]
+18a9c -[CAEmitterCell isEnabled]
+18aa4 -[CAEmitterCell setEnabled:]
+18aac -[CAEmitterCell name]
+18ab4 -[CAEmitterCell setName:]
+18ac0 -[CAEmitterCell birthRate]
+18ac8 -[CAEmitterCell setBirthRate:]
+18ad0 -[CAEmitterCell lifetime]
+18ad8 -[CAEmitterCell setLifetime:]
+18ae0 -[CAEmitterCell lifetimeRange]
+18ae8 -[CAEmitterCell setLifetimeRange:]
+18af0 -[CAEmitterCell emissionLatitude]
+18af8 -[CAEmitterCell setEmissionLatitude:]
+18b00 -[CAEmitterCell emissionLongitude]
+18b08 -[CAEmitterCell setEmissionLongitude:]
+18b10 -[CAEmitterCell emissionRange]
+18b18 -[CAEmitterCell setEmissionRange:]
+18b20 -[CAEmitterCell velocity]
+18b28 -[CAEmitterCell setVelocity:]
+18b30 -[CAEmitterCell velocityRange]
+18b38 -[CAEmitterCell setVelocityRange:]
+18b40 -[CAEmitterCell xAcceleration]
+18b48 -[CAEmitterCell setXAcceleration:]
+18b50 -[CAEmitterCell yAcceleration]
+18b58 -[CAEmitterCell setYAcceleration:]
+18b60 -[CAEmitterCell zAcceleration]
+18b68 -[CAEmitterCell setZAcceleration:]
+18b70 -[CAEmitterCell scale]
+18b78 -[CAEmitterCell setScale:]
+18b80 -[CAEmitterCell scaleRange]
+18b88 -[CAEmitterCell setScaleRange:]
+18b90 -[CAEmitterCell scaleSpeed]
+18b98 -[CAEmitterCell setScaleSpeed:]
+18ba0 -[CAEmitterCell spin]
+18ba8 -[CAEmitterCell setSpin:]
+18bb0 -[CAEmitterCell spinRange]
+18bb8 -[CAEmitterCell setSpinRange:]
+18bc0 -[CAEmitterCell color]
+18bc8 -[CAEmitterCell setColor:]
+18bd4 -[CAEmitterCell redRange]
+18bdc -[CAEmitterCell setRedRange:]
+18be4 -[CAEmitterCell greenRange]
+18bec -[CAEmitterCell setGreenRange:]
+18bf4 -[CAEmitterCell blueRange]
+18bfc -[CAEmitterCell setBlueRange:]
+18c04 -[CAEmitterCell alphaRange]
+18c0c -[CAEmitterCell setAlphaRange:]
+18c14 -[CAEmitterCell redSpeed]
+18c1c -[CAEmitterCell setRedSpeed:]
+18c24 -[CAEmitterCell greenSpeed]
+18c2c -[CAEmitterCell setGreenSpeed:]
+18c34 -[CAEmitterCell blueSpeed]
+18c3c -[CAEmitterCell setBlueSpeed:]
+18c44 -[CAEmitterCell alphaSpeed]
+18c4c -[CAEmitterCell setAlphaSpeed:]
+18c54 -[CAEmitterCell contents]
+18c5c -[CAEmitterCell setContents:]
+18c68 -[CAEmitterCell contentsRect]
+18c74 -[CAEmitterCell setContentsRect:]
+18c80 -[CAEmitterCell contentsScale]
+18c88 -[CAEmitterCell setContentsScale:]
+18c90 -[CAEmitterCell minificationFilter]
+18c98 -[CAEmitterCell setMinificationFilter:]
+18ca4 -[CAEmitterCell magnificationFilter]
+18cac -[CAEmitterCell setMagnificationFilter:]
+18cb8 -[CAEmitterCell minificationFilterBias]
+18cc0 -[CAEmitterCell setMinificationFilterBias:]
+18cc8 -[CAEmitterCell emitterCells]
+18cd0 -[CAEmitterCell setEmitterCells:]
+18cdc -[CAEmitterCell style]
+18ce4 -[CAEmitterCell setStyle:]
+18cf0 -[CAEmitterCell beginTime]
+18cf8 -[CAEmitterCell setBeginTime:]
+18d00 -[CAEmitterCell duration]
+18d08 -[CAEmitterCell setDuration:]
+18d10 -[CAEmitterCell timeOffset]
+18d18 -[CAEmitterCell setTimeOffset:]
+18d20 -[CAEmitterCell repeatDuration]
+18d28 -[CAEmitterCell setRepeatDuration:]
+18d30 -[CAEmitterCell speed]
+18d38 -[CAEmitterCell setSpeed:]
+18d40 -[CAEmitterCell repeatCount]
+18d48 -[CAEmitterCell setRepeatCount:]
+18d50 -[CAEmitterCell autoreverses]
+18d58 -[CAEmitterCell setAutoreverses:]
+18d60 -[CAEmitterCell fillMode]
+18d68 -[CAEmitterCell setFillMode:]
+18d74 +[CAEmitterCell supportsSecureCoding]
+18d7c -[CAEmitterCell encodeWithCoder:]
+18ecc -[CAEmitterCell initWithCoder:]
+19048 -[CAEmitterCell .cxx_destruct]
+190cc -[CATransformLayer hitTest:]
+1923c -[CAMetalLayer init]
+192b0 -[CAMetalLayer device]
+192c0 -[CAMetalLayer setDevice:]
+192d4 -[CAMetalLayer preferredDevice]
+192dc -[CAMetalLayer pixelFormat]
+192ec -[CAMetalLayer setPixelFormat:]
+192fc -[CAMetalLayer framebufferOnly]
+1930c -[CAMetalLayer setFramebufferOnly:]
+1931c -[CAMetalLayer drawableSize]
+19330 -[CAMetalLayer setDrawableSize:]
+19344 -[CAMetalLayer nextDrawable]
+19358 -[CAMetalLayer maximumDrawableCount]
+19368 -[CAMetalLayer setMaximumDrawableCount:]
+19378 -[CAMetalLayer presentsWithTransaction]
+19388 -[CAMetalLayer setPresentsWithTransaction:]
+19398 -[CAMetalLayer colorspace]
+193a8 -[CAMetalLayer setColorspace:]
+193f4 -[CAMetalLayer EDRMetadata]
+19404 -[CAMetalLayer setEDRMetadata:]
+19418 -[CAMetalLayer allowsNextDrawableTimeout]
+19428 -[CAMetalLayer setAllowsNextDrawableTimeout:]
+19438 -[CAMetalLayer developerHUDProperties]
+19448 -[CAMetalLayer setDeveloperHUDProperties:]
+1947c -[CAMetalLayer dealloc]
+194d0 -[CAMetalLayer displaySyncEnabled]
+194e4 -[CAMetalLayer setDisplaySyncEnabled:]
+194f4 -[CAMetalLayer residencySet]
+19504 -[CAMetalLayer .cxx_destruct]
+1956c -[CAEAGLLayer presentsWithTransaction]
+1957c -[CAEAGLLayer setPresentsWithTransaction:]
+1958c -[CAEAGLLayer drawableProperties]
+1959c -[CAEAGLLayer setDrawableProperties:]
+195d0 -[CAEAGLLayer .cxx_destruct]
+195e4 +[CAEDRMetadata HDR10MetadataWithDisplayInfo:contentInfo:opticalOutputScale:]
+19674 +[CAEDRMetadata HDR10MetadataWithMinLuminance:maxLuminance:opticalOutputScale:]
+196d0 +[CAEDRMetadata HLGMetadata]
+19708 +[CAEDRMetadata HLGMetadataWithAmbientViewingEnvironment:]
+1975c +[CAEDRMetadata isAvailable]
+19764 -[CAEDRMetadata copyWithZone:]
+19768 +[CAEDRMetadata supportsSecureCoding]
+19770 -[CAEDRMetadata encodeWithCoder:]
+19788 -[CAEDRMetadata initWithCoder:]
+19810 -[CAEDRMetadata .cxx_destruct]
+1984c +[CARenderer rendererWithMTLTexture:options:]
+19870 -[CARenderer layer]
+19878 -[CARenderer setLayer:]
+19890 -[CARenderer bounds]
+198a4 -[CARenderer setBounds:]
+198b8 -[CARenderer beginFrameAtTime:timeStamp:]
+198cc -[CARenderer updateBounds]
+198e0 -[CARenderer addUpdateRect:]
+198f4 -[CARenderer render]
+19908 -[CARenderer nextFrameTime]
+1991c -[CARenderer endFrame]
+19930 -[CARenderer setDestination:]
+19948 -[CAMetalDisplayLinkUpdate drawable]
+19950 -[CAMetalDisplayLinkUpdate targetTimestamp]
+19958 -[CAMetalDisplayLinkUpdate targetPresentationTimestamp]
+19960 -[CAMetalDisplayLink initWithMetalLayer:]
+19978 -[CAMetalDisplayLink addToRunLoop:forMode:]
+1999c -[CAMetalDisplayLink removeFromRunLoop:forMode:]
+199a0 -[CAMetalDisplayLink invalidate]
+199a4 -[CAMetalDisplayLink delegate]
+199bc -[CAMetalDisplayLink setDelegate:]
+199c8 -[CAMetalDisplayLink preferredFrameLatency]
+199d0 -[CAMetalDisplayLink setPreferredFrameLatency:]
+199d8 -[CAMetalDisplayLink preferredFrameRateRange]
+199e4 -[CAMetalDisplayLink setPreferredFrameRateRange:]
+199f0 -[CAMetalDisplayLink isPaused]
+199f8 -[CAMetalDisplayLink setPaused:]
+19a00 -[CAMetalDisplayLink .cxx_destruct]
+19a08 _CALabDrawLayerContent
+19c78 _CALabContentsGravityRect
+19c7c _gravityRect
+19ed4 -[CALayer(LabRender) renderInContext:]
+19ee8 _renderTree
+1ab30 -[CALabContentCache .cxx_destruct]
+1ab60 -[CALayer(LabContent) _labContentRecordingsAtScale:]
+1b5bc _cached
+1b82c ___52-[CALayer(LabContent) _labContentRecordingsAtScale:]_block_invoke
+1ba6c _newRecording
+1bb34 ___copy_helper_block_e8_32s
+1bb3c ___destroy_helper_block_e8_32s
+1bb44 ___52-[CALayer(LabContent) _labContentRecordingsAtScale:]_block_invoke.1023
+1bc18 _addRoundedRect
+1bdd4 -[CALabCompletionGroup .cxx_destruct]
+1bde0 -[CALabTransactionLevel .cxx_destruct]
+1be10 _CALabTransactionTouch
+1becc _stack
+1bf50 _CALabActionsDisabled
+1bf90 _valueFor
+1c0cc _CALabOpenCompletionGroups
+1c1e0 _CALabNoteNewLayer
+1c248 _CALabNoteNeedsDisplay
+1c2b0 _CALabNoteNeedsLayout
+1c318 _CALabRegisterAnimatingLayer
+1c380 _CALabGroupAnimationDone
+1c394 _CALabRunGroupsIfDone
+1c50c _CALabEntryRemoved
+1c6ec _CALabScheduleTick
+1c7fc _CALabResolvePendingAnimations
+1ca64 ___CALabScheduleTick_block_invoke
+1ca6c _tickFired
+1caa0 _CALabTick
+1d5c8 _CALabAnyRunningAnimation
+1d6fc _inWindow
+1d81c +[CATransaction begin]
+1d870 +[CATransaction commit]
+1d918 _commitAll
+1dc2c +[CATransaction flush]
+1dcb0 +[CATransaction lock]
+1dcbc +[CATransaction unlock]
+1dcc8 +[CATransaction valueForKey:]
+1de74 +[CATransaction setValue:forKey:]
+1df74 +[CATransaction animationDuration]
+1dfbc +[CATransaction setAnimationDuration:]
+1e010 +[CATransaction animationTimingFunction]
+1e034 +[CATransaction setAnimationTimingFunction:]
+1e044 +[CATransaction disableActions]
+1e084 +[CATransaction setDisableActions:]
+1e0d8 +[CATransaction completionBlock]
+1e0fc +[CATransaction setCompletionBlock:]
+1e148 +[CATransaction _labCommitImplicit]
+1e1c4 +[CATransaction _labPrepareFrame]
+1e1d8 +[CATransaction _labWantsFrames]
+1e330 +[CADisplayLink displayLinkWithTarget:selector:]
+1e3f0 -[CADisplayLink _labScheduled]
+1e434 -[CADisplayLink addToRunLoop:forMode:]
+1e528 _linkFired
+1e530 -[CADisplayLink removeFromRunLoop:forMode:]
+1e58c -[CADisplayLink invalidate]
+1e5d8 -[CADisplayLink _labInterval]
+1e62c -[CADisplayLink _labFire]
+1e6d8 -[CADisplayLink timestamp]
+1e6e0 -[CADisplayLink duration]
+1e6e8 -[CADisplayLink targetTimestamp]
+1e6f0 -[CADisplayLink isPaused]
+1e6f8 -[CADisplayLink setPaused:]
+1e700 -[CADisplayLink frameInterval]
+1e708 -[CADisplayLink setFrameInterval:]
+1e718 -[CADisplayLink preferredFramesPerSecond]
+1e720 -[CADisplayLink setPreferredFramesPerSecond:]
+1e72c -[CADisplayLink preferredFrameRateRange]
+1e738 -[CADisplayLink setPreferredFrameRateRange:]
+1e744 -[CADisplayLink .cxx_destruct]
+1e774 _observe
+1e854 _$sSo16CAFrameRateRangeV10QuartzCoreE9preferredSfSgvpABTK
+1e874 _$sSo16CAFrameRateRangeV10QuartzCoreE9preferredSfSgvpABTk
+1e8e0 _$sSo16CAFrameRateRangeV10QuartzCoreE9preferredSfSgvM.resume.0
+1e914 _$sSo16CAFrameRateRangeVSQ10QuartzCoreSQ2eeoiySbx_xtFZTW
+1e9f0 _$sSo13CATransform3DVSgWOi_
+1ea50 _$sSo13CATransform3DVs21_ObjectiveCBridgeable10QuartzCoresACP09_bridgeToB1C01_B5CTypeQzyFTW
+1ea9c _$sSo13CATransform3DVs21_ObjectiveCBridgeable10QuartzCoresACP016_forceBridgeFromB1C_6resulty01_B5CTypeQz_xSgztFZTW
+1eb08 _$sSo13CATransform3DVs21_ObjectiveCBridgeable10QuartzCoresACP024_conditionallyBridgeFromB1C_6resultSb01_B5CTypeQz_xSgztFZTW
+1eb0c _$sSo13CATransform3DVs21_ObjectiveCBridgeable10QuartzCoresACP026_unconditionallyBridgeFromB1Cyx01_B5CTypeQzSgFZTW
+1eb60 _$sSo13CATransform3DV10QuartzCoreE34_conditionallyBridgeFromObjectiveC_6resultSbSo7NSValueC_ABSgztFZTf4nnd_n
+1ec88 _$sSo13CATransform3DVwCP
+1ecb0 ___swift_noop_void_return
+1ecb4 ___swift_memcpy128_8
+1ecd8 _$sSo13CATransform3DVwet
+1ecf8 _$sSo13CATransform3DVwst
+1ed44 _$sSo13CATransform3DVMa
+1ed58 ___swift_memcpy12_4
+1ed6c _$sSo16CAFrameRateRangeVwet
+1ed8c _$sSo16CAFrameRateRangeVwst
+1edb8 _$sSo16CAFrameRateRangeVMa
+1edcc _$sSo13CATransform3DVMaTm
+1ee10 _$sSo13CATransform3DVSgWOi0_
+1ee30 +[CAValueFunction functionWithName:].cold.1
+1ee44 _tableFor.cold.1
+1ee78 +[CALayer defaultValueForKey:].cold.1
+1ee8c +[CAShapeLayer defaultValueForKey:].cold.1
+1eea0 +[CATextLayer needsDisplayForKey:].cold.1
+1eeb8 __OBJC_$_CATEGORY_CLASS_METHODS_NSValue_$_CATransform3DAdditions
+1eed0 __OBJC_$_CATEGORY_INSTANCE_METHODS_NSNull_$_CAActionAdditions
+1eee8 __OBJC_$_CATEGORY_INSTANCE_METHODS_NSValue_$_CATransform3DAdditions
+1ef00 __OBJC_$_CLASS_METHODS_CAAnimation
+1ef50 __OBJC_$_CLASS_METHODS_CAAnimationGroup
+1ef68 __OBJC_$_CLASS_METHODS_CABasicAnimation
+1ef80 __OBJC_$_CLASS_METHODS_CADisplayLink
+1ef98 __OBJC_$_CLASS_METHODS_CAEDRMetadata
+1efe8 __OBJC_$_CLASS_METHODS_CAEmitterCell
+1f038 __OBJC_$_CLASS_METHODS_CAEmitterLayer
+1f050 __OBJC_$_CLASS_METHODS_CAGradientLayer
+1f068 __OBJC_$_CLASS_METHODS_CAKeyframeAnimation
+1f080 __OBJC_$_CLASS_METHODS_CALayer
+1f0f8 __OBJC_$_CLASS_METHODS_CAMediaTimingFunction
+1f128 __OBJC_$_CLASS_METHODS_CAPropertyAnimation
+1f148 __OBJC_$_CLASS_METHODS_CARenderer
+1f160 __OBJC_$_CLASS_METHODS_CAReplicatorLayer
+1f178 __OBJC_$_CLASS_METHODS_CAScrollLayer
+1f190 __OBJC_$_CLASS_METHODS_CAShapeLayer
+1f1b0 __OBJC_$_CLASS_METHODS_CASpringAnimation
+1f1c8 __OBJC_$_CLASS_METHODS_CATextLayer
+1f1e8 __OBJC_$_CLASS_METHODS_CATiledLayer
+1f208 __OBJC_$_CLASS_METHODS_CATransaction
+1f2e8 __OBJC_$_CLASS_METHODS_CATransition
+1f300 __OBJC_$_CLASS_METHODS_CAValueFunction
+1f320 __OBJC_$_INSTANCE_METHODS_CAAnimation
+1f4d8 __OBJC_$_INSTANCE_METHODS_CAAnimationGroup
+1f510 __OBJC_$_INSTANCE_METHODS_CABasicAnimation
+1f570 __OBJC_$_INSTANCE_METHODS_CADisplayLink
+1f650 __OBJC_$_INSTANCE_METHODS_CAEAGLLayer
+1f698 __OBJC_$_INSTANCE_METHODS_CAEDRMetadata
+1f6d0 __OBJC_$_INSTANCE_METHODS_CAEmitterCell
+1fb58 __OBJC_$_INSTANCE_METHODS_CAEmitterLayer
+1fce0 __OBJC_$_INSTANCE_METHODS_CAGradientLayer
+1fd78 __OBJC_$_INSTANCE_METHODS_CAKeyframeAnimation
+1fe70 __OBJC_$_INSTANCE_METHODS_CALabAnimEntry
+1fe88 __OBJC_$_INSTANCE_METHODS_CALabCompletionGroup
+1fea0 __OBJC_$_INSTANCE_METHODS_CALabContentCache
+1feb8 __OBJC_$_INSTANCE_METHODS_CALabTransactionLevel
+1fed0 __OBJC_$_INSTANCE_METHODS_CALayer(CALayerScrolling|LabRender|LabContent)
+20878 __OBJC_$_INSTANCE_METHODS_CAMediaTimingFunction
+208d8 __OBJC_$_INSTANCE_METHODS_CAMetalDisplayLink
+20980 __OBJC_$_INSTANCE_METHODS_CAMetalDisplayLinkUpdate
+209b0 __OBJC_$_INSTANCE_METHODS_CAMetalLayer
+20b08 __OBJC_$_INSTANCE_METHODS_CAPropertyAnimation
+20b80 __OBJC_$_INSTANCE_METHODS_CARenderer
+20c10 __OBJC_$_INSTANCE_METHODS_CAReplicatorLayer
+20d08 __OBJC_$_INSTANCE_METHODS_CAScrollLayer
+20d58 __OBJC_$_INSTANCE_METHODS_CAShapeLayer
+20e98 __OBJC_$_INSTANCE_METHODS_CASpringAnimation
+20f58 __OBJC_$_INSTANCE_METHODS_CATextLayer
+21038 __OBJC_$_INSTANCE_METHODS_CATiledLayer
+21098 __OBJC_$_INSTANCE_METHODS_CATransformLayer
+210b0 __OBJC_$_INSTANCE_METHODS_CATransition
+21148 __OBJC_$_INSTANCE_METHODS_CAValueFunction
+21180 __OBJC_$_PROTOCOL_CLASS_METHODS_NSSecureCoding
+21198 __OBJC_$_PROTOCOL_INSTANCE_METHODS_CAAction
+211b0 __OBJC_$_PROTOCOL_INSTANCE_METHODS_CAMediaTiming
+21278 __OBJC_$_PROTOCOL_INSTANCE_METHODS_EAGLDrawable
+21298 __OBJC_$_PROTOCOL_INSTANCE_METHODS_NSCoding
+212b8 __OBJC_$_PROTOCOL_INSTANCE_METHODS_NSCopying
+213b0 _lengthTo.x
+213f0 _lengthTo.w
+21582 ___swift_reflection_version
+233b4 GCC_except_table163
+233c4 GCC_except_table71
+233e4 _symbolic So7NSValueC
+233f0 _symbolic _____ So13CATransform3DV
+233f6 _symbolic $ss21_ObjectiveCBridgeableP
+23412 _symbolic _____ So16CAFrameRateRangeV
+23418 _symbolic Sf
+2341c _symbolic _____ 12CoreGraphics7CGFloatV
+23490 _$sSo13CATransform3DVs21_ObjectiveCBridgeable10QuartzCoreMA
+234a8 _$sSoMXM
+234b4 _$sSo13CATransform3DVMn
+234d4 _$sSo16CAFrameRateRangeVMn
+234f4 _$sSo16CAFrameRateRangeVMB
+23508 _$sSo13CATransform3DVMB
+2351c _$sSo16CAFrameRateRangeVMF
+23550 _$sSo13CATransform3DVMF
+24040 _objc_msgSend$CATransform3DValue
+24060 _objc_msgSend$UTF8String
+24080 _objc_msgSend$_labAnimatingAt:
+240a0 _objc_msgSend$_labAnimationEntries
+240c0 _objc_msgSend$_labAnimationsChanged
+240e0 _objc_msgSend$_labCommitImplicit
+24100 _objc_msgSend$_labCommitted
+24120 _objc_msgSend$_labContainerSet:forKey:
+24140 _objc_msgSend$_labContainerValue:
+24160 _objc_msgSend$_labControlPoints
+24180 _objc_msgSend$_labDrawn
+241a0 _objc_msgSend$_labFire
+241c0 _objc_msgSend$_labInterval
+241e0 _objc_msgSend$_labLayerChanged
+24200 _objc_msgSend$_labLocalTimeAt:
+24220 _objc_msgSend$_labMarkCommitted
+24240 _objc_msgSend$_labMaskOwner
+24260 _objc_msgSend$_labPaused
+24280 _objc_msgSend$_labPresentationAt:
+242a0 _objc_msgSend$_labRemoveSublayer:
+242c0 _objc_msgSend$_labScheduled
+242e0 _objc_msgSend$_labSetDefaults
+24300 _objc_msgSend$_labSetDrawn:
+24320 _objc_msgSend$_labStoreValue:forKeyPath:
+24340 _objc_msgSend$_labSublayersInDrawingOrder
+24360 _objc_msgSend$_labToSuperlayer
+24380 _objc_msgSend$_labValueForKeyPath:
+243a0 _objc_msgSend$actionForKey:
+243c0 _objc_msgSend$actionForLayer:forKey:
+243e0 _objc_msgSend$addAnimation:forKey:
+24400 _objc_msgSend$addObject:
+24420 _objc_msgSend$addSublayer:
+24440 _objc_msgSend$allKeys
+24460 _objc_msgSend$allObjects
+24480 _objc_msgSend$allocWithZone:
+244a0 _objc_msgSend$allowsOverdamping
+244c0 _objc_msgSend$animationDidStart:
+244e0 _objc_msgSend$animationDidStop:finished:
+24500 _objc_msgSend$animationDuration
+24520 _objc_msgSend$animationTimingFunction
+24540 _objc_msgSend$animationWithKeyPath:
+24560 _objc_msgSend$animations
+24580 _objc_msgSend$appendBytes:length:
+245a0 _objc_msgSend$arrayWithObject:
+245c0 _objc_msgSend$arrayWithObjects:count:
+245e0 _objc_msgSend$autoreverses
+24600 _objc_msgSend$backgroundColor
+24620 _objc_msgSend$backgroundFilters
+24640 _objc_msgSend$beginTime
+24660 _objc_msgSend$biasValues
+24680 _objc_msgSend$birthRate
+246a0 _objc_msgSend$boolValue
+246c0 _objc_msgSend$borderColor
+246e0 _objc_msgSend$borderWidth
+24700 _objc_msgSend$bounds
+24720 _objc_msgSend$byValue
+24740 _objc_msgSend$bytes
+24760 _objc_msgSend$calculationMode
+24780 _objc_msgSend$colors
+247a0 _objc_msgSend$commit
+247c0 _objc_msgSend$compare:
+247e0 _objc_msgSend$compositingFilter
+24800 _objc_msgSend$conformsToProtocol:
+24820 _objc_msgSend$containsObject:
+24840 _objc_msgSend$containsPoint:
+24860 _objc_msgSend$contents
+24880 _objc_msgSend$contentsGravity
+248a0 _objc_msgSend$contentsRect
+248c0 _objc_msgSend$contentsScale
+248e0 _objc_msgSend$continuityValues
+24900 _objc_msgSend$convertPoint:fromLayer:
+24920 _objc_msgSend$convertPoint:toLayer:
+24940 _objc_msgSend$convertRect:fromLayer:
+24960 _objc_msgSend$convertRect:toLayer:
+24980 _objc_msgSend$copy
+249a0 _objc_msgSend$cornerRadius
+249c0 _objc_msgSend$count
+249e0 _objc_msgSend$countByEnumeratingWithState:objects:count:
+24a00 _objc_msgSend$currentThread
+24a20 _objc_msgSend$damping
+24a40 _objc_msgSend$decodeFloatForKey:
+24a60 _objc_msgSend$decodeObjectForKey:
+24a80 _objc_msgSend$decodeObjectOfClass:forKey:
+24aa0 _objc_msgSend$defaultActionForKey:
+24ac0 _objc_msgSend$defaultValueForKey:
+24ae0 _objc_msgSend$delegate
+24b00 _objc_msgSend$dictionaryWithObjects:forKeys:count:
+24b20 _objc_msgSend$display
+24b40 _objc_msgSend$displayIfNeeded
+24b60 _objc_msgSend$displayLayer:
+24b80 _objc_msgSend$doubleValue
+24ba0 _objc_msgSend$drawInContext:
+24bc0 _objc_msgSend$drawLayer:inContext:
+24be0 _objc_msgSend$duration
+24c00 _objc_msgSend$emitterCells
+24c20 _objc_msgSend$encodeFloat:forKey:
+24c40 _objc_msgSend$encodeObject:forKey:
+24c60 _objc_msgSend$endPoint
+24c80 _objc_msgSend$fillColor
+24ca0 _objc_msgSend$fillMode
+24cc0 _objc_msgSend$fillRule
+24ce0 _objc_msgSend$filters
+24d00 _objc_msgSend$firstObject
+24d20 _objc_msgSend$floatValue
+24d40 _objc_msgSend$fromValue
+24d60 _objc_msgSend$functionWithName:
+24d80 _objc_msgSend$getCFRunLoop
+24da0 _objc_msgSend$getValue:size:
+24dc0 _objc_msgSend$hasPrefix:
+24de0 _objc_msgSend$hasSuffix:
+24e00 _objc_msgSend$hitTest:
+24e20 _objc_msgSend$indexOfObjectIdenticalTo:
+24e40 _objc_msgSend$init
+24e60 _objc_msgSend$initWithControlPoints::::
+24e80 _objc_msgSend$initWithLayer:
+24ea0 _objc_msgSend$initWithUTF8String:
+24ec0 _objc_msgSend$initialVelocity
+24ee0 _objc_msgSend$insertObject:atIndex:
+24f00 _objc_msgSend$insertSublayer:atIndex:
+24f20 _objc_msgSend$instanceAlphaOffset
+24f40 _objc_msgSend$instanceCount
+24f60 _objc_msgSend$instanceTransform
+24f80 _objc_msgSend$intValue
+24fa0 _objc_msgSend$isAdditive
+24fc0 _objc_msgSend$isCumulative
+24fe0 _objc_msgSend$isEqual:
+25000 _objc_msgSend$isEqualToString:
+25020 _objc_msgSend$isHidden
+25040 _objc_msgSend$isMainThread
+25060 _objc_msgSend$isPaused
+25080 _objc_msgSend$isRemovedOnCompletion
+250a0 _objc_msgSend$keyPath
+250c0 _objc_msgSend$keyTimes
+250e0 _objc_msgSend$lastObject
+25100 _objc_msgSend$layerWillDraw:
+25120 _objc_msgSend$layoutIfNeeded
+25140 _objc_msgSend$layoutSublayers
+25160 _objc_msgSend$layoutSublayersOfLayer:
+25180 _objc_msgSend$length
+251a0 _objc_msgSend$lineCap
+251c0 _objc_msgSend$lineDashPattern
+251e0 _objc_msgSend$lineDashPhase
+25200 _objc_msgSend$lineJoin
+25220 _objc_msgSend$lineWidth
+25240 _objc_msgSend$locations
+25260 _objc_msgSend$longLongValue
+25280 _objc_msgSend$longValue
+252a0 _objc_msgSend$mask
+252c0 _objc_msgSend$maskedCorners
+252e0 _objc_msgSend$masksToBounds
+25300 _objc_msgSend$mass
+25320 _objc_msgSend$methodForSelector:
+25340 _objc_msgSend$miterLimit
+25360 _objc_msgSend$modelLayer
+25380 _objc_msgSend$mutableCopy
+253a0 _objc_msgSend$name
+253c0 _objc_msgSend$needsDisplayForKey:
+253e0 _objc_msgSend$null
+25400 _objc_msgSend$numberWithBool:
+25420 _objc_msgSend$numberWithDouble:
+25440 _objc_msgSend$numberWithFloat:
+25460 _objc_msgSend$numberWithInt:
+25480 _objc_msgSend$numberWithInteger:
+254a0 _objc_msgSend$numberWithLongLong:
+254c0 _objc_msgSend$numberWithUnsignedInt:
+254e0 _objc_msgSend$numberWithUnsignedInteger:
+25500 _objc_msgSend$numberWithUnsignedLongLong:
+25520 _objc_msgSend$objCType
+25540 _objc_msgSend$objectAtIndexedSubscript:
+25560 _objc_msgSend$objectForKeyedSubscript:
+25580 _objc_msgSend$opacity
+255a0 _objc_msgSend$path
+255c0 _objc_msgSend$pointerValue
+255e0 _objc_msgSend$preferredSizeOfLayer:
+25600 _objc_msgSend$presentationLayer
+25620 _objc_msgSend$raise:format:
+25640 _objc_msgSend$rangeOfString:
+25660 _objc_msgSend$removeAllObjects
+25680 _objc_msgSend$removeFromSuperlayer
+256a0 _objc_msgSend$removeFromSuperlayerKeepingActions:
+256c0 _objc_msgSend$removeLastObject
+256e0 _objc_msgSend$removeObject:
+25700 _objc_msgSend$removeObjectAtIndex:
+25720 _objc_msgSend$removeObjectForKey:
+25740 _objc_msgSend$removeObjectIdenticalTo:
+25760 _objc_msgSend$repeatCount
+25780 _objc_msgSend$repeatDuration
+257a0 _objc_msgSend$reverseObjectEnumerator
+257c0 _objc_msgSend$rotationMode
+257e0 _objc_msgSend$runActionForKey:object:arguments:
+25800 _objc_msgSend$scrollToPoint:
+25820 _objc_msgSend$scrollToRect:
+25840 _objc_msgSend$setBeginTime:
+25860 _objc_msgSend$setBounds:
+25880 _objc_msgSend$setDuration:
+258a0 _objc_msgSend$setFillMode:
+258c0 _objc_msgSend$setFromValue:
+258e0 _objc_msgSend$setKeyPath:
+25900 _objc_msgSend$setNeedsDisplay
+25920 _objc_msgSend$setNeedsLayout
+25940 _objc_msgSend$setNilValueForKey:
+25960 _objc_msgSend$setObject:forKeyedSubscript:
+25980 _objc_msgSend$setPosition:
+259a0 _objc_msgSend$setTimingFunction:
+259c0 _objc_msgSend$setTransform:
+259e0 _objc_msgSend$setValue:forKey:
+25a00 _objc_msgSend$setWithArray:
+25a20 _objc_msgSend$settlingDuration
+25a40 _objc_msgSend$shadowColor
+25a60 _objc_msgSend$shadowOffset
+25a80 _objc_msgSend$shadowOpacity
+25aa0 _objc_msgSend$shadowPath
+25ac0 _objc_msgSend$shadowRadius
+25ae0 _objc_msgSend$shouldArchiveValueForKey:
+25b00 _objc_msgSend$sortUsingComparator:
+25b20 _objc_msgSend$speed
+25b40 _objc_msgSend$startPoint
+25b60 _objc_msgSend$stiffness
+25b80 _objc_msgSend$string
+25ba0 _objc_msgSend$stringByAppendingString:
+25bc0 _objc_msgSend$stringWithFormat:
+25be0 _objc_msgSend$stringWithUTF8String:
+25c00 _objc_msgSend$strokeColor
+25c20 _objc_msgSend$strokeEnd
+25c40 _objc_msgSend$strokeStart
+25c60 _objc_msgSend$sublayerTransform
+25c80 _objc_msgSend$sublayers
+25ca0 _objc_msgSend$substringFromIndex:
+25cc0 _objc_msgSend$substringToIndex:
+25ce0 _objc_msgSend$superlayer
+25d00 _objc_msgSend$tensionValues
+25d20 _objc_msgSend$threadDictionary
+25d40 _objc_msgSend$timeOffset
+25d60 _objc_msgSend$timingFunction
+25d80 _objc_msgSend$timingFunctions
+25da0 _objc_msgSend$toValue
+25dc0 _objc_msgSend$transform
+25de0 _objc_msgSend$type
+25e00 _objc_msgSend$unsignedIntValue
+25e20 _objc_msgSend$unsignedLongLongValue
+25e40 _objc_msgSend$unsignedLongValue
+25e60 _objc_msgSend$valueForKey:
+25e80 _objc_msgSend$valueFunction
+25ea0 _objc_msgSend$valueWithBytes:objCType:
+25ec0 _objc_msgSend$valueWithCATransform3D:
+25ee0 _objc_msgSend$valueWithPointer:
+25f00 _objc_msgSend$values
+25f20 _objc_msgSend$weakObjectsHashTable
 2c350 ___block_descriptor_40_e5_v8?0l
 2c370 ___block_descriptor_32_e5_v8?0l
 2c390 ___block_literal_global
@@ -1668,34 +1670,35 @@ ff98 -[CALayer setBounds:]
 39390 _functionWithName:.once.59
 39398 _CALabColorCreateSRGB.srgb
 393a0 _CALabColorRGBA.srgb
-393a8 _CALabReport.seen
-393b0 _CALabReport.report
-393b8 _CALabReport.looked
-393c0 _dynSelectors
-393c8 _baseDefaultValueIMP
-393d0 _creatingPresentationOf
-393d8 _defaultValueForKey:.d
-393e0 _defaultValueForKey:.once
-393e8 _tables
-393f0 _opaqueBlack.black
-393f8 _defaultValueForKey:.d
-39400 _defaultValueForKey:.once
-39408 _needsDisplayForKey:.keys
-39410 _needsDisplayForKey:.once
-39418 _blackColor.b
-39420 _whiteColor.w
-39428 _newLayers
-39430 _needsDisplay
-39438 _needsLayout
-39440 _animating
-39448 _closedGroups
-39450 _pendingStops
-39458 _tickTimer
-39460 _tickAt
-39468 _ticking
-39470 _links
-39478 _observer
-39480 _inWindow.window
-39488 _committing
-39490 _$sSo16CAFrameRateRangeVSQ10QuartzCoreMcMK
-39510 _$sSo13CATransform3DVs21_ObjectiveCBridgeable10QuartzCoreMcMK
+393a8 _CALabApply.draws
+393b0 _CALabReport.seen
+393b8 _CALabReport.report
+393c0 _CALabReport.looked
+393c8 _dynSelectors
+393d0 _baseDefaultValueIMP
+393d8 _creatingPresentationOf
+393e0 _defaultValueForKey:.d
+393e8 _defaultValueForKey:.once
+393f0 _tables
+393f8 _opaqueBlack.black
+39400 _defaultValueForKey:.d
+39408 _defaultValueForKey:.once
+39410 _needsDisplayForKey:.keys
+39418 _needsDisplayForKey:.once
+39420 _blackColor.b
+39428 _whiteColor.w
+39430 _newLayers
+39438 _needsDisplay
+39440 _needsLayout
+39448 _animating
+39450 _closedGroups
+39458 _pendingStops
+39460 _tickTimer
+39468 _tickAt
+39470 _ticking
+39478 _links
+39480 _observer
+39488 _inWindow.window
+39490 _committing
+394a0 _$sSo16CAFrameRateRangeVSQ10QuartzCoreMcMK
+39520 _$sSo13CATransform3DVs21_ObjectiveCBridgeable10QuartzCoreMcMK
