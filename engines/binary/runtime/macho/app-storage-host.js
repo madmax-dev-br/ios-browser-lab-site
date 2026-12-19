@@ -13,8 +13,8 @@
 //
 // DOM-free, zero external dependencies, no process.*. Works identically in the ARM64 interpreter and Wasm translator.
 
-import { parsePlist } from './plist.js?b=99f5ab168f981a0e449271df1aaa909152374f67';
-import { utf8 as safeUtf8 } from '../engine/text.js?b=99f5ab168f981a0e449271df1aaa909152374f67';
+import { parsePlist } from './plist.js?b=a6221371b8421b3d05d20e0b9152fbd4ce0784d0';
+import { utf8 as safeUtf8 } from '../engine/text.js?b=a6221371b8421b3d05d20e0b9152fbd4ce0784d0';
 
 export const PREF_TYPES = ['string', 'int', 'float', 'boolean', 'date', 'data', 'json'];
 export const MAX_ROWS = 500;
