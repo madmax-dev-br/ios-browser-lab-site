@@ -1,7 +1,7 @@
 // Fixups of a mapped Mach-O image: LC_DYLD_CHAINED_FIXUPS (<mach-o/fixup-chains.h>) and the legacy LC_DYLD_INFO rebase / bind / weak-bind / lazy-bind opcodes.
 // Both walk the image's own data and report each fixup to the loader: rebase(address, imageOffset) and bind(address, import, addend). No value is invented here.
-import { APKError } from '../engine/apk-error.js?b=485d395280d3a3e02252c88427ceb5d9a91177c4';
-import { cstr, uleb, ulebBig, sleb } from './macho.js?b=485d395280d3a3e02252c88427ceb5d9a91177c4';
+import { APKError } from '../engine/apk-error.js?b=ac14b3c23af4c562767e16a535faad2e54e5819d';
+import { cstr, uleb, ulebBig, sleb } from './macho.js?b=ac14b3c23af4c562767e16a535faad2e54e5819d';
 // offsets that a bind opcode adds may be negative (two's complement in 64 bits): added as BigInt and wrapped, never through a rounded Number
 const addAddr = (offset, b, p) => { const [n, next] = ulebBig(b, p); return [Number(BigInt.asIntN(64, BigInt(offset) + n)), next]; };
 

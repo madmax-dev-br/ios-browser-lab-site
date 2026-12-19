@@ -6,14 +6,14 @@
 //   - the open app's key (bundle id), as the Android page gives the package name: mocks and blocked calls are kept per app in localStorage
 //     (iosweb-endpoint-mocks-v1:<key>, iosweb-blocked-calls-v1:<key>; large bodies in IndexedDB iosweb-mock-bodies); Redirect hosts are a device setting.
 // Lists saved by the earlier iOS panel (iosweb-net-rules-v1:<key> = { mocks, blocks }) are read once into the new keys and then removed.
-import { createEndpointMocksPanel } from './lib/endpoint-mocks-panel.js?b=485d395280d3a3e02252c88427ceb5d9a91177c4';
-import { createBlockedCallsPanel } from './lib/blocked-calls-panel.js?b=485d395280d3a3e02252c88427ceb5d9a91177c4';
-import { createHostMapPanel } from './lib/host-map-panel.js?b=485d395280d3a3e02252c88427ceb5d9a91177c4';
-import { validateMock, normalizeMock, saveMocks, MAX_MOCKS, STORAGE_PREFIX as MOCKS_PREFIX } from './lib/endpoint-mocks.js?b=485d395280d3a3e02252c88427ceb5d9a91177c4';
-import { validateBlock, normalizeBlock, saveBlocks, MAX_BLOCKS, STORAGE_PREFIX as BLOCKS_PREFIX } from './lib/blocked-calls.js?b=485d395280d3a3e02252c88427ceb5d9a91177c4';
-import { mockLabel } from './lib/endpoint-mocks.js?b=485d395280d3a3e02252c88427ceb5d9a91177c4';
-import { blockLabel } from './lib/blocked-calls.js?b=485d395280d3a3e02252c88427ceb5d9a91177c4';
-import { sanitizeHostMap } from './lib/host-map.js?b=485d395280d3a3e02252c88427ceb5d9a91177c4';
+import { createEndpointMocksPanel } from './lib/endpoint-mocks-panel.js?b=ac14b3c23af4c562767e16a535faad2e54e5819d';
+import { createBlockedCallsPanel } from './lib/blocked-calls-panel.js?b=ac14b3c23af4c562767e16a535faad2e54e5819d';
+import { createHostMapPanel } from './lib/host-map-panel.js?b=ac14b3c23af4c562767e16a535faad2e54e5819d';
+import { validateMock, normalizeMock, saveMocks, MAX_MOCKS, STORAGE_PREFIX as MOCKS_PREFIX } from './lib/endpoint-mocks.js?b=ac14b3c23af4c562767e16a535faad2e54e5819d';
+import { validateBlock, normalizeBlock, saveBlocks, MAX_BLOCKS, STORAGE_PREFIX as BLOCKS_PREFIX } from './lib/blocked-calls.js?b=ac14b3c23af4c562767e16a535faad2e54e5819d';
+import { mockLabel } from './lib/endpoint-mocks.js?b=ac14b3c23af4c562767e16a535faad2e54e5819d';
+import { blockLabel } from './lib/blocked-calls.js?b=ac14b3c23af4c562767e16a535faad2e54e5819d';
+import { sanitizeHostMap } from './lib/host-map.js?b=ac14b3c23af4c562767e16a535faad2e54e5819d';
 
 export const LEGACY_KEY = 'iosweb-net-rules-v1:';
 

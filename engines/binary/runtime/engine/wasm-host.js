@@ -5,7 +5,7 @@
 // over guest memory (m.g) and state memory (m.s) with zero Wasm->JS crossing. Any out-of-bounds access,
 // code/watched page write, overflow, recursive lock, or lock contention falls back to the JS fastHost `m.j`.
 // Casts / helpers used below: V = { ... } for SIMD opcodes
-import { ATOMIC, Code, OP, SIMD, T, V, uleb } from './wasm-emit.js?b=485d395280d3a3e02252c88427ceb5d9a91177c4';
+import { ATOMIC, Code, OP, SIMD, T, V, uleb } from './wasm-emit.js?b=ac14b3c23af4c562767e16a535faad2e54e5819d';
 
 export const WASM_HOST_KIND = {
   __chkstk_darwin: 1,
