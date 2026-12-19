@@ -5,7 +5,7 @@
 export function createInflatePool({ count, query = '' } = {}) {
   if (typeof Worker !== 'function' || typeof DecompressionStream !== 'function') return null;
   const hw = typeof navigator === 'object' && Number.isFinite(navigator.hardwareConcurrency) ? navigator.hardwareConcurrency : 4;
-  const n = Math.max(1, Math.min(4, count ?? hw - 1)), url = new URL('./inflate-worker.mjs?b=8b831bd86beab6212df20d29ce4b23aa8c1bd3bc', import.meta.url);
+  const n = Math.max(1, Math.min(4, count ?? hw - 1)), url = new URL('./inflate-worker.mjs?b=e55fbad542c3a4efb8caee3ae3427354e4d11669', import.meta.url);
   for (const [k, v] of new URLSearchParams(query)) if (!url.searchParams.has(k)) url.searchParams.set(k, v);
   const workers = [], pending = new Map(); let nextId = 1, turn = 0;
   const stats = { workers: 0, jobs: 0, bytes: 0, failed: 0 };

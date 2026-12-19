@@ -5,13 +5,13 @@
 // computer, or a browser without that permission); where it would ask (a public page, Local Network Access), only once the user opens "Connect an agent" or presses
 // Connect, so a visitor who never uses MCP is never asked. A hidden tab looks again when it is shown. `autoWatch: false` (the page as an extra virtual device inside
 // another lab page): the link never looks or connects by itself, only the user's Connect does.
-import { createMcpTools, CONFIG_PARTS } from './mcp-tools.mjs?b=8b831bd86beab6212df20d29ce4b23aa8c1bd3bc';
-import { createMcpLink, readMcpSettings, mcpServeCommand, mcpAgentSetup, MCP_AGENTS, MCP_DEFAULT_ORIGINS, MCP_DEFAULT_PORT, mcpBridgePort, localNetworkAccess } from './mcp-link.mjs?b=8b831bd86beab6212df20d29ce4b23aa8c1bd3bc';
-import { runSimctl } from '../simctl.mjs?b=8b831bd86beab6212df20d29ce4b23aa8c1bd3bc';
-import { DEVICES, DEFAULT_SETTINGS, DYNAMIC_TYPE, sanitizeSettings, geometryFor, SYSTEM_VERSION } from '../devices.mjs?b=8b831bd86beab6212df20d29ce4b23aa8c1bd3bc';
-import { fetchViewTree, renderedHierarchyOf } from '../layout-panel.mjs?b=8b831bd86beab6212df20d29ce4b23aa8c1bd3bc';
-import { sanitizeHostMap } from '../lib/host-map.js?b=8b831bd86beab6212df20d29ce4b23aa8c1bd3bc';
-import { installKey } from '../installed-apps.mjs?b=8b831bd86beab6212df20d29ce4b23aa8c1bd3bc';
+import { createMcpTools, CONFIG_PARTS } from './mcp-tools.mjs?b=e55fbad542c3a4efb8caee3ae3427354e4d11669';
+import { createMcpLink, readMcpSettings, mcpServeCommand, mcpAgentSetup, MCP_AGENTS, MCP_DEFAULT_ORIGINS, MCP_DEFAULT_PORT, mcpBridgePort, localNetworkAccess } from './mcp-link.mjs?b=e55fbad542c3a4efb8caee3ae3427354e4d11669';
+import { runSimctl } from '../simctl.mjs?b=e55fbad542c3a4efb8caee3ae3427354e4d11669';
+import { DEVICES, DEFAULT_SETTINGS, DYNAMIC_TYPE, sanitizeSettings, geometryFor, SYSTEM_VERSION } from '../devices.mjs?b=e55fbad542c3a4efb8caee3ae3427354e4d11669';
+import { fetchViewTree, renderedHierarchyOf } from '../layout-panel.mjs?b=e55fbad542c3a4efb8caee3ae3427354e4d11669';
+import { sanitizeHostMap } from '../lib/host-map.js?b=e55fbad542c3a4efb8caee3ae3427354e4d11669';
+import { installKey } from '../installed-apps.mjs?b=e55fbad542c3a4efb8caee3ae3427354e4d11669';
 
 export const MCP_KEY = 'iosweb-mcp-v1';
 /** Device settings the app reads when it starts (app.mjs LAUNCH_SETTINGS, by setting name): changed while it runs, they apply at the next launch. */

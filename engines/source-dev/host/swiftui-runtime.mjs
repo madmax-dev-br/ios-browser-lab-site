@@ -1,9 +1,9 @@
 // Loads a SwiftUI app's reactor module (build.sh output, e.g. web/gallery.wasm) and wraps
 // its exports. Shared by the browser page and the Node runner.
-import { WasiShim } from './wasi-shim.mjs?b=8b831bd86beab6212df20d29ce4b23aa8c1bd3bc';
-import { hostImports } from './text-metrics.mjs?b=8b831bd86beab6212df20d29ce4b23aa8c1bd3bc';
-import { createImageAssets, imageHostImports } from './image-assets.mjs?b=8b831bd86beab6212df20d29ce4b23aa8c1bd3bc';
-import { createHostServices, hostServiceImports } from './host-services.mjs?b=8b831bd86beab6212df20d29ce4b23aa8c1bd3bc';
+import { WasiShim } from './wasi-shim.mjs?b=e55fbad542c3a4efb8caee3ae3427354e4d11669';
+import { hostImports } from './text-metrics.mjs?b=e55fbad542c3a4efb8caee3ae3427354e4d11669';
+import { createImageAssets, imageHostImports } from './image-assets.mjs?b=e55fbad542c3a4efb8caee3ae3427354e4d11669';
+import { createHostServices, hostServiceImports } from './host-services.mjs?b=e55fbad542c3a4efb8caee3ae3427354e4d11669';
 
 const POINTER_KINDS = { down: 0, move: 1, up: 2, cancel: 3 };
 // SwiftUI's DynamicTypeSize cases in order (DynamicTypeSize.allCases).

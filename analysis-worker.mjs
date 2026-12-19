@@ -3,10 +3,10 @@
 // archive's bytes (handed to the engine Worker by transfer, no copy) when it needs them.
 //   page -> helper  { id, op: 'open', input } | { id, op: 'read', path } | { id, op: 'head', path, n } | { id, op: 'handOver' }
 //   helper -> page  { id, ok, value } | { event: 'progress', ... }
-import { openInput, BundleError, setRangeThreshold, readBundleURLSchemes } from './ios/bundle.mjs?b=8b831bd86beab6212df20d29ce4b23aa8c1bd3bc';
-import { analyzeBundle } from './ios/analyze.mjs?b=8b831bd86beab6212df20d29ce4b23aa8c1bd3bc';
-import { readAppIcon } from './ios/app-icon.mjs?b=8b831bd86beab6212df20d29ce4b23aa8c1bd3bc';
-import { launchStyles } from './ios/launch-style.mjs?b=8b831bd86beab6212df20d29ce4b23aa8c1bd3bc';
+import { openInput, BundleError, setRangeThreshold, readBundleURLSchemes } from './ios/bundle.mjs?b=e55fbad542c3a4efb8caee3ae3427354e4d11669';
+import { analyzeBundle } from './ios/analyze.mjs?b=e55fbad542c3a4efb8caee3ae3427354e4d11669';
+import { readAppIcon } from './ios/app-icon.mjs?b=e55fbad542c3a4efb8caee3ae3427354e4d11669';
+import { launchStyles } from './ios/launch-style.mjs?b=e55fbad542c3a4efb8caee3ae3427354e4d11669';
 
 let bundle = null, preloadedForHandOver = []; const staged = []; { const t = new URLSearchParams(self.location.search).get('rt'); if (t !== null) setRangeThreshold(Number(t)); }
 const PRELOAD_HANDOVER_MAX = 64 * 1048576;
@@ -38,7 +38,7 @@ const ops = {
       if (keepInMemo) memo.set(path, p);
       return p;
     };
-    let carPromise = null; view.openCar = async () => (carPromise ??= (async () => { const { openCar } = await import('./engines/binary/runtime/assetscar/reader/car.mjs?b=8b831bd86beab6212df20d29ce4b23aa8c1bd3bc'); return openCar(await view.read('Assets.car')); })());
+    let carPromise = null; view.openCar = async () => (carPromise ??= (async () => { const { openCar } = await import('./engines/binary/runtime/assetscar/reader/car.mjs?b=e55fbad542c3a4efb8caee3ae3427354e4d11669'); return openCar(await view.read('Assets.car')); })());
     const info = await analyzeBundle(view);
     const [styles, icon] = skipVisuals
       ? [null, { blob: null, why: [] }]
