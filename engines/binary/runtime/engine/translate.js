@@ -20,12 +20,12 @@
 //  - Invalidation: a page's translations and decoded instructions go when the page is written by the interpreter or a lab function (src/arm64/decode-cache.js), when it is
 //    mprotect'ed or unmapped, and translated stores to such a page leave the translated code before storing, so the interpreter's write drops them first. Code written or
 //    unpacked at run time is decoded again before it runs.
-import { decodeBitMasks } from './cpu.js?b=46e6d691a68ffcf1b6f386bf2f356af744b0fed6';
-import { DecodeCache } from './decode-cache.js?b=46e6d691a68ffcf1b6f386bf2f356af744b0fed6';
-import { ATOMIC, Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF, VX, uleb } from './wasm-emit.js?b=46e6d691a68ffcf1b6f386bf2f356af744b0fed6';
-import { buildWasmHost, WASM_HEAP_BYTES, WASM_GUEST_FALLBACK_BASE, WASM_GUEST_FALLBACK_BYTES, SFALLBACK, HS, WASM_COUNT_AT, WASM_COUNTED_KINDS } from './wasm-host.js?b=46e6d691a68ffcf1b6f386bf2f356af744b0fed6';
-import { fma as fmaJs, fmaf as fmafJs } from './fma.js?b=46e6d691a68ffcf1b6f386bf2f356af744b0fed6';
-import { APKError } from './apk-error.js?b=46e6d691a68ffcf1b6f386bf2f356af744b0fed6';
+import { decodeBitMasks } from './cpu.js?b=571e16bf07c38a22ca77f4872cfc5a73b64e8811';
+import { DecodeCache } from './decode-cache.js?b=571e16bf07c38a22ca77f4872cfc5a73b64e8811';
+import { ATOMIC, Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF, VX, uleb } from './wasm-emit.js?b=571e16bf07c38a22ca77f4872cfc5a73b64e8811';
+import { buildWasmHost, WASM_HEAP_BYTES, WASM_GUEST_FALLBACK_BASE, WASM_GUEST_FALLBACK_BYTES, SFALLBACK, HS, WASM_COUNT_AT, WASM_COUNTED_KINDS } from './wasm-host.js?b=571e16bf07c38a22ca77f4872cfc5a73b64e8811';
+import { fma as fmaJs, fmaf as fmafJs } from './fma.js?b=571e16bf07c38a22ca77f4872cfc5a73b64e8811';
+import { APKError } from './apk-error.js?b=571e16bf07c38a22ca77f4872cfc5a73b64e8811';
 
 const PAGE = 4096, SLOT = 1024, MAX_SLOTS = 256, HEAT_ENTRIES = 1 << 19;
 const LITTLE_ENDIAN = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;

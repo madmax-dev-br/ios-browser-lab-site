@@ -2,7 +2,7 @@
 // groups, read and written as register bits, their flags ORed into FPSR. Returns false for an encoding that does no floating-point arithmetic (moves,
 // FABS / FNEG / FCSEL bit operations, the integer vector set), which the ordinary interpreter runs; a floating-point form not covered here reaches
 // engine/neon.js, whose float lane access stops it by name while the mode is armed.
-import * as P from './fp-precise.js?b=46e6d691a68ffcf1b6f386bf2f356af744b0fed6';
+import * as P from './fp-precise.js?b=571e16bf07c38a22ca77f4872cfc5a73b64e8811';
 
 const bit = (word, n) => (word >>> n) & 1, field = (word, lo, width) => (word >>> lo) & ((1 << width) - 1);
 const ones = n => (1n << BigInt(n)) - 1n;

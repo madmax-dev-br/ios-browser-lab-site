@@ -1,11 +1,11 @@
 // The kernel-facing part of the lab's libSystem: clocks, virtual memory (mmap / vm_allocate / mach_vm_*), sysctl for the keys runtimes read, sysconf, sleeps.
 // The device it answers for: an arm64 iPhone-class machine with 16 KiB pages and the CPU features the interpreter executes (FP, AdvSIMD, LSE atomics);
 // optional extensions it does not execute (crypto, CRC32, FP16, dot product, PAC) are reported absent so code takes its portable paths.
-import * as MACH_ERRORS from './mach-errors.js?b=46e6d691a68ffcf1b6f386bf2f356af744b0fed6';
-import { APKError } from '../engine/apk-error.js?b=46e6d691a68ffcf1b6f386bf2f356af744b0fed6';
-import { BLOCKED } from '../engine/cpu.js?b=46e6d691a68ffcf1b6f386bf2f356af744b0fed6';
-import { n, s32, u32, setErrno, E } from './libc.js?b=46e6d691a68ffcf1b6f386bf2f356af744b0fed6';
-import { tolerate, refuse } from './tolerant.js?b=46e6d691a68ffcf1b6f386bf2f356af744b0fed6';
+import * as MACH_ERRORS from './mach-errors.js?b=571e16bf07c38a22ca77f4872cfc5a73b64e8811';
+import { APKError } from '../engine/apk-error.js?b=571e16bf07c38a22ca77f4872cfc5a73b64e8811';
+import { BLOCKED } from '../engine/cpu.js?b=571e16bf07c38a22ca77f4872cfc5a73b64e8811';
+import { n, s32, u32, setErrno, E } from './libc.js?b=571e16bf07c38a22ca77f4872cfc5a73b64e8811';
+import { tolerate, refuse } from './tolerant.js?b=571e16bf07c38a22ca77f4872cfc5a73b64e8811';
 
 const KERN_SUCCESS = 0, KERN_INVALID_ARGUMENT = 4, KERN_NO_SPACE = 3;
 const MAP_ANON = 0x1000, MAP_FIXED = 0x10, MAP_SHARED = 1, PROT_NONE = 0, PROT_WRITE = 2;
