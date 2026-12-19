@@ -6,7 +6,7 @@
 //   - drainHookCalls(process, max)
 //   - setHookCallBudget(process, owner, callsPerSecond)
 //   - methodHookSummaryLines(process)
-import { IMAGE_BASE, PAGE, ADDRESS_LIMIT } from './process.js?b=571e16bf07c38a22ca77f4872cfc5a73b64e8811';
+import { IMAGE_BASE, PAGE, ADDRESS_LIMIT } from './process.js?b=8b831bd86beab6212df20d29ce4b23aa8c1bd3bc';
 import {
   resolveInvokableMethod,
   decodeReturnValue,
@@ -15,7 +15,7 @@ import {
   lookupSym,
   registerSelector,
   makeObjcString,
-} from './app-invoke.js?b=571e16bf07c38a22ca77f4872cfc5a73b64e8811';
+} from './app-invoke.js?b=8b831bd86beab6212df20d29ce4b23aa8c1bd3bc';
 
 export const HOOK_LIMITS = Object.freeze({
   perOwner: 64,

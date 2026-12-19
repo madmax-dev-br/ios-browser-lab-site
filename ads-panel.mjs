@@ -7,7 +7,7 @@ import {
   AD_FORMATS, AD_FORMAT_LABELS, AD_LOAD_ERRORS, AD_SHOW_ERRORS, AD_INSPECTOR_ERRORS,
   AD_PRECISION_TYPES, ADS_PRESETS, MAX_AD_RULES,
   defaultAdsConfig, defaultAdRule, sanitizeAdsConfig, sanitizeAdRule, applyAdsPreset, adsBadgeSummary,
-} from './lib/google-ads-config.js?b=571e16bf07c38a22ca77f4872cfc5a73b64e8811';
+} from './lib/google-ads-config.js?b=8b831bd86beab6212df20d29ce4b23aa8c1bd3bc';
 
 const LOAD_OUTCOME_OPTIONS = [
   ['fill', 'Fill (success)'],

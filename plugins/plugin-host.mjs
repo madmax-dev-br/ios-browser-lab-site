@@ -2,10 +2,10 @@
 // Manages one dedicated module Web Worker per enabled plugin, per-frame VM query cache, bounded output/console/error
 // models, layoutBounds & target matching from the drawn frame, plugin buttons, screenshots, highlights, and actions.
 
-import { frameElements } from '../layout-bounds.mjs?b=571e16bf07c38a22ca77f4872cfc5a73b64e8811';
-import { pluginWorkerSource } from './plugin-runtime.mjs?b=571e16bf07c38a22ca77f4872cfc5a73b64e8811';
-import { BUTTON_LIMITS, buttonId, buttonOut, sanitizeButtonConfig } from './plugin-buttons.mjs?b=571e16bf07c38a22ca77f4872cfc5a73b64e8811';
-import { sanitizePower, powerParams, BATCH_QUERIES, BATCH_MAX } from './plugin-power.mjs?b=571e16bf07c38a22ca77f4872cfc5a73b64e8811';
+import { frameElements } from '../layout-bounds.mjs?b=8b831bd86beab6212df20d29ce4b23aa8c1bd3bc';
+import { pluginWorkerSource } from './plugin-runtime.mjs?b=8b831bd86beab6212df20d29ce4b23aa8c1bd3bc';
+import { BUTTON_LIMITS, buttonId, buttonOut, sanitizeButtonConfig } from './plugin-buttons.mjs?b=8b831bd86beab6212df20d29ce4b23aa8c1bd3bc';
+import { sanitizePower, powerParams, BATCH_QUERIES, BATCH_MAX } from './plugin-power.mjs?b=8b831bd86beab6212df20d29ce4b23aa8c1bd3bc';
 
 export const EVENT_MS = 250;
 export const RENDER_MS = 100;

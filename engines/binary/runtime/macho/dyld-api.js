@@ -1,11 +1,11 @@
 // The dyld API libobjc, the Swift runtime and apps call (libdyld, re-exported by libSystem), answered from the loader's real image list (macho/dyld.js).
 // There is no shared cache: every image is mapped from its own file. What is not answered here fails by name.
-import { APKError } from '../engine/apk-error.js?b=571e16bf07c38a22ca77f4872cfc5a73b64e8811';
-import { n, s32, u32 } from '../libsystem/libc.js?b=571e16bf07c38a22ca77f4872cfc5a73b64e8811';
-import { sysImageDepsSig } from './dyld.js?b=571e16bf07c38a22ca77f4872cfc5a73b64e8811';
+import { APKError } from '../engine/apk-error.js?b=8b831bd86beab6212df20d29ce4b23aa8c1bd3bc';
+import { n, s32, u32 } from '../libsystem/libc.js?b=8b831bd86beab6212df20d29ce4b23aa8c1bd3bc';
+import { sysImageDepsSig } from './dyld.js?b=8b831bd86beab6212df20d29ce4b23aa8c1bd3bc';
 
 const RTLD_NEXT = -1n, RTLD_DEFAULT = -2n, RTLD_SELF = -3n, RTLD_MAIN_ONLY = -5n;
-import { VERSION_SETS } from '../libsystem/version-sets.js?b=571e16bf07c38a22ca77f4872cfc5a73b64e8811';   // dyld's version sets -> iOS versions (AvailabilityVersions DSL, generated)
+import { VERSION_SETS } from '../libsystem/version-sets.js?b=8b831bd86beab6212df20d29ce4b23aa8c1bd3bc';   // dyld's version sets -> iOS versions (AvailabilityVersions DSL, generated)
 const parseVersion = s => { const [a = 0, b = 0, c = 0] = String(s).split('.').map(Number); return (a << 16) | (b << 8) | c; };
 
 /** The loader's selector table (../objc/README.md): `uniqueSelrefs` false leaves every image's selector references to libobjc's own pass in _read_images
