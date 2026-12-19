@@ -1,9 +1,9 @@
 // libSystem's C library at the symbol boundary (libsystem_c, libsystem_malloc, libsystem_platform, libsystem_kernel's file calls): lab functions the guest
 // calls through real-code stubs. Layouts are Darwin arm64's (FILE, jmp_buf, _RuneLocale, struct stat, struct timespec). Anything not here is an unresolved
 // import that stops by name when called.
-import { APKError } from '../engine/apk-error.js?b=cdd17d2e981df07fba439b39642016f314a5b85d';
-import { formatC, slots, varargs, latinToBytes } from './format.js?b=cdd17d2e981df07fba439b39642016f314a5b85d';
-import { parseCFloat, roundBinary, bitsToNumber, BINARY32, BINARY64 } from '../engine/strtod.js?b=cdd17d2e981df07fba439b39642016f314a5b85d';
+import { APKError } from '../engine/apk-error.js?b=46e6d691a68ffcf1b6f386bf2f356af744b0fed6';
+import { formatC, slots, varargs, latinToBytes } from './format.js?b=46e6d691a68ffcf1b6f386bf2f356af744b0fed6';
+import { parseCFloat, roundBinary, bitsToNumber, BINARY32, BINARY64 } from '../engine/strtod.js?b=46e6d691a68ffcf1b6f386bf2f356af744b0fed6';
 
 export class ProcessExit extends Error { constructor(status) { super(`exit(${status})`); this.status = status; } }
 
@@ -13,8 +13,8 @@ export const ERRNO_TEXT = ["Undefined error: 0", "Operation not permitted", "No 
 
 // an argument as a Number. Pointers lose their top byte (Top Byte Ignore, engine/cpu.js TBI): the userspace libc the lab stands in for reads through tagged
 // pointers like any load. (xnu's system calls would refuse a tagged buffer with EFAULT; the lab's file and mach calls accept it: a known difference.)
-import { fpHostCall } from './fp-host.js?b=cdd17d2e981df07fba439b39642016f314a5b85d';
-import { C as CTYPE_C, UTF8 as CTYPE_UTF8 } from './ctype-tables.js?b=cdd17d2e981df07fba439b39642016f314a5b85d';
+import { fpHostCall } from './fp-host.js?b=46e6d691a68ffcf1b6f386bf2f356af744b0fed6';
+import { C as CTYPE_C, UTF8 as CTYPE_UTF8 } from './ctype-tables.js?b=46e6d691a68ffcf1b6f386bf2f356af744b0fed6';
 export const n = (c, i) => Number(c.x[i] & 0x00ffffffffffffffn);
 export const s32 = (c, i) => Number(BigInt.asIntN(32, c.x[i]));
 export const u32 = (c, i) => Number(c.x[i] & 0xffffffffn);

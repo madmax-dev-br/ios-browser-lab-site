@@ -5,7 +5,7 @@
 //   the caller's buffer for initstate, a 128-byte table for the default (type 3), the type word in its first 32 bits.
 // - drand48 and the rest: the 48-bit linear congruential generator, a = 0x5DEECE66D, c = 0xB, until lcong48 changes them.
 // srandomdev and sranddev seed from arc4random (nondeterministic on a device too); arc4random_stir and arc4random_addrandom do nothing, as in current libc.
-import { n, s32, u32, setErrno, E } from './libc.js?b=cdd17d2e981df07fba439b39642016f314a5b85d';
+import { n, s32, u32, setErrno, E } from './libc.js?b=46e6d691a68ffcf1b6f386bf2f356af744b0fed6';
 
 export function addRandomFamily(lib, data, ctx) {
   const next = x =>   // C's division of a signed value (truncating): good_rand takes an int32_t

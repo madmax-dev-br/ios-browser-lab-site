@@ -19,9 +19,9 @@
 // change port and scheme; the app still sees its own URL (response.url is reported as the URL the app asked for, rewritten back); every redirected request
 // shows where it went. The transport adds no request of its own (no retry, no prefetch) and sends cookies or credentials of this page to nobody (credentials: 'omit').
 
-import { compile, matchBlock, matchMockRecord, label, redirectFor } from '../../net-rules.mjs?b=cdd17d2e981df07fba439b39642016f314a5b85d';
-import { localRelayUrl } from '../../local-relay.mjs?b=cdd17d2e981df07fba439b39642016f314a5b85d';
-import { createRelayMuxPool } from './relay-mux.mjs?b=cdd17d2e981df07fba439b39642016f314a5b85d';
+import { compile, matchBlock, matchMockRecord, label, redirectFor } from '../../net-rules.mjs?b=46e6d691a68ffcf1b6f386bf2f356af744b0fed6';
+import { localRelayUrl } from '../../local-relay.mjs?b=46e6d691a68ffcf1b6f386bf2f356af744b0fed6';
+import { createRelayMuxPool } from './relay-mux.mjs?b=46e6d691a68ffcf1b6f386bf2f356af744b0fed6';
 import {
   NO_IDENTITY_CODE,
   clientCertHostMatches,
@@ -31,7 +31,7 @@ import {
   identityKey,
   parseClientCertHosts,
   registerClientIdentity,
-} from '../../client-identity.mjs?b=cdd17d2e981df07fba439b39642016f314a5b85d';
+} from '../../client-identity.mjs?b=46e6d691a68ffcf1b6f386bf2f356af744b0fed6';
 
 // header names fetch refuses to send from a page (Fetch standard, forbidden request-header names) and the prefixes it refuses
 const FORBIDDEN = new Set(['accept-charset', 'accept-encoding', 'access-control-request-headers', 'access-control-request-method', 'connection', 'content-length', 'cookie', 'cookie2', 'date', 'dnt', 'expect', 'host', 'keep-alive', 'origin', 'referer', 'set-cookie', 'te', 'trailer', 'transfer-encoding', 'upgrade', 'via']);

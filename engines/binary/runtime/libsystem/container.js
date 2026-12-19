@@ -5,11 +5,11 @@
 // Symbolic links (symlink, readlink, lstat) and hard links (link: two names of one node) live in the writable part; every path-taking call resolves the links
 // of its path as namei does (the last component too, except for the calls that act on a link itself: lstat, readlink, unlink, rename, remove, lchown).
 // The read-only part (the bundle, the system image) has no links of its own: the embedder mounts it with links already followed.
-import { APKError } from '../engine/apk-error.js?b=cdd17d2e981df07fba439b39642016f314a5b85d';
-import { n, s32, u32, setErrno, E } from './libc.js?b=cdd17d2e981df07fba439b39642016f314a5b85d';
-import { tolerate } from './tolerant.js?b=cdd17d2e981df07fba439b39642016f314a5b85d';
-import { systemVersionPlist, SYSTEM_VERSION_PLIST, frameworkInfoPlist } from './device.js?b=cdd17d2e981df07fba439b39642016f314a5b85d';
-import { FRAMEWORK_BUNDLES } from './framework-bundles.js?b=cdd17d2e981df07fba439b39642016f314a5b85d';
+import { APKError } from '../engine/apk-error.js?b=46e6d691a68ffcf1b6f386bf2f356af744b0fed6';
+import { n, s32, u32, setErrno, E } from './libc.js?b=46e6d691a68ffcf1b6f386bf2f356af744b0fed6';
+import { tolerate } from './tolerant.js?b=46e6d691a68ffcf1b6f386bf2f356af744b0fed6';
+import { systemVersionPlist, SYSTEM_VERSION_PLIST, frameworkInfoPlist } from './device.js?b=46e6d691a68ffcf1b6f386bf2f356af744b0fed6';
+import { FRAMEWORK_BUNDLES } from './framework-bundles.js?b=46e6d691a68ffcf1b6f386bf2f356af744b0fed6';
 
 const O = { ACCMODE: 3, APPEND: 8, CREAT: 0x200, TRUNC: 0x400, EXCL: 0x800, DIRECTORY: 0x100000 };
 const ENOTEMPTY = 66, EPERM = 1, ELOOP = 62, EXDEV = 18;
