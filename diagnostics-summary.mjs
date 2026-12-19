@@ -1,11 +1,11 @@
 // The text of Controls › Execution › Diagnostics summary: what the last run did and where it stopped, in one text the visitor copies and sends.
 // It names nothing of the visitor's machine beyond the browser's name and version, and any host path that reaches it is cut (scrubPaths).
 
-import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=bf13a64bffef56abbd00514aa813130154dc3019';
-import { stallSentence, stallLines, stallThreadLines } from './engine-api.mjs?b=bf13a64bffef56abbd00514aa813130154dc3019';
-import { shortSymbol, shortSwiftNamesIn } from './swift-names.mjs?b=bf13a64bffef56abbd00514aa813130154dc3019';
-import { thrownPriorityLine, thrownSectionLines } from './thrown-errors.mjs?b=bf13a64bffef56abbd00514aa813130154dc3019';
-import { memorySectionLines } from './memory-section.mjs?b=bf13a64bffef56abbd00514aa813130154dc3019';
+import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=cdd17d2e981df07fba439b39642016f314a5b85d';
+import { stallSentence, stallLines, stallThreadLines } from './engine-api.mjs?b=cdd17d2e981df07fba439b39642016f314a5b85d';
+import { shortSymbol, shortSwiftNamesIn } from './swift-names.mjs?b=cdd17d2e981df07fba439b39642016f314a5b85d';
+import { thrownPriorityLine, thrownSectionLines } from './thrown-errors.mjs?b=cdd17d2e981df07fba439b39642016f314a5b85d';
+import { memorySectionLines } from './memory-section.mjs?b=cdd17d2e981df07fba439b39642016f314a5b85d';
 
 /** What an end message adds to the stop it repeats (the last line the app wrote to stderr before abort(), as the Worker appends it):
  *  printed after 'as in "stopped at" above', so the reason of an uncaught exception is never hidden. */
