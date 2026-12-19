@@ -12,8 +12,8 @@
 // process. The medium class lists, the large cache and the aligned cache are JavaScript state of the Worker that owns the process (the parallel Workers' Wasm serves only the small classes and
 // asks this Worker for the rest): they are that Worker's view, which is the whole of them. The census runs when the guest threads are stopped; a parallel Worker still running would
 // make the walk see blocks as they change (the numbers are then a moving snapshot, said in notes).
-import { WASM_HEAP_MAX } from '../engine/wasm-host.js?b=a6221371b8421b3d05d20e0b9152fbd4ce0784d0';
-import { HEAP_LARGE, HEAP_USED, HEAP_FREE, PAGE, IMAGE_BASE } from './process.js?b=a6221371b8421b3d05d20e0b9152fbd4ce0784d0';
+import { WASM_HEAP_MAX } from '../engine/wasm-host.js?b=485d395280d3a3e02252c88427ceb5d9a91177c4';
+import { HEAP_LARGE, HEAP_USED, HEAP_FREE, PAGE, IMAGE_BASE } from './process.js?b=485d395280d3a3e02252c88427ceb5d9a91177c4';
 
 const STEPS = HEAP_LARGE >> 4;   // size steps of an arena block: 16 B .. 256 KiB
 const KINDS = ['images', 'arenas', 'large', 'mmap', 'stacks', 'other'];
