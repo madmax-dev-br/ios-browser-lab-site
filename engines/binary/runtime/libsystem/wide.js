@@ -3,10 +3,10 @@
 // character above 0xff is no digit, sign or space and ends the number), swprintf / vswprintf (Apple's: the wide format is converted to bytes, formatted by
 // printf, converted back; EILSEQ for a character the encoding lacks, EOVERFLOW when the result does not fit), the stream functions (fputwc, getwc, ungetwc),
 // wcstombs, and sscanf_l. Checked against macOS by tests/src/wide.c.
-import { n, s32, u32, setErrno } from './libc.js?b=6becab7bec9eea4332cffdbe33201ec3cad6c211';
-import { APKError } from '../engine/apk-error.js?b=6becab7bec9eea4332cffdbe33201ec3cad6c211';
-import { formatC, slots, varargs, latinToBytes, EncodingError } from './format.js?b=6becab7bec9eea4332cffdbe33201ec3cad6c211';
-import { fpHostCall, hasFloatConversion } from './fp-host.js?b=6becab7bec9eea4332cffdbe33201ec3cad6c211';
+import { n, s32, u32, setErrno } from './libc.js?b=5b18b441aa60ddeeb3aec83c33aa5746cbd5ddd4';
+import { APKError } from '../engine/apk-error.js?b=5b18b441aa60ddeeb3aec83c33aa5746cbd5ddd4';
+import { formatC, slots, varargs, latinToBytes, EncodingError } from './format.js?b=5b18b441aa60ddeeb3aec83c33aa5746cbd5ddd4';
+import { fpHostCall, hasFloatConversion } from './fp-host.js?b=5b18b441aa60ddeeb3aec83c33aa5746cbd5ddd4';
 
 const EILSEQ = 92, EOVERFLOW = 84, WEOF = 0xffffffffn;
 

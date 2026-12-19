@@ -10,7 +10,7 @@
 // "symbolPlaceholder": an open geometric vector equivalent of the named SF Symbol in `rgba`
 //                      (sf-symbols.mjs).
 
-import { paintSymbol } from './sf-symbols.mjs?b=6becab7bec9eea4332cffdbe33201ec3cad6c211';
+import { paintSymbol } from './sf-symbols.mjs?b=5b18b441aa60ddeeb3aec83c33aa5746cbd5ddd4';
 
 let assets = null;
 const tintedCache = new Map();

@@ -19,7 +19,7 @@
 // Limits: the last THROWN_KEEP records in full, a count per (type, case, throw site) for every throw; after THROWN_DETAIL_PER_GROUP detailed records of
 // one group a throw costs a map lookup and a counter (its frame chain is not walked). Nothing runs while nothing throws.
 
-import { demangleClassName } from './plugin-queries.js?b=6becab7bec9eea4332cffdbe33201ec3cad6c211';
+import { demangleClassName } from './plugin-queries.js?b=5b18b441aa60ddeeb3aec83c33aa5746cbd5ddd4';
 
 export const THROWN_KEEP = 500, THROWN_DETAIL_PER_GROUP = 20, THROWN_GROUPS = 2000, THROWN_FRAMES = 12, THROWN_APP_FRAMES = 4, THROWN_WALK = 48;
 const ISA_MASK = 0x0000000ffffffff8n, ISA_MASK_WIDE = 0x00007ffffffffff8n, FAST_DATA_MASK = 0x00007ffffffffff8n, RW_REALIZED = 0x80000000;
