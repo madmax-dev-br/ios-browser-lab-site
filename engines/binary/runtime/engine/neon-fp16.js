@@ -4,7 +4,7 @@
 // FZ16 and DN, as the hardware computes them whatever path the interpreter is on: there is no faster double-precision shortcut to keep equal to it. The
 // flags are dropped on the ordinary path and ORed into FPSR in the precise mode. An encoding of these groups that is unallocated returns false (named by
 // the caller); the translator leaves both groups to the interpreter.
-import * as P from './fp-precise.js?b=ac14b3c23af4c562767e16a535faad2e54e5819d';
+import * as P from './fp-precise.js?b=6becab7bec9eea4332cffdbe33201ec3cad6c211';
 
 const bit = (word, n) => (word >>> n) & 1, field = (word, lo, width) => (word >>> lo) & ((1 << width) - 1);
 const H = P.FMT.h, TRUE = 0xffffn, { RN, RP, RM, RZ, TA } = P.MODE;
