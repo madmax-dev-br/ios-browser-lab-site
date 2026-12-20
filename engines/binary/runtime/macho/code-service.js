@@ -11,12 +11,12 @@ import {
   runPluginQuery,
   decodeSwiftSymbolOwner,
   parseSwiftMemberTail,
-} from './plugin-queries.js?b=71ad816be8c59695ebed480f994600b88656d4f8';
-import { listAppMethods, resolveInvokableMethod, lookupSym } from './app-invoke.js?b=71ad816be8c59695ebed480f994600b88656d4f8';
-import { applyMethodHook } from './method-hooks.js?b=71ad816be8c59695ebed480f994600b88656d4f8';
-import { decode } from './provenance.js?b=71ad816be8c59695ebed480f994600b88656d4f8';
-import { utf8 } from '../engine/text.js?b=71ad816be8c59695ebed480f994600b88656d4f8';
-import { readSymbols } from './macho.js?b=71ad816be8c59695ebed480f994600b88656d4f8';
+} from './plugin-queries.js?b=10b267fb6b4ff80e3c4a9f1750fd74a1bd14d4a9';
+import { listAppMethods, resolveInvokableMethod, lookupSym } from './app-invoke.js?b=10b267fb6b4ff80e3c4a9f1750fd74a1bd14d4a9';
+import { applyMethodHook } from './method-hooks.js?b=10b267fb6b4ff80e3c4a9f1750fd74a1bd14d4a9';
+import { decode } from './provenance.js?b=10b267fb6b4ff80e3c4a9f1750fd74a1bd14d4a9';
+import { utf8 } from '../engine/text.js?b=10b267fb6b4ff80e3c4a9f1750fd74a1bd14d4a9';
+import { readSymbols } from './macho.js?b=10b267fb6b4ff80e3c4a9f1750fd74a1bd14d4a9';
 
 const fail = (code, message) => new PluginQueryError(code, message);
 

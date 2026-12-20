@@ -6,7 +6,7 @@
 // so that the browser's lazy compilation of each function (Liftoff, on its first call) happens here; a module posted to another Worker shares its compiled code.
 let translateModPromise = null;
 function getTranslateMod() {
-  return translateModPromise ??= import('./runtime/engine/translate.js?b=71ad816be8c59695ebed480f994600b88656d4f8');
+  return translateModPromise ??= import('./runtime/engine/translate.js?b=10b267fb6b4ff80e3c4a9f1750fd74a1bd14d4a9');
 }
 // Eagerly start loading translate.js while the Worker is prewarmed so the first system-batch compile has zero dynamic import wait.
 getTranslateMod().catch(() => {});
