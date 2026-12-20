@@ -4,8 +4,8 @@
 // INVALID_PORT 3, INVALID_FILE 4, INVALID_SIGNAL 5, INVALID_REQUEST 6, NOT_AUTHORIZED 7, FAILED 1000000), behavior as macOS shows it
 // (tests/src/launch-monitors.c). The device's own system notifications (the ones the OS posts: low power mode, time zone, ...) are never posted: no other
 // process exists. Registering for delivery by Mach port, file descriptor or signal stops the run by name.
-import { APKError } from '../engine/apk-error.js?b=10b267fb6b4ff80e3c4a9f1750fd74a1bd14d4a9';
-import { n, s32 } from './libc.js?b=10b267fb6b4ff80e3c4a9f1750fd74a1bd14d4a9';
+import { APKError } from '../engine/apk-error.js?b=21c6b5c34797d734140258a79c3780df3be959e8';
+import { n, s32 } from './libc.js?b=21c6b5c34797d734140258a79c3780df3be959e8';
 
 const OK = 0, INVALID_TOKEN = 2;
 

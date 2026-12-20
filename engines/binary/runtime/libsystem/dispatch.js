@@ -5,10 +5,10 @@
 // libdispatch's workers do ("autorelease pools" below).
 // Swift jobs (dispatch_async_swift_job) run as libdispatch runs them: the job's metadata is a DispatchClassMetadata whose VTableInvoke (metadata + 48 with
 // ObjC interop: Kind, Opaque, OpaqueObjC[3], VTableType, VTableInvoke) is called with (job, NULL, 0).
-import { tolerate } from './tolerant.js?b=10b267fb6b4ff80e3c4a9f1750fd74a1bd14d4a9';
-import { APKError } from '../engine/apk-error.js?b=10b267fb6b4ff80e3c4a9f1750fd74a1bd14d4a9';
-import { BLOCKED } from '../engine/cpu.js?b=10b267fb6b4ff80e3c4a9f1750fd74a1bd14d4a9';
-import { n, s32, u32 } from './libc.js?b=10b267fb6b4ff80e3c4a9f1750fd74a1bd14d4a9';
+import { tolerate } from './tolerant.js?b=21c6b5c34797d734140258a79c3780df3be959e8';
+import { APKError } from '../engine/apk-error.js?b=21c6b5c34797d734140258a79c3780df3be959e8';
+import { BLOCKED } from '../engine/cpu.js?b=21c6b5c34797d734140258a79c3780df3be959e8';
+import { n, s32, u32 } from './libc.js?b=21c6b5c34797d734140258a79c3780df3be959e8';
 
 const NOW = 0n, FOREVER = 0xffffffffffffffffn, MONO = 1n << 63n, WALL = 1n << 62n;
 
