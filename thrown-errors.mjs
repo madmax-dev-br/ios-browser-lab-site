@@ -3,7 +3,7 @@
 //   { total, groups: [{ key, kind, type, case, site, count, firstMs, lastMs, sample, last, rethrows, rethrowSites, overflow }], recent: [record], groupsOverflow, notes, hooks }
 //   record: { n, kind ('swift' | 'objc'), ms (since launch), thread, queue, type, case, text, frames: [{ text, app, depth? }], group }
 // An app that catches its errors and shows its own error screen does not stop, so nothing else in the summary names them: this section does.
-import { shortSwiftNamesIn } from './swift-names.mjs?b=5b18b441aa60ddeeb3aec83c33aa5746cbd5ddd4';
+import { shortSwiftNamesIn } from './swift-names.mjs?b=f8d33e68e4342e2fe4a2ec9141c57382ce001393';
 
 export const THROWN_GROUPS_SHOWN = 30, THROWN_RECENT_SHOWN = 20, THROWN_APP_FRAMES_SHOWN = 3;
 
