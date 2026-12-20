@@ -2,7 +2,7 @@
 // current frame. The geometry is the frame's own draw list (frameElements below: the bounds of each text, shape, path and image command, its transform applied), in points;
 // the overlay is one SVG in the screen's own coordinate space (viewBox = the screen in points), so it scales with the device at any zoom and device and the strokes
 // stay one screen pixel thick. It reads the frame, never writes it: the app's canvas and the pixels the engine sent are untouched. Off: nothing is built or read.
-import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=8b26266fb441f13d79982b72904a7148449a9682';
+import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=940a6319094fd945470003a813a9445ae3f2c4c2';
 
 const NS = 'http://www.w3.org/2000/svg';
 const COLORS = { text: '#2f7bff', image: '#ff8a00', view: '#e0245e', container: '#2bb673' };

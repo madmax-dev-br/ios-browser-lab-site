@@ -16,16 +16,16 @@
 //   onScreen     ({ width, height, scale, safe, orientation }) => void: a 'screen' event (the screen resized while the app runs) was handed to UIKit
 //   onEvent      (kind, detail) => void: every reported event (pasteboard writes, haptics, symbol placeholders, unsupported
 //                APIs, layout reports); they are also kept in ctx.uikitEvents
-import { fakeTextMetrics } from '../../../source-dev/host/text-metrics.mjs?b=8b26266fb441f13d79982b72904a7148449a9682';
-import { BLOCKED } from '../engine/cpu.js?b=8b26266fb441f13d79982b72904a7148449a9682';
-import { symbolGlyph } from './symbol-glyph.mjs?b=8b26266fb441f13d79982b72904a7148449a9682';
+import { fakeTextMetrics } from '../../../source-dev/host/text-metrics.mjs?b=940a6319094fd945470003a813a9445ae3f2c4c2';
+import { BLOCKED } from '../engine/cpu.js?b=940a6319094fd945470003a813a9445ae3f2c4c2';
+import { symbolGlyph } from './symbol-glyph.mjs?b=940a6319094fd945470003a813a9445ae3f2c4c2';
 
 const dec = new TextDecoder();
 // The compiled asset catalog reader for the catalogs of bundles other than the main one (an embedded framework's
 // Assets.car, read by UIKit from the app's files and handed over once): options.createCarAssets, else the abi front's
 // assets-car.mjs, found next to this file (the page's runtime/host copy) or in the repository's layout.
 let createCarAssetsShared = null;
-for (const rel of ['./assets-car.mjs?b=8b26266fb441f13d79982b72904a7148449a9682']) {
+for (const rel of ['./assets-car.mjs?b=940a6319094fd945470003a813a9445ae3f2c4c2']) {
   try { ({ createCarAssets: createCarAssetsShared } = await import(new URL(rel, import.meta.url).href)); break; } catch {}
 }
 
@@ -77,7 +77,9 @@ export function uikitHost(process, ctx, options = {}) {
   options.bindPost?.(e => { buffer.push(e); });
   lib._uikit_host_next_event = (p, c) => {
     const nextUpdate = c.getD(0);
-    const ready = () => { if (!buffer.length && pull) { const x = pull({ nextUpdate }); if (x) buffer.push(x); } return buffer.length > 0; };
+    // nowMs: the app's clock (the guest's mach_absolute_time, in ms), virtualClock: whether it is the virtual clock (a
+    // scripted embedder holds an event until the app's time reaches it: tools/run-uikit-app.mjs)
+    const ready = () => { if (!buffer.length && pull) { const x = pull({ nextUpdate, nowMs: p.now(), virtualClock: !!p.clock }); if (x) buffer.push(x); } return buffer.length > 0; };
     const r = p.waitForEmbedder(c, ready, { what: 'uikit_host_next_event' });
     if (r === BLOCKED) return r;
     const e = buffer.shift();

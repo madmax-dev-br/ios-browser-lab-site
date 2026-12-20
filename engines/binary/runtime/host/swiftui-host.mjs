@@ -4,9 +4,9 @@
 // lifecycle of OpenUserlandAppHost.swift: surface, next_event, present.
 // Interface of a lab function: (process, cpu) => result, integer arguments in cpu.x[i], double arguments in
 // cpu.getD(i) (separately numbered), { double } for a double result.
-import { APKError } from '../engine/apk-error.js?b=8b26266fb441f13d79982b72904a7148449a9682';
-import { BLOCKED } from '../engine/cpu.js?b=8b26266fb441f13d79982b72904a7148449a9682';
-import { createHostServices, hostServiceImports } from './host-services.mjs?b=8b26266fb441f13d79982b72904a7148449a9682';
+import { APKError } from '../engine/apk-error.js?b=940a6319094fd945470003a813a9445ae3f2c4c2';
+import { BLOCKED } from '../engine/cpu.js?b=940a6319094fd945470003a813a9445ae3f2c4c2';
+import { createHostServices, hostServiceImports } from './host-services.mjs?b=940a6319094fd945470003a813a9445ae3f2c4c2';
 
 const dec = new TextDecoder();
 export const FRAMES_KEPT = 16;   // presented frames kept on the process (ctx.swiftuiFrames): the last ones
@@ -95,7 +95,8 @@ export function swiftuiHost(process, ctx, libSystem, options = {}) {
     // Waits for the embedder with the engine's one primitive (../macho/NOTES-FOR-BRINGUP.md): under launchSliced the call returns
     // to the embedder (BLOCKED) and is made again once it posted an event; under launch() the pull callback must answer.
     const nextUpdate = c.getD(0);
-    const ready = () => { if (!buffer.length && pull) { const x = pull({ nextUpdate }); if (x) buffer.push(x); } return buffer.length > 0; };
+    // nowMs / virtualClock: the app's clock, as uikit-host.mjs passes them (a scripted embedder may hold an event until then)
+    const ready = () => { if (!buffer.length && pull) { const x = pull({ nextUpdate, nowMs: p.now(), virtualClock: !!p.clock }); if (x) buffer.push(x); } return buffer.length > 0; };
     const r = p.waitForEmbedder(c, ready, { what: 'swiftui_host_next_event' });
     if (r === BLOCKED) return r;
     const e = buffer.shift(); if (hasTrace) trace('next_event', e);
