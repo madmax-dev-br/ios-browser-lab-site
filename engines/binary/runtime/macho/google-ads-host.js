@@ -7,7 +7,7 @@
 // Works identically in the ARM64 interpreter and the ARM64-to-Wasm translation tier, on Node and in browser Workers.
 // DOM-free and no process.*.
 
-import { parsePlist } from './plist.js?b=60e9ffb4d741b133d23bab41dc855e7365d393d2';
+import { parsePlist } from './plist.js?b=71ad816be8c59695ebed480f994600b88656d4f8';
 import {
   ADS_DOMAIN,
   AD_INSPECTOR_ERRORS,
@@ -15,7 +15,7 @@ import {
   defaultAdsConfig,
   resolveAdPlan,
   sanitizeAdsConfig,
-} from './google-ads-config.js?b=60e9ffb4d741b133d23bab41dc855e7365d393d2';
+} from './google-ads-config.js?b=71ad816be8c59695ebed480f994600b88656d4f8';
 
 export { defaultAdsConfig };
 
