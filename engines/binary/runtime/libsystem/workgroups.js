@@ -2,9 +2,9 @@
 // can run the group's threads together (real-time audio, render loops). The lab keeps the objects, their joins, cancellation and working arena exactly;
 // what the device's scheduler would do with them (placement, deadlines) is not applied, as for the pthread scheduling attributes (TOLERANT-ANSWERS.md).
 // A workgroup made from or copied to a Mach port (os_workgroup_create_with_port, os_workgroup_copy_port) stops by name.
-import { APKError } from '../engine/apk-error.js?b=f8d33e68e4342e2fe4a2ec9141c57382ce001393';
-import { tolerate } from './tolerant.js?b=f8d33e68e4342e2fe4a2ec9141c57382ce001393';
-import { n, u32 } from './libc.js?b=f8d33e68e4342e2fe4a2ec9141c57382ce001393';
+import { APKError } from '../engine/apk-error.js?b=60e9ffb4d741b133d23bab41dc855e7365d393d2';
+import { tolerate } from './tolerant.js?b=60e9ffb4d741b133d23bab41dc855e7365d393d2';
+import { n, u32 } from './libc.js?b=60e9ffb4d741b133d23bab41dc855e7365d393d2';
 
 const EINVAL = 22, EALREADY = 37;
 export function addWorkgroups(lib, data, ctx) {
