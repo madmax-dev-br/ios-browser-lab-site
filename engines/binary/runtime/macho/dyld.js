@@ -2,12 +2,12 @@
 // @rpath, @executable_path and @loader_path resolved inside the app bundle and the system image), applies chained fixups or the legacy rebase/bind opcodes, binds
 // two-level (flat fallback recorded), runs initializers and terminators, sets up thread-local variables, and answers the dyld API (macho/dyld-api.js).
 // Libraries the lab implements itself (libSystem) are "HLE images": their exports are lab functions and data objects.
-import { APKError } from '../engine/apk-error.js?b=ea81297566dce908c0e62ad1f97ce5963d5f5c90';
-import { parseMachO, LazyExports, symtabExports, cstr, decodeName, describeSlices, MH, S, EXPORT, VM_PROT } from './macho.js?b=ea81297566dce908c0e62ad1f97ce5963d5f5c90';
-import { chainedImports, walkChains, applyChainedFixups, walkRebaseOpcodes, walkBindOpcodes, ORDINAL } from './fixups.js?b=ea81297566dce908c0e62ad1f97ce5963d5f5c90';
-import { wasmHostOn, WASM_HASH_SEED_SLOT } from '../engine/wasm-host.js?b=ea81297566dce908c0e62ad1f97ce5963d5f5c90';
-import { PAGE, UNRESOLVED_BASE } from './process.js?b=ea81297566dce908c0e62ad1f97ce5963d5f5c90';
-import { tolerate } from '../libsystem/tolerant.js?b=ea81297566dce908c0e62ad1f97ce5963d5f5c90';
+import { APKError } from '../engine/apk-error.js?b=fa8a318b9a19fd931988ec4fb8e319cffbcc9d70';
+import { parseMachO, LazyExports, symtabExports, cstr, decodeName, describeSlices, MH, S, EXPORT, VM_PROT } from './macho.js?b=fa8a318b9a19fd931988ec4fb8e319cffbcc9d70';
+import { chainedImports, walkChains, applyChainedFixups, walkRebaseOpcodes, walkBindOpcodes, ORDINAL } from './fixups.js?b=fa8a318b9a19fd931988ec4fb8e319cffbcc9d70';
+import { wasmHostOn, WASM_HASH_SEED_SLOT } from '../engine/wasm-host.js?b=fa8a318b9a19fd931988ec4fb8e319cffbcc9d70';
+import { PAGE, UNRESOLVED_BASE } from './process.js?b=fa8a318b9a19fd931988ec4fb8e319cffbcc9d70';
+import { tolerate } from '../libsystem/tolerant.js?b=fa8a318b9a19fd931988ec4fb8e319cffbcc9d70';
 const COMPLEX_NAMES = new Set(['cabs', 'cacos', 'cacosh', 'carg', 'casin', 'casinh', 'catan', 'catanh', 'ccos', 'ccosh', 'cexp', 'cimag', 'clog', 'conj', 'cpow', 'cproj', 'creal', 'csin', 'csinh', 'csqrt', 'ctan', 'ctanh'].flatMap(n => [`_${n}`, `_${n}f`, `_${n}l`]));
 const UNRESOLVED_HI = Math.floor(UNRESOLVED_BASE / 4294967296);
 

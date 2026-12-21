@@ -4,9 +4,9 @@
 // lifecycle of OpenUserlandAppHost.swift: surface, next_event, present.
 // Interface of a lab function: (process, cpu) => result, integer arguments in cpu.x[i], double arguments in
 // cpu.getD(i) (separately numbered), { double } for a double result.
-import { APKError } from '../engine/apk-error.js?b=ea81297566dce908c0e62ad1f97ce5963d5f5c90';
-import { BLOCKED } from '../engine/cpu.js?b=ea81297566dce908c0e62ad1f97ce5963d5f5c90';
-import { createHostServices, hostServiceImports } from './host-services.mjs?b=ea81297566dce908c0e62ad1f97ce5963d5f5c90';
+import { APKError } from '../engine/apk-error.js?b=fa8a318b9a19fd931988ec4fb8e319cffbcc9d70';
+import { BLOCKED } from '../engine/cpu.js?b=fa8a318b9a19fd931988ec4fb8e319cffbcc9d70';
+import { createHostServices, hostServiceImports } from './host-services.mjs?b=fa8a318b9a19fd931988ec4fb8e319cffbcc9d70';
 
 const dec = new TextDecoder();
 export const FRAMES_KEPT = 16;   // presented frames kept on the process (ctx.swiftuiFrames): the last ones
@@ -112,10 +112,13 @@ export function swiftuiHost(process, ctx, libSystem, options = {}) {
       if (e.scheme) surface.scheme = e.scheme; if (e.scale) surface.scale = e.scale;
       out8(c.x[0], [e.scheme === 'dark' ? 1 : 0, e.scale ?? surface.scale, e.dynamicTypeSize === undefined ? -1 : DYNAMIC_TYPE_SIZES.indexOf(e.dynamicTypeSize)]); return 3;
     case 'safeArea': out8(c.x[0], e.safe); return 4;
-    case 'screen': {   // the screen resized while the app runs: { width, height, scale, safe: [top, leading, bottom, trailing] } (OpenUserlandAppHost.swift, event 13)
-      Object.assign(surface, { width: e.width ?? surface.width, height: e.height ?? surface.height, scale: e.scale ?? surface.scale, safe: e.safe ?? surface.safe });
-      options.onScreen?.({ width: surface.width, height: surface.height, scale: surface.scale, safe: surface.safe });
-      out8(c.x[0], [surface.width, surface.height, surface.scale, ...surface.safe]); return 13;
+    case 'screen': {   // the screen resized while the app runs: { width, height, scale, safe: [top, leading, bottom, trailing], orientation? } (OpenUserlandAppHost.swift, event 13)
+      // orientation: UIInterfaceOrientation's raw value or name, 0 when the embedder gives none (from the size); the lab's
+      // UIKit takes the whole event (UIApplication.m UILabScreenResized: the scene's hosted views and controllers rotate)
+      const orientation = typeof e.orientation === 'number' ? e.orientation : ({ portrait: 1, portraitUpsideDown: 2, landscapeRight: 3, landscapeLeft: 4 })[e.orientation] ?? 0;
+      Object.assign(surface, { width: e.width ?? surface.width, height: e.height ?? surface.height, scale: e.scale ?? surface.scale, safe: e.safe ?? surface.safe, orientation });
+      options.onScreen?.({ width: surface.width, height: surface.height, scale: surface.scale, safe: surface.safe, orientation });
+      out8(c.x[0], [surface.width, surface.height, surface.scale, ...surface.safe, orientation]); return 13;
     }
     case 'wait': out8(c.x[0], [e.ms ?? 16]); return 6;   // idle the main thread for e.ms milliseconds (timers, Task.sleep, other queues run)
     case 'textInput': {   // { id, input: 'text'|'submit'|'blur' (or 0/1/2), text, selectionStart, selectionEnd } (UTF-16 offsets, as the DOM)

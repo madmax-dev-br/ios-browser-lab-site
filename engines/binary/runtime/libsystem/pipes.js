@@ -3,8 +3,8 @@
 // a write with the read end closed fails with EPIPE (the lab raises no SIGPIPE: it is reported by name if a program relies on it). select and poll wait until a
 // descriptor is ready or their timeout passes, as timed waits of the thread (engine/threads.js), so a timeout alone on its thread lasts its full time.
 // Descriptors other than pipes are always ready: files and stdin read without blocking, stdout/stderr write without blocking.
-import { BLOCKED } from '../engine/cpu.js?b=ea81297566dce908c0e62ad1f97ce5963d5f5c90';
-import { n, s32, u32, setErrno, E } from './libc.js?b=ea81297566dce908c0e62ad1f97ce5963d5f5c90';
+import { BLOCKED } from '../engine/cpu.js?b=fa8a318b9a19fd931988ec4fb8e319cffbcc9d70';
+import { n, s32, u32, setErrno, E } from './libc.js?b=fa8a318b9a19fd931988ec4fb8e319cffbcc9d70';
 
 const POLL = { IN: 0x1, PRI: 0x2, OUT: 0x4, RDNORM: 0x40, WRNORM: 0x4, RDBAND: 0x80, WRBAND: 0x100, ERR: 0x8, HUP: 0x10, NVAL: 0x20 };
 

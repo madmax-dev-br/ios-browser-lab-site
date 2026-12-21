@@ -1,5 +1,5 @@
 // Property lists of an app bundle (Info.plist): XML and binary (bplist00) to plain JavaScript values. Browser-safe.
-import { utf8 } from '../engine/text.js?b=ea81297566dce908c0e62ad1f97ce5963d5f5c90';
+import { utf8 } from '../engine/text.js?b=fa8a318b9a19fd931988ec4fb8e319cffbcc9d70';
 export function parsePlist(bytes) {
   const head = String.fromCharCode(...bytes.subarray(0, 8));
   return head === 'bplist00' ? parseBinary(bytes) : parseXml(utf8.decode(bytes));
