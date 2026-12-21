@@ -19,9 +19,9 @@
 // change port and scheme; the app still sees its own URL (response.url is reported as the URL the app asked for, rewritten back); every redirected request
 // shows where it went. The transport adds no request of its own (no retry, no prefetch) and sends cookies or credentials of this page to nobody (credentials: 'omit').
 
-import { compile, matchBlock, matchMockRecord, label, redirectFor } from '../../net-rules.mjs?b=da5c22abf68d53cf5bef511e5cebef99d3b43be5';
-import { localRelayUrl } from '../../local-relay.mjs?b=da5c22abf68d53cf5bef511e5cebef99d3b43be5';
-import { createRelayMuxPool } from './relay-mux.mjs?b=da5c22abf68d53cf5bef511e5cebef99d3b43be5';
+import { compile, matchBlock, matchMockRecord, label, redirectFor } from '../../net-rules.mjs?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
+import { localRelayUrl } from '../../local-relay.mjs?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
+import { createRelayMuxPool } from './relay-mux.mjs?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
 import {
   NO_IDENTITY_CODE,
   clientCertHostMatches,
@@ -31,7 +31,7 @@ import {
   identityKey,
   parseClientCertHosts,
   registerClientIdentity,
-} from '../../client-identity.mjs?b=da5c22abf68d53cf5bef511e5cebef99d3b43be5';
+} from '../../client-identity.mjs?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
 
 // header names fetch refuses to send from a page (Fetch standard, forbidden request-header names) and the prefixes it refuses
 const FORBIDDEN = new Set(['accept-charset', 'accept-encoding', 'access-control-request-headers', 'access-control-request-method', 'connection', 'content-length', 'cookie', 'cookie2', 'date', 'dnt', 'expect', 'host', 'keep-alive', 'origin', 'referer', 'set-cookie', 'te', 'trailer', 'transfer-encoding', 'upgrade', 'via']);
@@ -233,7 +233,9 @@ export function createFetchTransport({ getSettings, log, routes = null, now = ()
       if (block) { update({ blockedBy: label(block), blockId: block.id, blockLabel: label(block) }); if (block.scope === 'host') fail(-1003, 'A server with the specified hostname could not be found.', `blocked by you (Controls › Network › Blocked calls: ${label(block)}): not sent`); else fail(-1004, 'Could not connect to the server.', `blocked by you (Controls › Network › Blocked calls: ${label(block)}): not sent`); return; }
 
       const controller = new AbortController(), timeout = Number(request.timeout) > 0 ? Number(request.timeout) : 60;
-      let timedOut = false; const timer = setTimeout(() => { timedOut = true; controller.abort(); }, timeout * 1000);
+      // a timer past setTimeout's limit (2^31-1 ms, ~24.8 days) would fire at once: an "infinite" timeout (DBL_MAX, as an HTTP engine sets for no
+      // socket timeout) never ends the request, as on a device
+      let timedOut = false; const timer = timeout * 1000 <= 0x7fffffff ? setTimeout(() => { timedOut = true; controller.abort(); }, timeout * 1000) : null;
       live.set(request.id, { controller, timer });
 
       (async () => {

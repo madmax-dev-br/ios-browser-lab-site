@@ -1,10 +1,10 @@
 // Smaller parts of the lab's libSystem that the lab's libraries bind: the account database (getpw*_r, getgr*), getattrlist for the common attributes the
 // libraries ask for, quotactl, vm_copy, vm_purgable_control, the message catalogs (catopen / catgets / catclose), named POSIX semaphores, ioctl on the
 // lab's descriptors, sysdir's search paths, NXFindBestFatArch, _dyld_is_objc_constant and backtrace_image_offsets. What is not modelled fails by name.
-import { APKError } from '../engine/apk-error.js?b=da5c22abf68d53cf5bef511e5cebef99d3b43be5';
-import { BLOCKED } from '../engine/cpu.js?b=da5c22abf68d53cf5bef511e5cebef99d3b43be5';
-import { n, s32, u32, setErrno, E } from './libc.js?b=da5c22abf68d53cf5bef511e5cebef99d3b43be5';
-import { SYSDIR_PATHS } from './sysdir-table.js?b=da5c22abf68d53cf5bef511e5cebef99d3b43be5';
+import { APKError } from '../engine/apk-error.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
+import { BLOCKED } from '../engine/cpu.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
+import { n, s32, u32, setErrno, E } from './libc.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
+import { SYSDIR_PATHS } from './sysdir-table.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
 
 const ERANGE = 34, ENAMETOOLONG = 63, KERN_SUCCESS = 0, KERN_INVALID_ADDRESS = 1, KERN_INVALID_ARGUMENT = 4;
 

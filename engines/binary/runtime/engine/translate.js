@@ -20,12 +20,12 @@
 //  - Invalidation: a page's translations and decoded instructions go when the page is written by the interpreter or a lab function (src/arm64/decode-cache.js), when it is
 //    mprotect'ed or unmapped, and translated stores to such a page leave the translated code before storing, so the interpreter's write drops them first. Code written or
 //    unpacked at run time is decoded again before it runs.
-import { decodeBitMasks } from './cpu.js?b=da5c22abf68d53cf5bef511e5cebef99d3b43be5';
-import { DecodeCache } from './decode-cache.js?b=da5c22abf68d53cf5bef511e5cebef99d3b43be5';
-import { ATOMIC, Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF, VX, uleb } from './wasm-emit.js?b=da5c22abf68d53cf5bef511e5cebef99d3b43be5';
-import { buildWasmHost, WASM_HEAP_BYTES, WASM_GUEST_FALLBACK_BASE, WASM_GUEST_FALLBACK_BYTES, SFALLBACK, HS, WASM_COUNT_AT, WASM_COUNTED_KINDS } from './wasm-host.js?b=da5c22abf68d53cf5bef511e5cebef99d3b43be5';
-import { fma as fmaJs, fmaf as fmafJs } from './fma.js?b=da5c22abf68d53cf5bef511e5cebef99d3b43be5';
-import { APKError } from './apk-error.js?b=da5c22abf68d53cf5bef511e5cebef99d3b43be5';
+import { decodeBitMasks } from './cpu.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
+import { DecodeCache } from './decode-cache.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
+import { ATOMIC, Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF, VX, uleb } from './wasm-emit.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
+import { buildWasmHost, WASM_HEAP_BYTES, WASM_GUEST_FALLBACK_BASE, WASM_GUEST_FALLBACK_BYTES, SFALLBACK, HS, WASM_COUNT_AT, WASM_COUNTED_KINDS } from './wasm-host.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
+import { fma as fmaJs, fmaf as fmafJs } from './fma.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
+import { APKError } from './apk-error.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
 
 const PAGE = 4096, SLOT = 1024, MAX_SLOTS = 256, HEAT_ENTRIES = 1 << 19;
 const LITTLE_ENDIAN = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
@@ -204,6 +204,26 @@ function systemKeyOf({ baseN, hostBase, host, chain, hashWays, hashSets, shared 
   const { batch, syncBatch, budgetHold, wasmLibc, asyncCompile, warmThreshold, prefetchBatches, bootPrefetchBatches, maxRegions, maxCompiledBytes, maxKeptBytes, cacheStubShare, sysReoffer, sysPrefetchBound, sysSpecLazy, keepAcrossReset, resetBackoff, sysLateWarm, sysLateWarmAhead, monoEnter, casp, simdShiftV, simdFma, sweepEvict, idleWarm, exitHist, ...tuning } = tierTuning;
   void syncBatch; void idleWarm; void exitHist; void sweepEvict; void monoEnter; void casp; void simdShiftV; void simdFma; void sysSpecLazy; void keepAcrossReset; void resetBackoff; void sysLateWarm; void sysLateWarmAhead; void batch; void budgetHold; void wasmLibc; void asyncCompile; void warmThreshold; void prefetchBatches; void bootPrefetchBatches; void maxRegions; void maxCompiledBytes; void maxKeptBytes; void cacheStubShare; void sysReoffer; void sysPrefetchBound;
   return JSON.stringify({ v: TIER_VERSION, tuning, base: baseN, hostBase: host ? hostBase : 0, host: !!host, chain, hashWays, hashSets, ...(shared ? { shared: 4, pairLocks: pairLocksDelta } : {}) });
+}
+/** The key of an app batch's compiled module (compiledModules.byBatch, the embedder's persistent moduleCache): content-addressed. Two 32-bit lanes over the
+ *  tier's cache key, the module options and, for each region in order, its first address, its instruction checksum and EVERY BYTE of its function body, so
+ *  a stored module is found only for the bodies it was compiled from. The earlier key (fnv36 of the key, the addresses and the checksums: 32 bits) found a
+ *  module of other bodies on a hash collision, and a module of another build's code generation for the same instructions; both were installed unchecked. */
+export function appBatchKey(prefix, group) {
+  let a = 0x811c9dc5, b = 0x9e3779b9, n = 0;
+  const str = s => { for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 0x01000193) >>> 0; b = (Math.imul(b ^ c, 0x85ebca6b) + a) >>> 0; } };
+  str(prefix);
+  for (const r of group) {
+    str(`|${r.spans[0][0].toString(16)}_${r.sum}_${r.bytes?.length ?? -1}|`);
+    const u8 = r.bytes; if (!u8) continue; n += u8.length;
+    const words = u8.length >>> 2, aligned = (u8.byteOffset & 3) === 0, w32 = aligned ? new Uint32Array(u8.buffer, u8.byteOffset, words) : null;
+    for (let i = 0; i < words; i++) {
+      const w = w32 ? w32[i] : (u8[4 * i] | (u8[4 * i + 1] << 8) | (u8[4 * i + 2] << 16) | (u8[4 * i + 3] << 24)) >>> 0;
+      a = Math.imul(a ^ w, 0x01000193) >>> 0; b = (Math.imul(b ^ ((w >>> 16) | (w << 16)), 0x85ebca6b) + a) >>> 0;
+    }
+    for (let i = words * 4; i < u8.length; i++) { a = Math.imul(a ^ u8[i], 0x01000193) >>> 0; b = (Math.imul(b ^ u8[i], 0x85ebca6b) + a) >>> 0; }
+  }
+  return `app:${a.toString(36)}_${b.toString(36)}_${n.toString(36)}`;
 }
 export function fnv36(str) { let h = 0x811c9dc5; for (let i = 0; i < str.length; i++) h = Math.imul(h ^ str.charCodeAt(i), 0x01000193) >>> 0; return h.toString(36); }
 const sysBatchPrefixMemo = new Map();
@@ -4078,7 +4098,10 @@ export class Arm64Tier {
   // checking that the guest memory holds the same instructions at the same addresses; a mismatch (other code, another layout) is ignored. The region is compiled
   // with the records that follow it in the blob (the order the earlier run translated them in), `batch` to a module. The key the embedder files it under names
   // the engine version, the tuning, the memory base and the lab-function stubs' base, so a blob is only ever offered to a tier that compiles the same way.
-  cacheKey() { const { batch, syncBatch, budgetHold, wasmLibc, asyncCompile, warmThreshold, prefetchBatches, bootPrefetchBatches, maxRegions, maxCompiledBytes, maxKeptBytes, cacheStubShare, sysReoffer, sysPrefetchBound, sysSpecLazy, keepAcrossReset, resetBackoff, sysLateWarm, sysLateWarmAhead, monoEnter, casp, simdShiftV, simdFma, sweepEvict, idleWarm, exitHist, ...tuning } = tierTuning; void syncBatch; void idleWarm; void exitHist; void sweepEvict; void monoEnter; void casp; void simdShiftV; void simdFma; void sysSpecLazy; void keepAcrossReset; void resetBackoff; void sysLateWarm; void sysLateWarmAhead; void batch; void budgetHold; void wasmLibc; void asyncCompile; void warmThreshold; void prefetchBatches; void bootPrefetchBatches; void maxRegions; void maxCompiledBytes; void maxKeptBytes; void cacheStubShare; void sysReoffer; void sysPrefetchBound; return JSON.stringify({ v: TIER_VERSION, set: APP_CACHE_SET, tuning, base: this.baseN, stubs: this.host?.stubsBase ?? 0, hashAt: this.hashAt, chain: this.chain, host: !!this.host, ...(this.shared ? { shared: 4, pairLocks: this.pairLocksAt - this.hashAt } : {}) }); }
+  // cacheBuild (macho/launch.js, from the embedder's translationCache.build): the lab build that made the app's cache. A blob or a stored module of another
+  // build is not this run's (as one of another tuning or layout): what the translated code depends on beyond the instructions and this key (the code
+  // generation, the lab functions' table) may change between builds without a TIER_VERSION bump.
+  cacheKey() { const { batch, syncBatch, budgetHold, wasmLibc, asyncCompile, warmThreshold, prefetchBatches, bootPrefetchBatches, maxRegions, maxCompiledBytes, maxKeptBytes, cacheStubShare, sysReoffer, sysPrefetchBound, sysSpecLazy, keepAcrossReset, resetBackoff, sysLateWarm, sysLateWarmAhead, monoEnter, casp, simdShiftV, simdFma, sweepEvict, idleWarm, exitHist, ...tuning } = tierTuning; void syncBatch; void idleWarm; void exitHist; void sweepEvict; void monoEnter; void casp; void simdShiftV; void simdFma; void sysSpecLazy; void keepAcrossReset; void resetBackoff; void sysLateWarm; void sysLateWarmAhead; void batch; void budgetHold; void wasmLibc; void asyncCompile; void warmThreshold; void prefetchBatches; void bootPrefetchBatches; void maxRegions; void maxCompiledBytes; void maxKeptBytes; void cacheStubShare; void sysReoffer; void sysPrefetchBound; return JSON.stringify({ v: TIER_VERSION, set: APP_CACHE_SET, ...(this.cacheBuild ? { build: this.cacheBuild } : {}), tuning, base: this.baseN, stubs: this.host?.stubsBase ?? 0, hashAt: this.hashAt, chain: this.chain, host: !!this.host, ...(this.shared ? { shared: 4, pairLocks: this.pairLocksAt - this.hashAt } : {}) }); }
   spanSum(spans) {
     let a = 0x811c9dc5, b = 0x9e3779b9;
     const mem = this.memory, u32 = LITTLE_ENDIAN ? mem.u32 : null, dv = mem.dv, base = this.baseN, size = mem.size;
@@ -4248,7 +4271,7 @@ export class Arm64Tier {
       if (this.spanSum(r.spans) === r.sum && !this.overlapsLive(r.spans)) group.push(r); else this.counters.cacheMisses = (this.counters.cacheMisses ?? 0) + 1;
     }
     let units = [];
-    const batchKey = this.compiledModules || this.moduleCache ? `app:${this.fnv(this.cacheKey() + ':' + group.map(r => `${r.spans[0][0].toString(16)}_${r.sum}`).join(','))}` : null;
+    const batchKey = this.compiledModules || this.moduleCache ? this.appBatchKey(group) : null;
     const regionsMeta = this.compiledModules ? group.map(r => ({ spans: r.spans, sum: r.sum, immSig: this.findImmutableSig(r.spans), writeMask: r.writeMask, codeLen: r.length })) : null;
     try {
       units = group.map(r => { const region = { alive: true, starts: [], pages: new Set(), fn: null, writeMask: 0, spanSum: r.sum }; this.prepare(region, r.writeMask, r.spans); this.register(region); return { region, body: r.bytes }; });
@@ -4377,7 +4400,7 @@ export class Arm64Tier {
         units = group.map(r => { const region = { alive: true, starts: [], pages: new Set(), fn: null, writeMask: 0, spanSum: r.sum }; this.prepare(region, r.writeMask, r.spans); this.register(region); return { region, body: r.bytes }; });
         c.cacheHits = (c.cacheHits ?? 0) + group.length;
         c.prefetchBatches = (c.prefetchBatches ?? 0) + 1;
-        const batchKey = ck !== null ? `app:${this.fnv(ck + ':' + group.map(r => `${r.spans[0][0].toString(16)}_${r.sum}`).join(','))}` : null;
+        const batchKey = ck !== null ? this.appBatchKey(group) : null;
         const cachedMod = batchKey ? this.compiledModules?.byBatch?.get(batchKey) : null;
         if (cachedMod) {
           this.activateWithModule(units, cachedMod, batchKey);
@@ -4406,6 +4429,8 @@ export class Arm64Tier {
   // written out, its relocation is checked by compiling it again at another address and another layout and comparing the bytes with the relocated ones
   // (exportSystemCache): a region whose code depends on something the relocations do not name is left out, by reason.
   fnv(str) { return fnv36(str); }
+  /** The content-addressed key of an app batch (appBatchKey): this tier's cache key and module options, then the regions' addresses, checksums and bodies. */
+  appBatchKey(group) { return appBatchKey(`${this.cacheKey()}|${JSON.stringify(this.moduleOptions())}`, group); }
   systemKey() { return systemKeyOf({ baseN: this.baseN, hostBase: this.host?.hostBase ?? 0, host: !!this.host, chain: this.chain, hashWays: this.hashWays, hashSets: this.hashSets, shared: this.shared, pairLocksDelta: this.shared ? this.pairLocksAt - this.hashAt : 0 }); }
   /** A position-independent checksum of the instructions of `spans` (absolute) as offsets from `imageBase` (null when one is not mapped). */
   sysSum(spans, imageBase) {

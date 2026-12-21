@@ -24,7 +24,7 @@
 // timeout }; `emit(event)` queues { kind: 'response', status, url, headers } | { kind: 'data', bytes } | { kind: 'finished' }
 // | { kind: 'failed', code, message } for that request, in order, from any later point (a promise, a timer). Each started
 // request is recorded in ctx.labNetworkLog ({ id, method, url, status, bytes, error }) for the run's trace.
-import { n, s32 } from '../libsystem/libc.js?b=da5c22abf68d53cf5bef511e5cebef99d3b43be5';
+import { n, s32 } from '../libsystem/libc.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
 
 const KIND = { response: 1, data: 2, finished: 3, failed: 4 };
 
@@ -82,9 +82,12 @@ export function installNetworkHost(libSystem, ctx, process, transport = defaultT
   };
   lib.lab_net_cancel = (p, c) => {
     const id = Number(c.x[0]);
-    if (!queues.has(id)) return 0;
+    const q = queues.get(id);
+    if (!q) return 0;
     transport?.cancel?.(id);
-    queues.set(id, [{ kind: 'failed', code: -999, message: 'cancelled' }]);
+    // the same array, emptied: a thread already blocked in lab_net_next waits on this array, not on a new one (m115: a
+    // running task cancelled after its response never completed)
+    q.splice(0, q.length, { kind: 'failed', code: -999, message: 'cancelled' });
     const e = log.find(x => x.id === id); if (e) e.error = '-999 cancelled';
     process?.threads?.wake?.(); ctx.wakeThreads?.(); ctx.labNetworkNotify?.();
     return 0;
@@ -97,8 +100,13 @@ export function installNetworkHost(libSystem, ctx, process, transport = defaultT
  *  answers as a transport that followed a redirect itself (the page's fetch): the response names that URL. With `releasedBy` ("METHOD URL" of another route), only the first chunk is sent at
  *  once; the rest of the body and the end follow when a request for that route starts, so a test can show that the app read the
  *  first chunk before the rest existed. An unknown URL fails with -1003 (cannot find host), as a lookup of a name that does not
- *  exist does. No network is used. */
-export function createFakeTransport(routes, options = {}) {
+ *  exist does. A `requireClientCert` route fails with -1206 without a client identity, as the page's relay reports a server
+ *  that asked for one. No network is used. */
+export function createFakeTransport(table, options = {}) {
+  // a table's "$options" key: the transport's options as the page's settings give them (e.g. { "clientCertAuto": true }, the
+  // page's default: Controls › Network › client certificates, automatic)
+  const { $options: tableOptions = {}, ...routes } = table ?? {};
+  options = { ...tableOptions, ...options };
   const held = new Map();   // "METHOD URL" of a releasing route -> [() => void] the held bodies' rest
   const clientCertNotes = [];
   const seenClientIdentities = [];

@@ -15,7 +15,7 @@ function openCache(name) {
 export function preloadBrowserTranslationCache(name = 'lab-translation-cache-v1') {
   openCache(name);
 }
-export async function openBrowserTranslationCache(executable, { name = 'lab-translation-cache-v1' } = {}) {
+export async function openBrowserTranslationCache(executable, { name = 'lab-translation-cache-v1', build = null } = {}) {
   const url = `https://lab.invalid/tcache/${encodeURIComponent(executable)}`;   // a Cache API key only: never fetched
   let blob = null, cache = null, modCachePromise = null;
   try { cache = await openCache(name); const hit = cache ? await cache.match(url) : null; if (hit) blob = new Uint8Array(await hit.arrayBuffer()); } catch { cache = null; }
@@ -29,6 +29,7 @@ export async function openBrowserTranslationCache(executable, { name = 'lab-tran
   };
   const modUrl = key => `https://lab.invalid/wasm-mod/${encodeURIComponent(key)}`;
   return {
+    build,   // the lab build (the page's ?b=): in the cache's key (engine/translate.js cacheKey), so a blob or module of another build is never used
     bytes: blob?.length ?? 0,   // the size of the stored blob when it was read (0: none): the embedder can tell a warm start from a cold one before the launch
     // the blob is handed over once and forgotten here: launch() copies the regions it uses out of it (importCache), so keeping it would hold its size
     // (14 MiB for a large app, measured in Chrome with tools/chrome-memory.mjs) for the whole run

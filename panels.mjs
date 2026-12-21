@@ -1,10 +1,10 @@
 // The dock panels and the App summary: the iOS counterparts of the Android page's Execution log, Logcat, Network, Code and Examples tools.
-import { readContainer, parseMachO, readSymbols, libraryShortName } from './ios/macho.mjs?b=da5c22abf68d53cf5bef511e5cebef99d3b43be5';
-import { readClassMetadata, classRows } from './ios/objc-classes.mjs?b=da5c22abf68d53cf5bef511e5cebef99d3b43be5';
-import { formatBytes } from './ios/analyze.mjs?b=da5c22abf68d53cf5bef511e5cebef99d3b43be5';
-import { scrubPaths } from './diagnostics-summary.mjs?b=da5c22abf68d53cf5bef511e5cebef99d3b43be5';
-import { renderRequestDetails } from './lib/netlog-details.js?b=da5c22abf68d53cf5bef511e5cebef99d3b43be5';
-import { REASONS } from './lib/http-reasons.js?b=da5c22abf68d53cf5bef511e5cebef99d3b43be5';
+import { readContainer, parseMachO, readSymbols, libraryShortName } from './ios/macho.mjs?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
+import { readClassMetadata, classRows } from './ios/objc-classes.mjs?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
+import { formatBytes } from './ios/analyze.mjs?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
+import { scrubPaths } from './diagnostics-summary.mjs?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
+import { renderRequestDetails } from './lib/netlog-details.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
+import { REASONS } from './lib/http-reasons.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
 
 const el = (tag, className, text) => { const n = document.createElement(tag); if (className) n.className = className; if (text !== undefined) n.textContent = text; return n; };
 const pad = (n, w = 2) => String(n).padStart(w, '0');
@@ -234,7 +234,7 @@ export function createDiagnostics({ $ }) {
 }
 
 // ------------------------------------------------------------------------------------------------------------ code explorer & debugger
-export { parseBreakpointSpec, createCodeBrowser as createCodePanel } from './code-browser.mjs?b=da5c22abf68d53cf5bef511e5cebef99d3b43be5';
+export { parseBreakpointSpec, createCodeBrowser as createCodePanel } from './code-browser.mjs?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
 
 // ---------------------------------------------------------------------------------------------------------- the App summary
 /** The rows of the App summary, from the appInfo of the analysis (or of a source-built module). Each row: [label, value, state]. */
