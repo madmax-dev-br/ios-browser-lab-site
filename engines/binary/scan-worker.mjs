@@ -6,7 +6,7 @@
 //   engine -> scan  { op: 'add' | 'replace', id, image: { shortName, slide, m: { sections, segments, dataInCode } }, spans: [{ start, bytes }] }
 //                   { op: 'finish', ids }      (the app's images in the loader's order)
 //   scan -> engine  { ok: true, scan, rescanned } | { ok: false, error }
-import { createScan } from './runtime/macho/insn-scan.js?b=fa8a318b9a19fd931988ec4fb8e319cffbcc9d70';
+import { createScan } from './runtime/macho/insn-scan.js?b=274a17ecbbe21556933c4125bd32ec37bf030eb7';
 
 const ADDRESS_TOKEN = '\u0000at:';   // the same token as scan-client.mjs
 const spans = new Map(), images = new Map();

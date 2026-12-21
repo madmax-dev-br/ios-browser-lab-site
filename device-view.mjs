@@ -1,12 +1,12 @@
 // The device view: the iPhone frame on the preview stage, its system bars, the canvas the engine's frames are painted on, and input.
 // It is the iOS counterpart of the Android page's src/device-view.js: the whole device is scaled to the stage with a CSS transform (fitDevice), the screen is in points,
 // pointer and wheel events are converted to points and given to the engine, and the page (not the app) draws the status bar and the home indicator.
-import { paint, clearBitmaps, clearLayerPool } from './engines/source-dev/host/canvas-painter.mjs?b=fa8a318b9a19fd931988ec4fb8e319cffbcc9d70';
-import { clearTintedCache } from './engines/source-dev/host/image-painter.mjs?b=fa8a318b9a19fd931988ec4fb8e319cffbcc9d70';
-import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=fa8a318b9a19fd931988ec4fb8e319cffbcc9d70';
-import { geometryFor } from './devices.mjs?b=fa8a318b9a19fd931988ec4fb8e319cffbcc9d70';
-import { layoutStatusBar, drawStatusBar, clockText } from './ios/status-bar.mjs?b=fa8a318b9a19fd931988ec4fb8e319cffbcc9d70';
-import { createGpuRenderer } from './gpu-renderer.mjs?b=fa8a318b9a19fd931988ec4fb8e319cffbcc9d70';
+import { paint, clearBitmaps, clearLayerPool } from './engines/source-dev/host/canvas-painter.mjs?b=274a17ecbbe21556933c4125bd32ec37bf030eb7';
+import { clearTintedCache } from './engines/source-dev/host/image-painter.mjs?b=274a17ecbbe21556933c4125bd32ec37bf030eb7';
+import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=274a17ecbbe21556933c4125bd32ec37bf030eb7';
+import { geometryFor } from './devices.mjs?b=274a17ecbbe21556933c4125bd32ec37bf030eb7';
+import { layoutStatusBar, drawStatusBar, clockText } from './ios/status-bar.mjs?b=274a17ecbbe21556933c4125bd32ec37bf030eb7';
+import { createGpuRenderer } from './gpu-renderer.mjs?b=274a17ecbbe21556933c4125bd32ec37bf030eb7';
 
 export function createDeviceView({ $, deviceState, input, onRenderer = () => {}, onPaintSkipped = () => {} }) {
   const device = $('ios-device'), screen = $('ios-screen'), canvas = $('ios-canvas'), home = $('ios-home'), stage = $('preview-stage');
