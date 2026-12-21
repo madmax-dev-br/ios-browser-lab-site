@@ -3,7 +3,7 @@
 // runs past the instruction where the heartbeat falls (engine/translate.js enter), so the heartbeat lands in the interpreter with the exact pc and the registers
 // written back, whichever tier ran the code before it. A sample is that pc, x30 and up to three return addresses of the frame chain (x29): integers in two Maps,
 // nothing symbolized while the app runs. Names (image+symbol, process.describe) are made once, at the report. No guest code runs and nothing the guest sees changes.
-import { WASM_HOST_KIND, WASM_COUNTED_KINDS } from '../engine/wasm-host.js?b=940a6319094fd945470003a813a9445ae3f2c4c2';
+import { WASM_HOST_KIND, WASM_COUNTED_KINDS } from '../engine/wasm-host.js?b=ea81297566dce908c0e62ad1f97ce5963d5f5c90';
 export const PROFILE_INTERVAL = 0x100000;   // 2^20: the heartbeat's interval (engine/cpu.js)
 const CALLERS = 3;
 // The time profile (macho adaptation, on by default; launch option timeProfile: false turns it off): the wall time (performance.now) of the run is cut at a few
