@@ -5,12 +5,12 @@
 // Export / Import JSON; Plugin power selector) and manages the #pl-dialog code editor modal (with template picker)
 // and the #plugins-output bottom dock cards (Refresh, Expand, Stop, Restart, console/error drawers, lab.button).
 
-import { RENDER_MS } from './plugin-host.mjs?b=274a17ecbbe21556933c4125bd32ec37bf030eb7';
-import { syncButtons, buttonItems } from './plugin-buttons.mjs?b=274a17ecbbe21556933c4125bd32ec37bf030eb7';
-import { POWER, POWER_NOTES, loadPower, savePower, sanitizePower } from './plugin-power.mjs?b=274a17ecbbe21556933c4125bd32ec37bf030eb7';
-import { MAX_PLUGINS, PLUGIN_TEMPLATES, normalizePlugin, validatePlugin, loadPlugins, savePlugins, blankPlugin } from './plugin-store.mjs?b=274a17ecbbe21556933c4125bd32ec37bf030eb7';
-import { createCodeEditor, editKey } from '../lib/code-editor.js?b=274a17ecbbe21556933c4125bd32ec37bf030eb7';
-import { listRow, detailList } from '../lib/list-rows.js?b=274a17ecbbe21556933c4125bd32ec37bf030eb7';
+import { RENDER_MS } from './plugin-host.mjs?b=da5c22abf68d53cf5bef511e5cebef99d3b43be5';
+import { syncButtons, buttonItems } from './plugin-buttons.mjs?b=da5c22abf68d53cf5bef511e5cebef99d3b43be5';
+import { POWER, POWER_NOTES, loadPower, savePower, sanitizePower } from './plugin-power.mjs?b=da5c22abf68d53cf5bef511e5cebef99d3b43be5';
+import { MAX_PLUGINS, PLUGIN_TEMPLATES, normalizePlugin, validatePlugin, loadPlugins, savePlugins, blankPlugin } from './plugin-store.mjs?b=da5c22abf68d53cf5bef511e5cebef99d3b43be5';
+import { createCodeEditor, editKey } from '../lib/code-editor.js?b=da5c22abf68d53cf5bef511e5cebef99d3b43be5';
+import { listRow, detailList } from '../lib/list-rows.js?b=da5c22abf68d53cf5bef511e5cebef99d3b43be5';
 
 const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]):not([type=hidden]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
 const STATUS_LABEL = { rodando: 'running', iniciando: 'starting', parado: 'stopped', erro: 'error' };
