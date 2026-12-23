@@ -5,13 +5,15 @@
 // device view sends them. A tool the page cannot serve is not in the list; one that needs something missing at the time of the call (no app running, no frame yet, no
 // text field focused, a query the engine in use does not have) fails with that reason. Nothing is synthesized. Results are MCP content: text (JSON, compact) and images
 // (base64). DOM-free except Blob reading; no process.*.
-import { blockValue, outputsOf } from '../plugins/plugin-host.mjs?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
+import { blockValue, outputsOf } from '../plugins/plugin-host.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { createUiDiffTracker, matchesElementSelector } from './mcp-ui-diff.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { harDocumentFromNetlog } from '../lib/har-replay.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
 
 export const MAX_TEXT_CHARS = 400_000;
 /** The names the bridge must list, in the same order (tools/lab-mcp.mjs TOOLS). */
-export const MCP_TOOL_NAMES = Object.freeze(['lab_status', 'wait_frame', 'wait_ready', 'screenshot', 'layout_bounds', 'view_tree', 'view_controllers', 'view_models', 'inspect', 'field', 'statics', 'static_field',
-  'methods', 'invoke_method', 'classes', 'instances', 'referrers', 'plugins', 'get_plugin', 'save_plugin', 'click_plugin_button', 'console', 'network', 'execution_log', 'diagnostics', 'set_mock', 'remove_mock',
-  'list_mocks', 'set_block', 'remove_block', 'list_blocks', 'host_redirects', 'export_config', 'import_config', 'device', 'tap', 'type', 'swipe', 'scroll', 'scroll_info', 'scroll_to', 'apps', 'install_app', 'relaunch', 'reload', 'simctl',
+export const MCP_TOOL_NAMES = Object.freeze(['lab_status', 'wait_frame', 'wait_ready', 'screenshot', 'layout_bounds', 'ui_tree', 'ui_diff', 'view_tree', 'view_controllers', 'view_models', 'inspect', 'field', 'statics', 'static_field',
+  'methods', 'invoke_method', 'classes', 'instances', 'referrers', 'plugins', 'get_plugin', 'save_plugin', 'click_plugin_button', 'console', 'network', 'execution_log', 'events', 'export_har', 'set_har_replay', 'har_replay_status', 'diagnostics', 'set_mock', 'remove_mock',
+  'list_mocks', 'set_block', 'remove_block', 'list_blocks', 'host_redirects', 'export_config', 'import_config', 'device', 'tap', 'type', 'swipe', 'scroll', 'scroll_info', 'scroll_to', 'steps', 'record_screen', 'apps', 'install_app', 'relaunch', 'reload', 'simctl',
   'code_search', 'code_decompile', 'code_disassemble', 'code_class_info', 'code_files', 'code_read_file', 'code_edit_file', 'code_revert_file', 'code_edit_method',
   'debug_attach', 'debug_detach', 'debug_set_breakpoint', 'debug_remove_breakpoint', 'debug_breakpoints', 'debug_pause', 'debug_continue', 'debug_step', 'debug_run_to', 'debug_threads', 'debug_stack', 'debug_locals', 'debug_evaluate', 'debug_set_local', 'debug_wait']);
 export const CONFIG_PARTS = Object.freeze(['settings', 'permissions', 'mocks', 'blockedCalls', 'plugins']);
@@ -48,8 +50,43 @@ export const consoleLevel = (entry) => (entry.stream === 'stdout' ? 'stdout' : e
  *   apps { list(), open(id), close(), remove(id), install(file, { open }) }, relaunch(), simctl(line, { choose }) -> { code, stdout, stderr, download }
  */
 export function createMcpTools({ status = () => ({}), run = () => ({ running: false, busy: false, frame: null, frames: 0, ended: null }), query, viewTree = null, rendered = null, plugins = () => [], pluginStore = null, clickButton = null,
-  console: consoleEntries = () => [], network = () => [], trace = () => [], diagnostics = null, mocks = null, blocks = null, hostRedirects = null, config = null, device = null, input = null, apps = null, relaunch = null, simctl = null,
+  console: consoleEntries = () => [], network = () => [], trace = () => [], diagnostics = null, mocks = null, blocks = null, hostRedirects = null, harReplay = null, recordScreen = null, config = null, device = null, input = null, apps = null, relaunch = null, simctl = null,
   onFrame = null, onDebugEvent = null, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), now = () => Date.now() }) {
+  const uiTracker = createUiDiffTracker();
+  const eventHistory = [], seenNetEvents = new Set(), seenLogEvents = new Set(), seenTraceLen = { count: 0 };
+  let eventSeq = 0;
+  const pushEvent = (kind, data) => {
+    eventSeq++;
+    eventHistory.push({ seq: eventSeq, at: now(), kind, ...data });
+    if (eventHistory.length > 500) eventHistory.splice(0, eventHistory.length - 500);
+  };
+  const syncEvents = () => {
+    for (const entry of consoleEntries()) {
+      const lvl = consoleLevel(entry);
+      if (lvl !== 'error' && lvl !== 'fault') continue;
+      const key = `${entry.epoch ?? entry.time ?? 0}:${entry.stream}:${entry.subsystem ?? ''}:${entry.message ?? ''}`;
+      if (seenLogEvents.has(key)) continue;
+      seenLogEvents.add(key);
+      pushEvent('console', { level: lvl, stream: entry.stream, ...(entry.subsystem ? { subsystem: entry.subsystem } : {}), message: String(entry.message ?? '').slice(0, 400) });
+    }
+    for (const entry of network()) {
+      const isFailure = !!entry.error || (Number.isInteger(entry.status) && entry.status >= 400);
+      if (!isFailure) continue;
+      const key = `${entry.run ?? 0}:${entry.id ?? ''}:${entry.status ?? ''}:${entry.error ?? ''}`;
+      if (seenNetEvents.has(key)) continue;
+      seenNetEvents.add(key);
+      pushEvent('network', { method: entry.method ?? null, url: entry.url ?? null, status: entry.status ?? null, ...(entry.error ? { error: entry.error } : {}), ...(entry.note ? { note: entry.note } : {}) });
+    }
+    const tr = trace();
+    if (tr.length < seenTraceLen.count) seenTraceLen.count = 0;
+    for (let i = seenTraceLen.count; i < tr.length; i++) {
+      const line = String(tr[i] ?? '');
+      if (/(?:FAILED|exit:|REFUSED|error|exception|HAR replay|Network condition)/i.test(line)) pushEvent('trace', { line: line.slice(0, 400) });
+    }
+    seenTraceLen.count = tr.length;
+    if (seenNetEvents.size > 4000) seenNetEvents.clear();
+    if (seenLogEvents.size > 4000) seenLogEvents.clear();
+  };
   const needApp = () => { const r = run(); if (!r.running) throw fail(r.busy ? 'An app is still opening: wait_frame waits for its first frame.' : NO_APP, 'no-app'); return r; };
   const needFrame = () => { const r = run(); if (!r.frame) throw fail(r.running ? 'The running app has not drawn a frame yet: wait_frame waits for one.' : r.busy ? 'An app is still opening: wait_frame waits for its first frame.' : `${NO_APP} The home screen is the page's own and is not an app frame.`, r.running || r.busy ? 'no-frame' : 'no-app'); return r; };
   /** The entries of a store with a cursor: each entry gets a number the first time it is seen (the stores keep none); a network entry that is updated keeps its number. */
@@ -70,9 +107,15 @@ export function createMcpTools({ status = () => ({}), run = () => ({ running: fa
     return ({ seq, entry }) => (since === null || seq > since) && (fromTime === null || wallOf(entry) === null || wallOf(entry) >= fromTime);
   }
   const elementsNow = async () => { needFrame(); return query('layoutBounds', {}); };
-  /** The element a call names: by layout_bounds key, or the first whose text (or accessibility label) contains `text`. */
+  /** The element a call names: by short ref (from ui_tree), layout_bounds key, or the first whose text (or accessibility label) contains `text`. */
   async function findElement(args) {
     const elements = await elementsNow();
+    if (args.ref) {
+      const key = uiTracker.resolve(String(args.ref));
+      const hit = key ? elements.find((item) => item.key === key) : null;
+      if (!hit) throw fail(`Unknown or stale ref "${args.ref}" (call ui_tree to refresh refs).`, 'not-found');
+      return hit;
+    }
     if (args.element_key) { const hit = elements.find((item) => item.key === String(args.element_key)); if (!hit) throw fail(`No element with key "${args.element_key}" on screen (layout_bounds lists them; keys change when the screen does).`, 'not-found'); return hit; }
     const wanted = String(args.text).toLowerCase(), has = (item, test) => [...(item.texts ?? []), ...(item.contentDescriptions ?? [])].some((value) => test(String(value).toLowerCase()));
     const hit = elements.find((item) => has(item, (value) => value === wanted)) ?? elements.find((item) => has(item, (value) => value.includes(wanted)));
@@ -82,8 +125,8 @@ export function createMcpTools({ status = () => ({}), run = () => ({ running: fa
   /** The point a tap / swipe / scroll names: x and y in points of the screen, or the centre of an element. */
   async function pointOf(args, { required = true } = {}) {
     if (Number.isFinite(args.x) && Number.isFinite(args.y)) return { x: args.x, y: args.y };
-    if (args.element_key || args.text) { const element = await findElement(args), b = element.bounds; return { x: (b.left + b.right) / 2, y: (b.top + b.bottom) / 2, element: { key: element.key, texts: element.texts, bounds: b } }; }
-    if (required) throw fail('Give a target: text (a visible text), element_key (from layout_bounds) or x and y (points of the screen).');
+    if (args.ref || args.element_key || args.text) { const element = await findElement(args), b = element.bounds; return { x: (b.left + b.right) / 2, y: (b.top + b.bottom) / 2, element: { key: element.key, texts: element.texts, bounds: b } }; }
+    if (required) throw fail('Give a target: ref (from ui_tree), text (a visible text), element_key (from layout_bounds) or x and y (points of the screen).');
     return null;
   }
   const shotQueryArgs = (args, target = {}) => {
@@ -205,7 +248,16 @@ export function createMcpTools({ status = () => ({}), run = () => ({ running: fa
         if (r.frames !== last) { last = r.frames; lastAt = now(); }
       }
     }
-    const after = run(), content = [text(compact({ ...result, framesAfter: Math.max(0, after.frames - before), running: after.running, ...(after.running ? {} : { ended: after.ended ?? 'the app is not running any more' }) }))];
+    const after = run();
+    let uiDiffOut = undefined;
+    if (args.diff === true && after.frame) {
+      const els = await query('layoutBounds', {}).catch(() => null);
+      if (Array.isArray(els)) {
+        const diff = uiTracker.diff(els);
+        uiDiffOut = diff.hasBaseline ? { summary: diff.summary, lines: diff.lines } : { indexed: diff.added, summary: diff.summary };
+      }
+    }
+    const content = [text(compact({ ...result, framesAfter: Math.max(0, after.frames - before), running: after.running, ...(uiDiffOut ? { uiDiff: uiDiffOut } : {}), ...(after.running ? {} : { ended: after.ended ?? 'the app is not running any more' }) }))];
     if (args.screenshot && after.frame) { const shot = await query('screenshot', shotQueryArgs(args)); content.unshift(await image(shot)); }
     return content;
   }
@@ -252,7 +304,7 @@ export function createMcpTools({ status = () => ({}), run = () => ({ running: fa
     async screenshot(args) {
       if (args.wait_frame) await waitUntilFrame({ after: null, timeoutMs: bounded(args.timeout_ms, 15000, 0, 300000), settleMs: bounded(args.settle_ms, 0, 0, 10000) });
       const r = needFrame();
-      const target = args.bounds ? { bounds: args.bounds } : args.element_key || args.text ? { key: (await findElement(args)).key } : {};
+      const target = args.bounds ? { bounds: args.bounds } : args.ref || args.element_key || args.text ? { key: (await findElement(args)).key } : {};
       const shot = await query('screenshot', shotQueryArgs(args, target));
       return [await image(shot), text(compact({ width: shot.width, height: shot.height, screen: { width: r.frame.width, height: r.frame.height, unit: 'points' }, frames: r.frames, ...(shot.element ? { element: { key: shot.element.key, bounds: shot.element.bounds, texts: shot.element.texts } } : {}) }))];
     },
@@ -260,11 +312,23 @@ export function createMcpTools({ status = () => ({}), run = () => ({ running: fa
       const elements = await elementsNow(), r = run();
       return [text({ screen: { width: r.frame.width, height: r.frame.height, unit: 'points' }, frames: r.frames, elements: elements.map((item) => compact({ key: item.key, kind: item.kind, name: item.name, bounds: item.bounds, texts: item.texts, testTag: item.testTag, contentDescriptions: item.contentDescriptions, type: item.type })) })];
     },
+    async ui_tree(args) {
+      const elements = await elementsNow(), r = run();
+      const hasFilter = args.text !== undefined || args.exact_text !== undefined || args.test_tag !== undefined || args.role !== undefined || args.clickable !== undefined || args.scrollable !== undefined || args.editable !== undefined;
+      const filter = hasFilter ? { text: args.text, exact_text: args.exact_text, test_tag: args.test_tag, role: args.role, clickable: args.clickable, scrollable: args.scrollable, editable: args.editable } : null;
+      const snap = uiTracker.snapshot(elements, { includeBounds: args.include_bounds === true, filter, limit: bounded(args.limit, 200, 1, 1000) });
+      return [text({ screen: { width: r.frame.width, height: r.frame.height, unit: 'points' }, frames: r.frames, ...snap })];
+    },
+    async ui_diff(args) {
+      const elements = await elementsNow(), r = run();
+      const diff = uiTracker.diff(elements, { includeBounds: args.include_bounds === true, maxLines: bounded(args.max_lines, 80, 1, 500) });
+      return [text({ frames: r.frames, ...diff })];
+    },
     /** The UIKit view hierarchy the engine reads from the app's memory, and the hierarchy of the frame on screen (what a SwiftUI-lifecycle app has instead of UIKit views). */
     async view_tree(args) {
       const r = needApp(); if (typeof viewTree !== 'function') throw fail('The view hierarchy is not available on this page.', 'unsupported');
       let tree; try { tree = await viewTree(); } catch (error) { throw fail(`The view hierarchy could not be read: ${error?.message ?? error}`, error?.code ?? 'failed'); }
-      const drawn = r.frame && typeof rendered === 'function' ? rendered(bounded(args.max_nodes, 800, 1, 4000)) : null;
+      const drawn = r.frame && typeof rendered === 'function' ? await rendered(bounded(args.max_nodes, 800, 1, 4000)) : null;
       return [text({ windows: tree.windows ?? [], scan: tree.scan, truncated: !!tree.truncated,
         ...((tree.windows ?? []).length ? {} : { note: 'No UIWindow in the app\'s memory: an app with the SwiftUI lifecycle is drawn by the lab\'s SwiftUI host and has no UIKit views. "rendered" is the hierarchy of the frame on screen.' }),
         rendered: drawn ?? [], ...(drawn ? {} : { renderedNote: 'The app has not drawn a frame yet.' }) })];
@@ -403,6 +467,35 @@ export function createMcpTools({ status = () => ({}), run = () => ({ running: fa
       const lines = trace().filter((line) => !needle || line.toLowerCase().includes(needle)).slice(-limit);
       return [text(lines.length ? lines.join('\n') : `No line${needle ? ' with that text' : ''} in the execution log.`), text({ count: lines.length, total: trace().length })];
     },
+    async events(args) {
+      syncEvents();
+      const latestSeq = eventHistory.length ? eventHistory.at(-1).seq : eventSeq;
+      if (args.start === 'now') return [text({ events: [], next: latestSeq })];
+      const since = Number.isFinite(Number(args.since)) ? Number(args.since) : 0;
+      const limit = bounded(args.limit, 100, 1, 500);
+      const wait = bounded(args.wait_ms, 0, 0, 30000);
+      const types = Array.isArray(args.types) && args.types.length ? new Set(args.types.map(String)) : null;
+      const pick = () => { syncEvents(); return eventHistory.filter((ev) => ev.seq > since && (!types || types.has(ev.kind))); };
+      let items = pick();
+      for (const until = now() + wait; !items.length && now() < until;) { await sleep(200); items = pick(); }
+      const next = eventHistory.length ? eventHistory.at(-1).seq : eventSeq;
+      return [text({ events: items.slice(-limit), next })];
+    },
+    async export_har(args) {
+      const needle = args.contains ? String(args.contains).toLowerCase() : null;
+      const limit = bounded(args.limit, 200, 1, 2000);
+      const rows = network().filter((entry) => !needle || `${entry.method ?? ''} ${entry.url ?? ''}`.toLowerCase().includes(needle)).slice(-limit);
+      const har = harDocumentFromNetlog(rows, { packageName: status()?.app?.bundleId ?? 'app', includeBodies: args.include_bodies !== false, redactSensitive: args.redact_sensitive !== false });
+      return [text({ count: har.log.entries.length, har })];
+    },
+    async set_har_replay(args) {
+      if (!harReplay?.set) throw fail('HAR replay is not available on this page.', 'unsupported');
+      return [text(await harReplay.set({ har: args.har, capture: args.capture, clear: args.clear, name: args.name, enabled: args.enabled, unmatched: args.unmatched, looseQuery: args.looseQuery, ignoreQuery: args.ignoreQuery, matchBody: args.matchBody, timing: args.timing }))];
+    },
+    async har_replay_status() {
+      if (!harReplay?.status) throw fail('HAR replay is not available on this page.', 'unsupported');
+      return [text(await harReplay.status())];
+    },
     async diagnostics() { if (typeof diagnostics !== 'function') throw fail('The diagnostics summary is not available on this page.', 'unsupported'); return [text(String(diagnostics() ?? ''))]; },
 
     // ---- acting on the lab: the page's own controls (they show in Controls like the user's) ----
@@ -410,8 +503,9 @@ export function createMcpTools({ status = () => ({}), run = () => ({ running: fa
       if (!mocks?.upsert) throw fail('Endpoint mocks are not available on this page.', 'unsupported');
       if (!args.url) throw fail('url is required (https://api.example.com/v1/profile, or a pattern such as *.example.com/v1/*).');
       const headers = args.headers && typeof args.headers === 'object' ? args.headers : undefined, body = args.body === undefined ? '' : typeof args.body === 'string' ? args.body : JSON.stringify(args.body);
-      const result = await mocks.upsert({ id: args.id, name: args.name ?? `MCP ${args.method ?? 'ANY'} ${args.url ?? ''}`.slice(0, 120), enabled: args.enabled !== false, method: args.method ?? 'ANY', url: args.url, status: args.status ?? 200, headers: headers ?? (typeof args.body === 'object' && args.body !== null ? { 'Content-Type': 'application/json' } : undefined), body, delayMs: args.delay_ms ?? 0, query: args.query });
-      return [text({ id: result.id, note: 'Listed in Controls › Network › Endpoint mocks of the open app: its next request that matches gets this response without going to the network. Use relaunch so the app fetches again.' })];
+      const mode = args.mode === 'json-patch' ? 'json-patch' : 'replace';
+      const result = await mocks.upsert({ id: args.id, name: args.name ?? `MCP ${args.method ?? 'ANY'} ${args.url ?? ''}`.slice(0, 120), enabled: args.enabled !== false, ...(mode === 'json-patch' ? { mode } : {}), method: args.method ?? 'ANY', url: args.url, status: args.status ?? 200, headers: headers ?? (typeof args.body === 'object' && args.body !== null ? { 'Content-Type': 'application/json' } : undefined), body, delayMs: args.delay_ms ?? 0, query: args.query });
+      return [text({ id: result.id, ...(mode === 'json-patch' ? { mode } : {}), note: mode === 'json-patch' ? 'Listed in Controls › Network › Endpoint mocks (JSON Merge Patch): matching upstream JSON responses are patched with this body.' : 'Listed in Controls › Network › Endpoint mocks of the open app: its next request that matches gets this response without going to the network. Use relaunch so the app fetches again.' })];
     },
     async remove_mock(args) { if (!mocks?.remove) throw fail('Endpoint mocks are not available on this page.', 'unsupported'); return [text(await mocks.remove(String(args.id ?? '')))]; },
     async list_mocks() { if (!mocks?.list) throw fail('Endpoint mocks are not available on this page.', 'unsupported'); return [text(await mocks.list())]; },
@@ -450,7 +544,7 @@ export function createMcpTools({ status = () => ({}), run = () => ({ running: fa
     },
     async swipe(args) {
       if (!input?.swipe) throw fail('Input is not available on this page.', 'unsupported');
-      const before = needApp().frames, from = await pointOf({ x: args.from_x, y: args.from_y, text: args.text, element_key: args.element_key });
+      const before = needApp().frames, from = await pointOf({ x: args.from_x, y: args.from_y, ref: args.ref, text: args.text, element_key: args.element_key });
       const to = Number.isFinite(args.to_x) && Number.isFinite(args.to_y) ? { x: args.to_x, y: args.to_y } : Number.isFinite(args.dx) || Number.isFinite(args.dy) ? { x: from.x + (Number(args.dx) || 0), y: from.y + (Number(args.dy) || 0) } : null;
       if (!to) throw fail('Give where the finger goes: to_x and to_y (points of the screen), or dx / dy (how far it moves).');
       const ms = bounded(args.duration_ms, 300, 16, 10000);
@@ -481,6 +575,97 @@ export function createMcpTools({ status = () => ({}), run = () => ({ running: fa
         ...(args.steps !== undefined ? { steps: Number(args.steps) } : {}),
       });
       return afterInput({ scroll: result }, before, args);
+    },
+    async steps(args) {
+      if (!Array.isArray(args.steps) || !args.steps.length) throw fail('steps is required (array of 1 to 50 action objects).');
+      if (args.steps.length > 50) throw fail('At most 50 steps per call.');
+      const stopOnError = args.stop_on_error !== false;
+      const stepTrace = [];
+      let completed = 0, ok = true;
+      for (let i = 0; i < args.steps.length; i++) {
+        const step = args.steps[i] ?? {};
+        const action = String(step.action ?? '');
+        try {
+          let detail = null;
+          if (action === 'tap') {
+            if (!input?.tap) throw fail('Input is not available.', 'unsupported');
+            needApp();
+            const pt = await pointOf(step);
+            await input.tap(pt.x, pt.y, { holdMs: bounded(step.hold_ms, 60, 10, 5000) });
+            detail = { tapped: { x: Math.round(pt.x * 100) / 100, y: Math.round(pt.y * 100) / 100 } };
+          } else if (action === 'type') {
+            if (!input?.type) throw fail('Input is not available.', 'unsupported');
+            if (typeof step.value !== 'string') throw fail('type step requires string value.');
+            needApp();
+            const pt = await pointOf(step, { required: false });
+            if (pt) await input.tap(pt.x, pt.y, { holdMs: 60 });
+            detail = await input.type({ value: step.value, submit: step.submit === true, focusWaitMs: pt ? 3000 : 0 });
+          } else if (action === 'swipe') {
+            if (!input?.swipe) throw fail('Input is not available.', 'unsupported');
+            needApp();
+            const from = await pointOf({ x: step.from_x, y: step.from_y, ref: step.ref, text: step.text, element_key: step.element_key });
+            const to = Number.isFinite(step.to_x) && Number.isFinite(step.to_y) ? { x: step.to_x, y: step.to_y } : Number.isFinite(step.dx) || Number.isFinite(step.dy) ? { x: from.x + (Number(step.dx) || 0), y: from.y + (Number(step.dy) || 0) } : null;
+            if (!to) throw fail('swipe step needs to_x/to_y or dx/dy.');
+            await input.swipe({ x: from.x, y: from.y }, to, bounded(step.duration_ms, 300, 16, 10000));
+            detail = { swiped: { from: { x: from.x, y: from.y }, to } };
+          } else if (action === 'scroll') {
+            if (!input?.wheel) throw fail('Input is not available.', 'unsupported');
+            const r = needApp(), pt = (await pointOf(step, { required: false })) ?? (r.frame ? { x: r.frame.width / 2, y: r.frame.height / 2 } : null);
+            if (!pt) throw fail('No frame yet for scroll.', 'no-frame');
+            const dx = Number.isFinite(step.dx) ? step.dx : 0, dy = Number.isFinite(step.dy) ? step.dy : dx ? 0 : 300;
+            await input.wheel(pt.x, pt.y, dx, dy);
+            detail = { scrolled: { x: pt.x, y: pt.y, dx, dy } };
+          } else if (action === 'wait' || action === 'sleep') {
+            const ms = bounded(step.ms, 300, 0, 20000);
+            await sleep(ms);
+            detail = { waitedMs: ms };
+          } else if (action === 'wait_frame') {
+            const r = await waitUntilFrame({ after: Number.isFinite(Number(step.after)) ? Number(step.after) : null, timeoutMs: bounded(step.timeout_ms, 15000, 0, 300000), settleMs: bounded(step.settle_ms, 0, 0, 10000) });
+            detail = { ready: !!r.frame, frames: r.frames };
+          } else if (action === 'wait_ready') {
+            const until = now() + bounded(step.timeout_ms, 15000, 100, 300000);
+            let screen = null;
+            for (;;) { screen = await query('screen', {}); if (screen?.ready?.ready) break; if (now() >= until) throw fail('wait_ready timed out.', 'timeout'); await waitSignal(100); }
+            detail = { ready: true };
+          } else if (action === 'assert') {
+            const elements = await elementsNow();
+            const found = elements.some((el) => matchesElementSelector(el, step, uiTracker.resolve));
+            const wantAbsent = step.absent === true;
+            if (wantAbsent ? found : !found) throw fail(`Assertion failed: element ${wantAbsent ? 'should be absent' : 'not found'}.`);
+            detail = { asserted: true };
+          } else {
+            throw fail(`Unknown step action "${action}" (supported: tap, type, swipe, scroll, wait, wait_frame, wait_ready, assert).`);
+          }
+          stepTrace.push({ index: i, action, ok: true, ...(detail ? { detail } : {}) });
+          completed++;
+        } catch (error) {
+          ok = false;
+          stepTrace.push({ index: i, action, ok: false, error: String(error?.message ?? error) });
+          if (stopOnError) break;
+        }
+      }
+      const after = run();
+      const els = after.frame ? await query('layoutBounds', {}).catch(() => null) : null;
+      const diff = Array.isArray(els) ? uiTracker.diff(els) : null;
+      const content = [text(compact({ ok, completed, total: args.steps.length, trace: stepTrace, frames: after.frames, running: after.running, ...(diff ? { uiDiff: diff.hasBaseline ? { summary: diff.summary, lines: diff.lines } : { indexed: diff.added, summary: diff.summary } } : {}) }))];
+      if (args.screenshot && after.frame) { const shot = await query('screenshot', shotQueryArgs(args)); content.unshift(await image(shot)); }
+      return content;
+    },
+    async record_screen(args, context) {
+      if (!recordScreen) throw fail('Screen recording is not available on this page.', 'unsupported');
+      const action = String(args.action ?? '');
+      if (action === 'start') return [text({ ...(await recordScreen.start({ fps: args.fps, maxWidth: args.max_width, maxSeconds: args.max_seconds, format: args.format ?? null })), note: 'Recording. Use the other tools, then record_screen with action "stop" (and path) to write the file.' })];
+      if (action === 'status') return [text(await recordScreen.status())];
+      if (action === 'discard') return [text({ discarded: await recordScreen.discard() })];
+      if (action !== 'stop') throw fail('action is start, stop, status or discard.');
+      const { blob, ...video } = await recordScreen.stop();
+      const slot = args.bridge?.outputs?.recording;
+      const kept = 'The video is still kept on the page: call stop again with a valid path, or discard.';
+      if (!slot?.id || typeof context?.sendFile !== 'function') throw fail(`${args.bridge?.missing?.recording ?? `record_screen ${args.path ?? ''}: the bridge did not open the output file (use the current lab-mcp.mjs bridge)`}. ${kept}`);
+      if (slot.ext && slot.ext !== video.container) throw fail(`The recording is ${video.container} (${video.type}): use a path ending in .${video.container}. ${kept}`);
+      await context.sendFile(slot, blob, { ext: video.container });
+      await recordScreen.discard();
+      return [text({ saved: true, ...video })];
     },
     async type(args) {
       if (!input?.type) throw fail('Input is not available on this page.', 'unsupported');

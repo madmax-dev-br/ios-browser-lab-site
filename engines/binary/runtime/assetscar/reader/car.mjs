@@ -11,10 +11,10 @@
 //   car.undecodable()            -> what cannot be decoded, by name
 //   car.heifFile(rendition)      -> the HEIF file of a HEVC-coded rendition (heif.mjs reads it, heif-decode.mjs decodes it
 //                                   asynchronously with the browser's HEVC decoder; decodeImage refuses it by name)
-import { BomStore } from './bom.mjs?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { lzfseDecode, lzvnDecode } from './lzfse.mjs?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { decodeDmp2 } from './deepmap.mjs?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { selectRendition, selectAppIcon } from './select.mjs?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
+import { BomStore } from './bom.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { lzfseDecode, lzvnDecode } from './lzfse.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { decodeDmp2 } from './deepmap.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { selectRendition, selectAppIcon } from './select.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
 
 export class CarError extends Error {}
 /** thrown for a rendition whose payload kind the reader does not decode; .kind names it */
@@ -339,6 +339,8 @@ export class CarFile {
       }
     }
     this._cache = new Map();
+    this._cacheBytes = 0;
+    this._cacheMaxBytes = 16 * 1048576;
     const car = this;
     for (const r of this.renditions) if (r.type === 'image' || r.type === 'packed') {
       Object.defineProperty(r, 'opaque', {
@@ -429,9 +431,30 @@ export class CarFile {
     return fits.reduce((a, c) => (agree(c) > agree(a) ? c : a));
   }
 
+  _cacheGet(r) {
+    const v = this._cache.get(r);
+    if (v !== undefined) { this._cache.delete(r); this._cache.set(r, v); }
+    return v;
+  }
+  _cacheSet(r, res) {
+    const prev = this._cache.get(r);
+    if (prev) { this._cacheBytes -= prev.rgba?.byteLength ?? 0; this._cache.delete(r); }
+    const sz = res.rgba?.byteLength ?? 0;
+    this._cache.set(r, res);
+    this._cacheBytes += sz;
+    while (this._cacheBytes > this._cacheMaxBytes && this._cache.size > 1) {
+      const [oldKey, oldVal] = this._cache.entries().next().value;
+      if (oldKey === r) break;
+      this._cache.delete(oldKey);
+      this._cacheBytes -= oldVal.rgba?.byteLength ?? 0;
+    }
+  }
+  clearCache() { this._cache.clear(); this._cacheBytes = 0; }
+
   /** decode the bitmap of a rendition ('image' or 'packed') -> {width, height, rgba (premultiplied), format} */
   decodeImage(r) {
-    if (this._cache.has(r)) return this._cache.get(r);
+    const cached = this._cacheGet(r);
+    if (cached) return cached;
     let res;
     if (r.type === 'image' && r.link) {
       const atlas = this.linkTarget(r.link, r);
@@ -461,7 +484,7 @@ export class CarFile {
       res = { width: W, height: H, rgba: toRGBA(px, W * H, fmt), stored: fmt, compression: COMPRESSION[compression], chunks: chunks.length, containers: info.containers ? [...info.containers] : [], lossy: !!info.lossy };
     } else throw new CarError(`rendition "${r.name}" (${r.type}) is not a bitmap`);
     res.straightRGBA = () => unpremultiply(res.rgba);
-    this._cache.set(r, res);
+    this._cacheSet(r, res);
     return res;
   }
 
@@ -486,9 +509,9 @@ export class CarFile {
     const pm = new Uint8Array(rgba.length);
     for (let i = 0; i < rgba.length; i += 4) { const a = rgba[i + 3]; pm[i + 3] = a; for (let k = 0; k < 3; k++) pm[i + k] = a === 255 ? rgba[i + k] : Math.round(rgba[i + k] * a / 255); }
     const res = { width, height, rgba: pm, stored: 'HEIF', compression: src.compression, chunks: 1, containers: [], lossy: true, ...info };
-    res.straightRGBA = () => rgba.slice();   // a copy: callers transfer what they get
-    this._cache.set(src, res);
-    for (const [r, v] of this._cache) if (r !== src && r.link && this.linkTarget(r.link, r) === src && v !== res) this._cache.delete(r);
+    res.straightRGBA = () => unpremultiply(res.rgba);   // compute on demand instead of pinning a second full RGBA copy in a closure
+    this._cacheSet(src, res);
+    for (const [r, v] of this._cache) if (r !== src && r.link && this.linkTarget(r.link, r) === src && v !== res) { this._cacheBytes -= v.rgba?.byteLength ?? 0; this._cache.delete(r); }
     return res;
   }
 

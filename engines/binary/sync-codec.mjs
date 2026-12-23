@@ -1,7 +1,7 @@
 // Synchronous helpers for the files dyld or ICU ask for while the guest runs (a synchronous XMLHttpRequest; no await is possible there):
 // gunzip (RFC 1952 around the page's own raw DEFLATE decoder, lib/inflate.js) and SHA-256 (FIPS 180-4), so a file fetched in-line is decoded and
 // checked against the manifest exactly as an awaited fetch is. Also the plain path of the awaited fetch where DecompressionStream is missing.
-import { inflateRaw } from '../../lib/inflate.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
+import { inflateRaw } from '../../lib/inflate.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
 
 /** The gzip member in `bytes` decompressed to exactly `size` bytes (the manifest's size of the uncompressed file); throws by name otherwise. */
 export function gunzip(bytes, size) {
@@ -23,21 +23,49 @@ const K = new Uint32Array([
   0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
   0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2]);
 
-/** SHA-256 of `bytes` as lowercase hex. */
+const SHA_W = new Uint32Array(64);
+const SHA_TAIL = new Uint8Array(128);
+const SHA_TAIL_DV = new DataView(SHA_TAIL.buffer);
+
+/** Zero-copy streaming SHA-256 of `bytes` as lowercase hex (no full-file padded buffer allocation). */
 export function sha256Hex(bytes) {
-  const h = new Uint32Array([0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19]), w = new Uint32Array(64);
-  const total = bytes.length, padded = new Uint8Array(((total + 9 + 63) >> 6) << 6); padded.set(bytes); padded[total] = 0x80;
-  const dv = new DataView(padded.buffer); dv.setUint32(padded.length - 8, Math.floor(total / 0x20000000)); dv.setUint32(padded.length - 4, (total << 3) >>> 0);
-  for (let off = 0; off < padded.length; off += 64) {
-    for (let i = 0; i < 16; i++) w[i] = dv.getUint32(off + i * 4);
-    for (let i = 16; i < 64; i++) { const a = w[i - 15], b = w[i - 2]; w[i] = (((a >>> 7) | (a << 25)) ^ ((a >>> 18) | (a << 14)) ^ (a >>> 3)) + w[i - 7] + (((b >>> 17) | (b << 15)) ^ ((b >>> 19) | (b << 13)) ^ (b >>> 10)) + w[i - 16]; }
-    let [a, b, c, d, e, f, g, k] = h;
+  let h0 = 0x6a09e667, h1 = 0xbb67ae85, h2 = 0x3c6ef372, h3 = 0xa54ff53a;
+  let h4 = 0x510e527f, h5 = 0x9b05688c, h6 = 0x1f83d9ab, h7 = 0x5be0cd19;
+  const w = SHA_W, total = bytes.length, fullEnd = total & ~63;
+  const compressBlock = (buf, off) => {
+    for (let i = 0; i < 16; i++) {
+      const p = off + (i << 2);
+      w[i] = ((buf[p] << 24) | (buf[p + 1] << 16) | (buf[p + 2] << 8) | buf[p + 3]) >>> 0;
+    }
+    for (let i = 16; i < 64; i++) {
+      const s0a = w[i - 15], s1a = w[i - 2];
+      const s0 = ((s0a >>> 7) | (s0a << 25)) ^ ((s0a >>> 18) | (s0a << 14)) ^ (s0a >>> 3);
+      const s1 = ((s1a >>> 17) | (s1a << 15)) ^ ((s1a >>> 19) | (s1a << 13)) ^ (s1a >>> 10);
+      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+    }
+    let a = h0, b = h1, c = h2, d = h3, e = h4, f = h5, g = h6, k = h7;
     for (let i = 0; i < 64; i++) {
-      const t1 = (k + (((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7))) + ((e & f) ^ (~e & g)) + K[i] + w[i]) >>> 0;
-      const t2 = ((((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10))) + ((a & b) ^ (a & c) ^ (b & c))) >>> 0;
+      const S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
+      const ch = (e & f) ^ (~e & g);
+      const t1 = (k + S1 + ch + K[i] + w[i]) >>> 0;
+      const S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
+      const maj = (a & b) ^ (a & c) ^ (b & c);
+      const t2 = (S0 + maj) >>> 0;
       k = g; g = f; f = e; e = (d + t1) >>> 0; d = c; c = b; b = a; a = (t1 + t2) >>> 0;
     }
-    h[0] += a; h[1] += b; h[2] += c; h[3] += d; h[4] += e; h[5] += f; h[6] += g; h[7] += k;
-  }
-  return [...h].map((x) => x.toString(16).padStart(8, '0')).join('');
+    h0 = (h0 + a) >>> 0; h1 = (h1 + b) >>> 0; h2 = (h2 + c) >>> 0; h3 = (h3 + d) >>> 0;
+    h4 = (h4 + e) >>> 0; h5 = (h5 + f) >>> 0; h6 = (h6 + g) >>> 0; h7 = (h7 + k) >>> 0;
+  };
+  for (let off = 0; off < fullEnd; off += 64) compressBlock(bytes, off);
+  const rem = total - fullEnd;
+  const tailLen = rem + 9 <= 64 ? 64 : 128;
+  SHA_TAIL.fill(0, 0, tailLen);
+  if (rem) SHA_TAIL.set(bytes.subarray(fullEnd, total), 0);
+  SHA_TAIL[rem] = 0x80;
+  SHA_TAIL_DV.setUint32(tailLen - 8, Math.floor(total / 0x20000000), false);
+  SHA_TAIL_DV.setUint32(tailLen - 4, (total << 3) >>> 0, false);
+  compressBlock(SHA_TAIL, 0);
+  if (tailLen === 128) compressBlock(SHA_TAIL, 64);
+  const hex = (x) => (x >>> 0).toString(16).padStart(8, '0');
+  return hex(h0) + hex(h1) + hex(h2) + hex(h3) + hex(h4) + hex(h5) + hex(h6) + hex(h7);
 }

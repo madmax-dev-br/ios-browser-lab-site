@@ -8,8 +8,8 @@
 //   correctly rounded determinant.
 // Arguments as the AAPCS64 passes them: a vector or a homogeneous aggregate of up to four short vectors in v0..v7, larger ones by reference (x0; a
 // returned one through x8); a _Float16 in h0.
-import { fpHostCall } from './fp-host.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { tolerate } from './tolerant.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
+import { fpHostCall } from './fp-host.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { tolerate } from './tolerant.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
 
 const dv = new DataView(new ArrayBuffer(8));
 const halfToNumber = h => { const s = h >> 15 ? -1 : 1, e = (h >> 10) & 31, m = h & 1023; return e === 0 ? s * m * 2 ** -24 : e === 31 ? (m ? NaN : s * Infinity) : s * (1024 + m) * 2 ** (e - 25); };

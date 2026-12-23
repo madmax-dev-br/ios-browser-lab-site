@@ -3,12 +3,12 @@
 // Layout: the window starts 1 MiB below 0x100000000 (so everything below 4 GiB, __PAGEZERO, faults as on a device), images and regions are placed upward from
 // 0x100000000 (the main executable lands at its preferred address), the per-thread TSD block (what TPIDRRO_EL0 points at) sits above each thread's stack.
 // No process.* (Node) here: the module runs in a browser Worker too.
-import { missingLibSystemSymbol } from '../libsystem/unavailable.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { APKError } from '../engine/apk-error.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { Arm64Cpu, HOST_BASE, BLOCKED } from '../engine/cpu.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { Arm64Memory } from '../engine/memory.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { NativeThreads } from '../engine/threads.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { WASM_HOST_KIND, WASM_HEAP_MAX, HS, FREE_TAG_SHIFT, FREE_ADDR_MASK, wasmHostOn, createSwiftFastHostFn } from '../engine/wasm-host.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
+import { missingLibSystemSymbol } from '../libsystem/unavailable.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { APKError } from '../engine/apk-error.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { Arm64Cpu, HOST_BASE, BLOCKED } from '../engine/cpu.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { Arm64Memory } from '../engine/memory.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { NativeThreads } from '../engine/threads.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { WASM_HOST_KIND, WASM_HEAP_MAX, HS, FREE_TAG_SHIFT, FREE_ADDR_MASK, wasmHostOn, createSwiftFastHostFn } from '../engine/wasm-host.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
 
 const ENC = new TextEncoder(), DEC = new TextDecoder();
 export const WINDOW_BASE = 0x100000000 - 0x100000;
@@ -19,7 +19,7 @@ const HOST_STUBS = 65536, STUB_BYTES = 32;
 // or a lock owner), never block and never call guest code
 const DIRECT_KINDS = new Uint8Array(64); for (const k of [2, 3, 4, 5, 6, 7, 12, 15, 16, 18, 19, 20, 21, 22, 23, 24, 25, 29, 30, 37, 38, 39, 40, 41, 43, 44, 45, 46]) DIRECT_KINDS[k] = 1;
 export const HEAP_LARGE = 256 * 1024, HEAP_USED = 0x4d42414c, HEAP_FREE = 0x4642414c;   // 'LABM' / 'LABF' marks in a block's header
-const LARGE_CACHE_MAX = 32 * 1048576;   // freed large blocks (>= HEAP_LARGE) kept mapped for instant reuse: at most one per size bucket and this many bytes in all
+const LARGE_CACHE_MAX = 8 * 1048576;   // freed large blocks (>= HEAP_LARGE) kept mapped for instant reuse: at most one per size bucket and this many bytes in all
 /** The size class of a medium block (above the Wasm host's small classes, below HEAP_LARGE): geometric, 8 classes per doubling (multiples of an eighth of the power of two below the size),
  *  so a freed block serves every request of its class and the slack of a block stays under 1/8. `down`: the largest class that fits in `size` instead of the smallest that holds it. */
 const mediumClass = (size, down = false) => { const step = 1 << (28 - Math.clz32(size - 1)); return (down ? Math.floor(size / step) : Math.ceil(size / step)) * step; };
@@ -31,7 +31,7 @@ export const UNRESOLVED_BASE = HOST_BASE + 16 * 0x40000000;   // unresolved impo
 export class MachProcess {
   constructor({ translate = true, log = () => {}, maxSteps = 5e10, stdout = () => {}, stderr = () => {}, now = () => performance.now(), wallMs = () => Date.now(), clock = null, mainReserve = 0x10000000, shared = false, recycledMemory = null } = {}) {
     if (clock) { now = () => clock.peek(); wallMs = () => clock.wall(); }   // a virtual clock (engine/clock.js): guest time independent of the host's speed
-    this.memory = new Arm64Memory(64 * 1024 * 1024, { base: WINDOW_BASE, translate, shared, recycled: recycledMemory });
+    this.memory = new Arm64Memory(32 * 1024 * 1024, { base: WINDOW_BASE, translate, shared, recycled: recycledMemory });
     // lab functions the translated code may call directly (engine/translate.js emitHostCall): they never call back into guest code, jump, end a thread or exit
     this.fastHost = new Set(['malloc', 'calloc', 'realloc', 'reallocf', 'free', 'malloc_size', 'malloc_usable_size', 'malloc_good_size', 'posix_memalign', 'aligned_alloc', 'malloc_zone_malloc', 'malloc_zone_calloc', 'malloc_zone_free', 'malloc_zone_realloc', 'malloc_zone_malloc_with_options', 'malloc_zone_from_ptr', 'malloc_zone_valloc', 'malloc_zone_memalign', 'malloc_type_malloc', 'malloc_type_calloc', 'malloc_type_free', 'malloc_type_realloc', 'malloc_type_posix_memalign', 'malloc_type_aligned_alloc', 'malloc_zone.size', 'malloc_zone.malloc', 'malloc_zone.calloc', 'malloc_zone.free', 'malloc_zone.realloc', 'malloc_zone.free_definite_size', 'malloc_introspection.good_size',
       'memcpy', 'memmove', '__memcpy_chk', '__memmove_chk', 'bcopy', 'memset', '__memset_chk', 'bzero', '__bzero', 'memcmp', 'bcmp', 'memchr', 'strlen', 'strnlen', 'strcmp', 'strncmp', 'strcasecmp', 'strncasecmp', 'strchr', 'strrchr', 'strchrnul', 'strstr', 'strnstr', 'strcpy', '__strcpy_chk', 'stpcpy', 'strncpy', '__strncpy_chk', 'stpncpy', '__stpncpy_chk', 'strlcpy', '__strlcpy_chk', 'strcat', '__strcat_chk', 'strlcat', '__strlcat_chk', 'strdup', 'strndup', 'wcscmp', 'wcsncmp', 'wcslen',

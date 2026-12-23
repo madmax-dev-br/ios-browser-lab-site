@@ -20,12 +20,12 @@
 //  - Invalidation: a page's translations and decoded instructions go when the page is written by the interpreter or a lab function (src/arm64/decode-cache.js), when it is
 //    mprotect'ed or unmapped, and translated stores to such a page leave the translated code before storing, so the interpreter's write drops them first. Code written or
 //    unpacked at run time is decoded again before it runs.
-import { decodeBitMasks } from './cpu.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { DecodeCache } from './decode-cache.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { ATOMIC, Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF, VX, uleb } from './wasm-emit.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { buildWasmHost, WASM_HEAP_BYTES, WASM_GUEST_FALLBACK_BASE, WASM_GUEST_FALLBACK_BYTES, SFALLBACK, HS, WASM_COUNT_AT, WASM_COUNTED_KINDS } from './wasm-host.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { fma as fmaJs, fmaf as fmafJs } from './fma.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { APKError } from './apk-error.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
+import { decodeBitMasks } from './cpu.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { DecodeCache } from './decode-cache.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { ATOMIC, Code, OP, SIMD, SAT, T, V, moduleBytes, moduleBytesMany, VF, VX, uleb } from './wasm-emit.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { buildWasmHost, WASM_HEAP_BYTES, WASM_GUEST_FALLBACK_BASE, WASM_GUEST_FALLBACK_BYTES, SFALLBACK, HS, WASM_COUNT_AT, WASM_COUNTED_KINDS } from './wasm-host.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { fma as fmaJs, fmaf as fmafJs } from './fma.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { APKError } from './apk-error.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
 
 const PAGE = 4096, SLOT = 1024, MAX_SLOTS = 256, HEAT_ENTRIES = 1 << 19;
 const LITTLE_ENDIAN = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
@@ -201,8 +201,8 @@ function relocateSystemBody(record, codeLen, origin, imageBase, stubsBase, hashA
   return relocScratch.slice(0, outPos);
 }
 function systemKeyOf({ baseN, hostBase, host, chain, hashWays, hashSets, shared = false, pairLocksDelta = 0 }) {
-  const { batch, syncBatch, budgetHold, wasmLibc, asyncCompile, warmThreshold, prefetchBatches, bootPrefetchBatches, maxRegions, maxCompiledBytes, maxKeptBytes, cacheStubShare, sysReoffer, sysPrefetchBound, sysSpecLazy, keepAcrossReset, resetBackoff, sysLateWarm, sysLateWarmAhead, monoEnter, casp, simdShiftV, simdFma, sweepEvict, idleWarm, exitHist, ...tuning } = tierTuning;
-  void syncBatch; void idleWarm; void exitHist; void sweepEvict; void monoEnter; void casp; void simdShiftV; void simdFma; void sysSpecLazy; void keepAcrossReset; void resetBackoff; void sysLateWarm; void sysLateWarmAhead; void batch; void budgetHold; void wasmLibc; void asyncCompile; void warmThreshold; void prefetchBatches; void bootPrefetchBatches; void maxRegions; void maxCompiledBytes; void maxKeptBytes; void cacheStubShare; void sysReoffer; void sysPrefetchBound;
+  const { batch, syncBatch, budgetHold, wasmLibc, asyncCompile, warmThreshold, adaptiveLargeThreshold, prefetchBatches, bootPrefetchBatches, maxRegions, maxCompiledBytes, maxKeptBytes, cacheStubShare, sysReoffer, sysPrefetchBound, sysSpecLazy, keepAcrossReset, resetBackoff, sysWarm, sysLateWarm, sysLateWarmAhead, monoEnter, casp, simdShiftV, simdFma, sweepEvict, idleWarm, exitHist, ...tuning } = tierTuning;
+  void syncBatch; void idleWarm; void exitHist; void sweepEvict; void monoEnter; void casp; void simdShiftV; void simdFma; void sysSpecLazy; void keepAcrossReset; void resetBackoff; void sysWarm; void sysLateWarm; void sysLateWarmAhead; void batch; void budgetHold; void wasmLibc; void asyncCompile; void warmThreshold; void adaptiveLargeThreshold; void prefetchBatches; void bootPrefetchBatches; void maxRegions; void maxCompiledBytes; void maxKeptBytes; void cacheStubShare; void sysReoffer; void sysPrefetchBound;
   return JSON.stringify({ v: TIER_VERSION, tuning, base: baseN, hostBase: host ? hostBase : 0, host: !!host, chain, hashWays, hashSets, ...(shared ? { shared: 4, pairLocks: pairLocksDelta } : {}) });
 }
 /** The key of an app batch's compiled module (compiledModules.byBatch, the embedder's persistent moduleCache): content-addressed. Two 32-bit lanes over the
@@ -244,7 +244,7 @@ export function computeSystemBatchKey(sysKey, hashAt, stubsBase, lazy, group) {
   let a = pair[0], b = pair[1];
   for (let i = 0; i < group.length; i++) {
     const r = group[i];
-    const ib = r.imageBase, pc0 = r.spans ? r.spans[0][0] : (ib + r.relSpans[0][0]);
+    const ib = r.imageBase, pc0 = r.spans ? r.spans[0][0] : (ib + (r.spanData ? r.spanData[r.spanOff] : r.relSpans[0][0]));
     const ibLo = ib >>> 0, ibHi = Math.floor(ib / 4294967296) >>> 0;
     const pcLo = pc0 >>> 0, pcHi = Math.floor(pc0 / 4294967296) >>> 0;
     a = Math.imul(a ^ ibLo, 0x01000193) >>> 0; b = (Math.imul(b ^ ibHi, 0x85ebca6b) + a) >>> 0;
@@ -344,7 +344,7 @@ function packRegionLocals(pro, e, epi) {
   _usedLocals.fill(0);
   const parts = [pro, e, epi];
   for (let p = 0; p < 3; p++) {
-    const b = parts[p].b, refs = parts[p].localRefs;
+    const b = parts[p]._buf, refs = parts[p].localRefs;
     for (let i = 0; i < refs.length; i++) _usedLocals[b[refs[i]]] = 1;
   }
   const groups = [];
@@ -356,7 +356,7 @@ function packRegionLocals(pro, e, epi) {
     if (cnt > 0) groups.push(cnt, ty);
   }
   for (let p = 0; p < 3; p++) {
-    const b = parts[p].b, refs = parts[p].localRefs;
+    const b = parts[p]._buf, refs = parts[p].localRefs;
     for (let i = 0; i < refs.length; i++) { const pos = refs[i]; b[pos] = _remapLocals[b[pos]]; }
   }
   const head = new Uint8Array(1 + groups.length);
@@ -416,7 +416,7 @@ export const TIER_VERSION = 'macho-tier-14';   // bump when the emitted code cha
 // what an app's own translation cache holds (cacheKey only; the shipped system cache's key is unchanged): 2, only the regions that ran (sysSpecLazy). A cache
 // saved before held every shipped region compiled ahead of need as well (about 4x the regions of what ran, each compiled again on every warm visit): not read
 export const APP_CACHE_SET = 2;
-export const tierTuning = { chain: true, host: true, resume: true, threshold: 64, window: 32 * 1024, maxInsns: 2000, maxBlocks: 64, executedOnly: true, intraFuncCold: true, batch: 64, syncBatch: 2,
+export const tierTuning = { chain: true, host: true, resume: true, threshold: 64, window: 32 * 1024, maxInsns: 2000, maxBlocks: 64, executedOnly: true, intraFuncCold: true, batch: 128, syncBatch: 4,
   // macho-tier-7 (PERFORMANCE-STUDY.md rows 1, 5, 9; each measured, and each checked by the differential tests before its default went on; false / the old value gives the earlier tier):
   hashEntries: 1 << 18, hashWays: 2,   // the chain cache: entries (a power of two) and ways (1 direct-mapped, 2 two-way set-associative); was 65536 x 1. Measured (Node, showcase / 10-realistic): JS-to-wasm calls per entry 10.2 / 6.1 at 64K x 1, 5.1 / 2.5 at 256K x 1, 2.6 / 2.0 at 1M x 1, 1.9 / 1.2 at 256K x 2 (4 MiB)
   fpFused: true,         // FMADD / FMSUB / FNMADD / FNMSUB translated (one rounding, as engine/fma.js)
@@ -434,12 +434,13 @@ export const tierTuning = { chain: true, host: true, resume: true, threshold: 64
   wasmLibc: true,        // pure-Wasm fast path for hot libSystem functions (memcpy, memmove, memset, bzero, memcmp, strlen, malloc/calloc/free, pthread_mutex, __chkstk_darwin, pthread_getspecific, uncontended os_unfair_lock)
   asyncCompile: true,    // compile batches and cache prefetches in parallel on V8's background WebAssembly thread pool (launchSliced only; sync launch stays synchronous)
   warmThreshold: 64,     // runtime hotness threshold (keeps threshold: 64 in cacheKey/systemKey so shipped .tcache blobs stay valid).
-  prefetchBatches: 12,   // parallel WebAssembly.compile batches prefetched ahead in fromSystemCache / fromCache
-  bootPrefetchBatches: 24,   // wider async compile pipeline before frame 1 while initializers & early execution run (not in cacheKey/systemKey)
-  maxRegions: 64000,     // soft cap on live compiled Wasm regions: resetting the code cache at a safe slice boundary lets V8 GC cold boot/initializer Wasm modules on huge apps (0 = unbounded)
-  maxCompiledBytes: 64 * 1024 * 1024,   // soft cap on live compiled Wasm bytecode bytes (0 = unbounded). Were 10000 regions / 12 MiB: with the shipped system cache (about 14 000 regions, launch and
-                         // interaction parts) an app of a few screens passed 10 000 live regions in its first minute, at 7.7 MiB (measured in Chrome: 16-lists-advanced's first scroll, 13-navigation-deep's second push)
-  maxKeptBytes: 48 * 1024 * 1024,       // cap on raw function bodies retained in JS heap for persistent translation cache export
+  adaptiveLargeThreshold: true,   // when true and warmThreshold === 64, raises effective threshold to 96 on >=80 MiB images (lean Node/CLI RAM); worker.mjs can opt out
+  prefetchBatches: 1,   // parallel WebAssembly.compile batches prefetched ahead in fromSystemCache / fromCache
+  bootPrefetchBatches: 1,   // lean async compile pipeline before frame 1 (worker.mjs sets 0 on large browser apps; not in cacheKey/systemKey)
+  sysWarm: 5,            // minimum executions before compiling a shipped launch-part region on large UI images (>=512 imported regions); worker.mjs tunes higher for lean browser RAM (not in cacheKey/systemKey)
+  maxRegions: 24000,     // soft cap on live compiled Wasm regions: resetting the code cache at a safe slice boundary lets V8 GC cold boot/initializer Wasm modules on huge apps (0 = unbounded)
+  maxCompiledBytes: 20 * 1024 * 1024,   // soft cap on live compiled Wasm bytecode bytes (0 = unbounded); resetBackoff still scales up to 80 MiB for massive apps
+  maxKeptBytes: 6 * 1024 * 1024,        // cap on raw function bodies retained in JS heap for persistent translation cache export
   sysReoffer: true,      // after a code-cache reset the shipped system cache's records are offered again (resetCodeCache); off: they were gone for the run
   sysPrefetchBound: true,   // shipped system regions compiled ahead of need only while the live code is under half the caps (prefetchSystemCache)
   sysSpecLazy: true,     // a shipped system region compiled ahead of need (prefetchSystemCache, the rest of fromSystemCache's batch) is speculative until its entry is first
@@ -459,7 +460,7 @@ export const tierTuning = { chain: true, host: true, resume: true, threshold: 64
                          // comes as soon as the working set is compiled again, and each one re-warms, re-translates and re-compiles it), this tier's caps double, up
                          // to this many times (0: off, the caps are fixed). Measured with maxCompiledBytes 8 MiB on a Codable-heavy launch (lab-ui/tools/make-codable-startup-app.mjs):
                          // off, 202 resets and no first frame in 40 s; 2, 4 resets and the first frame at 16.0 s (13.4 s with the default caps, which it never resets twice in 2 s)
-  idleWarm: 8,           // warm-up in the app's idle time (0: off, as before; ?engine-query=tune=idleWarm:N). Once the app has reached its event loop (Arm64Tier.idleWarmOn, set by the sliced
+  idleWarm: 0,           // warm-up in the app's idle time (0: off by default for lean RAM; ?engine-query=tune=idleWarm:N). Once the app has reached its event loop (Arm64Tier.idleWarmOn, set by the sliced
                          // launcher at the main thread's first wait for the embedder), code not translated yet that is reached this many times is queued, and
                          // while every guest thread waits (between two frames of an animation, between two touches) the launcher has the queue translated in
                          // short turns (Arm64Tier.idleWork): shipped regions of a later part are made live, the rest is translated and compiled in the
@@ -546,6 +547,21 @@ export function tierSupported() {
 // ---- the emitter of one region
 class Emitter extends Code {
   constructor(base, precise = false, fmaIndex = 0, shared = false) { super(); this.at = TO; this.groups = null; this.base = base; this.reads = new Uint8Array(32); this.writes = new Uint8Array(32); this.directMask = 0; this.directWrites = 0; this.flagsUsed = false; this.flagsWritten = false; this.k = 0; this.pc = 0; this.precise = precise; this.fmaIndex = fmaIndex; this.shared = shared; }
+  resetForRegion(base, precise = false, fmaIndex = 0, shared = false) {
+    super.reset();
+    this.at = TO; this.groups = null; this.base = base; this.base4096 = undefined;
+    this.reads.fill(0); this.writes.fill(0);
+    this.directMask = 0; this.directWrites = 0;
+    this.flagsUsed = false; this.flagsWritten = false;
+    this.k = 0; this.pc = 0; this.precise = precise; this.fmaIndex = fmaIndex; this.shared = shared;
+    this.relocs = null; this.pairLocks = null;
+    this.lazy = false; this.lazyW = false; this.eagerW = false; this.eagerR = false; this.matR = false;
+    this.memCheck = false; this.direct = false; this.pcI64Const = false; this.pageWord = false;
+    this.baseLocal = false; this.limitLocal = false; this.tbiBail = false;
+    this.usesBase = false; this.usesLimit = false;
+    this.shared0 = undefined; this.edges = false;
+    this.fk = null; this.pendingEager = false; this.adrpRegs = 0; this.noTag = false; this.memg = null;
+  }
   x(n) { if (n === 31) return this.i64(0); if ((this.directMask & (1 << n)) !== 0) return this.get(P_S).mem(OP.i64_load, 1, SX + 8 * n); this.reads[n] = 1; return this.get(X(n)); }          // Xn / XZR
   /** Is Xn|SP (base register n of an address) one that cannot carry a TBI tag in practice: SP, or a register ADRP set earlier in this block (tierTuning.memCheck)? */
   untaggedBase(n) { return this.tbiBail === true || this.memCheck === true && (n === 31 || (this.adrpRegs & (1 << n)) !== 0 || (n === 29 && this.groups !== null)); }
@@ -599,8 +615,8 @@ class Emitter extends Code {
   exit() { if (this.shared0 !== undefined) this.i32(-1); return this.br(EXIT); }
   // guest addresses as constants (macho adaptation, the system translation cache): the same bytes as i64 / f64, and when `relocs` is set (a run that builds
   // the shipped cache) their places are recorded, so that relocateBody can move the region to another load address of its image (RELOC below)
-  pcI64(value) { if (this.relocs) this.relocs.push([this.b.length, RELOC.I64, Number(BigInt.asUintN(64, BigInt(value)))]); return this.i64(value); }
-  pcF64(value) { if (this.pcI64Const === true) return this.pcI64(value).op(OP.f64_convert_i64_u); if (this.relocs) this.relocs.push([this.b.length, RELOC.F64, value]); return this.f64(value); }   // pcConstI64: exact below 2^53
+  pcI64(value) { if (this.relocs) this.relocs.push([this.length, RELOC.I64, Number(BigInt.asUintN(64, BigInt(value)))]); return this.i64(value); }
+  pcF64(value) { if (this.pcI64Const === true) return this.pcI64(value).op(OP.f64_convert_i64_u); if (this.relocs) this.relocs.push([this.length, RELOC.F64, value]); return this.f64(value); }   // pcConstI64: exact below 2^53
   /** The address operand minus the window's base + 4096 - `lo`: the base local (baseLocal) when `lo` is 0. */
   baseMinus(lo) { if (this.baseLocal === true && lo === 0) { this.usesBase = true; return this.get(BASEL).op(OP.i64_sub); } return this.i64c(lo === 0 ? (this.base4096 ??= this.base + 4096n) : this.base + 4096n - BigInt(lo)).op(OP.i64_sub); }
   /** Is the checked offset on the stack past what an access spanning `span` bytes may start at (i32 1: leave)? The limit local (limitLocal) for a span of at most LIMIT_SPAN. */
@@ -618,7 +634,7 @@ class Emitter extends Code {
   bailWhen(cond, reason = 1) {
     const code = this.bailCode(reason);
     if (code === null || this.direct !== true) { cond(); this.open(OP.if); this.bail(reason); return this.end(); }
-    this.i32(code); cond(); this.b.push(OP.br_if); uleb(this.b, this.level - 1 - EXIT); return this.op(OP.drop);
+    this.i32(code); cond(); this.brIf(EXIT); return this.op(OP.drop);
   }
   /** The exit code of a bail at the current instruction (sharedBails), or null when it has none. */
   bailCode(reason = 1) {
@@ -819,7 +835,7 @@ function memGroupsOf(e, block) {
 }
 /** The general registers (a mask, SP as bit 31) instruction `word` writes, as the emitter marks them (setx / setxsp). */
 function writesOf(word, pc, e) {
-  const s = scratchEmitter; s.writes.fill(0); s.b.length = 0; s.level = 0; s.base = e.base; s.precise = e.precise; s.relocs = undefined; s.groups = null; s.memg = null; s.at = TO;
+  const s = scratchEmitter; s.writes.fill(0); s.truncate(0, 0); s.base = e.base; s.precise = e.precise; s.relocs = undefined; s.groups = null; s.memg = null; s.at = TO;
   emitInsn(s, word, pc);
   let m = 0; for (let r = 0; r < 32; r++) if (s.writes[r]) m |= 1 << r;
   return m;
@@ -930,12 +946,37 @@ function branchSystem(e, word, at) {
     if (indirect === 0xd63f0000) e.pcI64(at + 4).setx(30);
     return { kind: 'indirect' };
   }
+  if (((word & 0xfe1ff800) >>> 0) === 0xd61f0800) {   // ARMv8.3 PAC branches: BRAA/B/Z, BLRAA/B/Z, RETAA/B
+    const opc = field(word, 21, 4), rn = field(word, 5, 5), rm = word & 31;
+    if ((opc === 0 && rm === 31) || opc === 8) {
+      e.x(rn).i64(0x0000ffffffffffffn).op(OP.i64_and).set(NPC);
+      e.get(P_S).pcI64(at).mem(OP.i64_store, 1, SLAST);
+      return { kind: 'indirect' };
+    }
+    if ((opc === 1 && rm === 31) || opc === 9) {
+      e.x(rn).i64(0x0000ffffffffffffn).op(OP.i64_and).set(NPC);
+      e.get(P_S).pcI64(at).mem(OP.i64_store, 1, SLAST);
+      e.pcI64(at + 4).setx(30);
+      return { kind: 'indirect' };
+    }
+    if (opc === 2 && rn === 31 && rm === 31) {
+      e.x(30).i64(0x0000ffffffffffffn).op(OP.i64_and).set(NPC);
+      e.get(P_S).pcI64(at).mem(OP.i64_store, 1, SLAST);
+      return { kind: 'indirect' };
+    }
+  }
   if (((word & 0xffc00000) >>> 0) === 0xd5000000) return system(e, word);
-  return null;   // SVC, BRK, HLT, ERET, pointer-authenticated branches: the interpreter
+  return null;   // SVC, BRK, HLT, ERET: the interpreter
 }
 function system(e, word) {
   const l = bit(word, 21), op0 = field(word, 19, 2), op1 = field(word, 16, 3), crn = field(word, 12, 4), crm = field(word, 8, 4), op2 = field(word, 5, 3), rt = word & 31;
-  if (op0 === 0 && crn === 2 && l === 0 && rt === 31) return OK;   // hints (NOP, YIELD, PACIASP, BTI ...): as the interpreter, no effect
+  if (op0 === 0 && crn === 2 && l === 0 && rt === 31) {   // hints (NOP, YIELD, PACIASP, BTI, XPACLRI, AUTI*...)
+    if (op1 === 3) {
+      if ((crm === 0 && op2 === 7) || (crm === 3 && (op2 & 4) !== 0)) e.x(30).i64(0x0000ffffffffffffn).op(OP.i64_and).setx(30);
+      else if (crm === 1 && (op2 === 4 || op2 === 6)) e.x(17).i64(0x0000ffffffffffffn).op(OP.i64_and).setx(17);
+    }
+    return OK;
+  }
   if (op0 === 0 && crn === 3 && l === 0) {   // barriers; CLREX clears the exclusive monitor
     if (op2 === 2) e.get(P_S).i32(0).mem(OP.i32_store, 1, SEXCLV);
     else if (e.shared && (op2 === 4 || op2 === 5)) e.fence();   // DSB / DMB memory barrier in shared-memory mode
@@ -1036,7 +1077,11 @@ function dataRegister(e, word) {
       else e.x32(rn).x32(rm).op([OP.i32_shl, OP.i32_shr_u, OP.i32_shr_s, OP.i32_rotr][opcode - 8]).setx32(rd);
       return OK;
     }
-    return null;   // CRC32, PAC
+    if (opcode === 12 && w64) {   // PACGA Xd, Xn, Xm|SP: matches cpu.js PACGA_MUL
+      e.x(rn).xsp(rm).op(OP.i64_xor).i64(0x9e3779b185ebca87n).op(OP.i64_mul).i64(0xffffffff00000000n).op(OP.i64_and).setx(rd);
+      return OK;
+    }
+    return null;   // CRC32
   }
   if (op1 && (op2 & 8)) {   // data processing (3 source)
     const op31 = field(word, 21, 3), o0 = bit(word, 15), ra = field(word, 10, 5);
@@ -1076,8 +1121,19 @@ const BSWAP = [[8, 0x00ff00ff00ff00ffn], [16, 0x0000ffff0000ffffn]];
 /** Swaps adjacent `size`-bit fields of the i64 in T0 (mask selects the low fields). */
 function swapFields(e, size, mask) { e.get(T0).i64(size).op(OP.i64_shr_u).i64(mask).op(OP.i64_and).get(T0).i64(mask).op(OP.i64_and).i64(size).op(OP.i64_shl).op(OP.i64_or).set(T0); }
 function oneSource(e, word, sf, rd, rn) {
-  const opcode = field(word, 10, 6);
-  if (field(word, 16, 5) !== 0 || opcode > 5 || (!sf && opcode === 3)) return null;
+  const opcode = field(word, 10, 6), opcode2 = field(word, 16, 5);
+  if (opcode2 === 1 && sf) {   // ARMv8.3 PAC / AUT / XPAC (1-source)
+    if (opcode <= 3) return OK;
+    if (opcode === 4 || opcode === 5) { e.x(rd).i64(0x0000ffffffffffffn).op(OP.i64_and).setx(rd); return OK; }
+    if (opcode === 6 || opcode === 7) { e.x(rd).i64(0xff00ffffffffffffn).op(OP.i64_and).setx(rd); return OK; }
+    if (rn === 31) {
+      if (opcode <= 11) return OK;
+      if (opcode === 12 || opcode === 13 || opcode === 16) { e.x(rd).i64(0x0000ffffffffffffn).op(OP.i64_and).setx(rd); return OK; }
+      if (opcode === 14 || opcode === 15 || opcode === 17) { e.x(rd).i64(0xff00ffffffffffffn).op(OP.i64_and).setx(rd); return OK; }
+    }
+    return null;
+  }
+  if (opcode2 !== 0 || opcode > 5 || (!sf && opcode === 3)) return null;
   if (opcode === 4 || opcode === 5) {   // CLZ / CLS (CLS = CLZ(x ^ (x >> 1, arithmetic)) - 1)
     if (sf) { if (opcode === 4) e.x(rn).op(OP.i64_clz); else e.x(rn).tee(T0).get(T0).i64(1).op(OP.i64_shr_s).op(OP.i64_xor, OP.i64_clz).i64(1).op(OP.i64_sub); e.setx(rd); }
     else { if (opcode === 4) e.x32(rn).op(OP.i32_clz); else e.x32(rn).tee(U0).get(U0).i32(1).op(OP.i32_shr_s).op(OP.i32_xor, OP.i32_clz).i32(1).op(OP.i32_sub); e.setx32(rd); }
@@ -1139,7 +1195,19 @@ function pair(e, word) {
 }
 function single(e, word) {
   const size = field(word, 30, 2), v = bit(word, 26), opc = field(word, 22, 2), rn = field(word, 5, 5), rt = word & 31;
-  if (!bit(word, 24) && bit(word, 21) && field(word, 10, 2) === 0b00 && !v) return atomic(e, word);   // bits 23:22 are the atomics' acquire / release
+  if (!bit(word, 24) && bit(word, 21) && !v) {
+    const sub = field(word, 10, 2);
+    if (sub === 0b00) return atomic(e, word);   // bits 23:22 are the atomics' acquire / release
+    if (size === 3 && (sub === 0b01 || sub === 0b11)) {   // ARMv8.3 LDRAA / LDRAB Xt, [Xn|SP, #simm10*8]{!}
+      const sBit = bit(word, 22), imm9 = field(word, 12, 9), wb = bit(word, 11);
+      const simm10 = signExtend((sBit << 9) | imm9, 10) * 8;
+      e.xsp(rn).i64(0xff00ffffffffffffn).op(OP.i64_and).tee(T0);
+      if (simm10) e.i64(simm10).op(OP.i64_add);
+      e.set(T1).get(T1).access(8, false).load(8, false).setx(rt);
+      if (wb) { e.get(T0); if (simm10) e.i64(simm10).op(OP.i64_add); e.setxsp(rn); }
+      return OK;
+    }
+  }
   if (v && (opc & 2) && size !== 0) return null;
   const scale = v ? (opc & 2 ? 16 : 1 << size) : 1 << size;
   // the operation, decided first: vector load/store, store, load (zero / sign to 64 / sign to 32), prefetch
@@ -1205,7 +1273,7 @@ const acmpxchg = (e, bytes) => e.atomic(ACMPXCHG[log2Bytes(bytes)], 0, 4096, log
  *  loads and stores of an address already checked (nothing in it can leave the function). The table's place is relative to the chain cache's (RELOC.HASH_AT). */
 function pairLocked(e) {
   e.get(T1).op(OP.i32_wrap_i64).tee(U2).i32(4).op(OP.i32_shr_u).get(U2).i32(12).op(OP.i32_shr_u, OP.i32_xor).i32(PAIR_LOCKS - 1).op(OP.i32_and).i32(2).op(OP.i32_shl);
-  if (e.relocs) e.relocs.push([e.b.length, RELOC.HASH_AT, e.pairLocks.hashAt]);
+  if (e.relocs) e.relocs.push([e.length, RELOC.HASH_AT, e.pairLocks.hashAt]);
   e.i32(e.pairLocks.hashAt).op(OP.i32_add).i32(e.pairLocks.delta).op(OP.i32_add).set(U2);
   e.open(OP.loop); e.get(U2).i32(0).i32(1).atomic(ATOMIC.i32_rmw_cmpxchg, 1, 0, 2).op(OP.br_if, 0); e.end();
 }
@@ -2187,7 +2255,7 @@ function scalarPairwiseT(e, word, u, rd, rn) {
 const scratchEmitter = new Emitter(0n, false);
 /** Classifies the instruction `word` at `at` for a region: the result of emitInsn into a scratch emitter (null: not translated). */
 function classify(base, word, at, precise = false) {
-  scratchEmitter.b.length = 0; scratchEmitter.level = 0; scratchEmitter.base = base; scratchEmitter.precise = precise; scratchEmitter.relocs = undefined;
+  scratchEmitter.truncate(0, 0); scratchEmitter.base = base; scratchEmitter.precise = precise; scratchEmitter.relocs = undefined;
   return emitInsn(scratchEmitter, word, at);
 }
 /** Does the tier translate this instruction word (at address `at`; `precise`: with the precise floating-point mode armed)? The tests' coverage measure. */
@@ -2450,7 +2518,7 @@ function emitHostCall(e, tier, after = null) {
   e.get(T5).i64(4).op(OP.i64_shr_u, OP.i32_wrap_i64).set(U1); call();
   e.else();
   if (stubsBase) {
-    e.get(T6); if (e.relocs) e.relocs.push([e.b.length, RELOC.STUBS, stubsBase]); e.i64(stubsBase).op(OP.i64_sub).tee(T5).i64(32 * 65536).op(OP.i64_lt_u).get(CNT).i32(4).op(OP.i32_add).get(P_ALLOWED).op(OP.i32_le_u).op(OP.i32_and).open(OP.if);
+    e.get(T6); if (e.relocs) e.relocs.push([e.length, RELOC.STUBS, stubsBase]); e.i64(stubsBase).op(OP.i64_sub).tee(T5).i64(32 * 65536).op(OP.i64_lt_u).get(CNT).i32(4).op(OP.i32_add).get(P_ALLOWED).op(OP.i32_le_u).op(OP.i32_and).open(OP.if);
     e.get(T5).i64(5).op(OP.i64_shr_u, OP.i32_wrap_i64).set(U1);
     e.get(CNT).i32(4).op(OP.i32_add).set(CNT);   // the stub's MOVZ, MOVK, MOVK, BR
     call();
@@ -2469,7 +2537,7 @@ function emitHostCallOnce(e, tier, after) {
   e.get(T5).i64(4).op(OP.i64_shr_u, OP.i32_wrap_i64).set(U1); e.i32(0).set(U0);
   if (stubsBase) {
     e.else();
-    e.get(T6); if (e.relocs) e.relocs.push([e.b.length, RELOC.STUBS, stubsBase]); e.i64(stubsBase).op(OP.i64_sub).tee(T5).i64(32 * 65536).op(OP.i64_lt_u).get(CNT).i32(4).op(OP.i32_add).get(P_ALLOWED).op(OP.i32_le_u).op(OP.i32_and).open(OP.if);
+    e.get(T6); if (e.relocs) e.relocs.push([e.length, RELOC.STUBS, stubsBase]); e.i64(stubsBase).op(OP.i64_sub).tee(T5).i64(32 * 65536).op(OP.i64_lt_u).get(CNT).i32(4).op(OP.i32_add).get(P_ALLOWED).op(OP.i32_le_u).op(OP.i32_and).open(OP.if);
     e.get(T5).i64(5).op(OP.i64_shr_u, OP.i32_wrap_i64).set(U1); e.i32(1).set(U0);
     e.get(CNT).i32(4).op(OP.i32_add).set(CNT);   // the stub's MOVZ, MOVK, MOVK, BR
     e.end();
@@ -2610,7 +2678,7 @@ export function exitHelper(cfg) {
   }
   flushCnt();
   c.get(S).i32(0).mem(OP.i32_store, 1, SREASON).get(NPC).op(OP.f64_convert_i64_u);   // not chained: the reason JavaScript reads
-  return { params: [T.i32, T.i64, T.i32, T.i32, T.i32], results: [T.f64], locals: [[2, T.i64], [6, T.i32]], body: Uint8Array.from(c.b) };
+  return { params: [T.i32, T.i64, T.i32, T.i32, T.i32], results: [T.f64], locals: [[2, T.i64], [6, T.i32]], body: c.bytes().slice() };
 }
 /** The helpers of a module for the tier (or a compiler Worker's config) `cfg` (wasm-emit.js modulesOf `helpers`): the exit helper when tierTuning.outlineExit. */
 export function helpersOf(cfg) { return tierTuning.outlineExit === true ? (budgetEdgesOn() ? [exitHelper(cfg), refusalHelper()] : [exitHelper(cfg)]) : []; }
@@ -2622,7 +2690,7 @@ function refusalHelper() {
   const c = new Code();
   c.get(0).get(0).mem(OP.i32_load, 1, SALLOW0).get(1).op(OP.i32_sub).mem(OP.i32_store, 1, SCNT);
   c.get(0).i32(2).mem(OP.i32_store, 1, SREASON).get(0).mem(OP.f64_load, 1, SNEXT);
-  return { params: [T.i32, T.i32], results: [T.f64], locals: [], body: Uint8Array.from(c.b) };
+  return { params: [T.i32, T.i32], results: [T.f64], locals: [], body: c.bytes().slice() };
 }
 
 function directRegMask(tier, blocks, index) {
@@ -2702,8 +2770,23 @@ function directRegMask(tier, blocks, index) {
   return mask;
 }
 
+let _compileBusy = false;
+const _scratchE = new Emitter(0n), _scratchPro = new Code(1024), _scratchEpi = new Code(1024);
+const _brTableCache = [];
+const brTableIndices = (n) => {
+  let a = _brTableCache[n];
+  if (a === undefined) { a = new Array(n); for (let i = 0; i < n; i++) a[i] = i; if (n <= 256) _brTableCache[n] = a; }
+  return a;
+};
+
 function compileRegion(tier, blocks) {
-  const e = new Emitter(tier.base, tier.fpPrecise === true, tier.host ? 1 : 0, tier.shared === true), index = new Map(blocks.map((b, i) => [b.start, i])), n = blocks.length;
+  const reuse = !_compileBusy;
+  if (reuse) _compileBusy = true;
+  try {
+  const e = reuse ? _scratchE : new Emitter(tier.base, tier.fpPrecise === true, tier.host ? 1 : 0, tier.shared === true);
+  if (reuse) e.resetForRegion(tier.base, tier.fpPrecise === true, tier.host ? 1 : 0, tier.shared === true);
+  const index = new Map(), n = blocks.length;
+  for (let i = 0; i < n; i++) index.set(blocks[i].start, i);
   e.localRefs = [];
   if (tierTuning.directReg === true) e.directMask = directRegMask(tier, blocks, index);
   if (tier.recordRelocs === true) e.relocs = [];
@@ -2738,7 +2821,7 @@ function compileRegion(tier, blocks) {
   e.open(OP.block, shared ? T.i32 : T.void);
   e.open(OP.loop);
   for (let i = 0; i < n; i++) e.open(OP.block);
-  if (n > 1) e.get(P_ENTRY).brTable(blocks.map((_, i) => i), 0);
+  if (n > 1) e.get(P_ENTRY).brTable(brTableIndices(n), 0);
   const direct = tierTuning.directBranch === true;
   /** To block j from block k's code: a br to block j's code when it comes later (directBranch), else through the loop's br_table. */
   const jump = (j, k) => {
@@ -2746,7 +2829,7 @@ function compileRegion(tier, blocks) {
     if (direct && j > k) e.br(n + 1 - j); else if (n === 1) e.br(TOP); else e.i32(j).set(P_ENTRY).br(TOP);
   };
   /** budgetEdges: before a backward branch to block j (CNT counts the block that branches), what is left must cover block j's bound, else the run leaves at j (reason 2). */
-  const budgetBack = j => { const pc = e.pc, k0 = e.k; e.pc = blocks[j].start; e.k = 0; e.bailWhen(() => { e.get(CNT); patches.push([e.b.length + 1, j]); e.b.push(OP.i32_const, 0x80, 0x80, 0); e.op(OP.i32_add).get(P_ALLOWED).op(OP.i32_gt_u); }, 2); e.pc = pc; e.k = k0; };
+  const budgetBack = j => { const pc = e.pc, k0 = e.k; e.pc = blocks[j].start; e.k = 0; e.bailWhen(() => { e.get(CNT); patches.push([e.length + 1, j]); e.op(OP.i32_const, 0x80, 0x80, 0, OP.i32_add).get(P_ALLOWED).op(OP.i32_gt_u); }, 2); e.pc = pc; e.k = k0; };
   const goto = (target, len, k, inIf, count = true) => {
     if (count) e.get(CNT).i32(len).op(OP.i32_add).set(CNT);
     const j = index.get(target);
@@ -2830,12 +2913,12 @@ function compileRegion(tier, blocks) {
     e.end(); e.shared0 = undefined;
   } else e.end();   // exit block
   // prologue (loads) and epilogue (stores) around the body
-  const pro = new Code(), epi = new Code(), epiRelocs = e.relocs ? [] : null;
+  const pro = reuse ? (_scratchPro.reset(), _scratchPro) : new Code(), epi = reuse ? (_scratchEpi.reset(), _scratchEpi) : new Code(), epiRelocs = e.relocs ? [] : null;
   pro.localRefs = []; epi.localRefs = [];
   if (edges) {   // budgetEdges: an entry the allowance does not cover returns at once (the refusal helper: reason 2, the entered pc)
     const L = new Array(n).fill(0); let most = 0;   // L[k]: the most instructions a run from block k's start executes before it leaves or branches backward (a longest path: forward branches only)
     for (let k = n - 1; k >= 0; k--) { let m = 0; for (const j of fwd[k]) if (L[j] > m) m = L[j]; L[k] = blocks[k].insns.length + m; if (L[k] > most) most = L[k]; }
-    for (const [at, j] of patches) { const v = L[j]; if (v >= 1 << 20) throw new Error('ARM64 tier: a budget bound past 2^20'); e.b[at] = (v & 127) | 128; e.b[at + 1] = ((v >> 7) & 127) | 128; e.b[at + 2] = v >> 14; }
+    for (const [at, j] of patches) { const v = L[j]; if (v >= 1 << 20) throw new Error('ARM64 tier: a budget bound past 2^20'); e._buf[at] = (v & 127) | 128; e._buf[at + 1] = ((v >> 7) & 127) | 128; e._buf[at + 2] = v >> 14; }
     if (most > 0) {
       pro.get(P_ALLOWED).i32(most).op(OP.i32_lt_u).open(OP.if);
       pro.get(P_S).get(P_ALLOWED).op(tier.chain ? OP.return_call : OP.call, exitIndex + 1); if (!tier.chain) pro.op(OP.return);
@@ -2908,11 +2991,15 @@ function compileRegion(tier, blocks) {
   }
   if (!outline) epi.get(NPC).op(OP.f64_convert_i64_u);
   const localHead = packRegionLocals(pro, e, epi);
-  const body = new Uint8Array(localHead.length + pro.b.length + e.b.length + epi.b.length);
-  body.set(localHead, 0); body.set(pro.b, localHead.length); body.set(e.b, localHead.length + pro.b.length); body.set(epi.b, localHead.length + pro.b.length + e.b.length);
+  const proBytes = pro.bytes(), eBytes = e.bytes(), epiBytes = epi.bytes();
+  const body = new Uint8Array(localHead.length + proBytes.length + eBytes.length + epiBytes.length);
+  body.set(localHead, 0); body.set(proBytes, localHead.length); body.set(eBytes, localHead.length + proBytes.length); body.set(epiBytes, localHead.length + proBytes.length + eBytes.length);
   if (!e.relocs) return { body, writeMask };
-  const relocs = [...e.relocs.map(([at, kind, v]) => [at + localHead.length + pro.length, kind, v]), ...epiRelocs.map(([at, kind, v]) => [at + localHead.length + pro.length + e.b.length, kind, v])];
+  const relocs = [...e.relocs.map(([at, kind, v]) => [at + localHead.length + proBytes.length, kind, v]), ...epiRelocs.map(([at, kind, v]) => [at + localHead.length + proBytes.length + eBytes.length, kind, v])];
   return { body, writeMask, relocs };
+  } finally {
+    if (reuse) { _scratchE.localRefs = null; _scratchPro.localRefs = null; _scratchEpi.localRefs = null; _compileBusy = false; }
+  }
 }
 
 /**
@@ -2966,7 +3053,7 @@ export class Arm64Tier {
   markKeys(index) { const known = this.known; for (const key of index.keys()) known[(key >>> 2) & (HEAT_ENTRIES - 1)] = 1; }
   constructor(memory, { threshold = tierTuning.threshold } = {}) {
     this.known = new Uint8Array(HEAT_ENTRIES);
-    this.memory = memory; this.base = BigInt(memory.base); this.baseN = memory.base; this.threshold = threshold; this.explicitThreshold = threshold !== tierTuning.threshold;
+    this.memory = memory; this.base = BigInt(memory.base); this.baseN = memory.base; this.threshold = threshold; this.explicitThreshold = threshold !== tierTuning.threshold; this.fastWarmLimit = 0;
     this.shared = memory.shared === true;
     this.maxGuestPages = Math.ceil(memory.maxBytes / 65536);
     this.asyncCompile = false; this.readyModules = []; this.inFlightCompiles = 0; this.prefetchInFlight = 0; this.invalidationEpoch = 0; this.bootTierUpSent = 0; this.tieredMods = new WeakSet();
@@ -3106,7 +3193,15 @@ export class Arm64Tier {
     // first reached), so system code is not translated again from its instructions after a reset of a large app (it was: every one, for the rest of the run)
     if (this.sysAll && this.fpPrecise !== true && tierTuning.sysReoffer !== false) {
       const index = new Map(), baseN = this.baseN; this.sysOrder = this.sysAll.slice();
-      for (const rec of this.sysOrder) { if (!rec) continue; const rel = rec.relSpans, ib = rec.imageBase; for (let s = 0; s < rel.length; s++) { const k = ib + rel[s][0] - baseN; if (!index.has(k)) index.set(k, rec); } }
+      for (const rec of this.sysOrder) {
+        if (!rec) continue;
+        const ib = rec.imageBase;
+        if (rec.spanData) {
+          for (let p = rec.spanOff, e = p + rec.spanLen * 2; p < e; p += 2) { const k = ib + rec.spanData[p] - baseN; if (!index.has(k)) index.set(k, rec); }
+        } else {
+          const rel = rec.relSpans; for (let s = 0; s < rel.length; s++) { const k = ib + rel[s][0] - baseN; if (!index.has(k)) index.set(k, rec); }
+        }
+      }
       this.sysPersisted = index; this.counters.sysCacheReoffered = (this.counters.sysCacheReoffered ?? 0) + 1;
     }
     this.counters.codeCacheResets = (this.counters.codeCacheResets ?? 0) + 1;
@@ -3121,7 +3216,8 @@ export class Arm64Tier {
     if (r.bytes) return r.bytes;
     if (r.sysRec && this.keepBytes) {
       const sr = r.sysRec;
-      return relocateSystemBody(sr.record, sr.code, sr.spans[0][0] - sr.imageBase, sr.imageBase, this.host?.stubsBase ?? 0, this.hashAt);
+      const origin = sr.spanData ? sr.spanData[sr.spanOff] : (sr.spans ? sr.spans[0][0] - sr.imageBase : sr.relSpans[0][0]);
+      return relocateSystemBody(sr.record, sr.code, origin, sr.imageBase, this.host?.stubsBase ?? 0, this.hashAt);
     }
     return null;
   }
@@ -3200,7 +3296,7 @@ export class Arm64Tier {
     if (this.shared === true) return false;
     const pw = this.prewarmPool ?? (this.compilerPool?.tierUp ? this.compilerPool : null);
     if (!pw || typeof pw.tierUp !== 'function') return false;
-    const nMods = this.moduleGroups.length;
+    const nMods = this.moduleGroups.size;
     if (!this._tierUpQueue || (this._tierUpQueue.length === 0 && this._tierUpBuiltAt !== nMods) || nMods >= (this._tierUpBuiltAt ?? 0) + 8) {
       this._tierUpQueue = this.collectHotTierUpCandidates(160);
       this._tierUpBuiltAt = nMods;
@@ -3309,7 +3405,12 @@ export class Arm64Tier {
     // reached, not from a warm-up and a translation
     const rec = region.sysRec;
     if (rec && this.sysPersisted !== undefined && this.sysOrder && this.fpPrecise !== true && tierTuning.sysReoffer !== false && this.sysOrder[rec.order] == null) {
-      this.sysOrder[rec.order] = rec; const rel = rec.relSpans, ib = rec.imageBase, baseN = this.baseN; for (let s = 0; s < rel.length; s++) { const k = ib + rel[s][0] - baseN; if (!this.sysPersisted.has(k)) this.sysPersisted.set(k, rec); }
+      this.sysOrder[rec.order] = rec; const ib = rec.imageBase, baseN = this.baseN;
+      if (rec.spanData) {
+        for (let p = rec.spanOff, e = p + rec.spanLen * 2; p < e; p += 2) { const k = ib + rec.spanData[p] - baseN; if (!this.sysPersisted.has(k)) this.sysPersisted.set(k, rec); }
+      } else {
+        const rel = rec.relSpans; for (let s = 0; s < rel.length; s++) { const k = ib + rel[s][0] - baseN; if (!this.sysPersisted.has(k)) this.sysPersisted.set(k, rec); }
+      }
       this.counters.sweptReoffered = (this.counters.sweptReoffered ?? 0) + 1;
     }
     region.fn = null; region.bytes = null; region.group = null; region.sysRec = null;
@@ -3424,7 +3525,10 @@ export class Arm64Tier {
       this.activateCachedAppModules();
       this.prefetchCache(0);
     }
-    if (this.sysOrder?.length) this.prefetchSystemCache(0, 6);
+    if (this.sysOrder?.length) {
+      const nBoot = this.sysOrder.length >= 512 ? Math.max(0, tierTuning.bootPrefetchBatches ?? 0) : Math.max(1, tierTuning.prefetchBatches ?? 1);
+      if (nBoot > 0) this.prefetchSystemCache(0, nBoot);
+    }
   }
   prefetchEarlySystem(startOrder, maxBatches = 4) {
     if (this.recordRelocs || tierTuning.asyncCompile === false || this.shared === true) return;
@@ -3474,11 +3578,14 @@ export class Arm64Tier {
     if (this.known[slot] !== 0) {
       const e = this.entries.get(key);
       if (e !== undefined && e.region.spec !== true && e.pending !== true) return e;
-      const effThreshold = (this.explicitThreshold || this.threshold !== 64) ? this.threshold : (tierTuning.warmThreshold ?? this.threshold);
+      const baseT = (this.explicitThreshold || this.threshold !== 64) ? this.threshold : (tierTuning.warmThreshold ?? this.threshold);
+      const effThreshold = (!this.explicitThreshold && !this.recordRelocs && tierTuning.adaptiveLargeThreshold !== false && baseT === 64 && this.memory.size >= 80 * 1048576) ? 96 : baseT;
       return this.entryKnown(cpu, pc, key, slot, effThreshold, weight, e);
     }
     if (!this.memory.contains(pc, 4)) return undefined;   // a lab function, the call sentinel, an unmapped address: the interpreter's
-    const effThreshold = (this.explicitThreshold || this.threshold !== 64) ? this.threshold : (tierTuning.warmThreshold ?? this.threshold);
+    const baseT = (this.explicitThreshold || this.threshold !== 64) ? this.threshold : (tierTuning.warmThreshold ?? this.threshold);
+    const effThreshold = (!this.explicitThreshold && !this.recordRelocs && tierTuning.adaptiveLargeThreshold !== false && baseT === 64 && this.memory.size >= 80 * 1048576) ? 96 : baseT;
+    this.fastWarmLimit = !(tierTuning.idleWarm > 0) ? effThreshold : 0;
     return this.warm(pc, key, slot, effThreshold, weight);
   }
   /** entryAt for a key the filter marks: the entry, or a cache's region, or its hotness. */
@@ -3504,7 +3611,8 @@ export class Arm64Tier {
         }
         if (this.asyncCompile) {
           const h = ++e.hits, qlen = this.queue?.length ?? 0;
-          if (e.sliceHits >= 40 || h >= Math.max(effThreshold * 2, 56) || (qlen >= 12 && h >= effThreshold)) {
+          const large = this.memory.size >= 80 * 1048576 || (this.liveRegions ?? 0) >= 256 || (this.sysOrder?.length ?? 0) >= 512;
+          if (large ? ((qlen >= 48 && h >= 12) || (qlen >= 24 && e.sliceHits >= 32) || e.sliceHits >= 64 || h >= 96) : (e.sliceHits >= 40 || h >= Math.max(effThreshold * 2, 56) || (qlen >= 12 && h >= effThreshold))) {
             this.flushAsync();
             return this.entries.get(key);
           }
@@ -3701,11 +3809,16 @@ export class Arm64Tier {
     else if (region.spec === true) {   // speculative: held under a cap of its own (as large as maxKeptBytes), counted in keptBytes when reached (reached)
       const ok = hasBytes && this.keepBytes && (this.specKeptBytes ?? 0) + body.length <= maxKept; region.bytes = ok ? body : null; region.specBytes = ok; if (ok) this.specKeptBytes = (this.specKeptBytes ?? 0) + body.length;
     }
+    else if (region.sysRec && !this.recordRelocs) region.bytes = null;   // shipped system region: regionBytes() relocates lazily from sysRec at exportCache/retire time (saves ~5 MiB duplicate JS heap)
     else if (hasBytes && this.keepBytes && (this.keptBytes ?? 0) + body.length <= maxKept) { region.bytes = body; this.keptBytes = (this.keptBytes ?? 0) + body.length; }
     else region.bytes = null;   // the body is kept only for a persistent cache (exportCache), capped at maxKeptBytes
     if (this.chain) { region.tableIndex = this.allocTableSlot(); this.table.set(region.tableIndex, region.fn); }
-    const starts = region.starts, baseN = this.baseN;
-    for (let i = 0; i < starts.length; i++) { const pc = starts[i], key = pc - baseN, e = this.entries.get(key); if (e?.region === region) this.entries.set(key, { region, fn: region.fn, index: i, pc }); }
+    const starts = region.starts, baseN = this.baseN, dcSteps = this.memory.decodeCache?.steps ?? null;
+    for (let i = 0; i < starts.length; i++) {
+      const pc = starts[i], key = pc - baseN, e = this.entries.get(key);
+      if (e?.region === region) { this.entries.set(key, { region, fn: region.fn, index: i, pc }); if (dcSteps !== null) dcSteps.delete(key); }
+    }
+    if (!this.keepBytes && !this.recordRelocs && !this.compiledModules && !region.sysRec) region.spans = null;
     if (this.chain && region.spec !== true) { for (let i = 0; i < starts.length; i++) { const key = starts[i] - baseN; if (this.entries.get(key)?.region === region) this.hashSet(key, region.tableIndex, i); } }   // a speculative region's: when first reached
   }
   /** A speculative region's entry (sysSpecLazy) is reached for the first time, from the interpreter or from translated code (no chain-cache entry led to it, so
@@ -3819,7 +3932,7 @@ export class Arm64Tier {
     if (batchKey && store.byBatch) {
       if (store.byBatch.has(batchKey)) store.byBatch.delete(batchKey);
       store.byBatch.set(batchKey, mod);
-      while (store.byBatch.size > 4096) store.byBatch.delete(store.byBatch.keys().next().value);
+      while (store.byBatch.size > 512) store.byBatch.delete(store.byBatch.keys().next().value);
     }
     if (regionsMeta?.length && store.byPc) {
       const envSig = this.envSignature();
@@ -3829,8 +3942,56 @@ export class Arm64Tier {
         if (store.byPc.has(k)) store.byPc.delete(k);
         store.byPc.set(k, rec);
       }
-      while (store.byPc.size > 128000) store.byPc.delete(store.byPc.keys().next().value);
+      while (store.byPc.size > 24576) store.byPc.delete(store.byPc.keys().next().value);
     }
+  }
+  /** Releases reconstructible JS-side Wasm byte caches and trims cross-run compiled module stores on idle/background. */
+  trimMemory({ aggressive = false } = {}) {
+    let freedBytes = 0;
+    this._tierUpQueue = null;
+    this.idleQueue.length = 0;
+    this.launchIdleQueue.length = 0;
+    this.bailWords.clear();
+    if (relocScratch.length > 65536) relocScratch = new Uint8Array(65536);
+    if (!_compileBusy) { _scratchE.reset(8192); _scratchPro.reset(4096); _scratchEpi.reset(4096); }
+    if (!this.recordRelocs && this.sysAll) this.sysAll = undefined;
+    const seen = new Set();
+    for (const e of this.entries.values()) {
+      const r = e.region;
+      if (!r || seen.has(r)) continue;
+      seen.add(r);
+      if (aggressive) {
+        if (r.bytes) { freedBytes += r.bytes.length; r.bytes = null; }
+        r.sysRec = null;
+      } else if (r.spec === true) {
+        // Speculative never-reached regions are excluded from exportCache anyway; release retained byte/sysRec buffers immediately.
+        if (r.bytes) { freedBytes += r.bytes.length; r.bytes = null; if (r.specBytes) { r.specBytes = false; this.specKeptBytes = Math.max(0, (this.specKeptBytes ?? 0) - freedBytes); } }
+        r.sysRec = null;
+      } else if (!this.recordRelocs && r.bytes !== null && r.sysRec) {
+        // Live region already keeps its relocated body bytes for exportCache; drop its reference into the raw .tcache buffer.
+        r.sysRec = null;
+      }
+    }
+    if (this.sysOrder) {
+      for (let i = 0; i < this.sysOrder.length; i++) { const r = this.sysOrder[i]; if (r && r.spans !== null) r.spans = null; }
+    }
+    if (aggressive) {
+      this.keptBytes = 0;
+      this.specKeptBytes = 0;
+      if (this.retired) { this.retired.clear(); this.retired = null; }
+      if (this.again) { this.again.clear(); this.again = undefined; this.againOrder = undefined; }
+    }
+    if (this.compiledModules) {
+      const batchCap = aggressive ? 96 : 192;
+      const pcCap = aggressive ? 4096 : 8192;
+      if (this.compiledModules.byBatch) {
+        while (this.compiledModules.byBatch.size > batchCap) this.compiledModules.byBatch.delete(this.compiledModules.byBatch.keys().next().value);
+      }
+      if (this.compiledModules.byPc) {
+        while (this.compiledModules.byPc.size > pcCap) this.compiledModules.byPc.delete(this.compiledModules.byPc.keys().next().value);
+      }
+    }
+    return freedBytes;
   }
   activateWithModule(units, mod, batchKey = null, regionsMeta = null) {
     const started = performance.now();
@@ -3872,9 +4033,9 @@ export class Arm64Tier {
   startAsyncCompile(units, { isPrefetch = false, batchKey = null, regionsMeta = null, onError = null } = {}) {
     const pw = !this.shared ? (this.prewarmPool ?? (this.compilerPool?.submitBytes ? this.compilerPool : null)) : null;
     const usePrewarm = !!(pw && pw.canAcceptBytes?.());
-    const modCache = !usePrewarm && batchKey && this.moduleCache;
+    const hasCachedMod = !!(batchKey && this.moduleCache && (typeof this.moduleCache.has === 'function' ? this.moduleCache.has(batchKey) : true));
     const meta = this.compiledModules ? (regionsMeta ?? this.buildRegionsMeta(units)) : null;
-    const group = { units, wasmBytes: modCache ? null : moduleBytesMany(null, units.map(u => u.body), this.moduleOptions()), done: false, batchKey, regionsMeta: meta };
+    const group = { units, wasmBytes: hasCachedMod ? null : moduleBytesMany(null, units.map(u => u.body), this.moduleOptions()), done: false, batchKey, regionsMeta: meta };
     for (const u of units) { u.region.inFlight = true; u.region.inFlightGroup = group; }
     this.inFlightCompiles++;
     if (isPrefetch) this.prefetchInFlight++;
@@ -3898,46 +4059,53 @@ export class Arm64Tier {
         onError?.(error);
       }
     };
-    if (usePrewarm) {
-      const accepted = pw.submitBytes({ wasmBytes: group.wasmBytes, count: units.length, shared: false, tierUp: false }, [], (res) => {
-        if (group.done) {
-          this.inFlightCompiles--;
-          if (isPrefetch) this.prefetchInFlight--;
-          group.wasmBytes = null;
-          group.units = null;
-          return;
-        }
-        if (res?.mod) {
-          if (res.prewarmed) { const c = this.counters; c.workerPrewarmed = (c.workerPrewarmed ?? 0) + res.prewarmed; c.workerPrewarmMs = (c.workerPrewarmMs ?? 0) + (res.prewarmMs ?? 0); }
-          finishMod(res.mod);
-        } else if (group.wasmBytes) {
-          WebAssembly.compile(group.wasmBytes).then(finishMod, finishErr);
-        } else {
-          finishErr(res?.error ?? new Error('prewarm compile failed'));
-        }
-      });
-      if (accepted) return;
-    }
-    if (modCache) {
-      Promise.resolve(modCache.match(batchKey)).then(hit => {
-        if (group.done) return null;
+    const dispatchPrewarmOrCompile = (bytes, putCache = !hasCachedMod) => {
+      if (group.done) { this.inFlightCompiles--; if (isPrefetch) this.prefetchInFlight--; group.wasmBytes = null; group.units = null; return; }
+      group.wasmBytes = bytes;
+      if (batchKey && this.moduleCache && putCache) this.moduleCache.put(batchKey, bytes);
+      if (usePrewarm) {
+        const accepted = pw.submitBytes({ wasmBytes: bytes, count: units.length, shared: false, tierUp: false }, [], (res) => {
+          if (group.done) {
+            this.inFlightCompiles--;
+            if (isPrefetch) this.prefetchInFlight--;
+            group.wasmBytes = null;
+            group.units = null;
+            return;
+          }
+          if (res?.mod) {
+            if (res.prewarmed) { const c = this.counters; c.workerPrewarmed = (c.workerPrewarmed ?? 0) + res.prewarmed; c.workerPrewarmMs = (c.workerPrewarmMs ?? 0) + (res.prewarmMs ?? 0); }
+            finishMod(res.mod);
+          } else if (group.wasmBytes) {
+            WebAssembly.compile(group.wasmBytes).then(finishMod, finishErr);
+          } else {
+            finishErr(res?.error ?? new Error('prewarm compile failed'));
+          }
+        });
+        if (accepted) return;
+      }
+      WebAssembly.compile(bytes).then(finishMod, finishErr);
+    };
+    if (hasCachedMod) {
+      Promise.resolve(this.moduleCache.match(batchKey)).then(hit => {
+        if (group.done) { this.inFlightCompiles--; if (isPrefetch) this.prefetchInFlight--; group.units = null; return; }
         if (hit) {
           this.counters.streamingHits = (this.counters.streamingHits ?? 0) + 1;
-          return WebAssembly.compileStreaming(hit).catch(() => {
-            if (group.done) return null;
+          WebAssembly.compileStreaming(hit).then(finishMod, () => {
+            if (group.done) { this.inFlightCompiles--; if (isPrefetch) this.prefetchInFlight--; group.units = null; return; }
             const bytes = moduleBytesMany(null, units.map(u => u.body), this.moduleOptions());
-            modCache.put(batchKey, bytes);
-            return WebAssembly.compile(bytes);
+            dispatchPrewarmOrCompile(bytes, true);
           });
+          return;
         }
         const bytes = moduleBytesMany(null, units.map(u => u.body), this.moduleOptions());
-        group.wasmBytes = bytes;
-        modCache.put(batchKey, bytes);
-        return WebAssembly.compile(bytes);
-      }).then(mod => { if (mod) finishMod(mod); else finishErr(null); }, finishErr);
+        dispatchPrewarmOrCompile(bytes, true);
+      }, () => {
+        if (group.done) { this.inFlightCompiles--; if (isPrefetch) this.prefetchInFlight--; group.units = null; return; }
+        dispatchPrewarmOrCompile(moduleBytesMany(null, units.map(u => u.body), this.moduleOptions()), true);
+      });
       return;
     }
-    WebAssembly.compile(group.wasmBytes).then(finishMod, finishErr);
+    dispatchPrewarmOrCompile(group.wasmBytes);
   }
   /** Offloads system-cache relocation, Wasm module assembly, compilation, and Liftoff prewarming onto a background compiler Worker. */
   startAsyncSystemCompile(sysRecs, units, { batchKey = null, stubsBase = 0, hashAt = 0, onError = null } = {}) {
@@ -4101,7 +4269,7 @@ export class Arm64Tier {
   // cacheBuild (macho/launch.js, from the embedder's translationCache.build): the lab build that made the app's cache. A blob or a stored module of another
   // build is not this run's (as one of another tuning or layout): what the translated code depends on beyond the instructions and this key (the code
   // generation, the lab functions' table) may change between builds without a TIER_VERSION bump.
-  cacheKey() { const { batch, syncBatch, budgetHold, wasmLibc, asyncCompile, warmThreshold, prefetchBatches, bootPrefetchBatches, maxRegions, maxCompiledBytes, maxKeptBytes, cacheStubShare, sysReoffer, sysPrefetchBound, sysSpecLazy, keepAcrossReset, resetBackoff, sysLateWarm, sysLateWarmAhead, monoEnter, casp, simdShiftV, simdFma, sweepEvict, idleWarm, exitHist, ...tuning } = tierTuning; void syncBatch; void idleWarm; void exitHist; void sweepEvict; void monoEnter; void casp; void simdShiftV; void simdFma; void sysSpecLazy; void keepAcrossReset; void resetBackoff; void sysLateWarm; void sysLateWarmAhead; void batch; void budgetHold; void wasmLibc; void asyncCompile; void warmThreshold; void prefetchBatches; void bootPrefetchBatches; void maxRegions; void maxCompiledBytes; void maxKeptBytes; void cacheStubShare; void sysReoffer; void sysPrefetchBound; return JSON.stringify({ v: TIER_VERSION, set: APP_CACHE_SET, ...(this.cacheBuild ? { build: this.cacheBuild } : {}), tuning, base: this.baseN, stubs: this.host?.stubsBase ?? 0, hashAt: this.hashAt, chain: this.chain, host: !!this.host, ...(this.shared ? { shared: 4, pairLocks: this.pairLocksAt - this.hashAt } : {}) }); }
+  cacheKey() { const { batch, syncBatch, budgetHold, wasmLibc, asyncCompile, warmThreshold, adaptiveLargeThreshold, prefetchBatches, bootPrefetchBatches, maxRegions, maxCompiledBytes, maxKeptBytes, cacheStubShare, sysReoffer, sysPrefetchBound, sysSpecLazy, keepAcrossReset, resetBackoff, sysWarm, sysLateWarm, sysLateWarmAhead, monoEnter, casp, simdShiftV, simdFma, sweepEvict, idleWarm, exitHist, ...tuning } = tierTuning; void syncBatch; void idleWarm; void exitHist; void sweepEvict; void monoEnter; void casp; void simdShiftV; void simdFma; void sysSpecLazy; void keepAcrossReset; void resetBackoff; void sysWarm; void sysLateWarm; void sysLateWarmAhead; void batch; void budgetHold; void wasmLibc; void asyncCompile; void warmThreshold; void adaptiveLargeThreshold; void prefetchBatches; void bootPrefetchBatches; void maxRegions; void maxCompiledBytes; void maxKeptBytes; void cacheStubShare; void sysReoffer; void sysPrefetchBound; return JSON.stringify({ v: TIER_VERSION, set: APP_CACHE_SET, ...(this.cacheBuild ? { build: this.cacheBuild } : {}), tuning, base: this.baseN, stubs: this.host?.stubsBase ?? 0, hashAt: this.hashAt, chain: this.chain, host: !!this.host, ...(this.shared ? { shared: 4, pairLocks: this.pairLocksAt - this.hashAt } : {}) }); }
   spanSum(spans) {
     let a = 0x811c9dc5, b = 0x9e3779b9;
     const mem = this.memory, u32 = LITTLE_ENDIAN ? mem.u32 : null, dv = mem.dv, base = this.baseN, size = mem.size;
@@ -4271,7 +4439,8 @@ export class Arm64Tier {
       if (this.spanSum(r.spans) === r.sum && !this.overlapsLive(r.spans)) group.push(r); else this.counters.cacheMisses = (this.counters.cacheMisses ?? 0) + 1;
     }
     let units = [];
-    const batchKey = this.compiledModules || this.moduleCache ? this.appBatchKey(group) : null;
+    const wantBatchKey = !!(this.moduleCache || (this.compiledModules?.byBatch?.size > 0));
+    const batchKey = wantBatchKey ? this.appBatchKey(group) : null;
     const regionsMeta = this.compiledModules ? group.map(r => ({ spans: r.spans, sum: r.sum, immSig: this.findImmutableSig(r.spans), writeMask: r.writeMask, codeLen: r.length })) : null;
     try {
       units = group.map(r => { const region = { alive: true, starts: [], pages: new Set(), fn: null, writeMask: 0, spanSum: r.sum }; this.prepare(region, r.writeMask, r.spans); this.register(region); return { region, body: r.bytes }; });
@@ -4335,7 +4504,7 @@ export class Arm64Tier {
     return activated;
   }
   prefetchCache(startOrder) {
-    const maxPrefetch = Math.max(0, (this.bootPrefetchActive ? tierTuning.bootPrefetchBatches : null) ?? tierTuning.prefetchBatches ?? 4);
+    const maxPrefetch = Math.max(4, tierTuning.prefetchBatches ?? 4);
     if (!this.asyncCompile || !this.persistedOrder || this.prefetchInFlight >= maxPrefetch) return;
     const batch = Math.max(1, tierTuning.batch ?? 1), c = this.counters;
     const ck = (this.compiledModules || this.moduleCache) ? this.cacheKey() : null;
@@ -4400,7 +4569,7 @@ export class Arm64Tier {
         units = group.map(r => { const region = { alive: true, starts: [], pages: new Set(), fn: null, writeMask: 0, spanSum: r.sum }; this.prepare(region, r.writeMask, r.spans); this.register(region); return { region, body: r.bytes }; });
         c.cacheHits = (c.cacheHits ?? 0) + group.length;
         c.prefetchBatches = (c.prefetchBatches ?? 0) + 1;
-        const batchKey = ck !== null ? this.appBatchKey(group) : null;
+        const batchKey = ck !== null && (this.moduleCache || (this.compiledModules?.byBatch?.size > 0)) ? this.appBatchKey(group) : null;
         const cachedMod = batchKey ? this.compiledModules?.byBatch?.get(batchKey) : null;
         if (cachedMod) {
           this.activateWithModule(units, cachedMod, batchKey);
@@ -4517,7 +4686,7 @@ export class Arm64Tier {
         reject(v !== TIER_VERSION ? `made by translation tier ${typeof v === 'string' ? v : 'of an unknown version'}, and this engine is ${TIER_VERSION}` : sh !== this.shared ? `made for a memory ${sh ? '' : 'not '}shared with parallel guest Workers, and this run's memory is ${this.shared ? '' : 'not '}shared (the shared-memory code has its own atomics and pair locks: the other variant, <path>${this.shared ? '.shared' : ''}.tcache, is the one for this run)` : 'made for another tier configuration (tuning, memory base, lab functions or chaining)'); continue; }
       if (head.uuid !== img.uuid) { reject(`made for another build of the image (LC_UUID ${head.uuid}, mapped ${img.uuid})`); continue; }
       if (img.base % 4096 !== 0) { reject('the image is not page aligned'); continue; }
-      const recs = []; let bad = null;
+      const recs = []; let bad = null, totalSpans = 0;
       const ib = img.base, tStart = img.textStart, tEnd = img.textEnd;
       for (const [i, r] of head.regions.entries()) {
         if (!r || typeof r.sum !== 'string' || !int(r.writeMask) || !Array.isArray(r.spans) || !r.spans.length
@@ -4531,10 +4700,17 @@ export class Arm64Tier {
         }
         if (!spanOk) { bad = `region ${i} of ${head.regions.length} is not a region record`; break; }
         if (!inText) { bad = `region ${i} lies outside the image's text`; break; }
-        // the bytes and absolute spans stay lazy until the region is reached (fromSystemCache / prefetchSystemCache)
-        recs.push({ relSpans: r.spans, spans: null, sum: r.sum, writeMask: r.writeMask, record: bodies[i], code: r.code, imageBase: ib, imgRecs: recs, imgIdx: i, order: 0, late });
+        totalSpans += r.spans.length;
       }
       if (bad) { reject(bad); continue; }
+      // Pack all relative spans of this image into one flat Uint32Array (eliminates ~85k nested JS Array allocations in V8 old_space).
+      const spanData = new Uint32Array(totalSpans * 2);
+      for (let i = 0, so = 0; i < head.regions.length; i++) {
+        const r = head.regions[i], spans = r.spans, slen = spans.length;
+        const spanOff = so;
+        for (let s = 0; s < slen; s++) { spanData[so++] = spans[s][0]; spanData[so++] = spans[s][1]; }
+        recs.push({ spanData, spanOff, spanLen: slen, spans: null, sum: r.sum, writeMask: r.writeMask, record: bodies[i], code: r.code, imageBase: ib, imgRecs: recs, imgIdx: i, order: 0, late });
+      }
       perImage.push(recs);
       report.images++; report.regions += recs.length;
     }
@@ -4551,8 +4727,8 @@ export class Arm64Tier {
         for (let i = c; i < end; i++) {
           const rec = recs[i];
           rec.order = order.length; order.push(rec); all.push(rec);
-          const rel = rec.relSpans, ib = rec.imageBase;
-          for (let s = 0; s < rel.length; s++) { const k = ib + rel[s][0] - baseN; if (!index.has(k)) index.set(k, rec); }
+          const sd = rec.spanData, ib = rec.imageBase;
+          for (let p = rec.spanOff, pe = p + rec.spanLen * 2; p < pe; p += 2) { const k = ib + sd[p] - baseN; if (!index.has(k)) index.set(k, rec); }
         }
         cursors[m] = end;
         if (end < recs.length) active++;
@@ -4563,9 +4739,16 @@ export class Arm64Tier {
   }
   recSpans(r) {
     if (r.spans === null) {
-      const rel = r.relSpans, ib = r.imageBase, out = new Array(rel.length);
-      for (let i = 0; i < rel.length; i++) out[i] = [ib + rel[i][0], rel[i][1]];
-      r.spans = out;
+      const ib = r.imageBase;
+      if (r.spanData) {
+        const sd = r.spanData, len = r.spanLen, out = new Array(len);
+        for (let i = 0, p = r.spanOff; i < len; i++, p += 2) out[i] = [ib + sd[p], sd[p + 1]];
+        r.spans = out;
+      } else {
+        const rel = r.relSpans, out = new Array(rel.length);
+        for (let i = 0; i < rel.length; i++) out[i] = [ib + rel[i][0], rel[i][1]];
+        r.spans = out;
+      }
     }
     return r.spans;
   }
@@ -4630,8 +4813,12 @@ export class Arm64Tier {
     }
     for (let i = 0; i < len; i++) {
       if (skip[i] === 2) continue;
-      const r = group[i], rel = r.relSpans, ib = r.imageBase;
-      for (let s = 0; s < rel.length; s++) { const k = ib + rel[s][0] - baseN; if (this.sysPersisted?.get(k) === r) this.sysPersisted.delete(k); }
+      const r = group[i], ib = r.imageBase;
+      if (r.spanData) {
+        for (let p = r.spanOff, pe = p + r.spanLen * 2; p < pe; p += 2) { const k = ib + r.spanData[p] - baseN; if (this.sysPersisted?.get(k) === r) this.sysPersisted.delete(k); }
+      } else {
+        const rel = r.relSpans; for (let s = 0; s < rel.length; s++) { const k = ib + rel[s][0] - baseN; if (this.sysPersisted?.get(k) === r) this.sysPersisted.delete(k); }
+      }
       this.sysOrder[r.order] = null;
     }
     if (liveCount === 0) {
@@ -4698,6 +4885,14 @@ export class Arm64Tier {
     // a later part's record (the interaction part): interpreted until hot, then compiled alone (the records after it are compiled ahead, in the background)
     const late = rec.late === true && (tierTuning.sysLateWarm ?? 0) > 0;
     if (late && slot >= 0 && !this.lateHot(slot, weight, tierTuning.sysLateWarm ?? 0, key)) return null;
+    // On large UI system images (>=512 imported regions), skip compiling one-shot boot/initializer functions on their first executions (count visits +1, not weighted instructions).
+    const largeSys = (this.sysOrder?.length ?? 0) >= 512;
+    const sysNeed = !late && largeSys ? (tierTuning.sysWarm ?? 0) : 0;
+    if (sysNeed > 1 && slot >= 0 && this.heatCounts !== null) {
+      const h = this.heatCounts[slot] + 1;
+      if (h < sysNeed) { this.heatCounts[slot] = h; return null; }
+      this.heatCounts[slot] = 0;
+    }
     const started = performance.now(), baseN = this.baseN;
     if (!late && rec.imgRecs && this.compiledModules?.byBatch) {
       const B = Math.max(1, tierTuning.batch ?? 64);
@@ -4709,8 +4904,12 @@ export class Arm64Tier {
       }
     }
     const take = r => {
-      const rel = r.relSpans, ib = r.imageBase;
-      for (let s = 0; s < rel.length; s++) { const k = ib + rel[s][0] - baseN; if (this.sysPersisted.get(k) === r) this.sysPersisted.delete(k); }
+      const ib = r.imageBase;
+      if (r.spanData) {
+        for (let p = r.spanOff, pe = p + r.spanLen * 2; p < pe; p += 2) { const k = ib + r.spanData[p] - baseN; if (this.sysPersisted.get(k) === r) this.sysPersisted.delete(k); }
+      } else {
+        const rel = r.relSpans; for (let s = 0; s < rel.length; s++) { const k = ib + rel[s][0] - baseN; if (this.sysPersisted.get(k) === r) this.sysPersisted.delete(k); }
+      }
       this.sysOrder[r.order] = null;
     };
     take(rec);
@@ -4718,6 +4917,24 @@ export class Arm64Tier {
     // ones (sysCacheMisses counts the records refused by the checksum: another build of the image, or code changed in memory)
     const c = this.counters, valid = r => { const sp = this.recSpans(r); if (this.overlapsLive(sp)) { c.sysCacheOverlaps = (c.sysCacheOverlaps ?? 0) + 1; return false; } if (this.sysSum(sp, r.imageBase) !== r.sum) { c.sysCacheMisses = (c.sysCacheMisses ?? 0) + 1; return false; } return true; };
     if (!valid(rec)) return undefined;
+    // In async mode on large UI images, batch genuinely hot reached shipped regions (including late interaction-part regions) cleanly into this.queue instead of compiling 80+ one-region sync Wasm modules.
+    if (this.asyncCompile && largeSys) {
+      try {
+        const stubsBase = this.host?.stubsBase ?? 0, hashAt = this.hashAt;
+        const body = relocateSystemBody(rec.record, rec.code, rec.spans[0][0] - rec.imageBase, rec.imageBase, stubsBase, hashAt);
+        const region = { alive: true, starts: [], pages: new Set(), fn: null, writeMask: 0, spec: false, late: rec.late === true, sysRec: rec };
+        this.prepare(region, rec.writeMask, rec.spans);
+        this.register(region);
+        (this.queue ??= []).push({ region, body });
+        c.sysCacheHits = (c.sysCacheHits ?? 0) + 1;
+        c.sysCacheMs = (c.sysCacheMs ?? 0) + performance.now() - started;
+        if (this.queue.length >= Math.max(1, tierTuning.batch ?? 64)) this.flushAsync();
+        return this.entries.get(key);
+      } catch (error) {
+        this.sysPersisted = undefined; this.sysOrder = []; this.sysAll = undefined; this.sysCacheRejected = `a shipped region could not be used (${error.message})`; c.sysCacheRejected = (c.sysCacheRejected ?? 0) + 1;
+        return undefined;
+      }
+    }
     const group = [rec], batch = late ? 1 : (this.asyncCompile ? Math.max(1, tierTuning.syncBatch ?? 2) : Math.max(1, tierTuning.batch ?? 64));
     const imgRecs = rec.imgRecs;
     let lastImgIdx = rec.imgIdx;
@@ -4764,7 +4981,7 @@ export class Arm64Tier {
     const scale = 2 ** (this.capDoublings ?? 0), maxR = (tierTuning.maxRegions ?? 0) * scale, maxB = (tierTuning.maxCompiledBytes ?? 0) * scale;
     if (tierTuning.sysPrefetchBound !== false && ((maxR > 0 && (this.liveRegions ?? 0) >= maxR / 2) || (maxB > 0 && (this.liveBytes ?? 0) >= maxB / 2))) { this.counters.sysPrefetchHeld = (this.counters.sysPrefetchHeld ?? 0) + 1; return; }
     const c = this.counters, baseN = this.baseN, stubsBase = this.host?.stubsBase ?? 0, hashAt = this.hashAt;
-    const take = r => { const rel = r.relSpans, ib = r.imageBase; for (let s = 0; s < rel.length; s++) { const k = ib + rel[s][0] - baseN; if (this.sysPersisted?.get(k) === r) this.sysPersisted.delete(k); } this.sysOrder[r.order] = null; };
+    const take = r => { const ib = r.imageBase; if (r.spanData) { for (let p = r.spanOff, pe = p + r.spanLen * 2; p < pe; p += 2) { const k = ib + r.spanData[p] - baseN; if (this.sysPersisted?.get(k) === r) this.sysPersisted.delete(k); } } else { const rel = r.relSpans; for (let s = 0; s < rel.length; s++) { const k = ib + rel[s][0] - baseN; if (this.sysPersisted?.get(k) === r) this.sysPersisted.delete(k); } } this.sysOrder[r.order] = null; };
     const valid = r => { const sp = this.recSpans(r); if (this.overlapsLive(sp)) { c.sysCacheOverlaps = (c.sysCacheOverlaps ?? 0) + 1; return false; } if (this.sysSum(sp, r.imageBase) !== r.sum) { c.sysCacheMisses = (c.sysCacheMisses ?? 0) + 1; return false; } return true; };
     let i = startIdx, dispatched = 0, queued = 0;
     while (this.prefetchInFlight < maxPrefetch && dispatched < maxBatches && i < imgRecs.length) {
@@ -4830,7 +5047,7 @@ export class Arm64Tier {
     const scale = 2 ** (this.capDoublings ?? 0), maxR = (tierTuning.maxRegions ?? 0) * scale, maxB = (tierTuning.maxCompiledBytes ?? 0) * scale;   // the caps as resetBackoff left them
     if (tierTuning.sysPrefetchBound !== false && ((maxR > 0 && (this.liveRegions ?? 0) >= maxR / 2) || (maxB > 0 && (this.liveBytes ?? 0) >= maxB / 2))) { this.counters.sysPrefetchHeld = (this.counters.sysPrefetchHeld ?? 0) + 1; return; }
     const batch = Math.max(1, tierTuning.batch ?? 1), c = this.counters, baseN = this.baseN;
-    const take = r => { const rel = r.relSpans, ib = r.imageBase; for (let s = 0; s < rel.length; s++) { const k = ib + rel[s][0] - baseN; if (this.sysPersisted?.get(k) === r) this.sysPersisted.delete(k); } this.sysOrder[r.order] = null; };
+    const take = r => { const ib = r.imageBase; if (r.spanData) { for (let p = r.spanOff, pe = p + r.spanLen * 2; p < pe; p += 2) { const k = ib + r.spanData[p] - baseN; if (this.sysPersisted?.get(k) === r) this.sysPersisted.delete(k); } } else { const rel = r.relSpans; for (let s = 0; s < rel.length; s++) { const k = ib + rel[s][0] - baseN; if (this.sysPersisted?.get(k) === r) this.sysPersisted.delete(k); } } this.sysOrder[r.order] = null; };
     const valid = r => { const sp = this.recSpans(r); if (this.overlapsLive(sp)) { c.sysCacheOverlaps = (c.sysCacheOverlaps ?? 0) + 1; return false; } if (this.sysSum(sp, r.imageBase) !== r.sum) { c.sysCacheMisses = (c.sysCacheMisses ?? 0) + 1; return false; } return true; };
     const stubsBase = this.host?.stubsBase ?? 0, hashAt = this.hashAt;
     let i = startOrder, dispatched = 0, queued = 0;
@@ -4899,9 +5116,13 @@ export class Arm64Tier {
    * flags, TPIDR_EL0, the exclusive monitor and cpu.steps are the interpreter's again when it returns. `left`: the instructions the caller's budget still allows.
    */
   enter(cpu, stopAt, left) {   // small, so that the interpreter's loop (cpu.js run) gets it inlined: about half of the calls return 0 here (code not translated, not hot yet)
-    const e = this.entryAt(cpu, cpu.pc);
-    if (e === undefined || e.fn === null || cpu.pc === stopAt || left <= 0 || (cpu.steps & 0xfffff) === 0xfffff) return 0;
-    if (cpu.steps < cpu.tierHold) return 0;   // a budget stop (below): what is left of the allowance is less than the block there, so translated code would stop again at once
+    const pc = cpu.pc, key = pc - this.baseN, slot = (key >>> 2) & (HEAT_ENTRIES - 1);
+    if (this.known[slot] === 0 && this.readyModules.length === 0 && this.heatCounts !== null) {
+      const prev = this.heatCounts[slot];
+      if (prev > 1 && prev + 1 < this.fastWarmLimit && key >= 4096 && key + 4 <= this.memory.size) { this.heatCounts[slot] = prev + 1; return 0; }
+    }
+    const e = this.entryAt(cpu, pc);
+    if (e === undefined || e.fn === null || pc === stopAt || left <= 0 || (cpu.steps & 0xfffff) === 0xfffff || cpu.steps < cpu.tierHold) return 0;
     return this.run(cpu, e, stopAt, left);
   }
   /** enter's run of translated code from entry `e` at cpu.pc. */
@@ -4911,10 +5132,15 @@ export class Arm64Tier {
     const bound = cpu.x.buffer === this.big.buffer && cpu.x.byteOffset === S + SX;
     const budgetHold = tierTuning.budgetHold, resume = tierTuning.resume, exitHeat = tierTuning.exitHeat ?? 1;
     const baseN = this.baseN, known = this.known, entries = this.entries, readyModules = this.readyModules, heatMask = HEAT_ENTRIES - 1;
+    const heatCounts = this.heatCounts, mem = this.memory, idleOff = !(tierTuning.idleWarm > 0);
+    const byPcOn = this.shared !== true && (this.compiledModules?.byPc?.size > 0);
+    const baseT = (this.explicitThreshold || this.threshold !== 64) ? this.threshold : (tierTuning.warmThreshold ?? this.threshold);
+    const adaptLarge = !this.explicitThreshold && !this.recordRelocs && tierTuning.adaptiveLargeThreshold !== false && baseT === 64;
     let total = 0, mask = 0;
     this.syncIn(cpu, S, bound); counters.entries++; this.activeCalls = (this.activeCalls ?? 0) + 1;
     try {
       for (;;) {
+        if (cpu.inputFlag !== undefined && (cpu.nested ?? 0) === 0 && Atomics.load(cpu.inputFlag, 1) !== 0) break;
         let allowed = left - total; const hb = 0xfffff - (cpu.steps & 0xfffff); if (hb < allowed) allowed = hb; if (allowed > 0x3fffffff) allowed = 0x3fffffff;   // never past the instruction where the heartbeat falls
         if (allowed <= 0) break;
         const reg = e.region;
@@ -4932,22 +5158,37 @@ export class Arm64Tier {
           counters.exitBail = (counters.exitBail ?? 0) + 1; this.noteBail(npc); if (resume) cpu.tierResume = npc; break;   // the interpreter runs that instruction, then enters again after it (cpu.js run)
         }
         if (npc === stopAt) { counters.exitStop = (counters.exitStop ?? 0) + 1; break; }
+        if (npc >= 0x7f0000000000) { counters.exitHost = (counters.exitHost ?? 0) + 1; break; }
         const key = npc - baseN, slot = (key >>> 2) & heatMask;
         let nextE;
-        if (readyModules.length === 0 && known[slot] !== 0) {
-          const hit = entries.get(key);
-          if (hit !== undefined && hit.region.spec !== true && hit.pending !== true) {
-            nextE = hit;
-            // Self-repair chain-table conflict evictions: Wasm returned with reason=0 to an already-live region, so re-inserting it avoids repeated js-to-wasm bounces.
-            if (this.chain && this.sweepEpoch === 0 && hit.fn !== null && hit.region.tableIndex !== undefined) this.hashSet(key, hit.region.tableIndex, hit.index);
+        if (readyModules.length === 0) {
+          if (known[slot] !== 0) {
+            const hit = entries.get(key);
+            if (hit !== undefined && hit.region.spec !== true && hit.pending !== true) {
+              nextE = hit;
+              // Self-repair chain-table conflict evictions: Wasm returned with reason=0 to an already-live region, so re-inserting it avoids repeated js-to-wasm bounces.
+              if (this.chain && this.sweepEpoch === 0 && hit.fn !== null && hit.region.tableIndex !== undefined) this.hashSet(key, hit.region.tableIndex, hit.index);
+            } else {
+              nextE = this.entryAt(cpu, npc, exitHeat);
+            }
           } else {
+            if (heatCounts !== null && idleOff && key >= 4096 && key + 4 <= mem.size) {
+              const prev = heatCounts[slot], h = prev + exitHeat;
+              const effThreshold = adaptLarge && mem.size >= 80 * 1048576 ? 96 : baseT;
+              if (h < effThreshold && (prev !== 1 || !byPcOn)) {
+                heatCounts[slot] = h;
+                counters.exitCold = (counters.exitCold ?? 0) + 1;
+                if (tierTuning.exitHist === true) { const hist = this.exitHist ??= new Map(); hist.set(npc, (hist.get(npc) ?? 0) + 1); }
+                break;
+              }
+            }
             nextE = this.entryAt(cpu, npc, exitHeat);
           }
         } else {
           nextE = this.entryAt(cpu, npc, exitHeat);
         }
         e = nextE;
-        if (e === undefined || e.fn === null) { if (npc >= 0x7f0000000000) counters.exitHost = (counters.exitHost ?? 0) + 1; else if (e === undefined) { counters.exitCold = (counters.exitCold ?? 0) + 1; if (tierTuning.exitHist === true) { const h = this.exitHist ??= new Map(); h.set(npc, (h.get(npc) ?? 0) + 1); } } else counters.exitQueued = (counters.exitQueued ?? 0) + 1; break; }   // why translated code returned to the interpreter (the run's report): a lab function not on the fast path, code not translated (not hot yet, refused), a region whose compile is in flight
+        if (e === undefined || e.fn === null) { if (e === undefined) { counters.exitCold = (counters.exitCold ?? 0) + 1; if (tierTuning.exitHist === true) { const h = this.exitHist ??= new Map(); h.set(npc, (h.get(npc) ?? 0) + 1); } } else counters.exitQueued = (counters.exitQueued ?? 0) + 1; break; }   // why translated code returned to the interpreter (the run's report): a lab function not on the fast path, code not translated (not hot yet, refused), a region whose compile is in flight
       }
     } finally { this.activeCalls--; this.syncOut(cpu, S, bound ? 0 : (mask | i32[dirtyAt]), bound); }
     counters.executed += total;
@@ -4955,6 +5196,20 @@ export class Arm64Tier {
   }
   syncIn(cpu, S, bound = false) {
     const i32 = this.i32, w = S >> 2;
+    if (bound && !this.shared && !this.fpPrecise && tierTuning.leanExit === true) {
+      i32[w + (SN >> 2)] = cpu.n ? 1 : 0; i32[w + (SZ >> 2)] = cpu.z ? 1 : 0; i32[w + (SC >> 2)] = cpu.c ? 1 : 0; i32[w + (SVF >> 2)] = cpu.v ? 1 : 0; i32[w + (SFK >> 2)] = 0;
+      const tpro = cpu.tpidrro ?? cpu.tpidr;
+      if (cpu._tierTpSlot !== S || cpu._tierTpSynced !== cpu.tpidr || cpu._tierTpRoSynced !== tpro) {
+        const big = this.big, b = S >> 3;
+        big[b + (STPIDR >> 3)] = cpu.tpidr; big[b + (STPIDRRO >> 3)] = tpro;
+        cpu.tierTpLo = i32[w + (STPIDR >> 2)]; cpu.tierTpHi = i32[w + (STPIDR >> 2) + 1];
+        cpu._tierTpSlot = S; cpu._tierTpSynced = cpu.tpidr; cpu._tierTpRoSynced = tpro;
+      }
+      if (cpu.exclusive === null || cpu.exclusive === undefined) { if (i32[w + (SEXCLV >> 2)] !== 0) i32[w + (SEXCLV >> 2)] = 0; }
+      else { i32[w + (SEXCLV >> 2)] = 1; this.big[(S >> 3) + (SEXCL >> 3)] = BigInt(cpu.exclusive); }
+      if (!cpu._tierLastClear) { i32[w + (SLAST >> 2)] = -1; i32[w + (SLAST >> 2) + 1] = -1; cpu._tierLastClear = true; }
+      return;
+    }
     if (!bound) {
       const big = this.big, x = cpu.x;
       if (x.buffer !== big.buffer || x.byteOffset !== S + SX) { const b = S >> 3; for (let i = 0; i < 32; i++) big[b + i] = x[i]; }
@@ -4999,7 +5254,7 @@ export class Arm64Tier {
     } else if (cpu.exclusive !== null) {
       cpu.exclusive = null; cpu.exclusiveValue = null;
     }
-    if (i32[w + (SLAST >> 2)] !== -1 || i32[w + (SLAST >> 2) + 1] !== -1) { cpu.lastIndirect = Number(this.big[(S >> 3) + (SLAST >> 3)]); i32[w + (SLAST >> 2)] = -1; i32[w + (SLAST >> 2) + 1] = -1; }
+    if (i32[w + (SLAST >> 2)] !== -1) { cpu.lastIndirect = Number(this.big[(S >> 3) + (SLAST >> 3)]); i32[w + (SLAST >> 2)] = -1; i32[w + (SLAST >> 2) + 1] = -1; }
     if (this.fpPrecise === true) { const flags = i32[w + (SFPFLAGS >> 2)]; if (flags) { cpu.fpsr |= BigInt(flags); i32[w + (SFPFLAGS >> 2)] = 0; } }
   }
 }

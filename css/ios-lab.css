@@ -4,7 +4,7 @@
 .ios-device{--screen-w:402;--screen-h:874;--scale:.7;--bezel:6;--radius:55;--sb-fg:#000;--status-h:54;
   position:relative;
   width:calc(var(--screen-w)*1px + var(--bezel)*2px);height:calc(var(--screen-h)*1px + var(--bezel)*2px);display:block;padding:calc(var(--bezel)*1px);box-sizing:border-box;
-  transform:scale(var(--scale));transform-origin:center center;
+  transform:translate(var(--snap-x,0px),var(--snap-y,0px)) scale(var(--scale));transform-origin:center center;
   margin:calc((var(--screen-h)*1px + var(--bezel)*2px)*(var(--scale) - 1)/2) calc((var(--screen-w)*1px + var(--bezel)*2px)*(var(--scale) - 1)/2);
   flex-shrink:0;background:#262934;border-radius:calc((var(--radius) + var(--bezel))*1px);box-shadow:0 0 0 1px #4a4f5e inset,0 18px 50px #0007}
 .ios-device[hidden]{display:none}
@@ -432,3 +432,13 @@ html[data-fleet-instance][data-fleet-role=satellite] #preview-stage:not(.device-
 .plist-act-cell{white-space:nowrap;text-align:right}
 .plist-row-btn{padding:3px 8px;font-size:12.5px;min-width:26px;margin-left:3px}
 .cb-info>.plist-viewer{height:100%;padding:10px 12px;box-sizing:border-box}
+/* Performance containment & visual responsiveness polish */
+#trace-output,.logcat-lines,.netlog-rows,.ci-tree{contain:layout style}
+.logcat-row,.netlog-entry,.ci-row{content-visibility:auto;contain-intrinsic-size:auto 26px}
+.scenario-card{content-visibility:auto;contain-intrinsic-size:auto 180px;transition:border-color .16s ease,transform .16s ease,box-shadow .16s ease}
+.scenario-card:hover{border-color:color-mix(in srgb,var(--accent) 45%,var(--line));box-shadow:0 6px 18px color-mix(in srgb,#000 10%,transparent)}
+#ios-canvas{will-change:contents}
+#boot-download-bar{transition:width .18s cubic-bezier(.2,.8,.2,1)}
+#operation-panel{transition:opacity .16s ease}
+.device-stage-btn,.cp-button,.rail-tab,.dock-tab{transition:background-color .12s ease,border-color .12s ease,color .12s ease,transform .1s ease}
+.device-stage-btn:active,.cp-button:active{transform:translateY(.5px)}

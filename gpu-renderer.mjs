@@ -17,15 +17,15 @@
 // a leaf blend mode at its top level is drawn whole by the 2D path.
 // The result is presented into the page's 2D device canvas (or returned as an ImageBitmap when no targetCtx is given), so Photo, Record and every
 // reader of the device canvas see the same pixels on both paths. tests/gpu-render.test.mjs compares both paths pixel by pixel.
-import { paint } from './engines/source-dev/host/canvas-painter.mjs?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
+import { paint } from './engines/source-dev/host/canvas-painter.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
 
 /** Blur filters at most this wide (standard deviation in device pixels) are blurred on the GPU; wider ones by the 2D path (see above). Measured in Chrome
  *  (Metal): the canvas's filter blur matches an exact Gaussian to within 1/255 up to sigma 10 and is 3/255 off at sigma 20 (it downsamples); at sigma 12 the
  *  GPU's result has 3 pixels over 2/255 on a test frame (tests/gpu-render.test.mjs, "blur 4 pt"). Shadows are a Gaussian of any width in Chrome: always on the GPU. */
 export const MAX_GPU_FILTER_SIGMA = 12;
-const CACHE_BYTES = 64 * 1048576;
-const POOL_MAX_BYTES = 48 * 1048576;
-const DIRTY_FLUSH_BYTES = 32 * 1048576;
+const CACHE_BYTES = 24 * 1048576;
+const POOL_MAX_BYTES = 16 * 1048576;
+const DIRTY_FLUSH_BYTES = 16 * 1048576;
 
 // Bounded-quad WGSL shader: every surface (a, b, c, dst) carries its screen-pixel origin, logical size and atlas offset (ox, oy).
 const WGSL = /* wgsl */`
@@ -1694,6 +1694,21 @@ export async function createGpuRenderer({ onLost, allowFallbackAdapter = true } 
     },
     /** Waits until the GPU has finished what was submitted (timing). */
     done: () => device.queue.onSubmittedWorkDone(),
+    /** Releases transient GPU textures and offscreen atlas canvases on idle/background. */
+    trim({ aggressive = false } = {}) {
+      clearPool();
+      clearAtlasTexes();
+      if (atlasCanvas) { try { atlasCanvas.width = 0; atlasCanvas.height = 0; } catch {} atlasCanvas = null; atlasCtx = null; }
+      for (const b of retiredBuffers) b.destroy();
+      retiredBuffers.length = 0;
+      for (const t of retiredTextures) t.destroy();
+      retiredTextures.length = 0;
+      if (aggressive) {
+        clearCache();
+        for (const wb of weightCache.values()) wb.destroy();
+        weightCache.clear();
+      }
+    },
     destroy() {
       clearPool(); clearCache(); clearAtlasTexes();
       for (const wb of weightCache.values()) wb.destroy();

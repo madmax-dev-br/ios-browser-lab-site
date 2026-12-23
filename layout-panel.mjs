@@ -9,7 +9,7 @@
 //   - Split view: keyboard-navigable indented component tree on the left (highlighting the
 //     element on the device screen), and cropped screenshot preview + full properties &
 //     "Open in Code" jump on the right.
-import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
+import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
 
 const el = (tag, className, text) => {
   const n = document.createElement(tag);
@@ -1052,29 +1052,44 @@ export function createLayoutPanel({
     else S.highlight = mark;
   }
 
-  function freezeScreenCanvas() {
+  let frozenFrameRef = null, frozenSizeKey = '', cachedBgKey = '', cachedBgColor = '';
+  function releaseFrozenCanvas() {
+    if (S.frozenCanvas) { try { S.frozenCanvas.width = 0; S.frozenCanvas.height = 0; } catch {} S.frozenCanvas = null; }
+    S.frozenWidthPt = 0; S.frozenHeightPt = 0; frozenFrameRef = null; frozenSizeKey = '';
+  }
+  function freezeScreenCanvas(frameRef = null) {
     const s = getScreen();
     const src = s?.canvas;
     if (!src || !src.width || !src.height) {
-      S.frozenCanvas = null; S.frozenWidthPt = 0; S.frozenHeightPt = 0;
+      releaseFrozenCanvas();
       return;
     }
+    const bgHost = src.closest?.('#ios-screen') ?? src.parentElement;
+    const appearance = bgHost?.dataset?.appearance ?? '';
+    const sizeKey = `${src.width}x${src.height}:${s.width ?? 0}:${appearance}`;
+    if (S.frozenCanvas && frameRef && frameRef === frozenFrameRef && sizeKey === frozenSizeKey) return;
     const copy = S.frozenCanvas ?? document.createElement('canvas');
-    copy.width = src.width; copy.height = src.height;
+    if (copy.width !== src.width || copy.height !== src.height) { copy.width = src.width; copy.height = src.height; }
     try {
       const fctx = copy.getContext('2d');
-      const bgHost = src.closest?.('#ios-screen') ?? src.parentElement;
-      const bg = bgHost && typeof getComputedStyle === 'function' ? getComputedStyle(bgHost).backgroundColor : '';
-      if (bg && bg !== 'transparent' && bg !== 'rgba(0, 0, 0, 0)') {
-        fctx.fillStyle = bg;
+      if (cachedBgKey !== appearance) {
+        cachedBgKey = appearance;
+        cachedBgColor = bgHost && typeof getComputedStyle === 'function' ? getComputedStyle(bgHost).backgroundColor : '';
+      }
+      if (cachedBgColor && cachedBgColor !== 'transparent' && cachedBgColor !== 'rgba(0, 0, 0, 0)') {
+        fctx.fillStyle = cachedBgColor;
         fctx.fillRect(0, 0, copy.width, copy.height);
+      } else {
+        fctx.clearRect(0, 0, copy.width, copy.height);
       }
       fctx.drawImage(src, 0, 0);
       S.frozenCanvas = copy;
       S.frozenWidthPt = s.width || src.clientWidth || src.width;
       S.frozenHeightPt = s.height || (s.width ? s.width * (src.height / src.width) : src.height);
+      frozenFrameRef = frameRef;
+      frozenSizeKey = sizeKey;
     } catch {
-      S.frozenCanvas = null;
+      S.frozenCanvas = null; frozenFrameRef = null; frozenSizeKey = '';
     }
   }
 
@@ -1859,7 +1874,7 @@ export function createLayoutPanel({
         }
       }
 
-      freezeScreenCanvas();
+      freezeScreenCanvas(frame);
       S.raw = {
         uikit,
         swiftuiRoot,
@@ -1915,7 +1930,7 @@ export function createLayoutPanel({
   });
   root.addEventListener('toggle', () => {
     if (root.open) refresh();
-    else { setPicking(false); clearHighlight(); }
+    else { setPicking(false); clearHighlight(); releaseFrozenCanvas(); }
   });
 
   render();
@@ -1926,16 +1941,17 @@ export function createLayoutPanel({
       S.known = null;
       S.scanInfo = null;
       if (S.running) { S.ended = false; S.raw = null; S.error = null; }
-      else { S.ended = true; setPicking(false); }
+      else { S.ended = true; S.raw = null; setPicking(false); releaseFrozenCanvas(); }
       clearTimeout(S.timer); S.timer = 0;
       render();
       if (S.running && root.open) refresh();
     },
     setApp() {
       S.running = false; S.ended = false; S.raw = null; S.error = null; S.known = null; S.scanInfo = null;
-      S.collapsed.clear(); S.selectedKey = null; setPicking(false);
+      S.collapsed.clear(); S.selectedKey = null; setPicking(false); releaseFrozenCanvas();
       render();
     },
+    trim() { releaseFrozenCanvas(); },
     frameArrived() { if (root.open && S.running && followBox.checked) schedule(); },
     refresh,
     get tree() { return S.raw?.uikit ?? null; },

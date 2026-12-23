@@ -35,7 +35,7 @@
 //   worker -> page   { event, data }    the events above; the worker also answers { id } requests
 //   A Worker engine is a module Worker (type: 'module'); it may import anything under its own directory. It receives files as ArrayBuffers (transferred).
 
-import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
+import { decodeFrameInPlace, binaryFrameHash } from './engines/source-dev/host/frame-codec.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
 
 export const PROTOCOL = 6;   // the page <-> Worker messages; the Worker answers `hello` with its own (worker.mjs PROTOCOL): a difference is a tab with an older copy of one of them
 export class EngineUnavailable extends Error {
@@ -115,7 +115,10 @@ export class WorkerEngine extends Emitter {
         this.emit('heartbeat', data.data);
       }   // an Int32Array on a SharedArrayBuffer (the Worker is cross-origin isolated): stop() sets it
       else if (data?.event) {
-        if (data.event === 'frame' && (data.data?.binary || data.data?.rawJson) && !data.data?.headless) decodeFrameInPlace(data.data);
+        if (data.event === 'frame' && (data.data?.binary || data.data?.rawJson) && !data.data?.headless) {
+          if (data.data.binary) Object.defineProperty(data.data, '_binHash', { value: binaryFrameHash(data.data.binary), enumerable: false, configurable: true });
+          decodeFrameInPlace(data.data);
+        }
         if (data.event === 'frame' && this.kind === 'binary' && !data.data?.headless) this.#vsyncLoop();
         if (data.event === 'frame' && data.data?.inputAt) { const ms = performance.timeOrigin + performance.now() - data.data.inputAt; if (ms >= 0 && ms < 5000) { (this.inputLatencies ??= []).push(ms); if (this.inputLatencies.length > 2000) this.inputLatencies.shift(); } }   // page input -> the frame answering it reaches the page (delivered to the painter in this task)
         // keepworker: a run that ended with a crash or an error (the engine's, the app's, the Worker's own) leaves a Worker the next Run does not reuse
@@ -163,9 +166,10 @@ export class WorkerEngine extends Emitter {
   }
   setDevice(deviceConfig) { this.post('setDevice', deviceConfig); }
   setEnvironment(env) { this.post('setEnvironment', env); }
-  pointer(kind, x, y, timeStamp, extra = {}) { this.post('pointer', { kind, x, y, timeStamp, origin: performance.timeOrigin, seq: ++this.nextInputSeq, ...extra }); }   // timeStamp on the page's clock; origin lets the Worker convert it
-  wheel(x, y, dx, dy, timeStamp) { this.post('wheel', { x, y, dx, dy, timeStamp, origin: performance.timeOrigin, seq: ++this.nextInputSeq }); }
-  textInput(message) { this.post('textInput', { ...message, seq: ++this.nextInputSeq }); }   // the page's text input answering a `textinput` focus event: { id, input: 'text'|'submit'|'blur', text, selectionStart, selectionEnd }
+  #signalInput() { if (this.stopFlag && this.stopFlag.length >= 2) { try { Atomics.store(this.stopFlag, 1, 1); } catch { /* not writable */ } } }
+  pointer(kind, x, y, timeStamp, extra = {}) { this.#signalInput(); this.post('pointer', { kind, x, y, timeStamp, origin: performance.timeOrigin, seq: ++this.nextInputSeq, ...extra }); }   // timeStamp on the page's clock; origin lets the Worker convert it
+  wheel(x, y, dx, dy, timeStamp) { this.#signalInput(); this.post('wheel', { x, y, dx, dy, timeStamp, origin: performance.timeOrigin, seq: ++this.nextInputSeq }); }
+  textInput(message) { this.#signalInput(); this.post('textInput', { ...message, seq: ++this.nextInputSeq }); }   // the page's text input answering a `textinput` focus event: { id, input: 'text'|'submit'|'blur', text, selectionStart, selectionEnd }
   permissionAnswer(message) { this.post('permissionAnswer', message); }   // the person's answer to a permission prompt: { id, value, once }
   setPermission(message) { this.post('setPermission', message); }   // an edit of a stored choice while the app runs: { service, value | null }
   notificationResponse(message) { this.post('notificationResponse', message); }   // the person's response to a presented notification: { id, action, text }
@@ -175,7 +179,7 @@ export class WorkerEngine extends Emitter {
   memoryWarning() { return this.call('memoryWarning'); }
   openURL(url) { return this.call('openURL', { url }); }   // a deep link for the running app (page/app.mjs, Open link)
   webReport(message) { this.post('webReport', message); }   // a web view's navigation (page/web-views.mjs): { id, code: 'start'|'commit'|'finish'|'fail'|'title', url, title, error }
-  key(kind, key, code, modifiers, text) { this.post('key', { kind, key, code, modifiers, text }); }
+  key(kind, key, code, modifiers, text) { this.#signalInput(); this.post('key', { kind, key, code, modifiers, text }); }
   debugSetBreakpoints(specs) {
     if (!this.worker) return Promise.resolve({ count: 0 });
     return this.call('debugSetBreakpoints', { specs });
@@ -202,6 +206,14 @@ export class WorkerEngine extends Emitter {
   }
   setNetworkRoutes(rules = []) {
     if (this.worker) this.post('setNetworkRoutes', { rules });
+  }
+  setHarReplay(config = null) {
+    if (!this.worker) return Promise.resolve(null);
+    return this.call('setHarReplay', config);
+  }
+  harReplayStatus() {
+    if (!this.worker) return Promise.resolve(null);
+    return this.call('harReplayStatus');
   }
   netRouteDecision(args = {}) {
     if (this.worker) this.post('netRouteDecision', args);
@@ -293,6 +305,10 @@ export class WorkerEngine extends Emitter {
   stopWarm() {
     if (!this.worker) return;
     try { this.worker.postMessage({ op: 'stopWarm' }); } catch {}
+  }
+  memoryTrim({ aggressive = false } = {}) {
+    if (!this.worker) return Promise.resolve({ ok: false });
+    return this.call('memoryTrim', { aggressive: aggressive === true }).catch(() => ({ ok: false }));
   }
   /** A Worker started by prewarm() that no Run has taken yet, for the URL a Run would spawn now; otherwise it is terminated (nothing of it is reused). */
   #takePrewarmed(url) {

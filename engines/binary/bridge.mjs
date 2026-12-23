@@ -5,18 +5,18 @@
 // as `imagebitmap` events before the frame that names them.
 // Waiting for input needs no SharedArrayBuffer: with an empty queue `events` answers `{ kind: 'wait', ms }`, the guest's main thread idles on a timer (a resumable work item), the sliced launcher
 // returns to the Worker's message loop, and the page's messages fill the queue meanwhile. The frame timer the graph asks for (`nextUpdate` seconds) is a `frame` event once it is due.
-import { swiftuiHost } from './runtime/host/swiftui-host.mjs?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { createHostServices } from './runtime/host/host-services.mjs?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { createCarAssets } from './runtime/host/assets-car.mjs?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { installLibSystemAdditions } from './runtime/host/libsystem-additions.mjs?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { installFoundationHost } from './runtime/host/foundation-host.mjs?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { installNetworkHost } from './runtime/host/network-host.mjs?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { installWebSocketHost } from './runtime/libsystem/websocket.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { resolveDocument, toPath } from './web-files.mjs?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { takeCoalesced, frameBeforePhase } from './input-coalesce.mjs?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
+import { swiftuiHost } from './runtime/host/swiftui-host.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { createHostServices } from './runtime/host/host-services.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { createCarAssets } from './runtime/host/assets-car.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { installLibSystemAdditions } from './runtime/host/libsystem-additions.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { installFoundationHost } from './runtime/host/foundation-host.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { installNetworkHost } from './runtime/host/network-host.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { installWebSocketHost } from './runtime/libsystem/websocket.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { resolveDocument, toPath } from './web-files.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { takeCoalesced, frameBeforePhase } from './input-coalesce.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
 // the UIKit host (../uikit/host-additions/uikit-host.mjs, copied by tools/sync-binary-engine.sh when that front has it): a UIKit-lifecycle app's main loop
 // (UIApplicationMain) asks it for events and presents through it; a SwiftUI-lifecycle app asks swiftui-host. Both read the one queue below.
-let uikitHle = null; try { ({ uikitHle } = await import('./runtime/host/uikit-host.mjs?b=7e02abe75b6f0ce4480537a05eacd4971a24c159')); } catch { /* not in this runtime: a UIKit-lifecycle app stops at its first uikit_host_* call, by name */ }
+let uikitHle = null; try { ({ uikitHle } = await import('./runtime/host/uikit-host.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3')); } catch { /* not in this runtime: a UIKit-lifecycle app stops at its first uikit_host_* call, by name */ }
 export const UIKIT_HOST_AVAILABLE = () => !!uikitHle;
 
 const IDLE_WAIT_MS = 16;
@@ -61,6 +61,20 @@ export function frameDeadline(now, nextUpdate, framesPresented, lastFrameAt, int
  * against the display (a 16 ms timer against a 16.7 ms display, plus the timer's own lateness, drew a frame every ~18 ms: about 54 a second at 60 Hz). An
  * update asked for later than one interval keeps its time (a timer of the app), as frameDeadline.
  */
+const STANDARD_REFRESH_INTERVALS = [1000 / 144, 1000 / 120, 1000 / 90, 1000 / 60];
+const VSYNC_QUANTIZE_TOLERANCE_MS = 1.2;
+
+/** Quantizes a measured refresh interval to a standard display cadence (144/120/90/60 Hz) when close, avoiding VSync grid jitter from rAF noise. */
+export function quantizeRefreshInterval(ms) {
+  if (!Number.isFinite(ms) || ms < 4 || ms > 50) return ms;
+  let best = ms, bestDiff = VSYNC_QUANTIZE_TOLERANCE_MS;
+  for (let i = 0; i < STANDARD_REFRESH_INTERVALS.length; i++) {
+    const std = STANDARD_REFRESH_INTERVALS[i], diff = Math.abs(ms - std);
+    if (diff < bestDiff) { best = std; bestDiff = diff; }
+  }
+  return best;
+}
+
 export function vsyncDeadline(now, nextUpdate, framesPresented, lastFrameAt, minInterval, vsyncAt, vsyncInterval) {
   const want = now + nextUpdate * 1000;
   if (!(nextUpdate * 1000 < minInterval) || framesPresented === 0 || !(vsyncInterval > 0)) return want;
@@ -101,7 +115,7 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
   // a continuous animation's frames begin on those refreshes (vsyncDeadline) and the guest's frame wait is ended at the refresh. Without a recent refresh (a hidden tab,
   // a page that posts none, Node) the timer pacing of frameDeadline runs, unchanged.
   const vsyncOn = engineQuery.get('vsync') !== '0';
-  const vs = { at: -Infinity, interval: FRAME_INTERVAL_MS, samples: 0, heardAt: -Infinity, said: false };
+  const vs = { at: -Infinity, interval: FRAME_INTERVAL_MS, recent: [], samples: 0, heardAt: -Infinity, said: false };
   const VSYNC_STALE_MS = 250;
   const vsyncLive = () => vsyncOn && vs.samples >= 3 && performance.now() - vs.heardAt < VSYNC_STALE_MS;
   // Waking the guest on input (on by default; ?engine-query=inputwake=0: off): the guest's event pump, told "nothing yet" (a `wait`), sleeps on a main-queue timer
@@ -153,10 +167,23 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
   const vsync = (t) => {
     if (closed || !vsyncOn || !Number.isFinite(t)) return;
     const d = t - vs.at;
-    // the first deltas: the smallest is the interval (any display rate from 20 to 240 Hz); then each delta counted in whole refreshes moves it a tenth of the way
+    // Measure single-refresh intervals (dividing skipped frames into whole refreshes) and quantize the median to standard display rates (144/120/90/60 Hz) so rAF jitter does not drift the frame grid.
     if (d > 0 && d < 200) {
-      if (vs.samples < 4) { if (d >= 4 && d <= 50) { vs.interval = vs.samples === 0 ? d : Math.min(vs.interval, d); vs.samples++; } }
-      else { const one = d / Math.max(1, Math.round(d / vs.interval)); if (one >= 4 && one <= 50) { vs.interval = vs.interval * 0.9 + one * 0.1; vs.samples++; } }
+      let one = 0;
+      if (vs.samples < 4) {
+        if (d >= 4 && d <= 50) { one = d; vs.interval = vs.samples === 0 ? d : Math.min(vs.interval, d); vs.samples++; }
+      } else {
+        const cand = d / Math.max(1, Math.round(d / vs.interval));
+        if (cand >= 4 && cand <= 50) { one = cand; vs.samples++; }
+      }
+      if (one > 0) {
+        vs.recent.push(one);
+        if (vs.recent.length > 9) vs.recent.shift();
+        if (vs.recent.length >= 4) {
+          const sorted = [...vs.recent].sort((a, b) => a - b);
+          vs.interval = quantizeRefreshInterval(sorted[sorted.length >> 1]);
+        }
+      }
     }
     if (t > vs.at) vs.at = t; vs.heardAt = performance.now();
     if (tlOn) tlNote(`vsync msg (refresh ${(performance.now() - t).toFixed(1)} ago, deadline in ${deadline === undefined ? '-' : (deadline - performance.now()).toFixed(1)})`);
@@ -453,6 +480,7 @@ export function createBridge({ surface, textMetrics, send, trace, languages = ['
     openURL: (url) => { trace(`the app asked to open ${url}: shown to the user on the page as a request, not opened`); send('openurl', { url }); return false; },
     onEvent: (kind, detail) => {
       uikitEvents.push({ kind, detail });
+      if (uikitEvents.length > 512) uikitEvents.splice(0, uikitEvents.length - 512);
       if (kind === 'icon') {
         iconTrace(detail?.key ?? detail?.msg, detail?.msg ?? '');
       } else {

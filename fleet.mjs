@@ -8,8 +8,8 @@
 // renders the same Devices tab from it (lib/device-fleet-ui.js). The focused instance shows its whole chrome (Controls, preview bar, tools dock); in the side-by-side
 // stage the focused document draws the grid of slots and the other instances' devices are laid over their boxes. An extra device loads nothing of the engine until an
 // app is opened on it (no prewarm, no idle download). No instance is created until the user asks for one: with one device the page is the page it was.
-import { createFleetStore, DEFAULT_PROFILE_ID, instanceLabel, nextSlotIndex, storageSuffixForInstance } from './lib/device-fleet.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { createFleetUI } from './lib/device-fleet-ui.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
+import { createFleetStore, DEFAULT_PROFILE_ID, instanceLabel, nextSlotIndex, storageSuffixForInstance } from './lib/device-fleet.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { createFleetUI } from './lib/device-fleet-ui.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
 
 const PRIMARY_ID = 'primary';
 /** The parameters of this page's URL an instance is opened with too (the same engine build, examples and switches), plus its identity. */
@@ -202,9 +202,22 @@ export function connectFleet(win = globalThis) {
       }
     }
 
+    let wasVisible = true;
+    function syncFleetVisibility() {
+      const visible = controller.stageMode === 'grid' || controller.active.id === selfId;
+      if (visible === wasVisible) return;
+      wasVisible = visible;
+      if (!visible) {
+        view.trim?.({ aggressive: false });
+        try { win.iosLab?.state?.engine?.memoryTrim?.({ aggressive: false }); } catch {}
+      } else if (view.lastFrame && !view.lastFrame.headless && view.hasPainted) {
+        view.paintFrame(view.lastFrame, { recount: false });
+      }
+    }
     function update() {
       if (ui.tab !== controller.railTab) ui.switchTab(controller.railTab);
       ui.render();
+      syncFleetVisibility();
       if (controller.sessions.length > 1) ensureObservers();
       if (!focusedGrid() && controller.active.id === selfId) {
         delete root.dataset.fleetStage;

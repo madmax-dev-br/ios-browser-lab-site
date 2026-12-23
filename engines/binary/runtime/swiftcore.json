@@ -5,8 +5,8 @@
  "variant": "index",
  "source": "swiftlang/swift swift-6.4.3-RELEASE 51bb1b87378c36f0b1dc9cfbb5491d6bb4af3ac2",
  "patches": "c9e1ab250eae40a7",
- "bytes": 9013944,
- "sha256": "8c0e93d3a216dc18bcbeb55fe7bbef1ad90c406d4708795885c77e98c9d6460c",
+ "bytes": 6248704,
+ "sha256": "2a882114eeca49060afef2903b952f9988b8faafab7ca6c3b0b67e4fd9eed338",
  "span": {
   "sameBytes": false,
   "reexports": [

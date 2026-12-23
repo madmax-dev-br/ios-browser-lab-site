@@ -1,8 +1,8 @@
 // Describes an iOS app bundle without running it: Info.plist, the main executable's Mach-O, embedded frameworks and what the page shows in its "App" summary.
 // analyzeBundle(bundle) -> appInfo (plain data, structured-clone safe except for bigint addresses, which are kept as bigint).
 // Refusals are named: each is { code, title, message } and `canRun` is false while any is present.
-import { parsePlist, PlistError, urlSchemesFromPlist } from './plist.mjs?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { readContainer, parseMachO, readImports, importsByLibrary, readCodeSignature, sectionBytes, MachOError, CPU, PLATFORMS, libraryShortName } from './macho.mjs?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
+import { parsePlist, PlistError, urlSchemesFromPlist } from './plist.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { readContainer, parseMachO, readImports, importsByLibrary, readCodeSignature, sectionBytes, MachOError, CPU, PLATFORMS, libraryShortName } from './macho.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
 
 export const REFUSALS = {
   'no-info-plist': (d) => ({ title: 'No Info.plist', message: `${d.bundle} has no Info.plist at its top: an iOS app bundle always has one, so this is not an app bundle the lab can open.` }),
@@ -23,9 +23,11 @@ const FAMILY = { 1: 'iPhone', 2: 'iPad', 3: 'Apple TV', 4: 'Apple Watch', 6: 'Ma
 
 const isoDate = (d) => (d instanceof Date && !Number.isNaN(d.getTime()) ? d.toISOString().slice(0, 10) : null);
 
-/** Splits `bytes` of an executable into its container and chooses the slice the lab would run: arm64 first. */
+/** Splits `bytes` of an executable into its container and chooses the slice the lab would run: arm64 first, falling back to arm64e. */
 function chooseSlice(container) {
-  return container.slices.find((s) => s.arch === 'arm64' || s.arch === 'arm64v8') ?? null;
+  return container.slices.find((s) => s.arch === 'arm64' || s.arch === 'arm64v8')
+    ?? container.slices.find((s) => s.arch === 'arm64e')
+    ?? null;
 }
 
 /** Parses the entitlements text (XML plist) from a signature or a section, or returns null. */
@@ -66,6 +68,36 @@ export function listBomBlocks(bytes) {
     const name = new TextDecoder().decode(bytes.subarray(p, p + len)); p += len;
     // the index table: count, then (offset, length) per block
     const entry = indexOffset + 4 + index * 8, length = entry + 8 <= indexOffset + indexLength ? v.getUint32(entry + 4, false) : null;
+    names.push({ name, length });
+  }
+  return { blocks: numBlocks, names };
+}
+
+/** Range-reads only the BOMStore header + index/vars tables without inflating/reading a multi-MiB Assets.car. */
+async function listBomBlocksRanged(bundle, path) {
+  const fullSize = bundle.size(path) ?? 0;
+  if (fullSize < 512 || !bundle.canRange?.(path)) return null;
+  const head = await bundle.readRange(path, 0, 512);
+  if (!head || head.length < 512) return null;
+  if (new TextDecoder().decode(head.subarray(0, 8)) !== 'BOMStore') throw new Error('Assets.car is not a BOM store');
+  const hv = new DataView(head.buffer, head.byteOffset, head.byteLength);
+  const numBlocks = hv.getUint32(12, false), indexOffset = hv.getUint32(16, false), indexLength = hv.getUint32(20, false), varsOffset = hv.getUint32(24, false), varsLength = hv.getUint32(28, false);
+  if (varsOffset + varsLength > fullSize || indexOffset + indexLength > fullSize) throw new Error('BOM store tables run past the file');
+  if (indexLength > 8 * 1048576 || varsLength > 4 * 1048576) return null;
+  const [idxBytes, varBytes] = await Promise.all([
+    bundle.readRange(path, indexOffset, indexLength),
+    bundle.readRange(path, varsOffset, varsLength),
+  ]);
+  if (!idxBytes || idxBytes.length < indexLength || !varBytes || varBytes.length < varsLength) return null;
+  const iv = new DataView(idxBytes.buffer, idxBytes.byteOffset, idxBytes.byteLength);
+  const vv = new DataView(varBytes.buffer, varBytes.byteOffset, varBytes.byteLength);
+  const dec = new TextDecoder();
+  const count = vv.getUint32(0, false), names = [];
+  let p = 4;
+  for (let i = 0; i < count && p + 5 <= varBytes.length; i++) {
+    const index = vv.getUint32(p, false), len = varBytes[p + 4]; p += 5;
+    const name = dec.decode(varBytes.subarray(p, p + len)); p += len;
+    const entry = 4 + index * 8, length = entry + 8 <= idxBytes.length ? iv.getUint32(entry + 4, false) : null;
     names.push({ name, length });
   }
   return { blocks: numBlocks, names };
@@ -206,7 +238,7 @@ export async function analyzeBundle(bundle) {
   const paths = bundle.paths();
   info.hasAssetsCar = bundle.has('Assets.car');
   info.assetsCar = null;
-  if (info.hasAssetsCar) { try { info.assetsCar = listBomBlocks(await bundle.read('Assets.car')); } catch (error) { info.assetsCar = { error: error.message }; } }
+  if (info.hasAssetsCar) { try { info.assetsCar = (await listBomBlocksRanged(bundle, 'Assets.car')) ?? listBomBlocks(await bundle.read('Assets.car')); } catch (error) { info.assetsCar = { error: error.message }; } }
   info.lprojs = [...new Set(paths.filter((p) => /^[^/]+\.lproj\//.test(p)).map((p) => p.split('/')[0].replace('.lproj', '')))].sort();
   info.hasPkgInfo = bundle.has('PkgInfo');
   info.hasEmbeddedProvision = bundle.has('embedded.mobileprovision');
@@ -266,7 +298,9 @@ export async function analyzeBundle(bundle) {
       info.refusals.push(...exe.refusals);
       if (!exe.hasArm64) {
         const archs = (exe.slices ?? []).map((s) => s.arch);
-        info.refusals.push(archs.length && archs.every((a) => a === 'arm64e') ? refusal('arm64e-only', { path: exePath }) : refusal('no-arm64', { path: exePath, archs }));
+        info.refusals.push(refusal('no-arm64', { path: exePath, archs }));
+      } else if (exe.chosen === 'arm64e') {
+        info.warnings.push(`${exePath} has only an arm64e (pointer authentication) slice: pointer authentication instructions are emulated with canonicalized addresses.`);
       }
       if (exe.platform !== null && exe.platform !== 2 && exe.platform !== 7) info.refusals.push(refusal('wrong-platform', { path: exePath, platform: exe.platformName, id: exe.platform }));
       if (exe.platform === null) info.warnings.push(`${exePath} has no build version load command: the platform cannot be told.`);

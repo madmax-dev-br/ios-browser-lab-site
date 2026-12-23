@@ -104,14 +104,49 @@ function reader(u8, dv, start, end) {
   };
 }
 
+/** Fast content fingerprint of a binary draw list (two 32-bit FNV-1a lanes + byte length) to detect identical consecutive frames before decoding/painting. */
+export function binaryFrameHash(bytes) {
+  const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  const len = u8.length;
+  let a = 0x811c9dc5 ^ len, b = 0x9e3779b9 ^ len;
+  const words = len >>> 2;
+  if ((u8.byteOffset & 3) === 0) {
+    const u32 = new Uint32Array(u8.buffer, u8.byteOffset, words);
+    for (let i = 0; i < words; i++) {
+      const w = u32[i];
+      a = Math.imul(a ^ w, 0x01000193) >>> 0;
+      b = (Math.imul(b ^ ((w >>> 16) | (w << 16)), 0x85ebca6b) + a) >>> 0;
+    }
+  } else {
+    for (let i = 0; i < words * 4; i += 4) {
+      const w = (u8[i] | (u8[i + 1] << 8) | (u8[i + 2] << 16) | (u8[i + 3] << 24)) >>> 0;
+      a = Math.imul(a ^ w, 0x01000193) >>> 0;
+      b = (Math.imul(b ^ ((w >>> 16) | (w << 16)), 0x85ebca6b) + a) >>> 0;
+    }
+  }
+  for (let i = words * 4; i < len; i++) {
+    a = Math.imul(a ^ u8[i], 0x01000193) >>> 0;
+    b = (Math.imul(b ^ u8[i], 0x85ebca6b) + a) >>> 0;
+  }
+  return `${len}:${a.toString(36)}_${b.toString(36)}`;
+}
+
 /** Decodes the frame a page event carries in place: { binary: ArrayBuffer, ...host fields } or { rawJson: string, ...host fields } becomes the frame the text path
  *  sends ({ unsupported: [], nextUpdate: null, ...decoded, ...host fields }); a frame without `binary` or `rawJson` is returned as it is. */
 export function decodeFrameInPlace(frame) {
   if (!frame || (!frame.binary && !frame.rawJson)) return frame;
   const decoded = frame.binary ? decodeFrame(frame.binary) : JSON.parse(frame.rawJson);
-  const host = { ...frame }; delete host.binary; delete host.rawJson;
-  for (const k of Object.keys(frame)) delete frame[k];
-  Object.assign(frame, { unsupported: [], nextUpdate: null }, Array.isArray(decoded) ? { commands: decoded } : decoded, host);
+  if ('binary' in frame) delete frame.binary;
+  if ('rawJson' in frame) delete frame.rawJson;
+  if (Array.isArray(decoded)) {
+    if (!('commands' in frame)) frame.commands = decoded;
+  } else if (decoded && typeof decoded === 'object') {
+    for (const k in decoded) {
+      if (!(k in frame)) frame[k] = decoded[k];
+    }
+  }
+  if (!('unsupported' in frame)) frame.unsupported = [];
+  if (!('nextUpdate' in frame)) frame.nextUpdate = null;
   return frame;
 }
 

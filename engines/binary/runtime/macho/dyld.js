@@ -2,12 +2,12 @@
 // @rpath, @executable_path and @loader_path resolved inside the app bundle and the system image), applies chained fixups or the legacy rebase/bind opcodes, binds
 // two-level (flat fallback recorded), runs initializers and terminators, sets up thread-local variables, and answers the dyld API (macho/dyld-api.js).
 // Libraries the lab implements itself (libSystem) are "HLE images": their exports are lab functions and data objects.
-import { APKError } from '../engine/apk-error.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { parseMachO, LazyExports, symtabExports, cstr, decodeName, describeSlices, MH, S, EXPORT, VM_PROT } from './macho.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { chainedImports, walkChains, applyChainedFixups, walkRebaseOpcodes, walkBindOpcodes, ORDINAL } from './fixups.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { wasmHostOn, WASM_HASH_SEED_SLOT } from '../engine/wasm-host.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { PAGE, UNRESOLVED_BASE } from './process.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { tolerate } from '../libsystem/tolerant.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
+import { APKError } from '../engine/apk-error.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { parseMachO, LazyExports, symtabExports, cstr, decodeName, describeSlices, MH, S, EXPORT, VM_PROT } from './macho.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { chainedImports, walkChains, applyChainedFixups, isArm64ePointerFormat, decodeArm64eChainedPtr, walkRebaseOpcodes, walkBindOpcodes, ORDINAL } from './fixups.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { wasmHostOn, WASM_HASH_SEED_SLOT } from '../engine/wasm-host.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { PAGE, UNRESOLVED_BASE } from './process.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { tolerate } from '../libsystem/tolerant.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
 const COMPLEX_NAMES = new Set(['cabs', 'cacos', 'cacosh', 'carg', 'casin', 'casinh', 'catan', 'catanh', 'ccos', 'ccosh', 'cexp', 'cimag', 'clog', 'conj', 'cpow', 'cproj', 'creal', 'csin', 'csinh', 'csqrt', 'ctan', 'ctanh'].flatMap(n => [`_${n}`, `_${n}f`, `_${n}l`]));
 const UNRESOLVED_HI = Math.floor(UNRESOLVED_BASE / 4294967296);
 
@@ -90,6 +90,16 @@ const SYS_HEADER_SYM_CACHE = new Map();
 const SYS_MACHO_CACHE = new Map();
 const SYS_CHAINED_IMPORTS_CACHE = new Map();
 const SYS_RESOLVED_IMPORTS_CACHE = new Map();
+export function clearDyldCaches({ aggressive = false } = {}) {
+  SYS_CHAINED_IMPORTS_CACHE.clear();
+  SYS_RESOLVED_IMPORTS_CACHE.clear();
+  if (aggressive) {
+    SYS_SELECTOR_CACHE.clear();
+    SYS_EXPORT_CACHE.clear();
+    SYS_HEADER_SYM_CACHE.clear();
+    SYS_MACHO_CACHE.clear();
+  }
+}
 const THROWN_INTERPOSE_NAMES = new Set(['_objc_exception_throw', '___cxa_throw']);
 const SWIFT_ARC_FAST_EXPORTS = new Set([
   '_swift_retain', '_swift_retain_preservemost',
@@ -305,7 +315,7 @@ export function scanSymbolTables(images, names) {
   for (const name of new Set(names)) { const h = fnv(enc.encode(name)); (wanted.get(h) ?? wanted.set(h, new Set()).get(h)).add(name); }
   if (!wanted.size) return by;
   for (const image of images) {
-    const m = image.m, t = m.symtab; if (!t) continue;
+    const m = image.m, t = m.symtab; if (!t || m.symtabDeferred) continue;
     const bytes = m.bytes, end = t.stroff + t.strsize; if (t.symoff + 16 * t.nsyms > bytes.length || end > bytes.length) continue;   // a table outside the bytes kept: not read
     const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     for (let i = 0, o = t.symoff; i < t.nsyms; i++, o += 16) {
@@ -440,16 +450,25 @@ export class Dyld {
       if (!target && !weak) throw new APKError(`lazy load of '${path}' (by ${image.shortName}) failed: it is not in the app or the system image`, { kind: 'dyld-lazy-load' });
       this.events.push(`${image.shortName} lazy-loaded ${path} (LC_LAZY_LOAD_DYLIB_INFO)${target ? '' : ': weak-linked and absent, its pointers are NULL'}`);
       if (mem.readU32(flag) === 0) {
-        if (format !== 2 && format !== 6) throw new APKError(`${image.shortName}: the lazy-load chain of ${path} uses pointer format ${format}, which the loader does not apply`, { kind: 'dyld-lazy-load' });
+        const arm64eFmt = isArm64ePointerFormat(format);
+        if (format !== 2 && format !== 6 && !arm64eFmt) throw new APKError(`${image.shortName}: the lazy-load chain of ${path} uses pointer format ${format}, which the loader does not apply`, { kind: 'dyld-lazy-load' });
         for (let at = chain, guard = 0; at && guard < 1 << 24; guard++) {
-          const lo = mem.readU32(at), hi = mem.readU32(at + 4), next = (hi >>> 19) & 0xfff;
-          if (hi >>> 31) {
-            const name = symbol(lo & 0xffffff);
+          const lo = mem.readU32(at), hi = mem.readU32(at + 4);
+          let isBind = false, symIdx = 0, next = 0, stride = 4;
+          if (arm64eFmt) {
+            const d = decodeArm64eChainedPtr(format, lo, hi);
+            isBind = d.isBind; symIdx = d.index; next = d.next; stride = d.stride;
+          } else {
+            isBind = (hi >>> 31) !== 0; symIdx = lo & 0xffffff; next = (hi >>> 19) & 0xfff;
+          }
+          if (isBind) {
+            const name = symbol(symIdx);
             let v = target ? (target.lookup ? target.lookup(name) : this.lookupIn(target, name)) : 0;
             if (v === null) { if (!weak) throw new APKError(`lazy load of '${path}' failed to find symbol '${name}' (by ${image.shortName})`, { kind: 'dyld-lazy-load' }); v = 0; }
             mem.write64(at, BigInt.asUintN(64, BigInt(v)));
+            if (v === 0 && weak) this.noteZeroSlot(at, image, 0, name, true, path);
           }
-          at = next ? at + next * 4 : 0;
+          at = next ? at + next * stride : 0;
         }
       }
       mem.writeU32(flag, 1);
@@ -516,6 +535,7 @@ export class Dyld {
       return h.toString(16);
     };
     const appTextSigs = [];
+    let deferredLinkedit = null;
     for (const seg of segs) {
       const at = seg.vmaddr + slide;
       const isRoExec = m.uuid && (seg.initprot & VM_PROT.EXECUTE) !== 0 && (seg.initprot & VM_PROT.WRITE) === 0;
@@ -523,6 +543,42 @@ export class Dyld {
       const roSig = isRoExec ? (isImmutableSys ? `${m.uuid}|${seg.fileoff}|${seg.filesize}|${seg.vmsize}` : (bytes ? `app|${m.uuid}|${seg.fileoff}|${seg.filesize}|${seg.vmsize}|${textFingerprint(bytes)}` : null)) : null;
       if (roSig && p.memory.claimPreservedRO?.(at, seg.vmsize, roSig)) {
         // exact immutable __TEXT bytes already in recycled WebAssembly.Memory
+      } else if (isImmutableSys && seg.name === '__LINKEDIT' && fresh && p.memory.resizable && m.exports?.range && m.symtab?.nsyms > 0 && typeof this.vfs.ready === 'function' && seg.filesize > 256 * 1024 && seg.filesize <= seg.vmsize && bytes) {
+        // Map only the runtime-required __LINKEDIT tables (chained fixups, dyldInfo, export trie, lazy-load info, function variants/starts, indirect symtab);
+        // leave the multi-MiB LC_SYMTAB + string table as untouched virtual zero pages (0 bytes physical RAM) until ensureSymtab() materializes them on demand.
+        if (p.memory.pendingPreserved !== null) p.memory.clearPendingPreserved(at, seg.vmsize);
+        const leStart = seg.fileoff, leEnd = seg.fileoff + Math.min(seg.filesize, seg.vmsize);
+        const needed = [];
+        const addNeed = (o, sz) => { if (sz > 0 && o >= leStart && o < leEnd) needed.push([o, Math.min(leEnd, o + sz)]); };
+        if (m.chainedFixups) addNeed(m.chainedFixups[0], m.chainedFixups[1]);
+        if (m.dyldInfo) { for (const k of ['rebase', 'bind', 'weakBind', 'lazyBind', 'exportInfo']) { const r = m.dyldInfo[k]; if (r) addNeed(r[0], r[1]); } }
+        if (m.exports?.range) addNeed(m.exports.range[0], m.exports.range[1]);
+        if (m.lazyLoadDylibInfo) for (const r of m.lazyLoadDylibInfo) addNeed(r[0], r[1]);
+        if (m.functionVariants) addNeed(m.functionVariants[0], m.functionVariants[1]);
+        if (m.functionVariantFixups) addNeed(m.functionVariantFixups[0], m.functionVariantFixups[1]);
+        if (m.functionStarts) addNeed(m.functionStarts[0], m.functionStarts[1]);
+        if (m.dysymtab?.nindirectsyms) addNeed(m.dysymtab.indirectsymoff, m.dysymtab.nindirectsyms * 4);
+        needed.sort((a, b) => a[0] - b[0]);
+        const merged = [];
+        for (const [s0, e0] of needed) {
+          if (merged.length && s0 <= merged[merged.length - 1][1]) merged[merged.length - 1][1] = Math.max(merged[merged.length - 1][1], e0);
+          else merged.push([s0, e0]);
+        }
+        for (const [s0, e0] of merged) {
+          p.memory.copyInFresh(at + (s0 - leStart), m.bytes.subarray(s0, e0), { skipZeroScan: true });
+        }
+        m.symtabDeferred = true;
+        // Record untouched [start, end) ranges in guest address space so memory recycle never zeroes untouched OS pages.
+        const untouched = [];
+        let cur = leStart;
+        for (const [s0, e0] of merged) {
+          const p0 = Math.ceil(cur / PAGE) * PAGE, p1 = Math.floor(s0 / PAGE) * PAGE;
+          if (p1 > p0) untouched.push([at + (p0 - leStart), at + (p1 - leStart)]);
+          cur = Math.max(cur, e0);
+        }
+        const tailP0 = Math.ceil(cur / PAGE) * PAGE, tailP1 = Math.floor((leStart + seg.vmsize) / PAGE) * PAGE;
+        if (tailP1 > tailP0) untouched.push([at + (tailP0 - leStart), at + (tailP1 - leStart)]);
+        if (untouched.length) deferredLinkedit = untouched;
       } else {
         if (p.memory.pendingPreserved !== null) p.memory.clearPendingPreserved(at, seg.vmsize);
         if (bytes) { if (fresh) p.memory.copyInFresh(at, bytes, { skipZeroScan: (seg.initprot & 2) === 0 }); else p.memory.copyIn(at, bytes); }   // into a fresh reservation the file's zero chunks are not written (engine/memory.js copyInFresh)
@@ -531,7 +587,7 @@ export class Dyld {
       if (!isImmutableSys && roSig) appTextSigs.push([at, at + seg.vmsize, `${roSig}|${base.toString(16)}`]);
       seg.address = at; seg.protection = prot(seg.initprot);
     }
-    const image = { path, identity: real ?? null, shortName: basename(path), m, base, slide, start, end: start + size, installName: m.installName ?? path, main, deps: [], segments: segs, initialized: false, fixed: false, refs: 1 };
+    const image = { path, identity: real ?? null, shortName: basename(path), m, base, slide, start, end: start + size, installName: m.installName ?? path, main, deps: [], segments: segs, initialized: false, fixed: false, refs: 1, ...(deferredLinkedit ? { untouchedRanges: deferredLinkedit } : {}) };
     if (isImmutableSys && p.memory.tier?.registerImmutableSpan) {
       const immSig = `${m.uuid}|${base.toString(16)}`;
       for (const seg of segs) {
@@ -795,10 +851,10 @@ export class Dyld {
   }
   sectionPointers(image, name) { const s = image.m.sections.find(x => x.name === name); if (!s) return []; const mem = this.process.memory, out = []; for (let a = s.addr + image.slide; a < s.addr + image.slide + s.size; a += 8) out.push(mem.readPtr(a)); return out; }
   /** A slot the fixups bound to 0 (a weak import nobody provides, or a class nil in tolerant mode): kept so a NULL fault can name where its zero came from. */
-  noteZeroSlot(at, image, ordinal, name, weak) {
+  noteZeroSlot(at, image, ordinal, name, weak, explicitLib = null) {
     if (this.zeroFound?.has(`${image.path}\0${ordinal}\0${name}`)) return;   // bound to an absolute 0 it exports: dyld binds the same, nothing is missing
-    const lib = ordinal > 0 ? image.deps[ordinal - 1]?.name ?? `ordinal ${ordinal}` : 'flat lookup';
-    const key = `${image.path}\0${ordinal}\0${name}\0${weak ? 1 : 0}`;
+    const lib = explicitLib ?? (ordinal > 0 ? image.deps[ordinal - 1]?.name ?? `ordinal ${ordinal}` : 'flat lookup');
+    const key = `${image.path}\0${ordinal}\0${name}\0${weak ? 1 : 0}\0${explicitLib ?? ''}`;
     let meta = this._zeroMeta?.get(key);
     if (!meta) {
       meta = { symbol: name, library: lib, ordinal, image: image.shortName, weak: !!weak, img: image, why: weak ? 'a weak import nobody provides, bound NULL' : 'a missing class, nil in tolerant mode' };
@@ -971,9 +1027,28 @@ export class Dyld {
   // Every named section symbol of an image in table order, then the sidecar's: visit(address, ref) (ref >= 0: an offset into the string table; below 0: -(offset
   // into the sidecar's bytes) - 1). The sidecar's bytes are read once and kept on the image (symbolSide) for every later naming.
   eachSymbol(image, visit) { this.eachTableSymbol(image, visit); this.eachSidecarSymbol(image, visit); }
+  /** Materializes deferred LC_SYMTAB + string table bytes for an immutable system image when symbol names are actually needed. */
+  ensureSymtab(image, { syncOk = false } = {}) {
+    const m = image?.m;
+    if (!m?.symtabDeferred) return true;
+    if (!syncOk && typeof this.vfs.ready === 'function' && !this.vfs.ready(image.path)) return false;
+    const st = m.symtab;
+    if (!st) { m.symtabDeferred = false; return true; }
+    let raw;
+    try { raw = asBytes(this.vfs(image.path), image.path); } catch { return false; }
+    if (!raw || st.symoff + 16 * st.nsyms > raw.length || st.stroff + st.strsize > raw.length) return false;
+    const b = m.bytes;
+    if (!b || st.symoff + 16 * st.nsyms > b.length || st.stroff + st.strsize > b.length) { this.release(image.path); return false; }
+    b.set(raw.subarray(st.symoff, st.symoff + 16 * st.nsyms), st.symoff);
+    b.set(raw.subarray(st.stroff, st.stroff + st.strsize), st.stroff);
+    m.symtabDeferred = false;
+    image.untouchedRanges = null;
+    this.release(image.path);
+    return true;
+  }
   eachTableSymbol(image, visit) {
     const m = image.m, st = m.symtab;
-    if (!st) return;
+    if (!st || !st.nsyms || (m.symtabDeferred && !this.ensureSymtab(image))) return;
     const b = m.bytes, nsyms = st.nsyms, stroff = st.stroff, strsize = st.strsize, slide = image.slide;
     if (((b.byteOffset + st.symoff) & 3) === 0 && st.symoff + 16 * nsyms <= b.byteLength) {
       if (m._symU32Bytes !== b) { m._symU32 = new Uint32Array(b.buffer, b.byteOffset + st.symoff, nsyms * 4); m._symU32Bytes = b; }
@@ -998,7 +1073,7 @@ export class Dyld {
   /** Fast single-address symbol table scan (no per-entry JS closure, early-rejects addresses > target). */
   scanTableBestOne(image, address) {
     const m = image.m, st = m.symtab;
-    if (!st) return null;
+    if (!st || !st.nsyms) return null;
     const slide = image.slide, target = address - slide;
     if (m.filetype === MH.DYLIB && m.sections?.length) {
       let minS = m._minSectAddr;
@@ -1009,8 +1084,9 @@ export class Dyld {
       }
       if (target < minS) return null;
     }
+    if (m.symtabDeferred && !this.ensureSymtab(image)) return null;
     const isSysImg = !image.main && m.uuid && (image.path.startsWith('/usr/') || image.path.startsWith('/System/'));
-    const hKey = isSysImg ? `${image.path}|${m.uuid}|${target}` : null;
+    const hKey = isSysImg ? `${image.path}|${m.uuid}|${st.stroff}|${st.strsize}|${target}` : null;
     if (hKey && SYS_HEADER_SYM_CACHE.has(hKey)) {
       const c = SYS_HEADER_SYM_CACHE.get(hKey);
       return c ? { a: c.a + slide, r: c.r } : null;
@@ -1087,6 +1163,97 @@ export class Dyld {
       if (sp > at && sp < end - 1) { let v = 0; for (let k = at; k < sp; k++) { const ch = side[k]; v = v * 16 + (ch <= 57 ? ch - 48 : (ch | 32) - 87); } visit(v + image.slide, -(sp + 2)); }
       at = end + 1;
     }
+  }
+  /**
+   * Resolves a set of addresses in `image` in ONE streaming pass over its symbol table and `.symbols` sidecar WITHOUT retaining `image.symbolSide`
+   * (no 2x `bytes.slice()` copy) and WITHOUT building `image.sorted`. Populates `image.addrCache` with the resolved symbols so subsequent
+   * `symbolAt` / `describe` calls (e.g. `profileReport`) hit O(1) without pinning tens of MiB of sidecar text. Returns true if a non-empty sidecar was read.
+   */
+  scanSidecarOnce(image, addresses) {
+    if (!image || !addresses?.length) return false;
+    const uncached = [];
+    for (let i = 0; i < addresses.length; i++) {
+      const a = addresses[i];
+      if (a >= image.start && a < image.end && !image.addrCache?.has(a)) uncached.push(a);
+    }
+    if (!uncached.length) return !!(image.symbolSide?.length || image._sidecarScanned);
+    const n = uncached.length;
+    const bestA = new Float64Array(n).fill(-1);
+    const bestR = new Int32Array(n);
+    const bestNames = new Array(n).fill(null);
+    // 1. Check in-image symtab (if present and not deferred)
+    if (image.m?.symtab?.nsyms > 0 && !image.m.symtabDeferred) {
+      this.eachTableSymbol(image, (a, r) => {
+        for (let k = 0; k < n; k++) if (a <= uncached[k] && a >= bestA[k]) { bestA[k] = a; bestR[k] = r; }
+      });
+    }
+    // 2. Stream `.symbols` sidecar directly from vfs (64 KiB chunks when scanLines is supported, zero multi-MiB buffer retention)
+    let hadSidecar = false;
+    const sidecar = image.path + '.symbols';
+    let side = image.symbolSide;
+    const ownRead = side === undefined;
+    const slide = image.slide;
+    const chunkOff = new Int32Array(n), chunkEnd = new Int32Array(n), chunkHit = new Uint8Array(n);
+    let filePos = 0;
+    const scanChunk = (buf, len) => {
+      if (len <= 0) return;
+      hadSidecar = true;
+      let anyHit = false;
+      for (let at = 0; at < len;) {
+        let end = buf.indexOf(10, at);
+        if (end < 0 || end >= len) end = len;
+        let sp = -1;
+        for (let k = at; k < end; k++) { if (buf[k] === 32) { sp = k; break; } }
+        if (sp > at && sp < end - 1) {
+          let v = 0;
+          for (let k = at; k < sp; k++) { const ch = buf[k]; v = v * 16 + (ch <= 57 ? ch - 48 : (ch | 32) - 87); }
+          const addr = v + slide;
+          for (let k = 0; k < n; k++) {
+            if (addr <= uncached[k] && addr >= bestA[k]) {
+              bestA[k] = addr;
+              bestR[k] = -(filePos + sp + 2);
+              chunkOff[k] = sp + 1;
+              chunkEnd[k] = end;
+              chunkHit[k] = 1;
+              anyHit = true;
+            }
+          }
+        }
+        at = end + 1;
+      }
+      if (anyHit) {
+        for (let k = 0; k < n; k++) {
+          if (chunkHit[k]) { bestNames[k] = decodeName(buf, chunkOff[k], chunkEnd[k]); chunkHit[k] = 0; }
+        }
+      }
+      filePos += len;
+    };
+    if (ownRead && this.exists(sidecar) && typeof this.vfs.scanLines === 'function') {
+      try { this.vfs.scanLines(sidecar, scanChunk); } catch {}
+    } else {
+      if (ownRead && this.exists(sidecar)) {
+        try { side = this.vfs(sidecar); } catch { side = null; }
+      }
+      if (side && side.length > 0) {
+        scanChunk(side, side.length);
+        if (ownRead) this.release(sidecar);
+      }
+    }
+    image.scanned ??= new Map();
+    const ac = image.addrCache ??= new Map();
+    for (let k = 0; k < n; k++) {
+      if (bestA[k] < 0) { ac.set(uncached[k], null); continue; }
+      const r = bestR[k];
+      let sym = image.scanned.get(r);
+      if (!sym) {
+        const name = bestNames[k] !== null ? bestNames[k] : this.symbolName(image, r);
+        sym = { name, address: bestA[k] };
+        image.scanned.set(r, sym);
+      }
+      if (ac.size < 8192) ac.set(uncached[k], sym);
+    }
+    if (hadSidecar) image._sidecarScanned = true;
+    return hadSidecar;
   }
   // What the sidecar contributes to naming `address` WITHOUT reading it, from the hints its manifest entry carries (tools/symbol-hints.mjs, through the
   // embedder's vfs.symbolHints): null when no line of it is at or below the address (below its lowest address), { address, ref, name } for an address the
@@ -1219,6 +1386,7 @@ export class Dyld {
   // Can the image's addresses be named now without a synchronous read of its sidecar (the embedder's vfs.ready: its bytes are in memory)? The heartbeat names
   // an image that cannot by offset until they are (macho/heartbeat.js).
   namingReady(image) {
+    if (image.m?.symtabDeferred && typeof this.vfs.ready === 'function' && !this.vfs.ready(image.path)) return false;
     if (image.sorted || image.symbolSide !== undefined || typeof this.vfs.ready !== 'function') return true;
     const sidecar = image.path + '.symbols'; return !this.exists(sidecar) || this.vfs.ready(sidecar) === true;
   }

@@ -66,13 +66,32 @@ export function drawStatusBar(ctx, prims, scale, { background = null } = {}) {
   ctx.restore();
 }
 
+const timeFmtCache = new Map();
+function timeFormatterFor(timeZone) {
+  const key = timeZone ?? '';
+  let fmt = timeFmtCache.get(key);
+  if (fmt === undefined) {
+    try { fmt = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone }); }
+    catch { fmt = null; }
+    if (timeFmtCache.size > 32) timeFmtCache.clear();
+    timeFmtCache.set(key, fmt);
+  }
+  return fmt;
+}
+
 /** "HH:MM" or "H:MM" for the clock: fixed 'HH:MM' text (as typed in Controls) or the real time in the device's time zone and locale. */
 export function clockText({ mode, fixed, hour24, timeZone, locale }, now = new Date()) {
   let h, mi;
   if (mode === 'fixed') { const m = /^(\d{1,2}):(\d{2})$/.exec(String(fixed).trim()); [h, mi] = m ? [Number(m[1]) % 24, Number(m[2]) % 60] : [9, 41]; }
   else {
-    try { const parts = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone }).formatToParts(now); h = Number(parts.find((p) => p.type === 'hour').value) % 24; mi = Number(parts.find((p) => p.type === 'minute').value); }
-    catch { h = now.getHours(); mi = now.getMinutes(); }
+    const fmt = timeFormatterFor(timeZone);
+    if (fmt) {
+      const parts = fmt.formatToParts(now);
+      h = Number(parts.find((p) => p.type === 'hour').value) % 24;
+      mi = Number(parts.find((p) => p.type === 'minute').value);
+    } else {
+      h = now.getHours(); mi = now.getMinutes();
+    }
   }
   void locale;
   const hh = hour24 ? String(h).padStart(2, '0') : String(h % 12 === 0 ? 12 : h % 12);   // 12-hour clocks show no AM/PM in the status bar

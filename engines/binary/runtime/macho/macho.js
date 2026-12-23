@@ -1,6 +1,6 @@
 // Mach-O reader (arm64): fat/thin headers and the load commands the loader uses (<mach-o/loader.h>, <mach-o/fat.h>, <mach-o/fixup-chains.h>).
 // Pure data: no memory, no process. Everything not understood is recorded, never skipped silently.
-import { APKError } from '../engine/apk-error.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
+import { APKError } from '../engine/apk-error.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
 
 export const MH_MAGIC_64 = 0xfeedfacf, FAT_MAGIC = 0xcafebabe, FAT_MAGIC_64 = 0xcafebabf;
 export const CPU_TYPE_ARM64 = 0x0100000c, CPU_SUBTYPE_ARM64E = 2;
@@ -22,7 +22,7 @@ export const PLATFORM = { 1: 'macOS', 2: 'iOS', 3: 'tvOS', 4: 'watchOS', 5: 'bri
 export const S = { ZEROFILL: 0x1, MOD_INIT_FUNC_POINTERS: 0x9, MOD_TERM_FUNC_POINTERS: 0xa, GB_ZEROFILL: 0xc, THREAD_LOCAL_REGULAR: 0x11, THREAD_LOCAL_ZEROFILL: 0x12, THREAD_LOCAL_VARIABLES: 0x13, THREAD_LOCAL_VARIABLE_POINTERS: 0x14, THREAD_LOCAL_INIT_FUNCTION_POINTERS: 0x15, INIT_FUNC_OFFSETS: 0x16 };
 export const VM_PROT = { READ: 1, WRITE: 2, EXECUTE: 4 };
 
-import { utf8 as utf8text } from '../engine/text.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
+import { utf8 as utf8text } from '../engine/text.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
 const utf8 = new TextEncoder();
 // Names are decoded without handing a view to TextDecoder: after fixups __LINKEDIT is read in place from the guest memory, a resizable buffer, and browsers'
 // TextDecoder rejects views of one (engine/text.js). ASCII (every symbol name in practice) is decoded by hand, which measured slightly faster than copying
@@ -42,12 +42,13 @@ export function selectArm64(bytes) {
       archs.push({ cputype, sub, offset, size });
     }
     // dyld's grading for an arm64 iOS Simulator process (GradedArchitectures::launch_simAppleSilicon = { arm64, arm64_alt }): CPU_SUBTYPE_ARM64_ALL (0)
-    // first, then CPU_SUBTYPE_ARM64_V8 (1), whatever their order in the file; any other arm64 subtype (not arm64e) is taken last and named by the caller
+    // first, then CPU_SUBTYPE_ARM64_V8 (1), then other plain arm64 subtypes, and finally arm64e (pointer authentication, emulated with canonicalized pointers)
     const plain = archs.filter(a => a.cputype === CPU_TYPE_ARM64 && a.sub !== CPU_SUBTYPE_ARM64E);
-    const arm64 = plain.find(a => a.sub === 0) ?? plain.find(a => a.sub === 1) ?? plain[0];
+    const arm64e = archs.filter(a => a.cputype === CPU_TYPE_ARM64 && a.sub === CPU_SUBTYPE_ARM64E);
+    const arm64 = plain.find(a => a.sub === 0) ?? plain.find(a => a.sub === 1) ?? plain[0] ?? arm64e[0];
     if (!arm64) {
       const names = archs.map(a => a.cputype === CPU_TYPE_ARM64 ? (a.sub === CPU_SUBTYPE_ARM64E ? 'arm64e' : `arm64/${a.sub}`) : `cputype 0x${a.cputype.toString(16)}`);
-      throw new APKError(`Mach-O: the fat file has no plain arm64 slice (it has ${names.join(', ')}); arm64e (pointer authentication) slices are not run`, { kind: 'macho-arch' });
+      throw new APKError(`Mach-O: the fat file has no arm64 or arm64e slice (it has ${names.join(', ')})`, { kind: 'macho-arch' });
     }
     const sliceNames = archs.map(a => a.cputype === CPU_TYPE_ARM64 ? (a.sub === CPU_SUBTYPE_ARM64E ? 'arm64e' : a.sub === 0 ? 'arm64' : `arm64/${a.sub}`) : `cputype 0x${a.cputype.toString(16)}`);
     const all = archs.map((a, i) => ({ index: i, arch: sliceNames[i], cputype: a.cputype, subtype: a.sub, offset: a.offset, size: a.size, ...slicePlatform(bytes, a.offset, a.size) }));
@@ -86,10 +87,11 @@ function parseMachOInner(fileBytes, path) {
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const u32 = o => dv.getUint32(o, true), u64 = o => Number(dv.getBigUint64(o, true));
   if (u32(0) !== MH_MAGIC_64) throw new APKError(`Mach-O: ${path} is not a 64-bit Mach-O (magic 0x${u32(0).toString(16)})`, { kind: 'macho-format' });
-  const cputype = u32(4), cpusubtype = u32(8) & 0x00ffffff;
+  const cputype = u32(4), rawSubtype = u32(8), cpusubtype = rawSubtype & 0x00ffffff;
   if (cputype !== CPU_TYPE_ARM64) throw new APKError(`Mach-O: ${path} is for cputype 0x${cputype.toString(16)}, not arm64`, { kind: 'macho-arch' });
-  if (cpusubtype === CPU_SUBTYPE_ARM64E) throw new APKError(`Mach-O: ${path} is arm64e (pointer authentication); only arm64 is run`, { kind: 'macho-arch' });
-  const m = { path, bytes, fatOffset, slice, filetype: u32(12), flags: u32(24), segments: [], sections: [], dylibs: [], rpaths: [], commands: [], unknownCommands: [] };
+  const arm64e = cpusubtype === CPU_SUBTYPE_ARM64E;
+  const ptrAuthABI = (rawSubtype & 0x80000000) !== 0 ? ((rawSubtype >>> 24) & 0x7f) : null;
+  const m = { path, bytes, fatOffset, slice, arm64e, ptrAuthABI, filetype: u32(12), flags: u32(24), segments: [], sections: [], dylibs: [], rpaths: [], commands: [], unknownCommands: [] };
   const ncmds = u32(16), sizeofcmds = u32(20); let o = 32;
   if (32 + sizeofcmds > bytes.length) throw new APKError(`Mach-O: ${path}: its load commands (${sizeofcmds} bytes) run past the end of the file (${bytes.length} bytes): truncated`, { kind: 'macho-format' });
   for (let i = 0; i < ncmds; i++) {

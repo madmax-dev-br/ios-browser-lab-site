@@ -1,11 +1,33 @@
 // Fixups of a mapped Mach-O image: LC_DYLD_CHAINED_FIXUPS (<mach-o/fixup-chains.h>) and the legacy LC_DYLD_INFO rebase / bind / weak-bind / lazy-bind opcodes.
 // Both walk the image's own data and report each fixup to the loader: rebase(address, imageOffset) and bind(address, import, addend). No value is invented here.
-import { APKError } from '../engine/apk-error.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { cstr, uleb, ulebBig, sleb } from './macho.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
+import { APKError } from '../engine/apk-error.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { cstr, uleb, ulebBig, sleb } from './macho.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
 // offsets that a bind opcode adds may be negative (two's complement in 64 bits): added as BigInt and wrapped, never through a rounded Number
 const addAddr = (offset, b, p) => { const [n, next] = ulebBig(b, p); return [Number(BigInt.asIntN(64, BigInt(offset) + n)), next]; };
 
 export const CHAINED_PTR = { 1: 'DYLD_CHAINED_PTR_ARM64E', 2: 'DYLD_CHAINED_PTR_64', 3: 'DYLD_CHAINED_PTR_32', 4: 'DYLD_CHAINED_PTR_32_CACHE', 5: 'DYLD_CHAINED_PTR_32_FIRMWARE', 6: 'DYLD_CHAINED_PTR_64_OFFSET', 7: 'DYLD_CHAINED_PTR_ARM64E_KERNEL', 8: 'DYLD_CHAINED_PTR_64_KERNEL_CACHE', 9: 'DYLD_CHAINED_PTR_ARM64E_USERLAND', 10: 'DYLD_CHAINED_PTR_ARM64E_FIRMWARE', 11: 'DYLD_CHAINED_PTR_X86_64_KERNEL_CACHE', 12: 'DYLD_CHAINED_PTR_ARM64E_USERLAND24', 13: 'DYLD_CHAINED_PTR_ARM64E_SHARED_CACHE', 14: 'DYLD_CHAINED_PTR_ARM64E_SEGMENTED' };
+export const isArm64ePointerFormat = (f) => f === 1 || f === 7 || f === 9 || f === 10 || f === 12 || f === 13;
+const isSupportedPointerFormat = (f) => f === 2 || f === 6 || isArm64ePointerFormat(f);
+/** Decodes one 64-bit arm64e chained pointer entry (`lo`, `hi` uint32 halves). Strips PAC signing metadata to canonical offsets/ordinals. */
+export function decodeArm64eChainedPtr(pointerFormat, lo, hi) {
+  const auth = (hi >>> 31) & 1;
+  const isBind = (hi >>> 30) & 1;
+  const next = (hi >>> 19) & 0x7ff;
+  const stride = (pointerFormat === 7 || pointerFormat === 10) ? 4 : 8;
+  if (isBind) {
+    const index = pointerFormat === 12 ? (lo & 0xffffff) : (lo & 0xffff);
+    const addend = auth ? 0 : (((hi & 0x7ffff) << 13) >> 13);
+    return { isBind: true, auth, next, stride, index, addend };
+  }
+  if (auth) {
+    // dyld_chained_ptr_arm64e_auth_rebase: 32-bit target offset from image mach_header (base)
+    return { isBind: false, auth: 1, next, stride, target: lo >>> 0, high8: 0, vmaddr: false };
+  }
+  // dyld_chained_ptr_arm64e_rebase: 43-bit target (bits 0..42) + 8-bit high8 (bits 43..50)
+  const target = (lo >>> 0) + (hi & 0x7ff) * 4294967296;
+  const high8 = (hi >>> 11) & 0xff;
+  return { isBind: false, auth: 0, next, stride, target, high8, vmaddr: pointerFormat === 1 };
+}
 const IMPORT_FORMAT = { 1: 'DYLD_CHAINED_IMPORT', 2: 'DYLD_CHAINED_IMPORT_ADDEND', 3: 'DYLD_CHAINED_IMPORT_ADDEND64' };
 export const ORDINAL = { SELF: 0, MAIN_EXECUTABLE: -1, FLAT_LOOKUP: -2, WEAK_LOOKUP: -3 };
 
@@ -42,21 +64,30 @@ export function walkChains(m, mem, base, unslidBase, { rebase, bind }, { startsO
     const infoOffset = dv.getUint32(starts + 4 + 4 * s, true); if (!infoOffset) continue;
     const si = starts + infoOffset, pageSize = dv.getUint16(si + 4, true), pointerFormat = dv.getUint16(si + 6, true), segmentOffset = Number(dv.getBigUint64(si + 8, true)), pageCount = dv.getUint16(si + 20, true);
     formats.add(pointerFormat);
-    if (pointerFormat !== 2 && pointerFormat !== 6) throw new APKError(`${m.path}: segment ${m.segments[s]?.name ?? s} uses chained pointer format ${CHAINED_PTR[pointerFormat] ?? pointerFormat}, which the loader does not apply (arm64 runs DYLD_CHAINED_PTR_64 and DYLD_CHAINED_PTR_64_OFFSET; arm64e formats carry pointer authentication)`, { kind: 'macho-fixups', format: CHAINED_PTR[pointerFormat] ?? pointerFormat });
+    if (!isSupportedPointerFormat(pointerFormat)) throw new APKError(`${m.path}: segment ${m.segments[s]?.name ?? s} uses chained pointer format ${CHAINED_PTR[pointerFormat] ?? pointerFormat}, which the loader does not apply`, { kind: 'macho-fixups', format: CHAINED_PTR[pointerFormat] ?? pointerFormat });
+    const arm64eFmt = isArm64ePointerFormat(pointerFormat);
     for (let p = 0; p < pageCount; p++) {
       const start = dv.getUint16(si + 22 + 2 * p, true); if (start === 0xffff) continue;
       let at = base + segmentOffset + p * pageSize + start;
-      for (;;) {   // 32-bit halves (no BigInt per pointer): bind bit 63, next 51..62, then rebase target 0..35 + high8 36..43, or bind ordinal 0..23 + addend 24..31
+      for (;;) {   // 32-bit halves (no BigInt per pointer)
         let lo, hi;
         if (u32 && (at & 3) === 0) {
           const offAt = at - memBase; if (offAt < 4096 || offAt + 8 > memSize) mem.fault(at, 8, 'read');
           const idx = offAt >>> 2; lo = u32[idx]; hi = u32[idx + 1];
         } else { lo = mem.readU32(at); hi = mem.readU32(at + 4); }
-        const next = (hi >>> 19) & 0xfff;
-        if (hi >>> 31) bind(at, lo & 0xffffff, lo >> 24);
-        else { const target = lo + (hi & 0xf) * 4294967296, high8 = (hi >>> 4) & 0xff; rebase(at, pointerFormat === 2 ? target - unslidBase : target, high8); }
-        if (!next) break;
-        at += next * 4;
+        if (arm64eFmt) {
+          const d = decodeArm64eChainedPtr(pointerFormat, lo, hi);
+          if (d.isBind) bind(at, d.index, d.addend);
+          else rebase(at, d.vmaddr ? d.target - unslidBase : d.target, d.high8);
+          if (!d.next) break;
+          at += d.next * d.stride;
+        } else {
+          const next = (hi >>> 19) & 0xfff;
+          if (hi >>> 31) bind(at, lo & 0xffffff, lo >> 24);
+          else { const target = lo + (hi & 0xf) * 4294967296, high8 = (hi >>> 4) & 0xff; rebase(at, pointerFormat === 2 ? target - unslidBase : target, high8); }
+          if (!next) break;
+          at += next * 4;
+        }
       }
     }
   }
@@ -83,7 +114,8 @@ export function applyChainedFixups(m, mem, base, unslidBase, imports, resolved, 
     const infoOffset = dv.getUint32(starts + 4 + 4 * s, true); if (!infoOffset) continue;
     const si = starts + infoOffset, pageSize = dv.getUint16(si + 4, true), pointerFormat = dv.getUint16(si + 6, true), segmentOffset = Number(dv.getBigUint64(si + 8, true)), pageCount = dv.getUint16(si + 20, true);
     formats.add(pointerFormat);
-    if (pointerFormat !== 2 && pointerFormat !== 6) throw new APKError(`${m.path}: segment ${m.segments[s]?.name ?? s} uses chained pointer format ${CHAINED_PTR[pointerFormat] ?? pointerFormat}, which the loader does not apply (arm64 runs DYLD_CHAINED_PTR_64 and DYLD_CHAINED_PTR_64_OFFSET; arm64e formats carry pointer authentication)`, { kind: 'macho-fixups', format: CHAINED_PTR[pointerFormat] ?? pointerFormat });
+    if (!isSupportedPointerFormat(pointerFormat)) throw new APKError(`${m.path}: segment ${m.segments[s]?.name ?? s} uses chained pointer format ${CHAINED_PTR[pointerFormat] ?? pointerFormat}, which the loader does not apply`, { kind: 'macho-fixups', format: CHAINED_PTR[pointerFormat] ?? pointerFormat });
+    const arm64eFmt = isArm64ePointerFormat(pointerFormat);
     const addLo = pointerFormat === 2 ? slideLo : baseLo, addHi = pointerFormat === 2 ? slideHi : baseHi;
     const seg = m.segments[s];
     const segBaseAt = base + segmentOffset;
@@ -91,6 +123,41 @@ export function applyChainedFixups(m, mem, base, unslidBase, imports, resolved, 
       const segOff = seg ? seg.vmaddr + slide - memBase : segBaseAt - memBase;
       const segLen = seg ? seg.vmsize : pageCount * pageSize;
       if (segOff < dc.high && segOff + segLen > dc.low) dc.writtenAt(segOff, segLen);
+    }
+    if (arm64eFmt) {
+      for (let p = 0; p < pageCount; p++) {
+        const start = dv.getUint16(si + 22 + 2 * p, true); if (start === 0xffff) continue;
+        let at = segBaseAt + p * pageSize + start;
+        for (;;) {
+          let lo, hi, idx = -1;
+          if (u32 && (at & 3) === 0) {
+            const offAt = at - memBase; if (offAt < 4096 || offAt + 8 > memSize) mem.fault(at, 8, 'read');
+            idx = offAt >>> 2; lo = u32[idx]; hi = u32[idx + 1];
+          } else { lo = mem.readU32(at); hi = mem.readU32(at + 4); }
+          const d = decodeArm64eChainedPtr(pointerFormat, lo, hi);
+          if (d.isBind) {
+            const imp = imports[d.index]; if (!imp) throw new APKError(`${m.path}: chained bind to import ${d.index} of ${imports.length}`, { kind: 'macho-fixups' });
+            let target = staticResolved !== null ? staticResolved[d.index] : -1;
+            if (target < 0) {
+              target = resolved[d.index];
+              if (target === null) target = resolved[d.index] = resolveImport(imp.ordinal, imp.name, imp.weak);
+            }
+            const val = target === 0 && imp.weak ? 0n : BigInt.asUintN(64, BigInt(target) + imp.addend + BigInt(d.addend));
+            mem.write64(at, val);
+            binds++;
+            if (target === 0) onZero?.(at, imp);
+            else if (target >= unresolvedBase) onUnresolved?.(at);
+          } else {
+            const rebased = (d.vmaddr ? d.target + slide : base + d.target);
+            const val = BigInt.asUintN(64, BigInt(rebased)) | (BigInt(d.high8) << 56n);
+            mem.write64(at, val);
+            rebases++;
+          }
+          if (!d.next) break;
+          at += d.next * d.stride;
+        }
+      }
+      continue;
     }
     const segAligned = u32 !== null && ((segBaseAt - memBase) & 3) === 0 && (pageSize & 3) === 0;
     const segBaseIdx = segAligned ? ((segBaseAt - memBase) >>> 2) : -1;

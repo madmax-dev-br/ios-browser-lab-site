@@ -207,6 +207,13 @@ body.is-embedded{--bar-h:0px}   /* ?embed=1: no top bar, no footer */
 .mcp-config{margin:0 0 14px}
 .mcp-config-head{gap:10px;margin-bottom:6px;font-size:14px;color:var(--soft);align-items:flex-start}
 .mcp-config-json{padding:10px 12px;border:1px solid var(--line);border-radius:var(--r-control);background-color:var(--code-bg);color:var(--code-ink);font:400 12px/1.5 var(--mono)}
+.relay-setup{margin:10px 0 12px}
+.relay-setup .mcp-config-head{align-items:center}
+.relay-cmd-foot{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 12px;margin-top:8px;font-size:12px;color:var(--muted)}
+.relay-cmd-opt{display:inline-flex;align-items:center;gap:8px;cursor:pointer;color:var(--soft)}
+.relay-cmd-opt code{padding:1px 4px;border-radius:4px;background-color:var(--code-bg);color:var(--code-ink);font:400 11.5px/1.4 var(--mono)}
+.relay-cmd-dl{color:var(--accent-ink);text-decoration:none;font-weight:500;white-space:nowrap}
+.relay-cmd-dl:hover{text-decoration:underline}
 /* "?" help tips */
 .help-tip-icon{width:16px;height:16px;padding:0;border:1px solid var(--line-strong);border-radius:50%;background-color:transparent;color:var(--muted);font:600 12px/14px var(--sans);cursor:pointer}
 .help-tip.warning .help-tip-icon{border-color:var(--amber);color:var(--amber-ink);background-color:var(--amber-soft)}

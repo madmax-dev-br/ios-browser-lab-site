@@ -3,7 +3,7 @@
 // runs past the instruction where the heartbeat falls (engine/translate.js enter), so the heartbeat lands in the interpreter with the exact pc and the registers
 // written back, whichever tier ran the code before it. A sample is that pc, x30 and up to three return addresses of the frame chain (x29): integers in two Maps,
 // nothing symbolized while the app runs. Names (image+symbol, process.describe) are made once, at the report. No guest code runs and nothing the guest sees changes.
-import { WASM_HOST_KIND, WASM_COUNTED_KINDS } from '../engine/wasm-host.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
+import { WASM_HOST_KIND, WASM_COUNTED_KINDS } from '../engine/wasm-host.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
 export const PROFILE_INTERVAL = 0x100000;   // 2^20: the heartbeat's interval (engine/cpu.js)
 const CALLERS = 3;
 // The time profile (macho adaptation, on by default; launch option timeProfile: false turns it off): the wall time (performance.now) of the run is cut at a few
@@ -164,17 +164,23 @@ export function functionOf(text) {
  * at the report, never while the app runs. Returns { quality, why }.
  */
 const hasLocalSymbols = image => {
-  const st = image.m.symtab; if (!st) return false; const b = image.m.bytes;
+  const st = image.m.symtab; if (!st || !st.nsyms || image.m.symtabDeferred) return false; const b = image.m.bytes;
+  if (!b || st.symoff + 16 * st.nsyms > b.length) return false;
   for (let i = 0; i < st.nsyms; i++) { const type = b[st.symoff + 16 * i + 4]; if ((type & 0x0e) === 0x0e && !(type & 0xe0) && !(type & 0x01)) return true; }   // N_SECT, not N_EXT, not a debugging entry
   return false;
 };
-function symbolQuality(process, image, retry, cache) {
+function symbolQuality(process, image, retry, cache, preAddrs = null) {
   let q = cache.get(image); if (q) return q;
   const dyld = process.dyld; let listed = false; try { listed = !!dyld.exists(`${image.path}.symbols`); } catch { listed = false; }
+  // Stream sidecar once for the sampled addresses without retaining 15+ MiB of sidecar text or building image.sorted
+  if ((image.sidecarDeferred || (listed && retry)) && image.symbolSide === undefined && listed && dyld.scanSidecarOnce && preAddrs?.length) {
+    const ok = dyld.scanSidecarOnce(image, preAddrs);
+    if (ok) { q = { quality: 'full', ...(retry && !image.sidecarDeferred ? { fetchedAtReport: true } : {}) }; cache.set(image, q); return q; }
+  }
   // a sidecar the loader left unread because the hints answered what it named while the app started (dyld.sidecarHint): read now, at the report, as it was
   // read at the start before (the naming is the same either way)
   if (image.sidecarDeferred && image.symbolSide === undefined && listed) { try { dyld.readSidecar(image); } catch { image.symbolSide = null; } }
-  if (image.symbolSide?.length || hasLocalSymbols(image)) q = { quality: 'full' };
+  if (image.symbolSide?.length || image._sidecarScanned || hasLocalSymbols(image)) q = { quality: 'full' };
   else if (listed && retry) {
     image.symbolSide = undefined; image.sorted = undefined; image.scanned = undefined;   // read it again (dyld.eachSymbol): the first answer was null
     try { dyld.symbols(image); } catch { /* the sidecar could not be read: stays an export-only naming */ }
@@ -188,9 +194,32 @@ export function profileReport(process, { top = 15, topStacks = 5 } = {}) {
   // the images of the top samples (by the samples of their pcs) get their symbol sidecar read now if it was not; the others are named with what they have
   const byImage = new Map(); for (const [pc, n] of prof.pcs) { const im = imageOf(pc); if (im) byImage.set(im, (byImage.get(im) ?? 0) + n); }
   const topImages = new Set([...byImage].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([im]) => im));
+  // Pre-collect unique sampled addresses per image so scanSidecarOnce can resolve them in one pass without retaining .symbols buffers
+  const addrsByImage = new Map();
+  const noteAddr = (a) => {
+    if (!a || a < 0x1000) return;
+    const im = imageOf(a); if (!im) return;
+    let s = addrsByImage.get(im); if (!s) addrsByImage.set(im, s = new Set());
+    s.add(a);
+  };
+  for (const pc of prof.pcs.keys()) noteAddr(pc);
+  for (const key of prof.stacks.keys()) {
+    const parts = key.split(':').map(Number);
+    noteAddr(parts[0]);
+    for (let i = 1; i < parts.length; i++) if (parts[i] >= 0x1000) noteAddr(parts[i] - 4);
+  }
+  for (const r of prof.recs?.values?.() ?? []) {
+    if (r.pcs) for (const pc of r.pcs.keys()) noteAddr(pc);
+    if (r.stacks) for (const key of r.stacks.keys()) {
+      const parts = key.split(':').map(Number);
+      noteAddr(parts[0]);
+      for (let i = 1; i < parts.length; i++) if (parts[i] >= 0x1000) noteAddr(parts[i] - 4);
+    }
+  }
   const names = new Map(), name = (address) => {
     let n = names.get(address); if (n !== undefined) return n;
-    const im = imageOf(address), q = im ? symbolQuality(process, im, topImages.has(im), quality) : null;   // before naming: the sidecar is read first
+    const im = imageOf(address), pre = im ? addrsByImage.get(im) : null;
+    const q = im ? symbolQuality(process, im, topImages.has(im), quality, pre ? [...pre] : null) : null;   // before naming: the sidecar is read first
     let t; try { t = process.describe(address); } catch { t = `0x${address.toString(16)}`; }
     n = functionOf(t);
     if (q?.quality === 'export' && /\+0x[0-9a-f]+ \(.+\+0x[0-9a-f]+\)$/.test(t) && !/\(a stub in /.test(t)) n += ' (nearest export)';

@@ -2,14 +2,14 @@
 // Works without COOP/COEP (including GitHub Pages): posts the blocks of hot regions (found by the tier on its thread) and receives their bodies and the
 // compiled WebAssembly.Module back (compiler-worker.mjs, engine/translate.js compileBlocksBatch).
 
-const IDLE_RECLAIM_MS = 15000;
+const IDLE_RECLAIM_MS = 1200;
 
 export function createCompilerPool({ count, query = '' } = {}) {
   if (typeof Worker !== 'function') return null;
   const hw = typeof navigator === 'object' && Number.isFinite(navigator.hardwareConcurrency) ? navigator.hardwareConcurrency : 4;
   const asked = Number(new URLSearchParams(query).get('tcompileworkers'));
   const maxWorkers = Number.isInteger(asked) && asked > 0 ? Math.min(8, asked) : Math.max(1, Math.min(count ?? 2, Math.max(1, hw - 1)));
-  const url = new URL('./compiler-worker.mjs?b=7e02abe75b6f0ce4480537a05eacd4971a24c159', import.meta.url);
+  const url = new URL('./compiler-worker.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3', import.meta.url);
   if (query) { for (const [k, v] of new URLSearchParams(query)) if (!url.searchParams.has(k)) url.searchParams.set(k, v); }
   const workers = [];
   const pending = new Map();
@@ -177,8 +177,12 @@ export function createCompilerPool({ count, query = '' } = {}) {
       }
       try {
         best.worker.postMessage({ op: 'tierUp', ...payload });
+        scheduleIdleReclaim();
         return true;
-      } catch { return false; }
+      } catch {
+        scheduleIdleReclaim();
+        return false;
+      }
     },
     submit(payload, transfers, onDone) {
       if (!alive || totalInFlight >= maxInFlight) return false;
@@ -215,7 +219,12 @@ export function createCompilerPool({ count, query = '' } = {}) {
       if (!alive || spawnFailed) return 0;
       const target = Math.min(n, maxWorkers);
       while (workers.length < target && spawnWorker()) {}
+      if (totalInFlight === 0) scheduleIdleReclaim();
       return workers.length;
+    },
+    reclaimNow() {
+      cancelIdleTimer();
+      reclaimIdleWorkers();
     },
     cancelTierUp() {
       for (const slot of workers) {

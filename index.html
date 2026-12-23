@@ -1,13 +1,13 @@
 <!doctype html>
 <html lang="en">
-<head><meta name="lab-build" content="7e02abe75b6f0ce4480537a05eacd4971a24c159">
+<head><meta name="lab-build" content="0f63120adffa14b501b7c3ffd31acd2e36c701e3">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="dark light">
   <script>try { document.documentElement.dataset.theme = localStorage.getItem('iosweb-theme') === 'light' ? 'light' : 'dark'; } catch { document.documentElement.dataset.theme = 'dark'; }</script>
   <title>iOS Browser Lab</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-64 0 512 512'%3E%3Cpath fill='%238e8e93' d='M318.7 268.7c-.2-36.7 16.4-64.4 50-84.8-18.8-26.9-47.2-41.7-84.7-44.6-35.5-2.8-74.3 20.7-88.5 20.7-15 0-49.4-19.7-76.4-19.7C63.3 141.2 4 184.8 4 273.5q0 39.3 14.4 81.2c12.8 36.7 59 126.7 107.2 125.2 25.2-.6 43-17.9 75.8-17.9 31.8 0 48.3 17.9 76.4 17.9 48.6-.7 90.4-82.5 102.6-119.3-65.2-30.7-61.7-90-61.7-91.9zm-56.6-164.2c27.3-32.4 24.8-61.9 24-72.5-24.1 1.4-52 16.4-67.9 34.9-17.5 19.8-27.8 44.3-25.6 71.9 26.1 2 49.9-11.4 69.5-34.3z'/%3E%3C/svg%3E">
-  <style>@import url("./css/styles.css") layer(legacy);</style>
+  <link rel="stylesheet" href="./css/styles.css">
   <link rel="stylesheet" href="./css/lab-tokens.css">
   <link rel="stylesheet" href="./css/lab-theme.css">
   <link rel="stylesheet" href="./css/ios-lab.css">
@@ -94,12 +94,26 @@
               <summary><h3 id="cp-network-title">Network</h3><span id="cp-sum-network" class="cp-badge cp-sum" title="Connectivity, proxy or relay, redirects and mocks in effect"></span><span class="trace-chevron" aria-hidden="true">⌄</span></summary><div class="cp-body">
               <section class="cp-sub" id="cp-sub-connection" aria-labelledby="cp-sub-connection-title"><h4 class="cp-subtitle" id="cp-sub-connection-title">Connection</h4>
                 <div class="cp-item" data-keywords="internet wifi wi-fi cellular mobile data metered offline airplane"><label for="dev-network">Connectivity</label><select id="dev-network"><option value="online">Wi‑Fi</option><option value="metered">Cellular (constrained)</option><option value="offline">No connection</option></select></div>
+                <div class="cp-item" data-keywords="throttle latency bandwidth 3g lossy packet loss slow"><label for="dev-net-condition">Network condition</label><select id="dev-net-condition"><option value="normal">Normal (no throttling)</option><option value="3g">3G (300 ms, 750 kbps)</option><option value="slow-3g">Slow 3G (800 ms, 250 kbps)</option><option value="lossy">Lossy (120 ms, 15% loss)</option><option value="custom">Custom</option></select></div>
+                <div id="dev-net-condition-custom" class="cp-coords" hidden>
+                  <label class="cp-field" for="dev-net-latency"><span>Latency (ms)</span><input id="dev-net-latency" type="number" min="0" max="30000" step="10" value="0"></label>
+                  <label class="cp-field" for="dev-net-bandwidth"><span>Bandwidth (kbps)</span><input id="dev-net-bandwidth" type="number" min="0" max="1000000" step="50" value="0"></label>
+                  <label class="cp-field" for="dev-net-loss"><span>Packet loss (%)</span><input id="dev-net-loss" type="number" min="0" max="100" step="1" value="0"></label>
+                </div>
                 <div class="cp-item" data-keywords="allowlist whitelist domains"><label for="dev-hosts-all">Allow all hosts</label><input id="dev-hosts-all" type="checkbox" role="switch" checked aria-describedby="dev-hosts-note"></div>
                 <div class="cp-item cp-stack" data-keywords="allowlist whitelist domains"><label for="dev-hosts">Allowed network hosts</label><input id="dev-hosts" type="text" spellcheck="false" autocomplete="off" placeholder="api.example.com, *.cdn.example.com" aria-describedby="dev-hosts-note"></div>
                 <p id="dev-hosts-note" class="cp-note">With "Allow all hosts" on (default) any name can be reached, still subject to CORS on the server (or to a proxy of your own). Off, only the hosts in the list are reachable and, with no hosts in the list, every name fails as on a phone in airplane mode.</p>
               </section>
               <section class="cp-sub" id="cp-sub-proxy" aria-labelledby="cp-sub-proxy-title"><h4 class="cp-subtitle" id="cp-sub-proxy-title">Proxy and relay</h4>
                 <div class="cp-item cp-stack" data-keywords="relay cors http"><label for="dev-proxy">Local relay address</label><input id="dev-proxy" type="text" spellcheck="false" autocomplete="off" placeholder="http://127.0.0.1:8787" aria-describedby="dev-proxy-note"><button id="dev-proxy-toggle" type="button">Connect relay</button><p id="dev-proxy-note" class="cp-note" role="status">Optional. Routes HTTP/HTTPS requests through APK Lab Relay without CORS. Connects automatically when the local relay is available (default 127.0.0.1:8787).</p></div>
+                <div class="mcp-config relay-setup" id="relay-setup" data-keywords="relay cors curl terminal start copy command node simctl">
+                  <div class="mcp-config-head"><span id="relay-cmd-title">Start the relay in a terminal (Node.js 22+)</span><button id="relay-copy" type="button" class="cp-button primary">Copy command</button></div>
+                  <pre class="mcp-config-json" aria-labelledby="relay-cmd-title"><code id="relay-cmd-text"></code></pre>
+                  <div class="relay-cmd-foot">
+                    <label class="relay-cmd-opt" for="relay-cmd-simctl"><input id="relay-cmd-simctl" type="checkbox" role="switch"><span>Include <code>xcrun simctl</code> bridge (<code>--platform ios</code>)</span></label>
+                    <a class="relay-cmd-dl" href="tools/apk-lab-relay.cjs" download>Download script</a>
+                  </div>
+                </div>
                 <div class="cp-item cp-stack" data-keywords="mtls tls client certificate keychain pkcs12 p12 secidentity urlsession"><label for="dev-client-cert">Client certificate (mTLS) <span id="dev-client-cert-state" class="mtls-pill" data-state="off" title="Whether the client certificate (mTLS) is on and was presented">Off</span></label><input id="dev-client-cert" type="text" spellcheck="false" autocomplete="off" placeholder="automatic; or hosts: api.example.com, mtls.example.com:8443" aria-describedby="dev-client-cert-note"><p id="dev-client-cert-status" class="cp-note" role="status"></p></div>
                 <div class="cp-item" data-keywords="mtls tls client certificate automatic urlsession"><label for="dev-client-cert-auto">Client certificate: automatic</label><input id="dev-client-cert-auto" type="checkbox" role="switch" checked aria-describedby="dev-client-cert-note"></div>
                 <p id="dev-client-cert-note" class="cp-note">Client certificate: on an HTTPS request the lab dispatches an NSURLAuthenticationMethodClientCertificate challenge to the app's URLSession delegate (or reads a stored credential from URLCredentialStorage) and presents the SecIdentity (loaded via SecPKCS12Import or the Security keychain) to the server. Automatic (on by default): asks any URLSession that has a challenge delegate or stored identity; nothing to type, and the line above shows which host received which certificate and when it expires. The hosts field adds hosts where the lab always asks and reports if no certificate was offered. It requires APK Lab Relay (the browser cannot present a client certificate): the private key (PKCS#8) and certificate chain go only to the relay on this computer, only for the matching destination, and live there in memory only. Other hosts never see them.</p>
@@ -115,6 +129,16 @@
                 <ul id="em-list" class="lr-list em-list" aria-label="Endpoint mocks, in priority order"></ul>
                 <p id="em-status" class="cp-note lr-status" role="status" aria-live="polite">No mocks.</p>
                 <div class="lr-foot"><button id="em-add" class="cp-button lr-add" type="button">Add mock</button></div>
+              </section>
+              <section class="cp-sub" id="cp-sub-har" aria-labelledby="cp-har-title" data-keywords="har replay offline recording capture network"><h4 class="cp-subtitle" id="cp-har-title">HAR Replay<span id="hr-summary" class="cp-badge">off</span></h4>
+                <p class="cp-note">Replays recorded HTTP(S) responses from a HAR 1.2 file offline. Precedence: Blocked calls &rarr; extension routes &rarr; Endpoint mocks &rarr; HAR Replay &rarr; real network.</p>
+                <div class="cp-item"><label for="hr-enabled">Enable HAR replay</label><input id="hr-enabled" type="checkbox" role="switch"></div>
+                <div class="cp-item"><label for="hr-unmatched">Unmatched requests</label><select id="hr-unmatched"><option value="passthrough">Pass through to network</option><option value="fail">Fail (NSURLErrorCannotConnectToHost)</option><option value="error">Return 599 HAR Unmatched</option></select></div>
+                <div class="cp-item"><label for="hr-timing">Response timing</label><select id="hr-timing"><option value="none">Instant</option><option value="recorded">Recorded duration</option></select></div>
+                <div class="cp-item"><label for="hr-loose">Loose query match</label><input id="hr-loose" type="checkbox" role="switch"></div>
+                <div class="cp-item cp-stack"><label for="hr-ignore-query">Ignore query params</label><input id="hr-ignore-query" type="text" spellcheck="false" autocomplete="off" placeholder="_ts, nonce, cacheBust"></div>
+                <p id="hr-status" class="cp-note lr-status" role="status" aria-live="polite">No HAR loaded. Load a .har file or capture the current Network log.</p>
+                <div class="lr-foot"><button id="hr-load-btn" class="cp-button lr-add" type="button">Load .har…</button><input id="hr-file" type="file" accept=".har,.json,application/json" hidden><button id="hr-capture" class="cp-button lr-add" type="button">Capture current log</button><button id="hr-clear" class="cp-button lr-add" type="button" disabled>Clear</button></div>
               </section>
               <section class="cp-sub" id="cp-sub-blocked" aria-labelledby="cp-blocked-title" data-keywords="blocked calls ignore endpoint host block fail network save resources"><h4 class="cp-subtitle" id="cp-blocked-title">Blocked calls<span id="bc-summary" class="cp-badge">0 active</span></h4>
                 <p class="cp-note ov-warning">Debugging tool: an app call that matches a rule here <b>is not made</b>. The lab does not fetch it and does not wait: the app gets at once the failure of a connection that cannot be made (NSURLErrorCannotConnectToHost, or NSURLErrorCannotFindHost for a host rule). A rule is an endpoint (method and URL pattern, as in the endpoint mocks) or a whole host, and it comes before the mocks, the allowed hosts list and Redirect hosts. Applies to URLSession, the app's sockets and WebSockets and the web views. Each call is counted, marked "blocked by you" in the Network panel, written to the trace and cited in the diagnostics summary. Nothing is blocked until you add a rule; you can also right-click a request in the Network panel.</p>
@@ -537,7 +561,7 @@
           <div class="logcat-bar"><input class="logcat-filter" type="search" placeholder="Filter by subsystem or text" aria-label="Filter the console by subsystem or text"><select class="logcat-level" aria-label="Minimum level"><option value="V">All output</option><option value="D">Debug</option><option value="I">Info</option><option value="N">Default</option><option value="E">Error</option><option value="A">Fault</option></select><label class="logcat-auto"><input class="logcat-autoscroll" type="checkbox" checked> Scroll</label><button class="logcat-clear" type="button">Clear</button><button class="logcat-save" type="button">Save</button></div>
           <div class="logcat-lines" role="log" aria-live="off"></div></details>
         <details id="netlog" class="trace logcat netlog"><summary><span>Network</span><span class="netlog-count">0 requests</span><span class="trace-chevron">⌄</span></summary>
-          <div class="logcat-bar"><input class="netlog-filter" type="search" placeholder="Filter by host, path or method" aria-label="Filter requests by host, path or method"><select class="netlog-category" aria-label="Filter by result"><option value="all">All</option><option value="ok">2xx</option><option value="redirect">3xx</option><option value="fail">4xx / 5xx</option><option value="error">Errors</option></select><button class="netlog-clear" type="button">Clear</button></div>
+          <div class="logcat-bar"><input class="netlog-filter" type="search" placeholder="Filter by host, path or method" aria-label="Filter requests by host, path or method"><select class="netlog-category" aria-label="Filter by result"><option value="all">All</option><option value="ok">2xx</option><option value="redirect">3xx</option><option value="fail">4xx / 5xx</option><option value="error">Errors</option></select><button class="netlog-har" type="button" title="Export recorded requests as HAR 1.2">Export HAR</button><button class="netlog-clear" type="button">Clear</button></div>
           <div class="netlog-rows" role="log" aria-live="off"></div></details>
         <details id="diagnostics" class="trace logcat diagnostics"><summary><span>Diagnostics</span><span class="dg-count">no app</span><span class="trace-actions"><button id="dg-copy" type="button" title="Copies the diagnostics summary">Copy</button></span><span class="trace-chevron">⌄</span></summary>
           <pre id="dg-output" class="dg-output">The summary (what the app needs that the engine lacks, by name) appears here once an app is open.</pre></details>
@@ -574,6 +598,7 @@
     <p id="em-dialog-help" class="em-help">A request of the app that matches gets this response from the lab, without the network.</p>
     <form id="em-form" novalidate>
       <fieldset class="em-fieldset"><legend>Request</legend>
+        <label class="em-field em-wide" for="em-mode"><span>Mode</span><select id="em-mode"><option value="replace">Replace response</option><option value="json-patch">JSON Merge Patch (RFC 7386)</option></select></label>
         <label class="em-field" for="em-method"><span>Method</span><select id="em-method" aria-describedby="em-err-method"></select></label>
         <label class="em-field" for="em-query"><span>Query</span><select id="em-query" aria-describedby="em-err-query"><option value="ignore">Ignore</option><option value="exact">Exact</option></select></label>
         <small id="em-err-method" class="em-error" hidden></small><small id="em-err-query" class="em-error" hidden></small>
@@ -636,6 +661,6 @@
       </form>
     </div>
   </div>
-  <script type="module" src="./app.mjs?b=7e02abe75b6f0ce4480537a05eacd4971a24c159"></script>
+  <script type="module" src="./app.bundle.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3"></script>
 </body>
 </html>

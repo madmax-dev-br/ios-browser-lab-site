@@ -4,8 +4,8 @@
 // the thread stacks by src/arm64/process.js. An access outside it (the first page of the window included, so NULL plus a small offset) is a segmentation fault: it
 // stops the run with an error naming the address and the instruction, as SIGSEGV would end the process.
 // `u8` and `dv` are views of the buffer itself, indexed by address - base: code outside this file uses the methods, which take addresses.
-import { APKError } from './apk-error.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { Arm64Tier, tierSupported, pairLockIndex } from './translate.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
+import { APKError } from './apk-error.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { Arm64Tier, tierSupported, pairLockIndex } from './translate.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
 
 let sharedMem64Cache;
 /** True when this engine supports shared WebAssembly memory64 + growable SharedArrayBuffer views (requires COOP/COEP in browsers). */
@@ -28,7 +28,7 @@ export class Arm64Memory {
   // With the translation tier (src/arm64/translate.js, `translate` true, the default) the buffer is a WebAssembly memory64's resizable view: the same buffer, grown in
   // place, that translated code reads and writes directly. Where the engine lacks memory64 or resizable views of it, the memory is a plain resizable buffer and the
   // interpreter runs alone.
-  constructor(bytes = 64 * 1024 * 1024, { maxBytes = 4 * 1024 * 1024 * 1024, base = 0, translate = true, shared = false, recycled = null } = {}) {
+  constructor(bytes = 32 * 1024 * 1024, { maxBytes = 4 * 1024 * 1024 * 1024, base = 0, translate = true, shared = false, recycled = null } = {}) {
     this.cpu = null;   // set by the process: names the faulting instruction
     this.base = base;   // the lowest address the buffer holds (the process's window, src/arm64/process.js; 0 for a bare memory)
     this.tier = undefined;   // the translation tier, made by the first CPU that asks (translationTier)
@@ -118,11 +118,11 @@ export class Arm64Memory {
   ensure(end) {
     end -= this.base;
     if (end <= this.size) return;
-    // Resizable / memory64 buffers grow in place without copying: double up to 256 MiB, then grow in 64 MiB steps so crossing 1 GiB does not jump straight to 2 GiB (or 4 GiB).
+    // Resizable / memory64 buffers grow in place without copying: double up to 64 MiB, then grow in 16 MiB steps so mapped apps do not overshoot by 64-128 MiB.
     let size;
     if (this.wasmMemory || this.resizable) {
-      const STEP = 64 * 1024 * 1024, LINEAR_AT = 256 * 1024 * 1024;
-      if (end <= LINEAR_AT) { size = 64 * 1024 * 1024; while (size < end) size *= 2; if (size < this.size) size = Math.ceil(end / 65536) * 65536; }
+      const STEP = 16 * 1024 * 1024, LINEAR_AT = 64 * 1024 * 1024;
+      if (end <= LINEAR_AT) { size = 32 * 1024 * 1024; while (size < end) size *= 2; if (size < this.size) size = Math.ceil(end / 65536) * 65536; }
       else size = Math.ceil(end / STEP) * STEP;
     } else {
       size = this.size; while (size < end) size *= 2;

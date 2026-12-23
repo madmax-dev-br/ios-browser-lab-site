@@ -19,9 +19,11 @@
 // change port and scheme; the app still sees its own URL (response.url is reported as the URL the app asked for, rewritten back); every redirected request
 // shows where it went. The transport adds no request of its own (no retry, no prefetch) and sends cookies or credentials of this page to nobody (credentials: 'omit').
 
-import { compile, matchBlock, matchMockRecord, label, redirectFor } from '../../net-rules.mjs?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { localRelayUrl } from '../../local-relay.mjs?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { createRelayMuxPool } from './relay-mux.mjs?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
+import { compile, matchBlock, matchMockRecord, label, redirectFor, applyJsonMergePatch } from '../../net-rules.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { matchHarReplay } from '../../lib/har-replay.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { sanitizeNetworkCondition, isConditionActive, shouldDropPacket, abortableDelay } from '../../lib/network-conditions.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { localRelayUrl } from '../../local-relay.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { createRelayMuxPool } from './relay-mux.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
 import {
   NO_IDENTITY_CODE,
   clientCertHostMatches,
@@ -31,7 +33,7 @@ import {
   identityKey,
   parseClientCertHosts,
   registerClientIdentity,
-} from '../../client-identity.mjs?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
+} from '../../client-identity.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
 
 // header names fetch refuses to send from a page (Fetch standard, forbidden request-header names) and the prefixes it refuses
 const FORBIDDEN = new Set(['accept-charset', 'accept-encoding', 'access-control-request-headers', 'access-control-request-method', 'connection', 'content-length', 'cookie', 'cookie2', 'date', 'dnt', 'expect', 'host', 'keep-alive', 'origin', 'referer', 'set-cookie', 'te', 'trailer', 'transfer-encoding', 'upgrade', 'via']);
@@ -97,9 +99,10 @@ function normalizeResponseHeaders(rawEntries, isRelay) {
  * `getSettings()` -> { connectivity: 'online'|'metered'|'offline', allowAll, hosts (text), hostMap ([{ from, to, enabled }]; or, saved before it, redirects (text)), mocks, blocks }, read at each request (a change on the page applies to
  * the next request). `log(entry)` receives the Network panel's entry at the start and at each change: { id, method, url, status, size, ms, error, via, note, done }.
  */
-export function createFetchTransport({ getSettings, log, routes = null, now = () => performance.now(), WebSocketImpl = globalThis.WebSocket, onClientIdentity = null, onTrace = null }) {
+export function createFetchTransport({ getSettings, log, routes = null, getHarReplay = null, onHarHit = null, now = () => performance.now(), WebSocketImpl = globalThis.WebSocket, onClientIdentity = null, onTrace = null }) {
   const live = new Map();   // id -> { controller, timer }
   const muxPool = createRelayMuxPool({ WebSocketImpl });
+  let condSeq = 0, simulatedDrops = 0;
   let identityReset = null;   // { relayOrigin, job }
   const registeredIdentities = new Map();   // dest -> { key, relayOrigin, job, identity }
   const clientIdentityStatusMap = new Map();   // dest -> { dest, state, alias, detail, auto, notAfter, subject, uses, without }
@@ -207,6 +210,7 @@ export function createFetchTransport({ getSettings, log, routes = null, now = ()
       onTrace?.(`NET tls client certificate for ${dest}: ${state === 'failed' ? 'NOT presented' : 'the app offered none'} (${detail})`);
     },
     clientIdentitySummary,
+    conditionStats() { return { simulatedDrops }; },
     close() { muxPool.closeAll(); },
     start(request, emit) {
       const t0 = now(), entry = { id: request.id, method: request.method, url: request.url, status: null, size: 0, done: false, wall: Date.now(), api: request.via === 'socket' ? 'BSD socket' : 'URLSession', outcome: 'pending', ...(request.via === 'socket' ? { socket: true } : {}) };   // request.via === 'socket': carried for a BSD socket (macho/libsystem/sockets.js); `via` of the entry stays the Redirect hosts' target
@@ -284,28 +288,157 @@ export function createFetchTransport({ getSettings, log, routes = null, now = ()
 
         const effMethod = (request.method || 'GET').toUpperCase();
         const record = matchMockRecord(rules, url, effMethod, request.body?.length ? request.body : null);
+        let patchMock = null;
         if (record) {
-          const mock = record.rule, answer = record.compiled.response;
-          const delay = answer.delayMs;
-          update({ mockedBy: label(mock), mockLabel: label(mock), mockId: mock.id, note: `answered by the lab (Controls › Network › Endpoint mocks: ${label(mock)}): not sent` });
-          clearTimeout(timer);
-          const mockTimer = setTimeout(() => {
-            live.delete(request.id);
-            if (delay >= timeout * 1000) { fail(-1001, 'The request timed out.', `the mock's delay (${delay} ms) is longer than the request's timeout (${timeout} s)`); return; }
-            const bytes = answer.body, headers = {};
-            for (const [name, value] of answer.headers) headers[name] = name in headers ? `${headers[name]}, ${value}` : value;
-            const ctype = headers['content-type'] ?? headers['Content-Type'] ?? null, shown = bytes.subarray(0, BODY_CAP_BYTES), text = effMethod === 'HEAD' ? '' : textOf(shown, ctype);
-            update({ status: answer.status, size: bytes.length, responseHeaders: answer.headers.map(([n, v]) => [String(n), String(v)]), contentType: ctype });
-            emit({ kind: 'response', status: answer.status, url: url.href, headers });
+          if (record.compiled.mode === 'json-patch') {
+            patchMock = record;
+          } else {
+            const mock = record.rule, answer = record.compiled.response;
+            const delay = answer.delayMs;
+            update({ mockedBy: label(mock), mockLabel: label(mock), mockId: mock.id, note: `answered by the lab (Controls › Network › Endpoint mocks: ${label(mock)}): not sent` });
+            clearTimeout(timer);
+            const mockTimer = setTimeout(() => {
+              live.delete(request.id);
+              if (delay >= timeout * 1000) { fail(-1001, 'The request timed out.', `the mock's delay (${delay} ms) is longer than the request's timeout (${timeout} s)`); return; }
+              const bytes = answer.body, headers = {};
+              for (const [name, value] of answer.headers) headers[name] = name in headers ? `${headers[name]}, ${value}` : value;
+              const ctype = headers['content-type'] ?? headers['Content-Type'] ?? null, shown = bytes.subarray(0, BODY_CAP_BYTES), text = effMethod === 'HEAD' ? '' : textOf(shown, ctype);
+              update({ status: answer.status, size: bytes.length, responseHeaders: answer.headers.map(([n, v]) => [String(n), String(v)]), contentType: ctype });
+              emit({ kind: 'response', status: answer.status, url: url.href, headers });
+              if (bytes.length && effMethod !== 'HEAD') emit({ kind: 'data', bytes });
+              update({ done: true, outcome: 'response', responseBytes: bytes.length, ...(text !== null && text !== '' ? { responseBody: text, ...(bytes.length > BODY_CAP_BYTES ? { responseBodyTruncated: true } : {}) } : {}), ms: now() - t0 }); emit({ kind: 'finished' });
+            }, Math.min(delay, timeout * 1000));
+            live.set(request.id, { controller: { abort() {} }, timer: mockTimer });
+            return;
+          }
+        }
+        const concatChunks = (chunks) => {
+          let total = 0;
+          for (const c of chunks) total += c.length;
+          const out = new Uint8Array(total);
+          let off = 0;
+          for (const c of chunks) { out.set(c, off); off += c.length; }
+          return out;
+        };
+        const applyPatchAndEmit = async ({ status, responseHeaders, emitHeaders, contentType, finalUrl, chunks, extraPatch = {} }) => {
+          const mock = patchMock.rule, answer = patchMock.compiled.response;
+          if (answer.delayMs > 0) {
+            await abortableDelay(answer.delayMs, controller.signal);
+            if (entry.done || (controller.signal.aborted && !timedOut)) return;
+            if (timedOut) { clearTimeout(timer); fail(-1001, 'The request timed out.', `JSON Merge Patch delay (${answer.delayMs} ms) exceeded timeout (${timeout} s)`); return; }
+          }
+          clearTimeout(timer); live.delete(request.id);
+          const rawBytes = concatChunks(chunks);
+          let outBytes = rawBytes, patched = false, patchNote = `JSON Merge Patch applied (Controls › Network › Endpoint mocks: ${label(mock)})`;
+          if (effMethod !== 'HEAD' && rawBytes.length > 0) {
+            try {
+              const upstreamJson = JSON.parse(new TextDecoder('utf-8').decode(rawBytes));
+              const merged = applyJsonMergePatch(upstreamJson, answer.patch);
+              outBytes = new TextEncoder().encode(JSON.stringify(merged));
+              patched = true;
+            } catch {
+              patchNote = `JSON Merge Patch skipped — upstream body was not valid JSON (${label(mock)})`;
+            }
+          } else if (effMethod !== 'HEAD' && rawBytes.length === 0) {
+            const merged = applyJsonMergePatch({}, answer.patch);
+            outBytes = new TextEncoder().encode(JSON.stringify(merged));
+            patched = true;
+          }
+          const outHeadersList = responseHeaders.filter(([n]) => !['content-length', 'content-encoding'].includes(String(n).toLowerCase()));
+          if (patched && !outHeadersList.some(([n]) => String(n).toLowerCase() === 'content-type')) outHeadersList.push(['Content-Type', 'application/json']);
+          for (const [n, v] of answer.headers) {
+            const lower = String(n).toLowerCase();
+            if (lower === 'content-length' || (lower === 'content-type' && outHeadersList.some(([k]) => String(k).toLowerCase() === 'content-type'))) continue;
+            const idx = outHeadersList.findIndex(([k]) => String(k).toLowerCase() === lower);
+            if (idx >= 0) outHeadersList[idx] = [String(n), String(v)];
+            else outHeadersList.push([String(n), String(v)]);
+          }
+          if (status !== 204 && status !== 304) outHeadersList.push(['Content-Length', String(outBytes.length)]);
+          const outEmitHeaders = {};
+          for (const [n, v] of outHeadersList) outEmitHeaders[n] = n in outEmitHeaders ? `${outEmitHeaders[n]}, ${v}` : v;
+          const outType = outEmitHeaders['content-type'] ?? outEmitHeaders['Content-Type'] ?? contentType;
+          const shown = outBytes.subarray(0, BODY_CAP_BYTES), text = effMethod === 'HEAD' ? '' : textOf(shown, outType);
+          update({ ...extraPatch, status, size: outBytes.length, outcome: 'response', responseHeaders: outHeadersList, contentType: outType, mockedBy: label(mock), mockLabel: label(mock), mockId: mock.id, mockMode: 'json-patch', note: [entry.note, patchNote].filter(Boolean).join(' · ') });
+          emit({ kind: 'response', status, url: finalUrl, headers: outEmitHeaders });
+          if (outBytes.length && effMethod !== 'HEAD') emit({ kind: 'data', bytes: outBytes });
+          update({ done: true, responseBytes: outBytes.length, ...(text !== null && text !== '' ? { responseBody: text, ...(outBytes.length > BODY_CAP_BYTES ? { responseBodyTruncated: true } : {}) } : {}), ms: now() - t0 });
+          emit({ kind: 'finished' });
+        };
+
+        const harState = getHarReplay?.() ?? null;
+        if (harState?.enabled) {
+          const hit = matchHarReplay(harState, { method: effMethod, url: url.href, body: request.body?.length ? request.body : null });
+          try { onHarHit?.(); } catch { /* ignore */ }
+          if (hit) {
+            if (!harState.warned) { harState.warned = true; onTrace?.(`network: HAR replay "${harState.name}" answered ${effMethod} ${url.href} -> ${hit.response.status}`); }
+            if (hit.response.delayMs > 0) {
+              await abortableDelay(hit.response.delayMs, controller.signal);
+              if (entry.done || (controller.signal.aborted && !timedOut)) return;
+              if (timedOut) { clearTimeout(timer); fail(-1001, 'The request timed out.', `HAR replay recorded delay (${hit.response.delayMs} ms) exceeded timeout (${timeout} s)`); return; }
+            }
+            const rawHeaders = hit.response.headers.map(([n, v]) => [String(n), String(v)]);
+            const emitHeaders = {};
+            for (const [n, v] of rawHeaders) emitHeaders[n] = n in emitHeaders ? `${emitHeaders[n]}, ${v}` : v;
+            const ctype = emitHeaders['content-type'] ?? emitHeaders['Content-Type'] ?? null;
+            if (patchMock) {
+              await applyPatchAndEmit({ status: hit.response.status, responseHeaders: rawHeaders, emitHeaders, contentType: ctype, finalUrl: url.href, chunks: hit.response.body.length ? [hit.response.body] : [], extraPatch: { harReplay: true, harName: harState.name } });
+              return;
+            }
+            clearTimeout(timer); live.delete(request.id);
+            const bytes = hit.response.body;
+            const shown = bytes.subarray(0, BODY_CAP_BYTES), text = effMethod === 'HEAD' ? '' : textOf(shown, ctype);
+            update({ status: hit.response.status, size: bytes.length, responseHeaders: rawHeaders, contentType: ctype, harReplay: true, harName: harState.name, note: `replayed from HAR ("${harState.name}", ${hit.matchedBy}): not sent` });
+            emit({ kind: 'response', status: hit.response.status, url: url.href, headers: emitHeaders });
             if (bytes.length && effMethod !== 'HEAD') emit({ kind: 'data', bytes });
-            update({ done: true, outcome: 'response', responseBytes: bytes.length, ...(text !== null && text !== '' ? { responseBody: text, ...(bytes.length > BODY_CAP_BYTES ? { responseBodyTruncated: true } : {}) } : {}), ms: now() - t0 }); emit({ kind: 'finished' });
-          }, Math.min(delay, timeout * 1000));
-          live.set(request.id, { controller: { abort() {} }, timer: mockTimer });
-          return;
+            update({ done: true, outcome: 'response', responseBytes: bytes.length, ...(text !== null && text !== '' ? { responseBody: text, ...(bytes.length > BODY_CAP_BYTES ? { responseBodyTruncated: true } : {}) } : {}), ms: now() - t0 });
+            emit({ kind: 'finished' });
+            return;
+          }
+          if (harState.unmatched === 'fail') {
+            clearTimeout(timer); live.delete(request.id);
+            update({ harReplay: true, harName: harState.name });
+            fail(-1004, 'Could not connect to the server.', `HAR replay ("${harState.name}"): unmatched request (policy: fail)`);
+            return;
+          }
+          if (harState.unmatched === 'error') {
+            clearTimeout(timer); live.delete(request.id);
+            const bodyText = JSON.stringify({ error: 'HAR Replay: unmatched request', method: effMethod, url: url.href });
+            const bytes = new TextEncoder().encode(bodyText);
+            const rawHeaders = [['Content-Type', 'application/json'], ['Content-Length', String(bytes.length)]];
+            update({ status: 599, size: bytes.length, responseHeaders: rawHeaders, contentType: 'application/json', harReplay: true, harName: harState.name, note: `HAR replay ("${harState.name}"): unmatched request (599)` });
+            emit({ kind: 'response', status: 599, url: url.href, headers: { 'Content-Type': 'application/json', 'Content-Length': String(bytes.length) } });
+            if (effMethod !== 'HEAD') emit({ kind: 'data', bytes });
+            update({ done: true, outcome: 'response', responseBytes: bytes.length, ...(effMethod !== 'HEAD' ? { responseBody: bodyText } : {}), ms: now() - t0 });
+            emit({ kind: 'finished' });
+            return;
+          }
         }
         if (s.connectivity === 'offline') { clearTimeout(timer); live.delete(request.id); fail(-1009, 'The Internet connection appears to be offline.', 'the device has no connection (Controls › Network › Connectivity)'); return; }
         const host = url.hostname.toLowerCase(), rule = redirectFor(s, url);
         if (s.allowAll === false && !rule) { const allowed = String(s.hosts ?? '').split(/[\s,]+/).filter(Boolean).map((h) => h.toLowerCase()); if (!allowed.some((h) => hostMatches(h, host))) { clearTimeout(timer); live.delete(request.id); fail(-1009, 'The Internet connection appears to be offline.', `${host} is not in Allowed network hosts (Controls › Network)`); return; } }
+        const cond = sanitizeNetworkCondition(s.condition);
+        const condActive = isConditionActive(cond);
+        if (condActive) {
+          if (cond.latencyMs > 0) {
+            await abortableDelay(cond.latencyMs, controller.signal);
+            if (entry.done || (controller.signal.aborted && !timedOut)) return;
+            if (timedOut) { clearTimeout(timer); fail(-1001, 'The request timed out.', `simulated latency (${cond.latencyMs} ms) exceeded timeout (${timeout} s)`); return; }
+          }
+          if (shouldDropPacket(cond, condSeq++)) {
+            simulatedDrops++;
+            clearTimeout(timer); live.delete(request.id);
+            fail(-1005, 'The network connection was lost.', `simulated packet loss (${cond.packetLossPct}%, profile: ${cond.profile})`);
+            return;
+          }
+        }
+        const paceBytes = async (byteLen) => {
+          if (!condActive || !(cond.bandwidthKbps > 0) || !(byteLen > 0)) return true;
+          const delayMs = (byteLen / (cond.bandwidthKbps * 125)) * 1000;
+          if (delayMs >= 1) await abortableDelay(delayMs, controller.signal);
+          if (entry.done || (controller.signal.aborted && !timedOut)) return false;
+          if (timedOut) { clearTimeout(timer); fail(-1001, 'The request timed out.', `bandwidth throttling (${cond.bandwidthKbps} kbps) exceeded timeout (${timeout} s)`); return false; }
+          return true;
+        };
         let target = url, via = null;
         if (rule) { target = rule.url; via = rule.origin; }
         const relay = localRelayUrl(s.relayOrigin, target);
@@ -366,12 +499,12 @@ export function createFetchTransport({ getSettings, log, routes = null, now = ()
             }
           }
         }
-        const notes = [entry.note, relay ? `through APK Lab Relay at ${relay.host}` : null, clientCertNote, dropped.length ? `headers a browser does not send: ${dropped.join(', ')}` : null, s.connectivity === 'metered' ? 'constrained (cellular) network' : null].filter(Boolean);
+        const notes = [entry.note, relay ? `through APK Lab Relay at ${relay.host}` : null, clientCertNote, dropped.length ? `headers a browser does not send: ${dropped.join(', ')}` : null, s.connectivity === 'metered' ? 'constrained (cellular) network' : null, condActive ? `network condition: ${cond.profile}${cond.latencyMs ? ` ${cond.latencyMs} ms` : ''}${cond.bandwidthKbps ? ` ${cond.bandwidthKbps} kbps` : ''}${cond.packetLossPct ? ` ${cond.packetLossPct}% loss` : ''}` : null].filter(Boolean);
         update({ via, ...(rule ? { redirectKey: rule.key, mappedUrl: target.href } : {}), ...(relay ? { relay: true } : {}), ...(clientIdentityCtx ? { clientCert: { dest: clientIdentityCtx.dest, key: clientIdentityCtx.keyId, subject: clientIdentityCtx.subject, auto: clientIdentityCtx.auto, presented: true } } : request.clientIdentity ? { clientCert: { dest: destinationOfUrl(target.href), subject: request.clientIdentity.subject ?? null, auto: request.clientIdentity.auto === true, presented: false } } : {}), note: notes.join(' · ') || undefined });
         const method = effMethod, body = request.body?.length && !['GET', 'HEAD'].includes(method) ? request.body.slice() : undefined;
         const sendViaRelay = async (renewed) => {
-          let respType = null, headReceived = false;
-          const captured = capture();
+          let respType = null, headReceived = false, muxHead = null;
+          const captured = capture(), patchChunks = patchMock ? [] : null;
           let muxRetrying = false;
           const muxHandle = await muxPool.request(s.relayOrigin, {
             method,
@@ -384,16 +517,22 @@ export function createFetchTransport({ getSettings, log, routes = null, now = ()
               headReceived = true;
               const { responseHeaders, emitHeaders, contentType } = normalizeResponseHeaders(rawHeaders, true);
               respType = contentType;
+              if (patchMock) { muxHead = { status, responseHeaders, emitHeaders, contentType }; return; }
               update({ status, outcome: 'response', responseHeaders, contentType });
               emit({ kind: 'response', status, url: url.href, headers: emitHeaders });
             },
             onData(bytes) {
               if (entry.done || (controller.signal.aborted && !timedOut)) return;
+              if (patchChunks) { patchChunks.push(bytes.slice()); return; }
               entry.size += bytes.length;
               if (method !== 'HEAD') captured.add(bytes);
               emit({ kind: 'data', bytes });
             },
             onEnd() {
+              if (patchMock && muxHead) {
+                applyPatchAndEmit({ ...muxHead, finalUrl: url.href, chunks: patchChunks ?? [] });
+                return;
+              }
               clearTimeout(timer); live.delete(request.id);
               if (entry.done || (controller.signal.aborted && !timedOut)) return;
               const text = textOf(captured.bytes(), respType);
@@ -469,12 +608,29 @@ export function createFetchTransport({ getSettings, log, routes = null, now = ()
             fail(code, message, `the relay reported ${relayCode}`);
             return;
           }
-          const capturedHttp = capture();
+          const capturedHttp = capture(), patchHttpChunks = patchMock ? [] : null;
           const { responseHeaders, emitHeaders, contentType: respTypeHttp } = normalizeResponseHeaders([...response.headers], true);
-          update({ status: response.status, outcome: 'response', responseHeaders, contentType: respTypeHttp });
-          emit({ kind: 'response', status: response.status, url: url.href, headers: emitHeaders });
+          if (!patchMock) {
+            update({ status: response.status, outcome: 'response', responseHeaders, contentType: respTypeHttp });
+            emit({ kind: 'response', status: response.status, url: url.href, headers: emitHeaders });
+          }
           try {
-            if (response.body) { const reader = response.body.getReader(); for (;;) { const { done, value } = await reader.read(); if (done) break; entry.size += value.length; if (method !== 'HEAD') capturedHttp.add(value); emit({ kind: 'data', bytes: value }); } }
+            if (response.body) {
+              const reader = response.body.getReader();
+              for (;;) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                if (!(await paceBytes(value.length))) return;
+                if (patchHttpChunks) { patchHttpChunks.push(value.slice()); continue; }
+                entry.size += value.length;
+                if (method !== 'HEAD') capturedHttp.add(value);
+                emit({ kind: 'data', bytes: value });
+              }
+            }
+            if (patchMock) {
+              await applyPatchAndEmit({ status: response.status, responseHeaders, emitHeaders, contentType: respTypeHttp, finalUrl: url.href, chunks: patchHttpChunks });
+              return;
+            }
             clearTimeout(timer); live.delete(request.id);
             const text = textOf(capturedHttp.bytes(), respTypeHttp);
             update({ done: true, responseBytes: entry.size, ...(text ? { responseBody: text, ...(capturedHttp.truncated ? { responseBodyTruncated: true } : {}) } : {}), ms: now() - t0 }); emit({ kind: 'finished' });
@@ -499,12 +655,30 @@ export function createFetchTransport({ getSettings, log, routes = null, now = ()
         // the app sees the URL it asked for (a redirect host is the lab's routing, not the server's); a redirect the server made shows its own URL
         let finalUrl = response.url || target.href;
         if (rule && new URL(finalUrl).origin === rule.origin) finalUrl = new URL(new URL(finalUrl).pathname + new URL(finalUrl).search, url.origin).href;
-        const captured = capture();
+        const captured = capture(), patchDirectChunks = patchMock ? [] : null;
         const { responseHeaders, emitHeaders, contentType: respType } = normalizeResponseHeaders([...response.headers], false);
-        update({ status: response.status, outcome: 'response', responseHeaders, contentType: respType, ...(response.redirected ? { finalUrl } : {}), redirected: response.redirected || undefined, ...(response.redirected ? { note: [entry.note, `redirected by the server: the browser followed it itself, so the intermediate responses (status, Location) are not visible; final URL ${finalUrl}`].filter(Boolean).join(' · ') } : {}) });
-        emit({ kind: 'response', status: response.status, url: finalUrl, headers: emitHeaders });
+        const redirectExtra = response.redirected ? { finalUrl, redirected: true, note: [entry.note, `redirected by the server: the browser followed it itself, so the intermediate responses (status, Location) are not visible; final URL ${finalUrl}`].filter(Boolean).join(' · ') } : {};
+        if (!patchMock) {
+          update({ status: response.status, outcome: 'response', responseHeaders, contentType: respType, ...redirectExtra });
+          emit({ kind: 'response', status: response.status, url: finalUrl, headers: emitHeaders });
+        }
         try {
-          if (response.body) { const reader = response.body.getReader(); for (;;) { const { done, value } = await reader.read(); if (done) break; entry.size += value.length; if (method !== 'HEAD') captured.add(value); emit({ kind: 'data', bytes: value }); } }
+          if (response.body) {
+            const reader = response.body.getReader();
+            for (;;) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              if (!(await paceBytes(value.length))) return;
+              if (patchDirectChunks) { patchDirectChunks.push(value.slice()); continue; }
+              entry.size += value.length;
+              if (method !== 'HEAD') captured.add(value);
+              emit({ kind: 'data', bytes: value });
+            }
+          }
+          if (patchMock) {
+            await applyPatchAndEmit({ status: response.status, responseHeaders, emitHeaders, contentType: respType, finalUrl, chunks: patchDirectChunks, extraPatch: redirectExtra });
+            return;
+          }
           clearTimeout(timer); live.delete(request.id);
           const text = textOf(captured.bytes(), respType);
           update({ done: true, responseBytes: entry.size, ...(text ? { responseBody: text, ...(captured.truncated ? { responseBodyTruncated: true } : {}) } : {}), ms: now() - t0 }); emit({ kind: 'finished' });

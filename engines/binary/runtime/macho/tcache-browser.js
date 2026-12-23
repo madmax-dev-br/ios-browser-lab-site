@@ -17,17 +17,23 @@ export function preloadBrowserTranslationCache(name = 'lab-translation-cache-v1'
 }
 export async function openBrowserTranslationCache(executable, { name = 'lab-translation-cache-v1', build = null } = {}) {
   const url = `https://lab.invalid/tcache/${encodeURIComponent(executable)}`;   // a Cache API key only: never fetched
-  let blob = null, cache = null, modCachePromise = null;
-  try { cache = await openCache(name); const hit = cache ? await cache.match(url) : null; if (hit) blob = new Uint8Array(await hit.arrayBuffer()); } catch { cache = null; }
-  const openModCache = () => {
-    if (modCachePromise === null) {
-      modCachePromise = (typeof caches !== 'undefined' && typeof WebAssembly?.compileStreaming === 'function')
-        ? caches.open('lab-wasm-modules-v1').catch(() => null)
-        : Promise.resolve(null);
-    }
-    return modCachePromise;
-  };
+  let blob = null, cache = null, modCache = null, modKeys = null;
+  const canStreamMod = typeof caches !== 'undefined' && typeof WebAssembly?.compileStreaming === 'function';
+  try {
+    const [c, mc] = await Promise.all([
+      openCache(name),
+      canStreamMod ? openCache('lab-wasm-modules-v1') : Promise.resolve(null),
+    ]);
+    cache = c; modCache = mc;
+    const [hit, keys] = await Promise.all([
+      cache ? cache.match(url).catch(() => null) : Promise.resolve(null),
+      modCache ? modCache.keys().catch(() => []) : Promise.resolve([]),
+    ]);
+    if (hit) blob = new Uint8Array(await hit.arrayBuffer());
+    if (modCache) modKeys = new Set(keys.map(r => r.url));
+  } catch { cache = null; modCache = null; modKeys = null; }
   const modUrl = key => `https://lab.invalid/wasm-mod/${encodeURIComponent(key)}`;
+  const MAX_MOD_CACHE = 128;
   return {
     build,   // the lab build (the page's ?b=): in the cache's key (engine/translate.js cacheKey), so a blob or module of another build is never used
     bytes: blob?.length ?? 0,   // the size of the stored blob when it was read (0: none): the embedder can tell a warm start from a cold one before the launch
@@ -35,9 +41,17 @@ export async function openBrowserTranslationCache(executable, { name = 'lab-tran
     // (14 MiB for a large app, measured in Chrome with tools/chrome-memory.mjs) for the whole run
     load: exe => { if (exe !== executable) return null; const b = blob; blob = null; return b; },
     save: (exe, bytes) => { if (exe !== executable || !cache) return; cache.put(url, new Response(bytes, { headers: { 'content-type': 'application/octet-stream' } })).catch(() => {}); },
-    moduleCache: (typeof caches !== 'undefined' && typeof WebAssembly?.compileStreaming === 'function') ? {
-      match: key => openModCache().then(c => c ? c.match(modUrl(key)) : undefined),
-      put: (key, bytes) => openModCache().then(c => c?.put(modUrl(key), new Response(bytes, { headers: { 'content-type': 'application/wasm' } }))).catch(() => {}),
+    moduleCache: modCache ? {
+      has: key => modKeys !== null && modKeys.has(modUrl(key)),
+      match: key => { const u = modUrl(key); return modKeys && !modKeys.has(u) ? Promise.resolve(undefined) : modCache.match(u).catch(() => undefined); },
+      put: (key, bytes) => {
+        const u = modUrl(key);
+        if (modKeys) {
+          if (modKeys.has(u) || modKeys.size >= MAX_MOD_CACHE) return Promise.resolve();
+          modKeys.add(u);
+        }
+        return modCache.put(u, new Response(bytes, { headers: { 'content-type': 'application/wasm' } })).catch(() => {});
+      },
     } : null,
   };
 }

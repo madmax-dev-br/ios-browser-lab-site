@@ -4,9 +4,9 @@
 // lifecycle of OpenUserlandAppHost.swift: surface, next_event, present.
 // Interface of a lab function: (process, cpu) => result, integer arguments in cpu.x[i], double arguments in
 // cpu.getD(i) (separately numbered), { double } for a double result.
-import { APKError } from '../engine/apk-error.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { BLOCKED } from '../engine/cpu.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { createHostServices, hostServiceImports } from './host-services.mjs?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
+import { APKError } from '../engine/apk-error.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { BLOCKED } from '../engine/cpu.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { createHostServices, hostServiceImports } from './host-services.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
 
 const dec = new TextDecoder();
 export const FRAMES_KEPT = 16;   // presented frames kept on the process (ctx.swiftuiFrames): the last ones
@@ -96,7 +96,7 @@ export function swiftuiHost(process, ctx, libSystem, options = {}) {
     // to the embedder (BLOCKED) and is made again once it posted an event; under launch() the pull callback must answer.
     const nextUpdate = c.getD(0);
     // nowMs / virtualClock: the app's clock, as uikit-host.mjs passes them (a scripted embedder may hold an event until then)
-    const ready = () => { if (!buffer.length && pull) { const x = pull({ nextUpdate, nowMs: p.now(), virtualClock: !!p.clock }); if (x) buffer.push(x); } return buffer.length > 0; };
+    const ready = () => { if (!buffer.length && pull) { const x = pull({ nextUpdate, nowMs: typeof p.now === 'function' ? p.now() : performance.now(), virtualClock: !!p.clock }); if (x) buffer.push(x); } return buffer.length > 0; };
     const r = p.waitForEmbedder(c, ready, { what: 'swiftui_host_next_event' });
     if (r === BLOCKED) return r;
     const e = buffer.shift(); if (hasTrace) trace('next_event', e);

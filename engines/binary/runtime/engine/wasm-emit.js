@@ -102,39 +102,131 @@ export function sleb(out, value) {
 // i64.const's immediate: the value as a signed 64-bit integer (BigInt.asIntN(64, ...)), its sleb; a safe integer Number is its own signed value
 const i64Const = new Map();
 const i64Of = value => typeof value === 'number' && Number.isSafeInteger(value) ? value : typeof value === 'bigint' && value >= -0x8000000000000000n && value <= 0x7fffffffffffffffn ? value : BigInt.asIntN(64, BigInt(value));
+// Shared byte-buffer encoders for Code (zero JS Array allocation during Wasm emission).
 const f64View = new DataView(new ArrayBuffer(8));
-const pushF64 = (out, value) => { f64View.setFloat64(0, value, true); for (let i = 0; i < 8; i++) out.push(f64View.getUint8(i)); };
+const f64Bytes = new Uint8Array(f64View.buffer);
+const pushF64 = (out, value) => { f64View.setFloat64(0, value, true); for (let i = 0; i < 8; i++) out.push(f64Bytes[i]); };
 
-/** A function body under construction: bytes, plus the open structured blocks (for br depths). */
+/** A function body under construction: typed Uint8Array byte buffer, plus the open structured blocks (for br depths). */
 export class Code {
-  constructor() { this.b = []; this.level = 0; this.localRefs = null; }
-  op(...codes) { for (const c of codes) this.b.push(c); return this; }
-  i32(value) { this.b.push(OP.i32_const); sleb(this.b, typeof value === 'number' && Number.isInteger(value) ? value | 0 : BigInt.asIntN(32, BigInt(value))); return this; }
-  i64(value) { this.b.push(OP.i64_const); sleb(this.b, i64Of(value)); return this; }
-  f64(value) { this.b.push(OP.f64_const); pushF64(this.b, value); return this; }
-  get(local) { if (local < 0x80) { if (this.localRefs !== null && local >= 3) this.localRefs.push(this.b.length + 1); this.b.push(OP.local_get, local); } else { this.b.push(OP.local_get); uleb(this.b, local); } return this; }   // a local below 128 is its own uleb
-  set(local) { if (local < 0x80) { if (this.localRefs !== null && local >= 3) this.localRefs.push(this.b.length + 1); this.b.push(OP.local_set, local); } else { this.b.push(OP.local_set); uleb(this.b, local); } return this; }
-  tee(local) { if (local < 0x80) { if (this.localRefs !== null && local >= 3) this.localRefs.push(this.b.length + 1); this.b.push(OP.local_tee, local); } else { this.b.push(OP.local_tee); uleb(this.b, local); } return this; }
+  constructor(initialCap = 256) { this._buf = new Uint8Array(initialCap); this._len = 0; this.level = 0; this.localRefs = null; }
+  _grow(need) {
+    let cap = this._buf.length;
+    while (cap < need) cap <<= 1;
+    const next = new Uint8Array(cap);
+    next.set(this._buf.subarray(0, this._len), 0);
+    this._buf = next;
+  }
+  _put1(a) { const l = this._len; if (l + 1 > this._buf.length) this._grow(l + 1); this._buf[l] = a; this._len = l + 1; }
+  _put2(a, b) { const l = this._len; if (l + 2 > this._buf.length) this._grow(l + 2); this._buf[l] = a; this._buf[l + 1] = b; this._len = l + 2; }
+  _uleb(value) {
+    if (typeof value === 'number') {
+      if (value >= 0 && value < 0x80) { this._put1(value); return; }
+      if (Number.isInteger(value) && value >= 0 && value <= 0xffffffff) {
+        let l = this._len; if (l + 5 > this._buf.length) this._grow(l + 5);
+        const buf = this._buf; let v = value;
+        do { let byte = v & 0x7f; v = Math.floor(v / 128); if (v !== 0) byte |= 0x80; buf[l++] = byte; } while (v !== 0);
+        this._len = l; return;
+      }
+    }
+    let l = this._len; if (l + 10 > this._buf.length) this._grow(l + 10);
+    const buf = this._buf; let v = BigInt(value);
+    do { let byte = Number(v & 0x7fn); v >>= 7n; if (v !== 0n) byte |= 0x80; buf[l++] = byte; } while (v !== 0n);
+    this._len = l;
+  }
+  _sleb(value) {
+    if (typeof value === 'number') {
+      if (value >= -64 && value <= 63) { this._put1(value & 0x7f); return; }
+      if (Number.isInteger(value) && value >= INT32_MIN && value <= INT32_MAX) {
+        let l = this._len; if (l + 5 > this._buf.length) this._grow(l + 5);
+        const buf = this._buf; let v = value;
+        for (;;) { const byte = v & 0x7f; v >>= 7; const done = (v === 0 && !(byte & 0x40)) || (v === -1 && (byte & 0x40)); buf[l++] = done ? byte : byte | 0x80; if (done) { this._len = l; return; } }
+      }
+      if (Number.isSafeInteger(value)) {
+        let l = this._len; if (l + 10 > this._buf.length) this._grow(l + 10);
+        const buf = this._buf; let v = value;
+        for (;;) { const q = Math.floor(v / 128), byte = v - q * 128; v = q; const done = (v === 0 && !(byte & 0x40)) || (v === -1 && (byte & 0x40)); buf[l++] = done ? byte : byte | 0x80; if (done) { this._len = l; return; } }
+      }
+    } else if (typeof value === 'bigint' && value >= -0x80000000n && value <= 0x7fffffffn) {
+      let l = this._len; if (l + 5 > this._buf.length) this._grow(l + 5);
+      const buf = this._buf; let v = Number(value);
+      for (;;) { const byte = v & 0x7f; v >>= 7; const done = (v === 0 && !(byte & 0x40)) || (v === -1 && (byte & 0x40)); buf[l++] = done ? byte : byte | 0x80; if (done) { this._len = l; return; } }
+    } else if (typeof value === 'bigint' && value >= -0x1fffffffffffffn && value <= 0x1fffffffffffffn) {
+      let l = this._len; if (l + 10 > this._buf.length) this._grow(l + 10);
+      const buf = this._buf; let v = Number(value);
+      for (;;) { const q = Math.floor(v / 128), byte = v - q * 128; v = q; const done = (v === 0 && !(byte & 0x40)) || (v === -1 && (byte & 0x40)); buf[l++] = done ? byte : byte | 0x80; if (done) { this._len = l; return; } }
+    }
+    const bv = typeof value === 'bigint' ? value : BigInt(value);
+    let bytes = wideSleb.get(bv);
+    if (bytes === undefined) {
+      bytes = []; let v = bv;
+      for (;;) { const byte = Number(v & 0x7fn); v >>= 7n; const done = (v === 0n && !(byte & 0x40)) || (v === -1n && (byte & 0x40)); bytes.push(done ? byte : byte | 0x80); if (done) break; }
+      if (wideSleb.size < 4096) wideSleb.set(bv, bytes);
+    }
+    let l = this._len; if (l + bytes.length > this._buf.length) this._grow(l + bytes.length);
+    for (let i = 0; i < bytes.length; i++) this._buf[l++] = bytes[i];
+    this._len = l;
+  }
+  op(...codes) {
+    const n = codes.length;
+    let l = this._len; if (l + n > this._buf.length) this._grow(l + n);
+    const buf = this._buf;
+    for (let i = 0; i < n; i++) buf[l++] = codes[i];
+    this._len = l; return this;
+  }
+  i32(value) { this._put1(OP.i32_const); this._sleb(typeof value === 'number' && Number.isInteger(value) ? value | 0 : BigInt.asIntN(32, BigInt(value))); return this; }
+  i64(value) { this._put1(OP.i64_const); this._sleb(i64Of(value)); return this; }
+  f64(value) {
+    let l = this._len; if (l + 9 > this._buf.length) this._grow(l + 9);
+    f64View.setFloat64(0, value, true);
+    const buf = this._buf; buf[l++] = OP.f64_const;
+    for (let i = 0; i < 8; i++) buf[l++] = f64Bytes[i];
+    this._len = l; return this;
+  }
+  get(local) { if (local < 0x80) { if (this.localRefs !== null && local >= 3) this.localRefs.push(this._len + 1); this._put2(OP.local_get, local); } else { this._put1(OP.local_get); this._uleb(local); } return this; }   // a local below 128 is its own uleb
+  set(local) { if (local < 0x80) { if (this.localRefs !== null && local >= 3) this.localRefs.push(this._len + 1); this._put2(OP.local_set, local); } else { this._put1(OP.local_set); this._uleb(local); } return this; }
+  tee(local) { if (local < 0x80) { if (this.localRefs !== null && local >= 3) this.localRefs.push(this._len + 1); this._put2(OP.local_tee, local); } else { this._put1(OP.local_tee); this._uleb(local); } return this; }
   /** i64.const of a constant used again and again (the guest base of every memory access): its encoding made once, then copied. */
-  i64c(value) { let bytes = i64Const.get(value); if (bytes === undefined) { bytes = [OP.i64_const]; sleb(bytes, i64Of(value)); if (i64Const.size < 1024) i64Const.set(value, bytes); } for (let i = 0; i < bytes.length; i++) this.b.push(bytes[i]); return this; }
-  global(index) { this.b.push(OP.global_get); uleb(this.b, index); return this; }
+  i64c(value) {
+    let bytes = i64Const.get(value);
+    if (bytes === undefined) { bytes = [OP.i64_const]; sleb(bytes, i64Of(value)); if (i64Const.size < 1024) i64Const.set(value, bytes); }
+    let l = this._len; if (l + bytes.length > this._buf.length) this._grow(l + bytes.length);
+    const buf = this._buf;
+    for (let i = 0; i < bytes.length; i++) buf[l++] = bytes[i];
+    this._len = l; return this;
+  }
+  global(index) { this._put1(OP.global_get); this._uleb(index); return this; }
   /** A load or store with an explicit memory index (multi-memory memarg: bit 6 of the alignment field). */
-  mem(code, memory, offset, align = 0) { this.b.push(code); if (memory === 0) uleb(this.b, align); else { uleb(this.b, align | 0x40); uleb(this.b, memory); } uleb(this.b, offset); return this; }
+  mem(code, memory, offset, align = 0) { this._put1(code); if (memory === 0) this._uleb(align); else { this._uleb(align | 0x40); this._uleb(memory); } this._uleb(offset); return this; }
   /** An atomic load, store, or RMW (0xfe prefix) with explicit natural alignment and memory index. */
-  atomic(code, memory, offset, align = 2) { this.b.push(0xfe, code); if (memory === 0) uleb(this.b, align); else { uleb(this.b, align | 0x40); uleb(this.b, memory); } uleb(this.b, offset); return this; }
-  fence() { this.b.push(0xfe, ATOMIC.fence, 0x00); return this; }
-  simd(code, memory, offset, align = 0) { this.b.push(0xfd); uleb(this.b, code); if (memory === 0) uleb(this.b, align); else { uleb(this.b, align | 0x40); uleb(this.b, memory); } uleb(this.b, offset); return this; }
-  simdOp(code) { this.b.push(0xfd); uleb(this.b, code); return this; }   // a SIMD instruction without immediates
-  lane(code, index) { this.b.push(0xfd); uleb(this.b, code); this.b.push(index); return this; }   // extract_lane / replace_lane
-  v128(bytes) { this.b.push(0xfd); uleb(this.b, SIMD.v128_const); for (let i = 0; i < 16; i++) this.b.push(bytes[i] & 255); return this; }
-  shuffle(indices) { this.b.push(0xfd); uleb(this.b, 13); for (let i = 0; i < 16; i++) this.b.push(indices[i]); return this; }
-  open(kind, type = T.void) { this.b.push(kind, type); return this.level++; }   // returns the label's position (0 = outermost)
-  else() { this.b.push(OP.else); return this; }
-  end() { this.b.push(OP.end); this.level--; return this; }
-  br(position) { this.b.push(OP.br); uleb(this.b, this.level - 1 - position); return this; }
-  brTable(depths, fallback) { this.b.push(OP.br_table); uleb(this.b, depths.length); for (const d of depths) uleb(this.b, d); uleb(this.b, fallback); return this; }
-  get length() { return this.b.length; }
-  truncate(length, level) { this.b.length = length; this.level = level; if (this.localRefs !== null) while (this.localRefs.length && this.localRefs[this.localRefs.length - 1] >= length) this.localRefs.pop(); }
+  atomic(code, memory, offset, align = 2) { this._put2(0xfe, code); if (memory === 0) this._uleb(align); else { this._uleb(align | 0x40); this._uleb(memory); } this._uleb(offset); return this; }
+  fence() { this.op(0xfe, ATOMIC.fence, 0x00); return this; }
+  simd(code, memory, offset, align = 0) { this._put1(0xfd); this._uleb(code); if (memory === 0) this._uleb(align); else { this._uleb(align | 0x40); this._uleb(memory); } this._uleb(offset); return this; }
+  simdOp(code) { this._put1(0xfd); this._uleb(code); return this; }   // a SIMD instruction without immediates
+  lane(code, index) { this._put1(0xfd); this._uleb(code); this._put1(index); return this; }   // extract_lane / replace_lane
+  v128(bytes) {
+    this._put1(0xfd); this._uleb(SIMD.v128_const);
+    let l = this._len; if (l + 16 > this._buf.length) this._grow(l + 16);
+    const buf = this._buf; for (let i = 0; i < 16; i++) buf[l++] = bytes[i] & 255;
+    this._len = l; return this;
+  }
+  shuffle(indices) {
+    this._put1(0xfd); this._uleb(13);
+    let l = this._len; if (l + 16 > this._buf.length) this._grow(l + 16);
+    const buf = this._buf; for (let i = 0; i < 16; i++) buf[l++] = indices[i];
+    this._len = l; return this;
+  }
+  open(kind, type = T.void) { this._put2(kind, type); return this.level++; }   // returns the label's position (0 = outermost)
+  else() { this._put1(OP.else); return this; }
+  end() { this._put1(OP.end); this.level--; return this; }
+  br(position) { this._put1(OP.br); this._uleb(this.level - 1 - position); return this; }
+  brIf(position) { this._put1(OP.br_if); this._uleb(this.level - 1 - position); return this; }
+  brTable(depths, fallback) { this._put1(OP.br_table); this._uleb(depths.length); for (let i = 0; i < depths.length; i++) this._uleb(depths[i]); this._uleb(fallback); return this; }
+  get length() { return this._len; }
+  bytes() { return this._buf.subarray(0, this._len); }
+  get b() { return Array.from(this._buf.subarray(0, this._len)); }
+  reset(maxKeep = 65536) { if (this._buf.length > maxKeep) this._buf = new Uint8Array(4096); this._len = 0; this.level = 0; this.localRefs = null; }
+  truncate(length, level) { this._len = length; this.level = level; if (this.localRefs !== null) while (this.localRefs.length && this.localRefs[this.localRefs.length - 1] >= length) this.localRefs.pop(); }
 }
 
 const ENC = new TextEncoder(), EMPTY_HEAD = new Uint8Array(0);
@@ -191,11 +283,11 @@ function modulesOf(locals, bodies, { table = false, host = false, fma = false, s
   }
   // Pre-compute code section size and write directly into one Uint8Array with .set() (avoids 2x byte-by-byte JS Array copies of every region body).
   const helperCode = [];
-  for (const h of helpers) { const hb = []; uleb(hb, h.locals.length); for (const [count, type] of h.locals) { uleb(hb, count); hb.push(type); } const b = h.body instanceof Code ? h.body.b : h.body; for (let i = 0; i < b.length; i++) hb.push(b[i]); hb.push(OP.end); uleb(helperCode, hb.length); for (let i = 0; i < hb.length; i++) helperCode.push(hb[i]); }
+  for (const h of helpers) { const hb = []; uleb(hb, h.locals.length); for (const [count, type] of h.locals) { uleb(hb, count); hb.push(type); } const b = h.body instanceof Code ? h.body.bytes() : h.body; for (let i = 0; i < b.length; i++) hb.push(b[i]); hb.push(OP.end); uleb(helperCode, hb.length); for (let i = 0; i < hb.length; i++) helperCode.push(hb[i]); }
   let codeLen = ulebLen(helpers.length + bodies.length) + helperCode.length;
   const rawBodies = new Array(bodies.length);
   for (let i = 0; i < bodies.length; i++) {
-    const b = bodies[i] instanceof Code ? bodies[i].b : bodies[i];
+    const b = bodies[i] instanceof Code ? bodies[i].bytes() : bodies[i];
     rawBodies[i] = b;
     const bodyLen = head.length + b.length + 1;
     codeLen += ulebLen(bodyLen) + bodyLen;

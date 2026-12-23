@@ -2,9 +2,9 @@
 // map answers each path when the loader or the app reads it. A stored (uncompressed) entry is a view of the archive (no copy), checked against its CRC-32 the
 // first time; a deflated one is expanded on its first read (and checked) and kept. A large bundle whose embedded frameworks the app never loads costs only
 // the archive's own bytes. Same interface as the Map of path -> bytes it replaces (has, get, set, keys, size).
-import { ZipArchive } from '../../lib/zip-archive.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { FileZipArchive } from '../../lib/zip-file.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { crc32, crc32Combine, inflateEntry } from '../../lib/zip-entry.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
+import { ZipArchive } from '../../lib/zip-archive.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { FileZipArchive } from '../../lib/zip-file.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { crc32, crc32Combine, inflateEntryGzipVerified } from '../../lib/zip-entry.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
 
 const INFLATE_SLOTS = 4;   // native expansions at once: each holds its compressed view and its output (a large app's binaries are tens to hundreds of MiB); with an inflate pool (`pool`, inflate-pool.mjs) the pool's size
 
@@ -101,7 +101,12 @@ export class ArchiveFiles {
           catch (error) { this.stats.poolFailures = (this.stats.poolFailures ?? 0) + 1; this.poolError ??= error?.message ?? String(error); bytes = null; }
           if (this.cache.has(path)) return this.cache.get(path);
         }
-        if (!bytes) bytes = await inflateEntry(this.zip.rangeBytes(range.start, range.length), { name, size: e.size, limit: e.size + 1 });
+        if (!bytes) {
+          const res = await inflateEntryGzipVerified(this.zip.rangeBytes(range.start, range.length), { name, size: e.size, crc: e.crc, limit: e.size + 1 });
+          bytes = res.bytes;
+          if (bytes.length !== e.size || res.crc !== e.crc) throw new Error(`the archive entry ${name} does not match its CRC-32`);
+          checked = true;
+        }
         if (!checked && (bytes.length !== e.size || crc32(bytes) !== e.crc)) throw new Error(`the archive entry ${name} does not match its CRC-32`);
         if (this.cache.has(path)) return this.cache.get(path);   // the CPU path expanded it meanwhile (a synchronous read during the walk)
         this.cache.set(path, bytes); this.stats.inflated++; this.stats.inflatedNative = (this.stats.inflatedNative ?? 0) + 1; this.stats.bytesExpanded += bytes.length; this.onInflate?.(path, e, bytes);

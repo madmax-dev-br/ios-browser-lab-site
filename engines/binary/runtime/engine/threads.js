@@ -4,8 +4,8 @@
 // A thread at the top of its own run is suspended (its pc stays on the waiting call, retried later); code called synchronously from Java (a native method, a
 // JNI_OnLoad) cannot suspend the Java thread, so its wait runs the other native threads itself until the condition holds. When every thread waits and nothing
 // can wake one, the run fails naming the wait (a deadlock or a missing waker), never silently.
-import { APKError } from './apk-error.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { Arm64Cpu, BLOCKED, RETURN_SENTINEL } from './cpu.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
+import { APKError } from './apk-error.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { Arm64Cpu, BLOCKED, RETURN_SENTINEL } from './cpu.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
 const ART_BLOCKED = 0;   // macho adaptation: Darwin threads start with no signal blocked (the Android lab's ART mask does not apply); a 32-bit mask (libsystem/signals.js)
 
 // macho adaptation: a synchronous wait with nothing else to run sleeps until its time (Atomics.wait where the engine allows it, a Node main thread or a Worker; a clock
@@ -221,6 +221,39 @@ export class NativeThreads {
    *              engine, not all of it); the threads past it keep their turn for the next pass, and a parallel Worker can still take them in this one
    * Without options (a synchronous wait, a virtual clock) every runnable thread gets one slice, in thread order, as before.
    */
+  /** Finds the runnable (or ready-to-wake) thread at the end of `caller`'s lock-holder chain (priority inheritance, up to 8 hops, cycle-guarded). */
+  priorityHolderOf(caller) {
+    if (!caller) return null;
+    let cur = caller;
+    const seen = new Set([caller.tid]);
+    for (let depth = 0; depth < 8; depth++) {
+      const on = cur.state === 'waiting' ? cur.waitOn : cur.syncBlocked ? cur.syncWaitOn : null;
+      if (typeof on !== 'function') return null;
+      let holders;
+      try { holders = on()?.holders; } catch { return null; }
+      if (!Array.isArray(holders) || !holders.length) return null;
+      let next = null;
+      for (let h = 0; h < holders.length; h++) {
+        const tid = holders[h];
+        if (!tid || seen.has(tid)) continue;
+        const t = this.threads.get(tid);
+        if (!t || t === caller || t.main || t.state === 'done' || t.suspendCount) continue;
+        next = t;
+        break;
+      }
+      if (!next) return null;
+      seen.add(next.tid);
+      if (next.state === 'runnable') return next;
+      if (next.state === 'waiting') {
+        const now = this.now();
+        if (next.ready() || now >= next.deadline || now >= (next.wakeAt?.() ?? Infinity) || this.signalFor(next)) return next;
+        cur = next;
+        continue;
+      }
+      return null;
+    }
+    return null;
+  }
   runOthers(caller, { until = null, engineMs = Infinity, rotate = null } = {}) {
     let progressed = this.process.kernelPump?.() === true;   // the other processes (src/process-kernel.js): a child this thread waits for, or that writes the pipe it reads
     const pool = this.parallelPool, dbg = this.process.memory.debugger;
@@ -229,9 +262,27 @@ export class NativeThreads {
     const rotating = rotate ?? (until !== null || engineMs !== Infinity);
     const start = rotating && this.cursor < n ? this.cursor : 0, t0 = engineMs !== Infinity ? performance.now() : 0;
     let capped = false; this.ranHere = false;
+    // Lock-holder priority inheritance: if caller is blocked waiting on a lock held by another runnable thread (transitively up to 8 hops), run that holder first.
+    const boosted = this.priorityHolderOf(caller);
+    if (boosted) {
+      if (boosted.state === 'waiting') { boosted.state = 'runnable'; boosted.embedderWait = false; schedWoken(boosted); this.ranHere = true; }
+      const parallel = pool !== null && !this.signalFor(boosted) && !dbg?.breakpoints?.size && (pool.worth?.(boosted) ?? true);
+      if (parallel && pool.dispatch(boosted)) {
+        progressed = true;
+      } else {
+        const hop = parallel && pool.idle > 0;
+        const r = this.slice(boosted, hop); this.ranHere = true;
+        if (r === 'debug') return 'debug';
+        progressed = r || progressed;
+        if (hop && boosted.state === 'runnable' && !this.signalFor(boosted) && !pool.dispatch(boosted)) pool.missed?.(boosted);
+        else if (pool !== null) pool.pollCompleted();
+        if (until !== null && until()) return true;
+        if (engineMs !== Infinity && performance.now() - t0 >= engineMs) capped = true;
+      }
+    }
     for (let k = 0; k < n; k++) {
       const i = start + k < n ? start + k : start + k - n, thread = list[i];
-      if (thread === caller || thread.state === 'done' || thread.suspendCount) continue;   // thread_suspend (libsystem/mach-host.js): no slice until thread_resume
+      if (thread === caller || thread === boosted || thread.state === 'done' || thread.suspendCount) continue;   // thread_suspend (libsystem/mach-host.js): no slice until thread_resume
       if (thread.state === 'running') continue;   // already running further up the JS stack (its wait drives this one): slicing it again would re-enter its interpreter in the middle of a call
       if (thread.state === 'parallel') { progressed = true; continue; }   // actively executing in Wasm on a background Worker core over SharedArrayBuffer
       if (thread.state === 'waiting') {

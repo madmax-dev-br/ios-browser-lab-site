@@ -17,10 +17,10 @@
 //   - Each name gets one address for the run, and a connection to that address goes to the name.
 //   - Offline, a name gives EAI_NONAME, as a device without a network does.
 // - Interfaces (getifaddrs): lo0 always; en0 (Wi-Fi) or pdp_ip0 (cellular) while online, with the device's addresses (libsystem/device.js).
-import { BLOCKED } from '../engine/cpu.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { APKError } from '../engine/apk-error.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { n, s32, u32, setErrno, E } from './libc.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { refuse } from './tolerant.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
+import { BLOCKED } from '../engine/cpu.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { APKError } from '../engine/apk-error.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { n, s32, u32, setErrno, E } from './libc.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { refuse } from './tolerant.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
 
 const AF = { UNIX: 1, INET: 2, INET6: 30 }, SOCK = { STREAM: 1, DGRAM: 2 };
 const ERR = { AFNOSUPPORT: 47, PROTONOSUPPORT: 43, PROTOTYPE: 41, NOTSOCK: 38, ADDRINUSE: 48, ADDRNOTAVAIL: 49, NETUNREACH: 51, CONNRESET: 54, ISCONN: 56, NOTCONN: 57, CONNREFUSED: 61, OPNOTSUPP: 102, INPROGRESS: 36, ALREADY: 37, DESTADDRREQ: 39, MSGSIZE: 40 };
@@ -417,7 +417,5 @@ export function addSockets(lib, data, ctx) {
   };
   lib.gethostbyname = (p, c) => byName(p, p.readString(n(c, 0)), AF.INET);
   lib.gethostbyname2 = (p, c) => { const af = s32(c, 1); if (af !== AF.INET && af !== AF.INET6) { setErrno(p, ERR.AFNOSUPPORT); setH(p, 3); return 0; } return byName(p, p.readString(n(c, 0)), af); };   // NO_RECOVERY
-  // kernel event queues: refused by name in both modes (libsystem/tolerant.js 'kqueue'), not left unresolved, where tolerant mode would answer descriptor 0
-  for (const name of ['kqueue', 'kevent', 'kevent64', 'kevent_qos']) lib[name] = p => { refuse(p, 'kqueue', name); throw new APKError(`${name}: kernel event queues are not implemented by the lab (readiness comes from poll, select and dispatch sources); refused by name in strict and in tolerant mode`, { kind: 'libsystem-refused', symbol: name }); };
   ctx.socketAddresses = { deviceAddresses, online };   // SystemConfiguration and Network (libsystem/reachability.js) read the same state
 }

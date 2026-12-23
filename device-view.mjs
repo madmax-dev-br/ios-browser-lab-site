@@ -1,18 +1,25 @@
 // The device view: the iPhone frame on the preview stage, its system bars, the canvas the engine's frames are painted on, and input.
 // It is the iOS counterpart of the Android page's src/device-view.js: the whole device is scaled to the stage with a CSS transform (fitDevice), the screen is in points,
 // pointer and wheel events are converted to points and given to the engine, and the page (not the app) draws the status bar and the home indicator.
-import { paint, clearBitmaps, clearLayerPool } from './engines/source-dev/host/canvas-painter.mjs?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { clearTintedCache } from './engines/source-dev/host/image-painter.mjs?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { geometryFor } from './devices.mjs?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { layoutStatusBar, drawStatusBar, clockText } from './ios/status-bar.mjs?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { createGpuRenderer } from './gpu-renderer.mjs?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
+import { paint, clearBitmaps, clearLayerPool } from './engines/source-dev/host/canvas-painter.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { clearTintedCache } from './engines/source-dev/host/image-painter.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { geometryFor } from './devices.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { layoutStatusBar, drawStatusBar, clockText } from './ios/status-bar.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { createGpuRenderer } from './gpu-renderer.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
 
 export function createDeviceView({ $, deviceState, input, onRenderer = () => {}, onPaintSkipped = () => {} }) {
   const device = $('ios-device'), screen = $('ios-screen'), canvas = $('ios-canvas'), home = $('ios-home'), stage = $('preview-stage');
   const ctx = canvas.getContext('2d');
   const view = { geometry: null, settings: null, hasFrame: false, hasPainted: false, lastFrame: null, frames: 0 };
   let clockTimer = null;
+  let lastFitKey = '', cachedCanvasRect = null, cachedScreenRect = null;
+  const invalidateRects = () => { cachedCanvasRect = null; cachedScreenRect = null; };
+  const getCanvasRect = () => (cachedCanvasRect ??= canvas.getBoundingClientRect());
+  const getScreenRect = () => (cachedScreenRect ??= screen.getBoundingClientRect());
+  const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => { invalidateRects(); fitDevice(); }) : null;
+  ro?.observe(stage);
+  ro?.observe(canvas);
 
   /** Scales the device to the stage; a zoom chosen on the stage is absolute (src/device-zoom.js), full screen and side-by-side grid always fit. */
   function fitDevice() {
@@ -23,12 +30,22 @@ export function createDeviceView({ $, deviceState, input, onRenderer = () => {},
     const slotBarH = !isFull && !isGrid && slotBar && !slotBar.hidden ? (slotBar.offsetHeight || 34) + 10 : 0;
     const pad = isGrid ? 16 : (deviceState.stagePadding ?? 24);
     const padY = isGrid ? 16 : (deviceState.stagePadding ? deviceState.stagePadding / 2 : 16) + slotBarH;
-    const available = { w: Math.max(120, stage.clientWidth - pad), h: Math.max(160, stage.clientHeight - padY) };
+    const sw = stage.clientWidth, sh = stage.clientHeight;
     const maxScale = isGrid && !isFull ? Math.min(deviceState.maxScale ?? 0.7, 0.62) : (deviceState.maxScale ?? 0.7);
-    const fitted = Math.min(maxScale, available.w / (g.width + 12), available.h / (g.height + 12));
     const zoom = deviceState.zoom, fits = isFull || isGrid;   // full screen and the side-by-side stage (fleet.mjs) always fit
+    const available = { w: Math.max(120, sw - pad), h: Math.max(160, sh - padY) };
+    const fitted = Math.min(maxScale, available.w / (g.width + 12), available.h / (g.height + 12));
     const scale = Number.isFinite(zoom) && zoom > 0 && !fits ? zoom : fitted;
+    // Flex centering an odd-width/height frame in an opposite-parity stage places it at a .5px subpixel offset, blurring 1pt hairlines at 1:1 scale.
+    const snapX = Math.abs(scale - 1) < 1e-3 && sw > 0 && (((sw - (g.width + 12)) & 1) !== 0) ? '-0.5px' : '0px';
+    const snapY = Math.abs(scale - 1) < 1e-3 && sh > 0 && (((sh - (g.height + 12)) & 1) !== 0) ? '-0.5px' : '0px';
+    const fitKey = `${g.width}|${g.height}|${sw}|${sh}|${pad}|${padY}|${maxScale}|${zoom ?? ''}|${fits ? 1 : 0}|${snapX}|${snapY}`;
+    if (fitKey === lastFitKey) return;
+    lastFitKey = fitKey;
     device.style.setProperty('--scale', scale.toFixed(4));
+    device.style.setProperty('--snap-x', snapX);
+    device.style.setProperty('--snap-y', snapY);
+    invalidateRects();
   }
 
   // ---- the status bar: its own canvas above the app's, drawn from the measured metrics (ios/status-bar.mjs); content style follows the app when the engine reports it, else the appearance
@@ -74,14 +91,17 @@ export function createDeviceView({ $, deviceState, input, onRenderer = () => {},
       let shown = null; const oldScale = view.shownScale ?? px;
       if (view.hasPainted && canvas.width && canvas.height) { shown = document.createElement('canvas'); shown.width = canvas.width; shown.height = canvas.height; shown.getContext('2d').drawImage(canvas, 0, 0); }
       canvas.width = w; canvas.height = h;
-      if (shown) { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(shown, 0, 0, shown.width * px / oldScale, shown.height * px / oldScale); ctx.restore(); view.resizedAt = performance.now(); }
+      if (shown) { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(shown, 0, 0, shown.width * px / oldScale, shown.height * px / oldScale); ctx.restore(); shown.width = 0; shown.height = 0; view.resizedAt = performance.now(); }
       else { view.hasFrame = false; view.hasPainted = false; }
     }
     view.shownScale = px;
     canvas.style.width = `${g.width}px`; canvas.style.height = `${g.height}px`;
     $('screen-size').textContent = `${g.width} × ${g.height} pt · @${g.scale}x`;
     $('device-summary').textContent = `${g.width} × ${g.height} · ${settings.orientation}`;
-    drawStatus(); clearInterval(clockTimer); clockTimer = setInterval(updateClock, 15000);
+    drawStatus();
+    clearInterval(clockTimer); clockTimer = null;
+    if (settings.statusClock !== 'fixed') clockTimer = setInterval(updateClock, 15000);
+    invalidateRects();
     fitDevice();
     setRenderer(settings.renderer, { deferGpu: headlessRender === true });
     return g;
@@ -180,11 +200,28 @@ export function createDeviceView({ $, deviceState, input, onRenderer = () => {},
     c.fillStyle = screen.dataset.appearance === 'dark' ? '#000' : '#fff'; c.fillRect(0, 0, composite.width, composite.height); c.drawImage(canvas, 0, 0);
     if (!sbCanvas.hidden && sbCanvas.width) c.drawImage(sbCanvas, 0, 0); return composite;
   }
-  const clearCanvas = () => { ctx.clearRect(0, 0, canvas.width, canvas.height); view.hasFrame = false; view.hasPainted = false; view.lastFrame = null; setHeadlessBadge(false); clearBitmaps(); clearLayerPool(); clearTintedCache(); };
+  const releaseComposite = () => { if (composite.width || composite.height) { composite.width = 0; composite.height = 0; } };
+  const trim = ({ aggressive = false } = {}) => {
+    clearLayerPool();
+    clearTintedCache();
+    releaseComposite();
+    gpu?.trim?.({ aggressive });
+  };
+  const clearCanvas = () => { ctx.clearRect(0, 0, canvas.width, canvas.height); view.hasFrame = false; view.hasPainted = false; view.lastFrame = null; setHeadlessBadge(false); clearBitmaps(); clearLayerPool(); clearTintedCache(); releaseComposite(); gpu?.trim?.({ aggressive: true }); };
+  const dispose = () => {
+    clearInterval(clockTimer); clockTimer = null;
+    if (moveRaf) { cancelAnimationFrame(moveRaf); moveRaf = 0; }
+    if (wheelRaf) { cancelAnimationFrame(wheelRaf); wheelRaf = 0; }
+    ro?.disconnect();
+    globalThis.removeEventListener?.('resize', onResizeOrScroll);
+    globalThis.removeEventListener?.('scroll', invalidateRects, true);
+    clearCanvas();
+    if (gpu) { try { gpu.destroy(); } catch {} gpu = null; }
+  };
 
-  // ---- input: points in the screen's coordinate space ----
+  // ---- input: points in the screen's coordinate space (cached rects + rAF coalescing for zero forced layout during drag/scroll) ----
   const toPoints = (event) => {
-    const rect = canvas.getBoundingClientRect(), g = view.geometry;
+    const rect = getCanvasRect(), g = view.geometry;
     return { x: (event.clientX - rect.left) * (g.width / rect.width), y: (event.clientY - rect.top) * (g.height / rect.height) };
   };
   // Touches. A mouse (or pen, or the first finger) is touch 0. A second finger on a touch screen is touch 1 (distinct pointerId), and so on up to 4. Two touches from a mouse:
@@ -199,7 +236,7 @@ export function createDeviceView({ $, deviceState, input, onRenderer = () => {},
   const dots = new Map();   // touch id -> element
   const mark = (id, p) => {
     let d = dots.get(id); if (!d) { d = document.createElement('div'); d.className = 'touch-dot'; d.dataset.touch = String(id); screen.append(d); dots.set(id, d); }
-    const r = canvas.getBoundingClientRect(), s = screen.getBoundingClientRect(), g = view.geometry;
+    const r = getCanvasRect(), s = getScreenRect(), g = view.geometry;
     d.style.left = `${r.left - s.left + p.x * r.width / g.width}px`; d.style.top = `${r.top - s.top + p.y * r.height / g.height}px`;
   };
   const clearDots = () => { for (const d of dots.values()) d.remove(); dots.clear(); };
@@ -211,25 +248,55 @@ export function createDeviceView({ $, deviceState, input, onRenderer = () => {},
     sendAt(kind, p, event, t.id, t.mode === 'mirror');
     if (t.mode === 'mirror') sendAt(kind, mirrorOf(p), event, t.id + 1, true);
   };
+  const pendingMoves = new Map();
+  let pendingHover = null, moveRaf = 0;
+  const flushMoves = () => {
+    moveRaf = 0;
+    if (pendingMoves.size) {
+      const list = [...pendingMoves.values()];
+      pendingMoves.clear();
+      for (const ev of list) send('move', ev);
+    }
+    if (pendingHover) {
+      const ev = pendingHover; pendingHover = null;
+      if (!touches.size) input.hover?.(toPoints(ev));
+    }
+  };
+  const scheduleMoves = () => { if (!moveRaf) moveRaf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame(flushMoves) : (flushMoves(), 0); };
+  let pendingWheel = null, wheelRaf = 0;
+  const flushWheel = () => {
+    wheelRaf = 0;
+    const w = pendingWheel; pendingWheel = null;
+    if (w) input.wheel(w.x, w.y, w.dx, w.dy, w.timeStamp);
+  };
   canvas.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return; const id = nextId(); if (id === null) return;
+    invalidateRects();
     canvas.setPointerCapture(e.pointerId); canvas.focus({ preventScroll: true });
     const two = e.altKey && e.pointerType === 'mouse' && id === 0;
     touches.set(e.pointerId, { id, mode: two ? (e.shiftKey ? 'pair' : 'mirror') : null, pivot: two ? toPoints(e) : null }); send('down', e);
   });
-  canvas.addEventListener('pointermove', (e) => { if (touches.has(e.pointerId) && canvas.hasPointerCapture(e.pointerId)) send('move', e); else if (!touches.size) input.hover?.(toPoints(e)); });
-  canvas.addEventListener('pointerup', (e) => { send('up', e); touches.delete(e.pointerId); });
-  canvas.addEventListener('pointercancel', (e) => { send('cancel', e); touches.delete(e.pointerId); });
+  canvas.addEventListener('pointermove', (e) => {
+    if (touches.has(e.pointerId) && canvas.hasPointerCapture(e.pointerId)) { pendingMoves.set(e.pointerId, e); scheduleMoves(); }
+    else if (!touches.size && input.hover) { pendingHover = e; scheduleMoves(); }
+  });
+  canvas.addEventListener('pointerup', (e) => { if (pendingMoves.has(e.pointerId)) { const mv = pendingMoves.get(e.pointerId); pendingMoves.delete(e.pointerId); send('move', mv); } send('up', e); touches.delete(e.pointerId); });
+  canvas.addEventListener('pointercancel', (e) => { pendingMoves.delete(e.pointerId); send('cancel', e); touches.delete(e.pointerId); });
   canvas.addEventListener('wheel', (e) => {
     e.preventDefault();
-    const rect = canvas.getBoundingClientRect(), unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? rect.height : 1, { x, y } = toPoints(e), k = (view.geometry?.width ?? rect.width) / rect.width;
-    input.wheel(x, y, e.deltaX * unit * k, e.deltaY * unit * k, e.timeStamp);
+    const rect = getCanvasRect(), unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? rect.height : 1, { x, y } = toPoints(e), k = (view.geometry?.width ?? rect.width) / rect.width;
+    const dx = e.deltaX * unit * k, dy = e.deltaY * unit * k;
+    if (pendingWheel) { pendingWheel.x = x; pendingWheel.y = y; pendingWheel.dx += dx; pendingWheel.dy += dy; pendingWheel.timeStamp = e.timeStamp; }
+    else pendingWheel = { x, y, dx, dy, timeStamp: e.timeStamp };
+    if (!wheelRaf) wheelRaf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame(flushWheel) : (flushWheel(), 0);
   }, { passive: false });
   canvas.tabIndex = 0;
   const modifiers = (e) => ({ shift: e.shiftKey, ctrl: e.ctrlKey, alt: e.altKey, meta: e.metaKey });
   canvas.addEventListener('keydown', (e) => { if (e.key === 'Tab' || e.key === 'Escape') return; input.key('down', e.key, e.code, modifiers(e), e.key.length === 1 ? e.key : ''); e.preventDefault(); });
   canvas.addEventListener('keyup', (e) => { if (e.key === 'Tab' || e.key === 'Escape') return; input.key('up', e.key, e.code, modifiers(e), ''); e.preventDefault(); });
-  globalThis.addEventListener?.('resize', fitDevice);
+  const onResizeOrScroll = () => { invalidateRects(); fitDevice(); };
+  globalThis.addEventListener?.('resize', onResizeOrScroll);
+  globalThis.addEventListener?.('scroll', invalidateRects, true);
 
   return {
     setStatusMetrics(m) { sb.metrics = m; drawStatus(); },
@@ -238,7 +305,7 @@ export function createDeviceView({ $, deviceState, input, onRenderer = () => {},
       if (frame.statusBar && typeof frame.statusBar === 'object') frame = { ...frame, statusBarStyle: frame.statusBar.style === 'lightContent' ? 'light' : frame.statusBar.style === 'darkContent' ? 'dark' : frame.statusBar.style, statusBarHidden: !!frame.statusBar.hidden };   // UIKit's frames: "statusBar":{style: darkContent|lightContent, hidden}
       const was = [sb.style, sb.hidden].join(); if ('statusBarStyle' in frame) sb.style = frame.statusBarStyle; if ('statusBarHidden' in frame) sb.hidden = !!frame.statusBarHidden; sb.reported = 'statusBarHidden' in frame; if ([sb.style, sb.hidden].join() !== was) drawStatus(); return sb.reported; },
     resetStatus() { sb.style = null; sb.hidden = false; sb.reported = false; drawStatus(); },
-    redrawStatus: drawStatus, compositeCanvas, get statusBar() { return view.statusBar; },
+    redrawStatus: drawStatus, compositeCanvas, releaseComposite, trim, dispose, get statusBar() { return view.statusBar; },
     /** The renderer chosen and the one drawing, why, its counts and the main thread's paint times (the trace and the diagnostics summary's Run info read it). */
     get renderer() { if (gpu) rinfo.gpuStats = { ...gpu.stats }; return rinfo; },
     setRenderer, get gpuRenderer() { return gpu; }, rendererReady: () => (rinfo.requested === 'gpu' && !gpu && !gpuPending && rinfo.reason === 'deferred while headless' ? startGpu() : (gpuPending ?? Promise.resolve(rinfo))),

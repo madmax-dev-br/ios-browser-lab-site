@@ -5,19 +5,21 @@
 // computer, or a browser without that permission); where it would ask (a public page, Local Network Access), only once the user opens "Connect an agent" or presses
 // Connect, so a visitor who never uses MCP is never asked. A hidden tab looks again when it is shown. `autoWatch: false` (the page as an extra virtual device inside
 // another lab page): the link never looks or connects by itself, only the user's Connect does.
-import { createMcpTools, CONFIG_PARTS } from './mcp-tools.mjs?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { createMcpLink, readMcpSettings, mcpServeCommand, mcpAgentSetup, MCP_AGENTS, MCP_DEFAULT_ORIGINS, MCP_DEFAULT_PORT, mcpBridgePort, localNetworkAccess } from './mcp-link.mjs?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { runSimctl } from '../simctl.mjs?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { DEVICES, DEFAULT_SETTINGS, DYNAMIC_TYPE, sanitizeSettings, geometryFor, SYSTEM_VERSION } from '../devices.mjs?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { fetchViewTree, renderedHierarchyOf } from '../layout-panel.mjs?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { sanitizeHostMap } from '../lib/host-map.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { installKey } from '../installed-apps.mjs?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
+import { createMcpTools, CONFIG_PARTS } from './mcp-tools.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { createMcpLink, readMcpSettings, mcpServeCommand, mcpAgentSetup, MCP_AGENTS, MCP_DEFAULT_ORIGINS, MCP_DEFAULT_PORT, mcpBridgePort, localNetworkAccess } from './mcp-link.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { runSimctl } from '../simctl.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { DEVICES, DEFAULT_SETTINGS, DYNAMIC_TYPE, sanitizeSettings, geometryFor, SYSTEM_VERSION } from '../devices.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { sanitizeHostMap } from '../lib/host-map.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { installKey } from '../installed-apps.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+
+let _layoutPanelMod = null;
+const loadLayoutPanelMod = () => (_layoutPanelMod ??= import('../layout-panel.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3'));
 
 export const MCP_KEY = 'iosweb-mcp-v1';
 /** Device settings the app reads when it starts (app.mjs LAUNCH_SETTINGS, by setting name): changed while it runs, they apply at the next launch. */
 const AT_LAUNCH = new Set(['clock', 'swiftuiConfig', 'launchArgs', 'translationCache', 'systemTranslationCache', 'arm64Translate', 'translateOnWorkers', 'cgRasterWasm', 'parallelThreads', 'tolerate', 'keepContainer', 'memoryMiB', 'locale', 'region', 'timeZone', 'engine']);
 /** Tools that act on the app or the device: each call is one line of the execution log (the tools that change the Controls write their own line where they change them). */
-const TRACED = new Set(['click_plugin_button', 'tap', 'type', 'swipe', 'scroll', 'scroll_to', 'invoke_method', 'code_edit_file', 'code_revert_file', 'code_edit_method', 'apps', 'install_app', 'relaunch', 'reload', 'simctl']);
+const TRACED = new Set(['click_plugin_button', 'tap', 'type', 'swipe', 'scroll', 'scroll_to', 'steps', 'set_har_replay', 'record_screen', 'invoke_method', 'code_edit_file', 'code_revert_file', 'code_edit_method', 'apps', 'install_app', 'relaunch', 'reload', 'simctl']);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const fail = (message, code = 'bad-args') => Object.assign(new Error(message), { code });
 
@@ -213,16 +215,22 @@ export function createPageAdapter({ $, lab, doc = globalThis.document }) {
           return { windows: [], scan: { scanned: 0, done: true, pages: 0, ms: 0, reused: true }, truncated: false };
         }
         if (cachedRunSeq !== state.runSeq) { cachedRunSeq = state.runSeq; cachedWindows = null; }
+        const { fetchViewTree } = await loadLayoutPanelMod();
         const tree = await fetchViewTree((query, args) => engine.pluginQuery(query, args), { known: cachedWindows });
         cachedWindows = (tree.windows ?? []).map((w) => w.handle).filter(Boolean);
         return tree;
       },
-    rendered: (maxNodes) => renderedHierarchyOf(frameNow(), null, maxNodes),
+    rendered: async (maxNodes) => {
+      const f = frameNow();
+      if (!f) return [];
+      const { renderedHierarchyOf } = await loadLayoutPanelMod();
+      return renderedHierarchyOf(f, null, maxNodes);
+    },
     plugins: () => lab.pluginHost.list?.() ?? [],
     pluginStore: { list: () => lab.pluginsPanel?.list?.() ?? [], save: (spec) => { const saved = lab.pluginsPanel.save(spec); note(`MCP (save_plugin): extension "${saved.plugin.name}" ${saved.created ? 'created' : 'changed'}${saved.plugin.enabled ? '' : ' (off)'}`); return saved; } },
     clickButton: (id, button) => lab.pluginHost.clickButton(id, button, { by: 'mcp' }),
     console: () => lab.consolePanel.entries, network: () => lab.network.entries, trace: () => lab.trace.lines, diagnostics: () => lab.diagnosticsText(),
-    mocks, blocks, hostRedirects, config, device: deviceSettings, input, apps,
+    mocks, blocks, hostRedirects, harReplay: lab.harReplay ? { set: (args) => lab.harReplay.set(args), status: () => lab.harReplay.status() } : null, recordScreen: lab.recordScreen ?? null, config, device: deviceSettings, input, apps,
     async relaunch() {
       if (state.settings.engine !== 'source-dev' && !state.info?.canRun) throw fail(state.info ? 'The open app cannot be run (lab_status says why).' : 'No app is open to launch again: open one first (apps with action "open", or install_app).', 'no-app');
       await lab.relaunch(); return { relaunched: true, ...appState(), note: 'wait_frame waits for its first frame.' };

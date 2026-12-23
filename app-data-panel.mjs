@@ -10,9 +10,9 @@
 //   4. Files       — Live sandbox explorer (Documents, Library, tmp) with inline text/JSON/plist editor, hex viewer,
 //                    New file, Upload file, Replace, Download, Delete, and cross-tab jumps to SQLite / Preferences.
 
-import { PREF_TYPES, runOfflineAppStorage } from './app-data-offline.mjs?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { parsePlist } from './ios/plist.mjs?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { createPlistViewer, plistToXml } from './plist-viewer.mjs?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
+import { PREF_TYPES, runOfflineAppStorage } from './app-data-offline.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { parsePlist } from './ios/plist.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { createPlistViewer, plistToXml } from './plist-viewer.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
 
 export { PREF_TYPES };
 

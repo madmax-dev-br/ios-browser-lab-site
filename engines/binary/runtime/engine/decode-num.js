@@ -11,7 +11,7 @@
 // decoder) runs it then. Checked by tests/number-registers.test.mjs (random words and random instruction streams against the decoder, the BigInt closures
 // and the translation tier).
 
-import { decodeBitMasks } from './cpu.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
+import { decodeBitMasks } from './cpu.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
 
 const bit = (word, n) => (word >>> n) & 1, field = (word, lo, width) => (word >>> lo) & ((1 << width) - 1);
 const signExtend = (value, bits) => (value << (32 - bits)) >> (32 - bits);
@@ -26,7 +26,10 @@ let H = 0;   // the high half of the last rd64
 function rdN(m, address, bytes) {
   const at = address - m.base;
   if (!(at >= 4096 && at + bytes <= m.size)) m.fault(address, bytes, 'read');
-  if (bytes === 4) return m.shared === true && (at & 3) === 0 ? Atomics.load(m.u32Shared ??= new Uint32Array(m.resizable), at / 4) : m.dv.getUint32(at, true);
+  if (bytes === 4) {
+    if (m.shared !== true) return (littleEndianHost && (at & 3) === 0 && at < 0x100000000) ? m.u32[at >>> 2] : m.dv.getUint32(at, true);
+    return (at & 3) === 0 ? Atomics.load(m.u32Shared ??= new Uint32Array(m.resizable), at / 4) : m.dv.getUint32(at, true);
+  }
   if (bytes === 1) return m.u8[at];
   return m.shared === true && (at & 1) === 0 ? Atomics.load(m.u16Shared ??= new Uint16Array(m.resizable), at / 2) : m.dv.getUint16(at, true);
 }
@@ -34,14 +37,25 @@ function rdN(m, address, bytes) {
 function rd64(m, address) {
   const at = address - m.base;
   if (!(at >= 4096 && at + 8 <= m.size)) m.fault(address, 8, 'read');
-  if (m.shared === true && (at & 7) === 0) { const v = Atomics.load(m.u64Shared ??= new BigUint64Array(m.resizable), at / 8); H = hi32(v); return lo32(v); }
+  if (m.shared !== true) {
+    if (littleEndianHost && (at & 3) === 0 && at < 0x100000000) { const u32 = m.u32, idx = at >>> 2; H = u32[idx + 1] | 0; return u32[idx] | 0; }
+    const dv = m.dv; H = dv.getInt32(at + 4, true); return dv.getInt32(at, true);
+  }
+  if ((at & 7) === 0) { const v = Atomics.load(m.u64Shared ??= new BigUint64Array(m.resizable), at / 8); H = hi32(v); return lo32(v); }
   const dv = m.dv; H = dv.getInt32(at + 4, true); return dv.getInt32(at, true);
 }
 function wrN(m, address, value, bytes) {
   const at = address - m.base;
   if (!(at >= 4096 && at + bytes <= m.size)) m.fault(address, bytes, 'write');
-  const dc = m.decodeCache; if (dc !== undefined && at < dc.high && at + bytes > dc.low) dc.writtenAt(at, bytes);
-  if (bytes === 4) { if (m.shared === true && (at & 3) === 0) Atomics.store(m.u32Shared ??= new Uint32Array(m.resizable), at / 4, value >>> 0); else m.dv.setInt32(at, value, true); }
+  const dc = m.decodeCache;
+  if (dc !== undefined && at < dc.high && at + bytes > dc.low) {
+    if (at >= 0x100000000 || dc.codePages[at >>> 12] === 1 || dc.codePages[(at + bytes - 1) >>> 12] === 1) dc.writtenAt(at, bytes);
+  }
+  if (bytes === 4) {
+    if (m.shared !== true) { if (littleEndianHost && (at & 3) === 0 && at < 0x100000000) m.u32[at >>> 2] = value; else m.dv.setInt32(at, value, true); }
+    else if ((at & 3) === 0) Atomics.store(m.u32Shared ??= new Uint32Array(m.resizable), at / 4, value >>> 0);
+    else m.dv.setInt32(at, value, true);
+  }
   else if (bytes === 1) m.u8[at] = value;
   else if (m.shared === true && (at & 1) === 0) Atomics.store(m.u16Shared ??= new Uint16Array(m.resizable), at / 2, value & 0xffff); else m.dv.setUint16(at, value & 0xffff, true);
   if (at < m.watchHigh && at + bytes > m.watchLow) m.watched(at, bytes);
@@ -49,8 +63,15 @@ function wrN(m, address, value, bytes) {
 function wr64(m, address, lo, hi) {
   const at = address - m.base;
   if (!(at >= 4096 && at + 8 <= m.size)) m.fault(address, 8, 'write');
-  const dc = m.decodeCache; if (dc !== undefined && at < dc.high && at + 8 > dc.low) dc.writtenAt(at, 8);
-  if (m.shared === true && (at & 7) === 0) Atomics.store(m.u64Shared ??= new BigUint64Array(m.resizable), at / 8, (BigInt(hi >>> 0) << 32n) | BigInt(lo >>> 0));
+  const dc = m.decodeCache;
+  if (dc !== undefined && at < dc.high && at + 8 > dc.low) {
+    if (at >= 0x100000000 || dc.codePages[at >>> 12] === 1 || dc.codePages[(at + 7) >>> 12] === 1) dc.writtenAt(at, 8);
+  }
+  if (m.shared !== true) {
+    if (littleEndianHost && (at & 3) === 0 && at < 0x100000000) { const u32 = m.u32, idx = at >>> 2; u32[idx] = lo; u32[idx + 1] = hi; }
+    else { const dv = m.dv; dv.setInt32(at, lo, true); dv.setInt32(at + 4, hi, true); }
+  }
+  else if ((at & 7) === 0) Atomics.store(m.u64Shared ??= new BigUint64Array(m.resizable), at / 8, (BigInt(hi >>> 0) << 32n) | BigInt(lo >>> 0));
   else { const dv = m.dv; dv.setInt32(at, lo, true); dv.setInt32(at + 4, hi, true); }
   if (at < m.watchHigh && at + 8 > m.watchLow) m.watched(at, 8);
 }
@@ -724,8 +745,16 @@ export function execNum(c, word, at) {
       c.pc = target;
       return true;
     }
-    // HINT (NOP, PACIBSP, AUTIBSP, BTI, ...) & unshared DMB/DSB/ISB
-    if (((word & 0xfff8f01f) >>> 0) === 0xd500201f) return true;
+    // HINT (NOP, PACIBSP, AUTIBSP, XPACLRI, BTI, ...) & unshared DMB/DSB/ISB
+    if (((word & 0xfff8f01f) >>> 0) === 0xd500201f) {
+      if (((word >>> 16) & 7) === 3) {
+        const crm = (word >>> 8) & 15, op2 = (word >>> 5) & 7;
+        if (crm === 0 && op2 === 7) X[61] &= 0xffff;                           // XPACLRI
+        else if (crm === 1 && (op2 === 4 || op2 === 6)) X[35] &= 0xffff;       // AUTIA1716 / AUTIB1716
+        else if (crm === 3 && (op2 & 4) !== 0) X[61] &= 0xffff;                // AUTIAZ / AUTIASP / AUTIBZ / AUTIBSP
+      }
+      return true;
+    }
     if (((word & 0xfff8f000) >>> 0) === 0xd5003000 && !c.mem.shared && ((word >>> 5) & 7) !== 2) return true;
     return false;
   }

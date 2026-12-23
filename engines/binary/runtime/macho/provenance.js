@@ -18,12 +18,35 @@ export function decode(word, at) {
   const R = (r, sf = 1) => r === 31 ? (sf ? 'sp' : 'wsp') : `${sf ? 'x' : 'w'}${r}`;
   const Z = (r, sf = 1) => r === 31 ? (sf ? 'xzr' : 'wzr') : `${sf ? 'x' : 'w'}${r}`;
   if (w === 0xd503201f) return { text: 'nop' };
+  if (w === 0xd50320ff) return { text: 'xpaclri' };
   if (w === 0xd503237f) return { text: 'pacibsp' };
   if (w === 0xd50323ff) return { text: 'autibsp' };
   if (w === 0xd503233f) return { text: 'paciasp' };
   if (w === 0xd50323bf) return { text: 'autiasp' };
-  if (w === 0xd65f0bff) return { text: 'retaa' };
-  if (w === 0xd65f0fff) return { text: 'retab' };
+  if (w === 0xd503231f) return { text: 'paciaz' };
+  if (w === 0xd503235f) return { text: 'pacibz' };
+  if (w === 0xd503239f) return { text: 'autiaz' };
+  if (w === 0xd50323df) return { text: 'autibz' };
+  if (w === 0xd65f0bff) return { text: 'retaa', branch: 30 };
+  if (w === 0xd65f0fff) return { text: 'retab', branch: 30 };
+  // PAC 1-source (PACIA/B/DA/DB, AUTIA/B/DA/DB, PACIZA/..., XPACI, XPACD)
+  if (((w & 0xffffe000) >>> 0) === 0xdac10000) {
+    const opc = (w >>> 10) & 0x3f;
+    const names = ['pacia', 'pacib', 'pacda', 'pacdb', 'autia', 'autib', 'autda', 'autdb', 'paciza', 'pacizb', 'pacdza', 'pacdzb', 'autiza', 'autizb', 'autdza', 'autdzb', 'xpaci', 'xpacd'];
+    if (opc < names.length) return { text: opc < 8 ? `${names[opc]} ${Z(rd)}, ${R(rn)}` : `${names[opc]} ${Z(rd)}` };
+  }
+  // BRAAZ / BRABZ / BLRAAZ / BLRABZ / BRAA / BRAB / BLRAA / BLRAB
+  if (((w & 0xfe1ff800) >>> 0) === 0xd61f0800) {
+    const z = (w >>> 24) & 1, op = (w >>> 21) & 3, m = (w >>> 10) & 1, key = m ? 'b' : 'a', rm2 = w & 31;
+    if (op === 0) return { text: z ? `bra${key} ${Z(rn)}, ${R(rm2)}` : `bra${key}z ${Z(rn)}`, branch: rn };
+    if (op === 1) return { text: z ? `blra${key} ${Z(rn)}, ${R(rm2)}` : `blra${key}z ${Z(rn)}`, branch: rn, isCall: true };
+  }
+  // LDRAA / LDRAB
+  if (((w & 0xff200400) >>> 0) === 0xf8200400) {
+    const m = (w >>> 23) & 1, s = (w >>> 22) & 1, imm9 = (w >>> 12) & 0x1ff, wb = (w >>> 11) & 1;
+    const off = ((((s << 9) | imm9) << 22) >> 22) * 8;
+    return { text: `ldra${m ? 'b' : 'a'} ${Z(rd)}, [${R(rn)}${off ? `, #${off}` : ''}]${wb ? '!' : ''}`, mem: { base: rn, off, load: true, rt: rd, size: 8 } };
+  }
   if (((w & 0xffe0001f) >>> 0) === 0xd4200000) return { text: `brk #${(w >>> 5) & 0xffff}` };
   if (((w & 0xffe0001f) >>> 0) === 0xd4000001) return { text: `svc #${(w >>> 5) & 0xffff}` };
   // ADRP / ADR
@@ -264,23 +287,81 @@ export function provenance(process, dyld, error, ctx = null) {
   const slot = a => plainSlot(dyld?.zeroSlots?.get(a)), out = { address, small, kind: fetch ? 'branch' : /write/.test(error.message) ? 'write' : 'read' };
   const causes = [];
   if (inLab) out.inLabFunction = { function: process.describe(cpu.pc), calledFrom: process.describe(Number(cpu.x[30]) - 4) };   // a lab function read through the pointer it was given
-  // the code: the faulting instruction and the eight before it, decoded; the base register and its value; ADRP+LDR pairs that loaded a slot bound 0
+  // Helper: scan an instruction window [start..end] tracking ADRP, ADD, LDR literal, MOV, and LDR/LDRAA
+  // to find whether register `targetReg` (or any loaded slot if targetReg is null) came from a dyld.zeroSlots entry.
+  const scanZeroSlotLoad = (start, end, targetReg = null) => {
+    const addrs = new Map(), loadedSlot = new Map(), found = [];
+    for (let a = start; a <= end; a += 4) {
+      const w = word(a); if (w === null) continue;
+      const ins = decode(w, a);
+      if (ins.adrp) { addrs.set(ins.adrp.rd, ins.adrp.page); loadedSlot.delete(ins.adrp.rd); }
+      else if (ins.add && addrs.has(ins.add.rn)) { addrs.set(ins.add.rd, addrs.get(ins.add.rn) + (ins.add.sub ? -ins.add.imm : ins.add.imm)); loadedSlot.delete(ins.add.rd); }
+      else if (ins.mov) {
+        if (addrs.has(ins.mov.rm)) addrs.set(ins.mov.rd, addrs.get(ins.mov.rm)); else addrs.delete(ins.mov.rd);
+        if (loadedSlot.has(ins.mov.rm)) loadedSlot.set(ins.mov.rd, loadedSlot.get(ins.mov.rm)); else loadedSlot.delete(ins.mov.rd);
+      } else if (ins.mem?.load) {
+        let hit = null;
+        if (addrs.has(ins.mem.base)) {
+          const target = addrs.get(ins.mem.base) + ins.mem.off;
+          const z = slot(target);
+          if (z) hit = { at: a, ins, z };
+        }
+        if (hit) { loadedSlot.set(ins.mem.rt, hit); found.push(hit); }
+        else loadedSlot.delete(ins.mem.rt);
+        addrs.delete(ins.mem.rt);
+      } else if (ins.target !== undefined && /^ldr /.test(ins.text)) {
+        const z = slot(ins.target), rt = w & 31;
+        if (z) { const hit = { at: a, ins, z }; loadedSlot.set(rt, hit); found.push(hit); }
+        else loadedSlot.delete(rt);
+        addrs.delete(rt);
+      }
+    }
+    if (targetReg !== null && loadedSlot.has(targetReg)) return [loadedSlot.get(targetReg)];
+    return found;
+  };
+  // the code: the faulting instruction and the eight before it, decoded; the base register and its value; ADRP(+ADD)+LDR pairs that loaded a slot bound 0
   if (faultPc !== null) {
-    const lines = [], pages = new Map();
+    const lines = [];
     for (let at = faultPc - 32; at <= faultPc; at += 4) {
       const w = word(at); if (w === null) continue; const ins = decode(w, at);
-      if (ins.adrp) pages.set(ins.adrp.rd, ins.adrp.page);
-      if (ins.mem?.load && pages.has(ins.mem.base)) { const target = pages.get(ins.mem.base) + ins.mem.off, z = slot(target); if (z) causes.push({ certain: true, how: `${ins.text} at ${process.describe(at)} loaded the slot of ${z.symbol}`, ...z }); }
       lines.push(`${at === faultPc ? '=>' : '  '} ${process.describe(at)}: ${ins.text}`);
       if (at === faultPc && ins.mem) out.base = { register: `x${ins.mem.base}`, value: `0x${Number(cpu.x[ins.mem.base] ?? 0n).toString(16)}`, offset: ins.mem.off };
     }
     out.code = lines;
-  } else if (fetch && cpu.lastIndirect !== undefined) {
-    // a branch to NULL: the indirect branch that took it, and if it was a stub, the GOT slot the stub loaded
-    const at = cpu.lastIndirect, lines = [];
-    for (let a = at - 8; a <= at; a += 4) { const w = word(a); if (w !== null) lines.push(`${a === at ? '=>' : '  '} ${process.describe(a)}: ${decode(w, a).text}`); }
-    out.code = lines;
-    const ad = word(at - 8), ld = word(at - 4); if (ad !== null && ld !== null) { const A = decode(ad, at - 8), L = decode(ld, at - 4); if (A.adrp && L.mem?.load && L.mem.base === A.adrp.rd) { const z = slot(A.adrp.page + L.mem.off); if (z) causes.push({ certain: true, how: `the stub at ${process.describe(at - 8)} jumped through the slot of ${z.symbol}`, ...z }); } }
+    for (const hit of scanZeroSlotLoad(faultPc - 32, faultPc)) {
+      causes.push({ certain: true, how: `${hit.ins.text} at ${process.describe(hit.at)} loaded the slot of ${hit.z.symbol}`, ...hit.z });
+    }
+  } else if (fetch) {
+    // a branch to NULL: check cpu.lastIndirect first, and also inspect lr-4 (BLR or BL to a GOT/auth stub when lastIndirect is unavailable)
+    const lrCall = Number(cpu.x[30]) > 4 ? Number(cpu.x[30]) - 4 : null;
+    let jumpAt = cpu.lastIndirect;
+    if (jumpAt === undefined && lrCall !== null) {
+      const lw = word(lrCall);
+      if (lw !== null) {
+        const lins = decode(lw, lrCall);
+        if (lins.branch !== undefined) jumpAt = lrCall;
+        else if (lins.isCall && lins.target !== undefined) {
+          // Follow a BL into a stub (3-insn arm64 stub or 4-insn arm64e auth stub) to find its BR / BRAA instruction
+          for (let a = lins.target; a <= lins.target + 20; a += 4) {
+            const sw = word(a); if (sw === null) break;
+            if (decode(sw, a).branch !== undefined) { jumpAt = a; break; }
+          }
+        }
+      }
+    }
+    if (jumpAt !== undefined) {
+      const lines = [], jw = word(jumpAt), jins = jw !== null ? decode(jw, jumpAt) : null;
+      const winStart = jumpAt - 28;
+      for (let a = Math.max(winStart, jumpAt - 16); a <= jumpAt; a += 4) {
+        const w = word(a); if (w !== null) lines.push(`${a === jumpAt ? '=>' : '  '} ${process.describe(a)}: ${decode(w, a).text}`);
+      }
+      out.code = lines;
+      const hits = scanZeroSlotLoad(winStart, jumpAt - 4, jins?.branch ?? null);
+      for (const hit of hits) {
+        const kindLabel = jins?.isCall ? 'called' : 'jumped through';
+        causes.push({ certain: true, how: `${process.describe(jumpAt)} ${kindLabel} NULL loaded from the slot of ${hit.z.symbol} at ${process.describe(hit.at)}`, ...hit.z });
+      }
+    }
   }
   // lab functions that returned 0 recently, newest first
   const ring = process.zeroReturns ?? [], seq = process.hostSeq ?? 0;

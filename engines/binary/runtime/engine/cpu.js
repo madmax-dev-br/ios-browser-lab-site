@@ -6,22 +6,25 @@
 // entry (a libc or JNI function the lab provides, src/arm64/libc.js, src/arm64/jni.js; code reaches it through the 16-byte stub src/arm64/process.js gives each one): branching there calls the JavaScript body with the AAPCS64 argument
 // registers and returns to X30. An encoding this interpreter does not implement stops the run with an Arm64Unsupported error naming the encoding: nothing is
 // emulated by approximation.
-import { APKError } from './apk-error.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { executeNeon } from './neon.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { fma, fmaf } from './fma.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { halfToNumber, numberToHalf, convertNaN } from './half.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
+import { APKError } from './apk-error.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { executeNeon } from './neon.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { fma, fmaf } from './fma.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { halfToNumber, numberToHalf, convertNaN } from './half.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
 const nudgeView = new DataView(new ArrayBuffer(8));
 /** the double next to v towards the sign of `toward` (one ulp: it cannot cross a single-precision boundary, only break a tie the way the exact value would) */
 const nudge = (v, toward) => { nudgeView.setFloat64(0, v); const b = nudgeView.getBigUint64(0); nudgeView.setBigUint64(0, (toward > 0) === (v > 0) ? b + 1n : b - 1n); return nudgeView.getFloat64(0); };
-import { executePrecise } from './fp-precise-exec.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { ALL_FLAGS, FMT, FpState, minmax, fma as fmaBits } from './fp-precise.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { DecodeCache, decodeTuning, endsBlock, origBlock } from './decode-cache.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { execNum } from './decode-num.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
+import { executePrecise } from './fp-precise-exec.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { ALL_FLAGS, FMT, FpState, minmax, fma as fmaBits } from './fp-precise.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { DecodeCache, decodeTuning, endsBlock, origBlock } from './decode-cache.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { execNum } from './decode-num.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
 
 export const M64 = (1n << 64n) - 1n, M32 = 0xffffffffn;
 // Top Byte Ignore (macho adaptation): Darwin arm64 user space runs with TCR_EL1.TBI0 set and, on the PAC hardware every iOS 17/18 device has, TBID0 (TBI for data
 // accesses only; xnu osfmk/arm64/proc_reg.h). Every data address drops bits 56-63; instruction fetch and branch targets keep them (a tagged pc faults).
 export const TBI = 0x00ffffffffffffffn;
+export const PAC_INST_MASK = 0x0000ffffffffffffn;
+export const PAC_DATA_MASK = 0xff00ffffffffffffn;
+export const PACGA_MUL = 0x9e3779b185ebca87n;
 /** A data address as a Number with TBI applied: the cheap path for the usual untagged address (below 2^56), the mask only for a tagged one. */
 export function tbiAddr(v) { const a = Number(v); return a < 72057594037927936 ? a : Number(v & TBI); }
 export const HOST_BASE = 0x7f0000000000;   // host entries: HOST_BASE + 16 * index (never mapped memory)
@@ -179,34 +182,43 @@ export class Arm64Cpu {
   runInner(stopAt, budget = Infinity) {
     if (this.tierWanted === true && this.tier === undefined && this.exited !== true) { const t = this.mem.translationTier?.(); if (t && t.free.length) this.attachTier(t); }
     this.syncRegisterView();
-    const mem = this.mem, cache = mem.decodeCache ??= new DecodeCache(mem), tier = this.tier, blocks = decodeTuning.blocks, dbg = mem.debugger ?? null; let left = budget;
+    const mem = this.mem, cache = mem.decodeCache ??= new DecodeCache(mem), tier = this.tier, blocks = decodeTuning.blocks, dbg = mem.debugger ?? null;
+    if (dbg === null && blocks && this.singleStep !== true) return this.runFast(stopAt, budget, mem, cache, tier);
+    return this.runDebug(stopAt, budget, mem, cache, tier, blocks, dbg);
+  }
+  /** Fast execution loop when no debugger is attached and block execution is active: zero breakpoint/pause/singleStep overhead in the hot loop. */
+  runFast(stopAt, budget, mem, cache, tier) {
+    let left = budget;
     const base = cache.base, frontKeys = cache.frontKeys, frontGens = cache.frontGens, frontBlocks = cache.frontBlocks, frontMask = cache.frontMask, useFront = decodeTuning.blockFront;
-    const directColdLimit = decodeTuning.directCold === true ? 1 : (decodeTuning.directCold | 0);
-    const useDirectCold = directColdLimit > 0 && decodeTuning.numRegs && !mem.shared && cache.block === origBlock;
-    // a hop (engine/threads.js slice): the scheduler gives this thread to a parallel guest Worker as soon as its pc is code the Workers run (hopAt(pc), lab-ui
-    // guest-thread-pool.mjs takes): the run yields there, before translated code would run it on the engine. Only the outermost run of this CPU: a guest call
-    // made by a lab function (a nested run) returns to that function as always.
+    const baseColdLimit = decodeTuning.directCold === true ? 1 : (decodeTuning.directCold | 0);
+    // When the Wasm translation tier is active on a real process (>2 MiB window), keep cold blocks on zero-allocation execNum until Wasm translates hot regions (saves ~30 MiB DecodeCache closure heap).
+    const directColdLimit = (baseColdLimit > 0 && tier !== undefined && mem.size > 2 * 1048576) ? Math.max(baseColdLimit, 255) : baseColdLimit;
+    const useDirectCold = directColdLimit > 0 && decodeTuning.numRegs && !mem.shared && mem.size > 2 * 1048576 && cache.block === origBlock;
+    const seenCold = cache.seenCold;
     const hopAt = this.engineDepth === 1 ? this.hopAt : undefined;
+    const inputFlag = this.engineDepth === 1 && (this.nested ?? 0) === 0 ? this.inputFlag : undefined;
     while (this.pc !== stopAt) {
-      const dbgActive = dbg !== null && (dbg.breakpoints?.size > 0 || dbg.pauseRequested === true || this.singleStep === true);
+      if (inputFlag !== undefined && Atomics.load(inputFlag, 1) !== 0) return 'yield';
       if (this.pc >= HOST_BASE) {
-        const returnTo = Number(this.x[30]); if (this.host(this, (this.pc - HOST_BASE) / 16) === BLOCKED) return 'blocked'; if (this.exited) return 'exited'; if (this.jumpTo !== undefined) { this.pc = this.jumpTo; this.jumpTo = undefined; } else this.pc = returnTo;   // jumpTo: longjmp's target
-        if (this.singleStep === true) { this.singleStep = false; return 'step'; }
-        if (!dbgActive && tier !== undefined && this.pc < HOST_BASE && this.pc !== stopAt) { if (hopAt !== undefined && hopAt(this.pc)) return 'yield'; left -= tier.enter(this, stopAt, left); }
+        const returnTo = Number(this.x[30]); if (this.host(this, (this.pc - HOST_BASE) / 16) === BLOCKED) return 'blocked'; if (this.exited) return 'exited'; if (this.jumpTo !== undefined) { this.pc = this.jumpTo; this.jumpTo = undefined; } else this.pc = returnTo;
+        if (tier !== undefined && this.pc < HOST_BASE && this.pc !== stopAt) { if (hopAt !== undefined && hopAt(this.pc)) return 'yield'; left -= tier.enter(this, stopAt, left); }
         continue;
       }
-      if (!dbgActive && blocks) {   // macho adaptation: one lookup per straight-line block (decode-cache.js block), each instruction with the same budget, heartbeat and pc as below
-        const pc0 = this.pc, key0 = pc0 - base, h0 = (key0 >>> 2) & frontMask;
-        let steps = useFront && frontKeys[h0] === key0 && frontGens[h0] === cache.flips ? frontBlocks[h0] : undefined;
-        if (steps === undefined) {
-          if (useDirectCold && key0 >= 4096 && key0 + 4 <= mem.size && key0 < 0x100000000 && (key0 & 3) === 0) {
-            steps = cache.lookupBlock(key0);
-            if (steps === undefined && cache.tryColdOnce(key0, directColdLimit)) {
+      const pc0 = this.pc, key0 = pc0 - base, h0 = (key0 >>> 2) & frontMask;
+      let steps = useFront && frontKeys[h0] === key0 && frontGens[h0] === cache.flips ? frontBlocks[h0] : undefined;
+      if (steps === undefined) {
+        if (useDirectCold && key0 >= 4096 && key0 + 4 <= mem.size && key0 < 0x100000000 && (key0 & 3) === 0) {
+          if (cache.blocks.size !== 0 || cache.oldBlocks !== null || cache.sharedHasEntries) steps = cache.lookupBlock(key0);
+          if (steps === undefined) {
+            const cIdx = ((key0 >>> 2) ^ (key0 >>> 20)) & 0x3ffff, cVal = seenCold[cIdx];
+            if (cVal < directColdLimit) {
+              seenCold[cIdx] = cVal + 1;
               if (left <= 0) return 'yield';
-              const page = Math.floor(key0 / 4096), pageEndOff = Math.min((page + 1) * 4096, mem.size);
+              const page = key0 >>> 12, pEndRaw = (page + 1) * 4096, pageEndOff = pEndRaw < mem.size ? pEndRaw : mem.size;
               const avail = (pageEndOff - key0) >>> 2, maxLen = decodeTuning.blockMax;
               const n = left < maxLen ? (left < avail ? left : avail) : (maxLen < avail ? maxLen : avail);
-              const from = left, epoch = cache.epoch, u32 = mem.u32, bits = cache.ranBitsForPage(page);
+              const from = left, epoch = cache.epoch, u32 = mem.u32;
+              const bits = page === cache.lastRanPage ? cache.lastRanBits : cache.ranBitsForPage(page);
               const toHb = 0x100000 - (this.steps & 0xfffff);
               let i = 0, early = false;
               if (n < toHb && this.tierResume === -1) {
@@ -227,6 +239,7 @@ export class Arm64Cpu {
                   if ((++this.steps & 0xfffff) === 0) {
                     if (this.progress !== undefined) this.progress(this);
                     if (this.steps - this.budgetFrom > this.maxSteps && (this.nested ?? 0) > 0 && this.watched?.() !== true) this.runaway();
+                    if (inputFlag !== undefined && Atomics.load(inputFlag, 1) !== 0) { this.pc = at; return 'yield'; }
                   }
                   const nextPc = at + 4;
                   this.pc = nextPc;
@@ -238,6 +251,114 @@ export class Arm64Cpu {
               }
               if (!early) left = from - n;
               continue;
+            }
+          }
+        }
+        if (steps === undefined) steps = cache.block(this, pc0);
+      }
+      const epoch = cache.epoch, len = steps.length, n = left < len ? left : len, from = left;
+      if (n <= 0) return 'yield';
+      const toHb = 0x100000 - (this.steps & 0xfffff);
+      let i = 0, early = false;
+      if (n < toHb && this.tierResume === -1) {
+        for (let at = pc0; i < n; i++, at += 4) {
+          this.steps++;
+          const nextPc = at + 4;
+          this.pc = nextPc;
+          steps[i](this);
+          if (this.pc !== nextPc) { left = from - i - 1; early = true; if (this.svcBlocked) { this.svcBlocked = false; return 'blocked'; } if (tier !== undefined && this.pc < HOST_BASE && this.pc !== stopAt) { if (hopAt !== undefined && hopAt(this.pc)) return 'yield'; left -= tier.enter(this, stopAt, left); } break; }
+          if (cache.epoch !== epoch || nextPc === stopAt) { left = from - i - 1; early = true; break; }
+        }
+      } else {
+        for (let at = pc0; i < n; i++, at += 4) {
+          if ((++this.steps & 0xfffff) === 0) {
+            if (this.progress !== undefined) this.progress(this);
+            if (this.steps - this.budgetFrom > this.maxSteps && (this.nested ?? 0) > 0 && this.watched?.() !== true) this.runaway();
+            if (inputFlag !== undefined && Atomics.load(inputFlag, 1) !== 0) { this.pc = at; return 'yield'; }
+          }
+          const nextPc = at + 4;
+          this.pc = nextPc;
+          steps[i](this);
+          if (this.pc !== nextPc) { left = from - i - 1; early = true; if (this.svcBlocked) { this.svcBlocked = false; return 'blocked'; } if (tier !== undefined && this.pc < HOST_BASE && this.pc !== stopAt) { if (hopAt !== undefined && hopAt(this.pc)) return 'yield'; left -= tier.enter(this, stopAt, left); } break; }
+          if (at === this.tierResume) { this.tierResume = -1; if (tier !== undefined && nextPc !== stopAt) { const k = tier.enter(this, stopAt, from - i - 1); if (k > 0) { left = from - i - 1 - k; early = true; break; } } }
+          if (cache.epoch !== epoch || nextPc === stopAt) { left = from - i - 1; early = true; break; }
+        }
+      }
+      if (!early) { left = from - n; if (n < len) return 'yield'; }
+    }
+    return 'done';
+  }
+  /** Debug/single-step/non-block execution loop with breakpoint and pause inspection. */
+  runDebug(stopAt, budget, mem, cache, tier, blocks, dbg) {
+    let left = budget;
+    const base = cache.base, frontKeys = cache.frontKeys, frontGens = cache.frontGens, frontBlocks = cache.frontBlocks, frontMask = cache.frontMask, useFront = decodeTuning.blockFront;
+    const baseColdLimit = decodeTuning.directCold === true ? 1 : (decodeTuning.directCold | 0);
+    const directColdLimit = (baseColdLimit > 0 && tier !== undefined && mem.size > 2 * 1048576) ? Math.max(baseColdLimit, 255) : baseColdLimit;
+    const useDirectCold = directColdLimit > 0 && decodeTuning.numRegs && !mem.shared && mem.size > 2 * 1048576 && cache.block === origBlock;
+    const seenCold = cache.seenCold;
+    // a hop (engine/threads.js slice): the scheduler gives this thread to a parallel guest Worker as soon as its pc is code the Workers run (hopAt(pc), lab-ui
+    // guest-thread-pool.mjs takes): the run yields there, before translated code would run it on the engine. Only the outermost run of this CPU: a guest call
+    // made by a lab function (a nested run) returns to that function as always.
+    const hopAt = this.engineDepth === 1 ? this.hopAt : undefined;
+    const inputFlag = this.engineDepth === 1 && (this.nested ?? 0) === 0 ? this.inputFlag : undefined;
+    while (this.pc !== stopAt) {
+      if (inputFlag !== undefined && Atomics.load(inputFlag, 1) !== 0) return 'yield';
+      const dbgActive = dbg !== null && (dbg.breakpoints?.size > 0 || dbg.pauseRequested === true || this.singleStep === true);
+      if (this.pc >= HOST_BASE) {
+        const returnTo = Number(this.x[30]); if (this.host(this, (this.pc - HOST_BASE) / 16) === BLOCKED) return 'blocked'; if (this.exited) return 'exited'; if (this.jumpTo !== undefined) { this.pc = this.jumpTo; this.jumpTo = undefined; } else this.pc = returnTo;   // jumpTo: longjmp's target
+        if (this.singleStep === true) { this.singleStep = false; return 'step'; }
+        if (!dbgActive && tier !== undefined && this.pc < HOST_BASE && this.pc !== stopAt) { if (hopAt !== undefined && hopAt(this.pc)) return 'yield'; left -= tier.enter(this, stopAt, left); }
+        continue;
+      }
+      if (!dbgActive && blocks) {   // macho adaptation: one lookup per straight-line block (decode-cache.js block), each instruction with the same budget, heartbeat and pc as below
+        const pc0 = this.pc, key0 = pc0 - base, h0 = (key0 >>> 2) & frontMask;
+        let steps = useFront && frontKeys[h0] === key0 && frontGens[h0] === cache.flips ? frontBlocks[h0] : undefined;
+        if (steps === undefined) {
+          if (useDirectCold && key0 >= 4096 && key0 + 4 <= mem.size && key0 < 0x100000000 && (key0 & 3) === 0) {
+            if (cache.blocks.size !== 0 || cache.oldBlocks !== null || cache.sharedHasEntries) steps = cache.lookupBlock(key0);
+            if (steps === undefined) {
+              const cIdx = ((key0 >>> 2) ^ (key0 >>> 20)) & 0x3ffff, cVal = seenCold[cIdx];
+              if (cVal < directColdLimit) {
+                seenCold[cIdx] = cVal + 1;
+                if (left <= 0) return 'yield';
+                const page = key0 >>> 12, pEndRaw = (page + 1) * 4096, pageEndOff = pEndRaw < mem.size ? pEndRaw : mem.size;
+                const avail = (pageEndOff - key0) >>> 2, maxLen = decodeTuning.blockMax;
+                const n = left < maxLen ? (left < avail ? left : avail) : (maxLen < avail ? maxLen : avail);
+                const from = left, epoch = cache.epoch, u32 = mem.u32;
+                const bits = page === cache.lastRanPage ? cache.lastRanBits : cache.ranBitsForPage(page);
+              const toHb = 0x100000 - (this.steps & 0xfffff);
+              let i = 0, early = false;
+              if (n < toHb && this.tierResume === -1) {
+                for (let at = pc0, off = key0; i < n; i++, at += 4, off += 4) {
+                  const w = u32[off >>> 2];
+                  bits[(off & 4095) >>> 7] |= 1 << ((off >>> 2) & 31);
+                  this.steps++;
+                  const nextPc = at + 4;
+                  this.pc = nextPc;
+                  if (!execNum(this, w, at)) this.execute(w, at);
+                  if (this.pc !== nextPc) { left = from - i - 1; early = true; if (this.svcBlocked) { this.svcBlocked = false; return 'blocked'; } if (tier !== undefined && this.pc < HOST_BASE && this.pc !== stopAt) { if (hopAt !== undefined && hopAt(this.pc)) return 'yield'; left -= tier.enter(this, stopAt, left); } break; }
+                  if (endsBlock(w) || cache.epoch !== epoch || nextPc === stopAt) { left = from - i - 1; early = true; break; }
+                }
+              } else {
+                for (let at = pc0, off = key0; i < n; i++, at += 4, off += 4) {
+                  const w = u32[off >>> 2];
+                  bits[(off & 4095) >>> 7] |= 1 << ((off >>> 2) & 31);
+                  if ((++this.steps & 0xfffff) === 0) {
+                    if (this.progress !== undefined) this.progress(this);
+                    if (this.steps - this.budgetFrom > this.maxSteps && (this.nested ?? 0) > 0 && this.watched?.() !== true) this.runaway();
+                    if (inputFlag !== undefined && Atomics.load(inputFlag, 1) !== 0) { this.pc = at; return 'yield'; }
+                  }
+                  const nextPc = at + 4;
+                  this.pc = nextPc;
+                  if (!execNum(this, w, at)) this.execute(w, at);
+                  if (this.pc !== nextPc) { left = from - i - 1; early = true; if (this.svcBlocked) { this.svcBlocked = false; return 'blocked'; } if (tier !== undefined && this.pc < HOST_BASE && this.pc !== stopAt) { if (hopAt !== undefined && hopAt(this.pc)) return 'yield'; left -= tier.enter(this, stopAt, left); } break; }
+                  if (at === this.tierResume) { this.tierResume = -1; if (tier !== undefined && nextPc !== stopAt) { const k = tier.enter(this, stopAt, from - i - 1); if (k > 0) { left = from - i - 1 - k; early = true; break; } } }
+                  if (endsBlock(w) || cache.epoch !== epoch || nextPc === stopAt) { left = from - i - 1; early = true; break; }
+                }
+              }
+              if (!early) left = from - n;
+              continue;
+              }
             }
           }
           if (steps === undefined) steps = cache.block(this, pc0);
@@ -260,6 +381,7 @@ export class Arm64Cpu {
             if ((++this.steps & 0xfffff) === 0) {
               if (this.progress !== undefined) this.progress(this);
               if (this.steps - this.budgetFrom > this.maxSteps && (this.nested ?? 0) > 0 && this.watched?.() !== true) this.runaway();
+              if (inputFlag !== undefined && Atomics.load(inputFlag, 1) !== 0) { this.pc = at; return 'yield'; }
             }
             const nextPc = at + 4;
             this.pc = nextPc;
@@ -283,6 +405,7 @@ export class Arm64Cpu {
       if ((++this.steps & 0xfffff) === 0) {   // every 2^20 instructions: the progress report (the Worker's heartbeat names the native code while it runs; the monitor's limits), the runaway guard
         if (this.progress !== undefined) this.progress(this);
         if (this.steps - this.budgetFrom > this.maxSteps && (this.nested ?? 0) > 0 && this.watched?.() !== true) this.runaway();
+        if (inputFlag !== undefined && Atomics.load(inputFlag, 1) !== 0) { this.pc = at; return 'yield'; }
       }
       const at = this.pc, step = cache.get(this, at);   // decoded once per address (src/arm64/decode-cache.js)
       this.pc += 4;
@@ -384,15 +507,23 @@ export class Arm64Cpu {
       const b = (bit(word, 31) << 5) | field(word, 19, 5), rt = word & 31, offset = signExtendInt(field(word, 5, 14), 14) * 4;
       if ((((this.r(rt) >> BigInt(b)) & 1n) === 1n) === !!bit(word, 24)) this.pc = at + offset; return;
     }
-    if (op0 === 0b110 && field(word, 25, 4) === 0b1011) {   // unconditional branch (register): BR / BLR / RET and their PAC forms
-      const opc = field(word, 21, 4), op2 = field(word, 16, 5), op3 = field(word, 10, 6), rn = field(word, 5, 5);
+    if (op0 === 0b110 && field(word, 25, 4) === 0b1011) {   // unconditional branch (register): BR / BLR / RET and ARMv8.3 PAC forms
+      const opc = field(word, 21, 4), op2 = field(word, 16, 5), op3 = field(word, 10, 6), rn = field(word, 5, 5), rm = word & 31;
       if (op2 !== 31) return this.unsupported(word, at, 'a branch-register encoding');
-      const target = Number(this.r(rn)); this.lastIndirect = at;   // where the last BR / BLR / RET was: names the jump in a fault report
-      if (op3 !== 0) return this.unsupported(word, at, 'a pointer-authenticated branch (BRAA/BLRAA/RETAA)');
-      if (opc === 0) { this.pc = target; return; }                              // BR
-      if (opc === 1) { this.x[30] = BigInt(at + 4); this.pc = target; return; } // BLR
-      if (opc === 2) { this.pc = target; return; }                              // RET
-      return this.unsupported(word, at, 'ERET/DRPS');
+      if (op3 === 0) {
+        if (rm !== 0) return this.unsupported(word, at, 'a branch-register encoding');
+        const target = Number(this.r(rn)); this.lastIndirect = at;   // where the last BR / BLR / RET was: names the jump in a fault report
+        if (opc === 0) { this.pc = target; return; }                              // BR
+        if (opc === 1) { this.x[30] = BigInt(at + 4); this.pc = target; return; } // BLR
+        if (opc === 2) { this.pc = target; return; }                              // RET
+        return this.unsupported(word, at, 'ERET/DRPS');
+      }
+      if (op3 === 2 || op3 === 3) {   // ARMv8.3 pointer-authenticated branches (BRAA/B/Z, BLRAA/B/Z, RETAA/B): strip PAC bits to canonical address
+        if ((opc === 0 && rm === 31) || opc === 8) { this.lastIndirect = at; this.pc = Number(this.r(rn) & PAC_INST_MASK); return; }                             // BRAAZ / BRABZ / BRAA / BRAB
+        if ((opc === 1 && rm === 31) || opc === 9) { const target = Number(this.r(rn) & PAC_INST_MASK); this.lastIndirect = at; this.x[30] = BigInt(at + 4); this.pc = target; return; }   // BLRAAZ / BLRABZ / BLRAA / BLRAB
+        if (opc === 2 && rn === 31 && rm === 31) { this.lastIndirect = at; this.pc = Number(this.x[30] & PAC_INST_MASK); return; }                               // RETAA / RETAB
+      }
+      return this.unsupported(word, at, 'a pointer-authenticated branch');
     }
     if (op0 === 0b110 && field(word, 24, 2) === 0b00) {   // exception generation
       const opc = field(word, 21, 3), ll = word & 3;
@@ -408,7 +539,14 @@ export class Arm64Cpu {
   }
   system(word, at) {
     const l = bit(word, 21), op0 = field(word, 19, 2), op1 = field(word, 16, 3), crn = field(word, 12, 4), crm = field(word, 8, 4), op2 = field(word, 5, 3), rt = word & 31;
-    if (op0 === 0 && crn === 2 && l === 0 && rt === 31) return;   // hints: NOP, YIELD, WFE, WFI, SEV, PACIASP/AUTIASP (no PAC keys: the pointer is unchanged and the check is the identity), BTI, ...
+    if (op0 === 0 && crn === 2 && l === 0 && rt === 31) {   // hints: NOP, YIELD, WFE, WFI, SEV, BTI, and hint-space PAC/AUT/XPACLRI
+      if (op1 === 3) {
+        if (crm === 0 && op2 === 7) this.x[30] &= PAC_INST_MASK;                         // XPACLRI
+        else if (crm === 1 && (op2 === 4 || op2 === 6)) this.x[17] &= PAC_INST_MASK;     // AUTIA1716 / AUTIB1716
+        else if (crm === 3 && (op2 & 4) !== 0) this.x[30] &= PAC_INST_MASK;              // AUTIAZ / AUTIASP / AUTIBZ / AUTIBSP
+      }
+      return;
+    }
     if (op0 === 0 && crn === 3 && l === 0) { if (op2 === 2) this.exclusive = null; else if ((op2 === 4 || op2 === 5) && this.mem.shared === true) this.mem.fence(); return; }   // barriers: DSB, DMB, ISB, SB (one thread of memory at a time, unless the memory is shared with parallel guest Workers: DSB / DMB order this thread's accesses against theirs); CLREX clears the exclusive monitor
     if (op0 === 0 && crn === 4 && l === 0) return this.unsupported(word, at, 'an MSR (immediate) to PSTATE');
     if (op0 >= 2) {   // MRS / MSR (register)
@@ -482,8 +620,20 @@ export class Arm64Cpu {
     }
     if (op === 0b0110) {
       if (bit(word, 30)) {   // data processing (1 source)
-        const opcode = field(word, 10, 6), v = this.r(rn) & ones(width);
-        if (field(word, 16, 5) !== 0) return this.unsupported(word, at, 'a pointer-authentication instruction');
+        const opcode = field(word, 10, 6), opcode2 = field(word, 16, 5);
+        if (opcode2 === 1 && sf && !bit(word, 29)) {   // ARMv8.3 PAC / AUT / XPAC (1-source)
+          if (opcode <= 3) return;                                                       // PACIA / PACIB / PACDA / PACDB (canonical)
+          if (opcode === 4 || opcode === 5) { this.w(rd, this.r(rd) & PAC_INST_MASK); return; }   // AUTIA / AUTIB
+          if (opcode === 6 || opcode === 7) { this.w(rd, this.r(rd) & PAC_DATA_MASK); return; }   // AUTDA / AUTDB
+          if (rn === 31) {
+            if (opcode <= 11) return;                                                    // PACIZA / PACIZB / PACDZA / PACDZB
+            if (opcode === 12 || opcode === 13 || opcode === 16) { this.w(rd, this.r(rd) & PAC_INST_MASK); return; }   // AUTIZA / AUTIZB / XPACI
+            if (opcode === 14 || opcode === 15 || opcode === 17) { this.w(rd, this.r(rd) & PAC_DATA_MASK); return; }   // AUTDZA / AUTDZB / XPACD
+          }
+          return this.unsupported(word, at, 'a pointer-authentication instruction');
+        }
+        const v = this.r(rn) & ones(width);
+        if (opcode2 !== 0) return this.unsupported(word, at, 'a pointer-authentication instruction');
         let result;
         if (opcode === 0) { result = 0n; for (let i = 0; i < width; i++) if ((v >> BigInt(i)) & 1n) result |= 1n << BigInt(width - 1 - i); }          // RBIT
         else if (opcode === 1) result = this.reverseBytes(v, width, 16);                                                                                   // REV16
@@ -501,6 +651,11 @@ export class Arm64Cpu {
         const q = sx(a, width) / sx(b, width); this.w(rd, ux(q, width)); return;
       }
       if (opcode >= 8 && opcode <= 11) { const amount = Number(b % BigInt(width)); this.w(rd, this.shifted(a, opcode - 8, amount, width)); return; }   // LSLV / LSRV / ASRV / RORV
+      if (opcode === 12 && sf && !bit(word, 29)) {   // PACGA Xd, Xn, Xm|SP: deterministic 32-bit auth tag in bits [63:32]
+        const mod = this.rsp(rm);
+        this.w(rd, (((a ^ mod) * PACGA_MUL) & 0xffffffff00000000n));
+        return;
+      }
       return this.unsupported(word, at, 'a data-processing (2 source) opcode (CRC32 / PAC)');
     }
     if (op1 && (op2 & 8)) {   // data processing (3 source)
@@ -574,7 +729,16 @@ export class Arm64Cpu {
         const option = field(word, 13, 3), s = bit(word, 12), scale = v ? (opc & 2 ? 4 : size) : size;
         address = Number(BigInt.asUintN(64, baseBig + this.extended(this.r(field(word, 16, 5)), option, s ? scale : 0, 64)) & TBI);
       } else if (sub === 0b00 && !v) return this.atomic(word, at);
-      else return this.unsupported(word, at, 'a load/store with pointer authentication');
+      else if (!v && size === 3 && (sub === 0b01 || sub === 0b11)) {   // ARMv8.3 LDRAA / LDRAB Xt, [Xn|SP, #simm10*8]{!}
+        const sBit = bit(word, 22), imm9 = field(word, 12, 9), wb = bit(word, 11);
+        const simm10 = signExtendInt((sBit << 9) | imm9, 10) * 8;
+        const cleanBase = baseBig & PAC_DATA_MASK;
+        const addr = tbiAddr(cleanBase) + simm10;
+        const val = this.mem.read(addr, 8);
+        this.w(rt, val);
+        if (wb) this.wsp(rn, (cleanBase + BigInt(simm10)) & M64);
+        return;
+      } else return this.unsupported(word, at, 'a load/store with pointer authentication');
     } else {
       const imm9 = signExtendInt(field(word, 12, 9), 9), mode = field(word, 10, 2), base = tbiAddr(baseBig);
       if (mode === 0 || mode === 2) address = base + imm9;            // unscaled (LDUR/STUR), unprivileged

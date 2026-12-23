@@ -1,10 +1,11 @@
 // The dock panels and the App summary: the iOS counterparts of the Android page's Execution log, Logcat, Network, Code and Examples tools.
-import { readContainer, parseMachO, readSymbols, libraryShortName } from './ios/macho.mjs?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { readClassMetadata, classRows } from './ios/objc-classes.mjs?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { formatBytes } from './ios/analyze.mjs?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { scrubPaths } from './diagnostics-summary.mjs?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { renderRequestDetails } from './lib/netlog-details.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { REASONS } from './lib/http-reasons.js?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
+import { formatBytes } from './ios/analyze.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { analyzeIpaCompatibility } from './ios/ipa-compat.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { scrubPaths } from './diagnostics-summary.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { renderRequestDetails } from './lib/netlog-details.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { REASONS } from './lib/http-reasons.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { createReadingHold } from './lib/reading-hold.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { harDocumentFromNetlog } from './lib/har-replay.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
 
 const el = (tag, className, text) => { const n = document.createElement(tag); if (className) n.className = className; if (text !== undefined) n.textContent = text; return n; };
 const pad = (n, w = 2) => String(n).padStart(w, '0');
@@ -20,11 +21,26 @@ const scheduleFrame = (fn) => (typeof requestAnimationFrame === 'function' ? req
 // ---------------------------------------------------------------------------------------------------------------- execution log
 export function createTrace({ $ }) {
   const out = $('trace-output'), count = $('trace-count'), panel = $('trace') ?? out?.closest?.('details') ?? null;
-  let lines = [], dirty = false, raf = 0;
+  const EMPTY = 'The log of the lab (what it read from the app, what the engine reported) appears here.';
+  let lines = [], dirty = false, raf = 0, renderedCount = 0, textNode = null, needsRebuild = true;
   const updateCount = () => { count.textContent = `${lines.length} event${lines.length === 1 ? '' : 's'}`; };
   const renderNow = () => {
     raf = 0; dirty = false;
-    out.textContent = lines.length ? lines.join('\n') : 'The log of the lab (what it read from the app, what the engine reported) appears here.';
+    if (!lines.length) {
+      textNode = null; renderedCount = 0; needsRebuild = true;
+      out.textContent = EMPTY;
+    } else if (typeof document.createTextNode !== 'function') {
+      out.textContent = lines.join('\n');
+      renderedCount = lines.length; needsRebuild = false;
+    } else if (needsRebuild || !textNode || textNode.parentNode !== out || renderedCount > lines.length) {
+      textNode = document.createTextNode(lines.join('\n'));
+      out.replaceChildren(textNode);
+      renderedCount = lines.length; needsRebuild = false;
+    } else if (renderedCount < lines.length) {
+      const chunk = lines.slice(renderedCount).join('\n');
+      textNode.appendData(renderedCount > 0 ? `\n${chunk}` : chunk);
+      renderedCount = lines.length;
+    }
     updateCount(); out.scrollTop = out.scrollHeight;
   };
   const schedule = () => {
@@ -33,9 +49,16 @@ export function createTrace({ $ }) {
     if (!raf) raf = scheduleFrame(renderNow);
   };
   panel?.addEventListener?.('toggle', () => { if (panel.open && dirty) renderNow(); });
-  $('trace-clear').addEventListener('click', () => { lines = []; renderNow(); });
+  $('trace-clear').addEventListener('click', () => { lines = []; needsRebuild = true; renderNow(); });
   $('trace-copy').addEventListener('click', () => navigator.clipboard?.writeText(lines.join('\n')).catch(() => {}));
-  return { append(line) { lines.push(`${clock(Date.now())}  ${scrubPaths(line)}`); if (lines.length > 4000) lines = lines.slice(-4000); schedule(); }, get lines() { return lines; } };
+  return {
+    append(line) {
+      lines.push(`${clock(Date.now())}  ${scrubPaths(line)}`);
+      if (lines.length > 4000) { lines = lines.slice(-4000); needsRebuild = true; }
+      schedule();
+    },
+    get lines() { return lines; },
+  };
 }
 
 // -------------------------------------------------------------------------------------------------------------------- console
@@ -43,15 +66,64 @@ const LEVELS = ['V', 'D', 'I', 'N', 'E', 'A'];   // stdout, debug, info, default
 const levelOf = (e) => (e.stream === 'stdout' ? 'V' : e.stream === 'stderr' ? 'E' : ({ debug: 'D', info: 'I', default: 'N', error: 'E', fault: 'A' }[e.level] ?? 'N'));
 export function createConsole({ root, getName = () => 'app' }) {
   const q = (s) => root.querySelector(s), out = q('.logcat-lines'), count = q('.logcat-count'), filter = q('.logcat-filter'), level = q('.logcat-level'), auto = q('.logcat-autoscroll');
-  let entries = [], dirty = false, raf = 0;
+  const hold = createReadingHold(out);
+  let entries = [], dirty = false, raf = 0, renderedIndex = 0, needsRebuild = true, emptyEl = null;
   const formatEntry = (e) => `${clock(e.epoch ?? (e.time ? performance.timeOrigin + e.time : Date.now()))}  ${e.stream === 'oslog' ? `[${e.subsystem ?? 'app'}${e.category ? `:${e.category}` : ''}] ` : `${e.stream}: `}${e.message}`;
-  const matches = (e) => LEVELS.indexOf(levelOf(e)) >= LEVELS.indexOf(level.value === 'V' ? 'V' : level.value) && (!filter.value.trim() || `${e.subsystem ?? ''} ${e.message}`.toLowerCase().includes(filter.value.trim().toLowerCase()));
+  const makeRow = (e) => { const d = el('div', `logcat-row level-${levelOf(e)}`); d.textContent = formatEntry(e); return d; };
   const updateCount = () => { count.textContent = `${entries.length} line${entries.length === 1 ? '' : 's'}`; };
   const renderNow = () => {
-    raf = 0; dirty = false;
-    const rows = entries.filter(matches).slice(-2000).map((e) => { const d = el('div', `logcat-row level-${levelOf(e)}`); d.textContent = formatEntry(e); return d; });
-    if (!rows.length) rows.push(el('div', 'logcat-empty', entries.length ? 'No line matches the filter.' : 'The app\'s console will appear here (stdout, stderr and os_log).'));
-    out.replaceChildren(...rows); updateCount();
+    raf = 0;
+    if (hold.busy()) { dirty = true; hold.onRelease(schedule); return; }
+    dirty = false;
+    const minLvl = LEVELS.indexOf(level.value === 'V' ? 'V' : level.value);
+    const needle = filter.value.trim().toLowerCase();
+    const matches = (e) => LEVELS.indexOf(levelOf(e)) >= minLvl && (!needle || `${e.subsystem ?? ''} ${e.message}`.toLowerCase().includes(needle));
+    if (needsRebuild || renderedIndex > entries.length) {
+      const matched = entries.filter(matches).slice(-2000);
+      if (matched.length) {
+        emptyEl = null;
+        if (typeof document.createDocumentFragment === 'function') {
+          const frag = document.createDocumentFragment();
+          for (const e of matched) frag.append(makeRow(e));
+          out.replaceChildren(frag);
+        } else {
+          out.replaceChildren(...matched.map(makeRow));
+        }
+      } else {
+        emptyEl = el('div', 'logcat-empty', entries.length ? 'No line matches the filter.' : 'The app\'s console will appear here (stdout, stderr and os_log).');
+        out.replaceChildren(emptyEl);
+      }
+      renderedIndex = entries.length; needsRebuild = false;
+    } else if (renderedIndex < entries.length) {
+      const toAdd = [];
+      for (let i = renderedIndex; i < entries.length; i++) {
+        if (matches(entries[i])) toAdd.push(makeRow(entries[i]));
+      }
+      renderedIndex = entries.length;
+      if (toAdd.length > 0) {
+        if (emptyEl) {
+          emptyEl = null;
+          if (typeof document.createDocumentFragment === 'function') {
+            const frag = document.createDocumentFragment();
+            for (const node of toAdd) frag.append(node);
+            out.replaceChildren(frag);
+          } else {
+            out.replaceChildren(...toAdd);
+          }
+        } else if (typeof document.createDocumentFragment === 'function') {
+          const frag = document.createDocumentFragment();
+          for (const node of toAdd) frag.append(node);
+          out.append(frag);
+        } else {
+          out.append(...toAdd);
+        }
+        while (out.childElementCount > 2000) out.firstElementChild?.remove();
+      } else if (!out.childElementCount) {
+        emptyEl = el('div', 'logcat-empty', entries.length ? 'No line matches the filter.' : 'The app\'s console will appear here (stdout, stderr and os_log).');
+        out.append(emptyEl);
+      }
+    }
+    updateCount();
     if (auto.checked) out.scrollTop = out.scrollHeight;
   };
   const schedule = () => {
@@ -59,12 +131,21 @@ export function createConsole({ root, getName = () => 'app' }) {
     if (!isPanelOpen(root)) { dirty = true; return; }
     if (!raf) raf = scheduleFrame(renderNow);
   };
+  const rebuild = () => { needsRebuild = true; renderNow(); };
   root?.addEventListener?.('toggle', () => { if (root.open && dirty) renderNow(); });
-  filter.addEventListener('input', renderNow); level.addEventListener('change', renderNow);
-  q('.logcat-clear').addEventListener('click', () => { entries = []; renderNow(); });
+  filter.addEventListener('input', rebuild); level.addEventListener('change', rebuild);
+  q('.logcat-clear').addEventListener('click', () => { entries = []; rebuild(); });
   q('.logcat-save').addEventListener('click', () => download(`console-${getName().replace(/[^A-Za-z0-9._-]+/g, '_')}.txt`, `${entries.map(formatEntry).join('\n')}\n`));
   renderNow();
-  return { push(entry) { entries.push(...(Array.isArray(entry) ? entry : [entry])); if (entries.length > 20000) entries = entries.slice(-20000); schedule(); }, clear() { entries = []; renderNow(); }, get entries() { return entries; } };
+  return {
+    push(entry) {
+      entries.push(...(Array.isArray(entry) ? entry : [entry]));
+      if (entries.length > 20000) { entries = entries.slice(-20000); needsRebuild = true; }
+      schedule();
+    },
+    clear() { entries = []; rebuild(); },
+    get entries() { return entries; },
+  };
 }
 
 // -------------------------------------------------------------------------------------------------------------------- network
@@ -79,7 +160,7 @@ export function detailEntryOf(e) {
 const detailCategory = (d) => (d.outcome === 'blocked-by-user' ? 'blocked' : d.outcome === 'pending' ? 'pending' : d.outcome === 'offline' ? 'refused' : d.outcome === 'response' ? (d.status >= 400 ? 'fail' : d.status >= 300 ? 'redirect' : 'ok') : 'error');
 
 /** `openModal(options)` is the page's modal host (lib/lab-modal.js): a click or Enter on a request opens its window, as on the Android page. createMock(entry) and redirectHost(entry) are the window's buttons. */
-export function createNetwork({ root, openModal = null, createMock = null, redirectHost = null, blockCalls = null }) {
+export function createNetwork({ root, openModal = null, createMock = null, redirectHost = null, blockCalls = null, getName = () => 'app' }) {
   const q = (s) => root.querySelector(s), rows = q('.netlog-rows'), count = q('.netlog-count'), filter = q('.netlog-filter'), category = q('.netlog-category');
   let entries = [];
   const cat = (e) => (e.ws && !e.error ? 'ok' : e.socket && !e.error && !e.status && e.done ? 'ok' : e.error ? 'error' : e.status >= 500 || e.status >= 400 ? 'fail' : e.status >= 300 ? 'redirect' : e.status >= 200 ? 'ok' : 'error');
@@ -89,7 +170,8 @@ export function createNetwork({ root, openModal = null, createMock = null, redir
   const notesOf = (d) => {
     const out = [];
     if (d.blockedBy) out.push(['nld-note-blocked', `Stopped by you: Controls › Network › Blocked calls (${d.blockedBy}). The request was not sent; the app got the error below.`]);
-    if (d.mockedBy) out.push(['nld-note-mock', `Answered by the lab, not sent: Controls › Network › Endpoint mocks (${d.mockedBy}).`]);
+    if (d.mockedBy) out.push(['nld-note-mock', d.mockMode === 'json-patch' ? `JSON Merge Patch (RFC 7386) applied over upstream response: Controls › Network › Endpoint mocks (${d.mockedBy}).` : `Answered by the lab, not sent: Controls › Network › Endpoint mocks (${d.mockedBy}).`]);
+    if (d.harReplay) out.push(['nld-note-mock', `Replayed offline from HAR 1.2 (${d.harName ?? 'recording.har'}): Controls › Network › HAR Replay.`]);
     if (d.via) out.push(['nld-note-redirect', `Redirect hosts (Controls › Network): sent to ${d.mappedUrl ?? d.via}${d.redirectKey ? ` by the rule ${d.redirectKey}` : ''}. The app sees the URL it asked for; only the browser request went to the target.`]);
     if (d.clientCert) out.push(d.clientCert.presented === false ? ['nld-note-error', `Client certificate (mTLS)${d.clientCert.subject ? ` (CN=${d.clientCert.subject})` : ''}: NOT presented — connect APK Lab Relay (Controls › Network).`] : ['', `Client certificate (mTLS): presented${d.clientCert.subject ? ` (CN=${d.clientCert.subject})` : ''}${d.clientCert.auto ? ' [automatic]' : ''}.`]);
     if (d.finalUrl) out.push(['', `The server redirected (3xx) and the browser followed to ${d.finalUrl}; the intermediate responses are not visible to a page.`]);
@@ -128,7 +210,8 @@ export function createNetwork({ root, openModal = null, createMock = null, redir
   };
   // ---- the menu of a request (right click, the Menu key or Shift+F10), as on the Android page: create a mock of it, redirect its host, ignore its endpoint or host, copy the URL
   let menu = null;
-  function closeMenu(restore = true) { if (!menu) return; const { node, opener, cleanup } = menu; menu = null; node.remove(); cleanup(); if (restore && opener?.isConnected) opener.focus?.(); }
+  const hold = createReadingHold(rows, { alsoBusy: () => !!menu });
+  function closeMenu(restore = true) { if (!menu) return; const { node, opener, cleanup } = menu; menu = null; node.remove(); cleanup(); if (restore && opener?.isConnected) opener.focus?.(); hold.release(); }
   function openMenu(e, x, y, opener) {
     closeMenu(false);
     const entry = detailEntryOf(e); if (entry.scheme === undefined) { try { entry.scheme = new URL(entry.url).protocol.replace(':', ''); } catch { /* no URL: a socket */ } }
@@ -159,28 +242,81 @@ export function createNetwork({ root, openModal = null, createMock = null, redir
     items.find((b) => !b.disabled)?.focus();
   }
   let dirty = false, raf = 0;
+  const rowCache = new Map();   // key -> { d, line, methodEl, urlEl, statusEl, entry }
+  const lineToRec = new WeakMap();
+  const hasMenu = !!(createMock || redirectHost || blockCalls);
+  if (openModal) {
+    rows.addEventListener('click', (ev) => {
+      const line = ev.target?.closest?.('.netlog-line');
+      const rec = line && lineToRec.get(line);
+      if (rec) openDetails(rec.entry);
+    });
+  }
+  if (openModal || hasMenu) {
+    rows.addEventListener('keydown', (ev) => {
+      const line = ev.target?.closest?.('.netlog-line');
+      const rec = line && lineToRec.get(line);
+      if (!rec) return;
+      if (openModal && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); openDetails(rec.entry); }
+      else if (hasMenu && (ev.key === 'ContextMenu' || (ev.shiftKey && ev.key === 'F10'))) { ev.preventDefault(); const r = line.getBoundingClientRect(); openMenu(rec.entry, r.left + 24, r.bottom, line); }
+    });
+  }
+  if (hasMenu) {
+    rows.addEventListener('contextmenu', (ev) => {
+      const line = ev.target?.closest?.('.netlog-line');
+      const rec = line && lineToRec.get(line);
+      if (!rec) return;
+      ev.preventDefault();
+      openMenu(rec.entry, ev.clientX, ev.clientY, line);
+    });
+  }
+  const routeOf = (e) => { try { const url = new URL(e.url); return `${url.host}${url.pathname}`; } catch { return e.url; } };
+  const statusLabelOf = (e) => String(e.status ?? (e.error ? e.error.match(/^-\d+/)?.[0] ?? 'Error' : e.done ? '—' : '…'));
+  const makeOrUpdateRow = (e) => {
+    const k = keyOf(e);
+    const cls = `netlog-entry cat-${cat(e)}${e.socket ? ' socket' : ''}${e.ws ? ' ws' : ''}`;
+    const route = routeOf(e), status = statusLabelOf(e);
+    let rec = rowCache.get(k);
+    if (rec) {
+      rec.entry = e;
+      if (rec.d.className !== cls) rec.d.className = cls;
+      if (rec.methodEl.textContent !== e.method) rec.methodEl.textContent = e.method;
+      if (rec.urlEl.textContent !== route) rec.urlEl.textContent = route;
+      if (rec.statusEl.textContent !== status) rec.statusEl.textContent = status;
+      return rec.d;
+    }
+    const d = el('div', cls), line = el('div', 'netlog-line');
+    const methodEl = el('span', '', e.method), urlEl = el('span', 'netlog-url', route), statusEl = el('span', 'netlog-status', status);
+    line.append(methodEl, urlEl, statusEl);
+    if (openModal) { line.tabIndex = 0; line.setAttribute('role', 'button'); line.setAttribute('aria-haspopup', 'dialog'); line.title = 'Show the request'; }
+    else if (hasMenu) line.tabIndex = 0;
+    d.append(line);
+    rec = { d, line, methodEl, urlEl, statusEl, entry: e };
+    rowCache.set(k, rec);
+    lineToRec.set(line, rec);
+    return d;
+  };
   const updateCount = () => { count.textContent = `${entries.length} request${entries.length === 1 ? '' : 's'}`; };
   const renderNow = () => {
-    raf = 0; dirty = false;
-    const shown = entries.filter((e) => (category.value === 'all' || cat(e) === category.value) && (!filter.value.trim() || `${e.method} ${e.url}`.toLowerCase().includes(filter.value.trim().toLowerCase())));
-    const nodes = shown.map((e) => {
-      const d = el('div', `netlog-entry cat-${cat(e)}${e.socket ? ' socket' : ''}`), line = el('div', 'netlog-line');
-      let route = e.url;
-      try { const url = new URL(e.url); route = `${url.host}${url.pathname}`; } catch { /* socket entries may not have a URL */ }
-      const status = e.status ?? (e.error ? e.error.match(/^-\d+/)?.[0] ?? 'Error' : e.done ? '—' : '…');
-      line.append(el('span', '', e.method), el('span', 'netlog-url', route), el('span', 'netlog-status', String(status)));
-      d.append(line);
-      if (openModal) { line.tabIndex = 0; line.setAttribute('role', 'button'); line.setAttribute('aria-haspopup', 'dialog'); line.title = 'Show the request'; line.addEventListener('click', () => openDetails(e)); line.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); openDetails(e); } }); }
-      if (createMock || redirectHost || blockCalls) {
-        line.tabIndex = 0;
-        line.addEventListener('contextmenu', (ev) => { ev.preventDefault(); openMenu(e, ev.clientX, ev.clientY, line); });
-        line.addEventListener('keydown', (ev) => { if (ev.key === 'ContextMenu' || (ev.shiftKey && ev.key === 'F10')) { ev.preventDefault(); const r = line.getBoundingClientRect(); openMenu(e, r.left + 24, r.bottom, line); } });
-      }
-      if (e.ws) d.classList.add('ws');
-      return d;
-    });
-    if (!nodes.length) nodes.push(el('div', 'netlog-empty', entries.length ? 'No request matches the filter.' : 'The app\'s requests appear here (URLSession through the browser\'s fetch). Nothing is sent unless the app asks.'));
-    rows.replaceChildren(...nodes); updateCount();
+    raf = 0;
+    if (hold.busy()) { dirty = true; hold.onRelease(schedule); return; }
+    dirty = false;
+    const catVal = category.value, needle = filter.value.trim().toLowerCase();
+    const shown = entries.filter((e) => (catVal === 'all' || cat(e) === catVal) && (!needle || `${e.method} ${e.url}`.toLowerCase().includes(needle)));
+    if (!shown.length) {
+      rows.replaceChildren(el('div', 'netlog-empty', entries.length ? 'No request matches the filter.' : 'The app\'s requests appear here (URLSession through the browser\'s fetch). Nothing is sent unless the app asks.'));
+    } else if (typeof document.createDocumentFragment === 'function') {
+      const frag = document.createDocumentFragment();
+      for (const e of shown) frag.append(makeOrUpdateRow(e));
+      rows.replaceChildren(frag);
+    } else {
+      rows.replaceChildren(...shown.map(makeOrUpdateRow));
+    }
+    if (rowCache.size > entries.length + 64) {
+      const live = new Set(entries.map(keyOf));
+      for (const k of rowCache.keys()) if (!live.has(k)) rowCache.delete(k);
+    }
+    updateCount();
     renderDetails();
   };
   const schedule = () => {
@@ -190,10 +326,15 @@ export function createNetwork({ root, openModal = null, createMock = null, redir
     if (!raf) raf = scheduleFrame(renderNow);
   };
   root?.addEventListener?.('toggle', () => { if (root.open && dirty) renderNow(); });
-  filter.addEventListener('input', renderNow); category.addEventListener('change', renderNow); q('.netlog-clear').addEventListener('click', () => { entries = []; renderNow(); });
+  filter.addEventListener('input', renderNow); category.addEventListener('change', renderNow); q('.netlog-clear').addEventListener('click', () => { entries = []; rowCache.clear(); renderNow(); });
+  q('.netlog-har')?.addEventListener('click', () => {
+    const pkg = String(getName?.() || 'app').replace(/[^A-Za-z0-9._-]+/g, '_');
+    const doc = harDocumentFromNetlog(entries, { packageName: getName?.() || 'app', redactSensitive: true });
+    download(`network-${pkg}-${Date.now()}.har`, JSON.stringify(doc, null, 2), 'application/json');
+  });
   renderNow();
   // an entry with an id that is already listed updates it (a request is sent at its start, then again with its status, size and end)
-  return { push(entry) { const at = entry.id !== undefined ? entries.findIndex((x) => x.id === entry.id && x.run === entry.run) : -1; if (at >= 0) entries[at] = { ...entries[at], ...entry }; else { entries.push(entry); if (entries.length > 500) entries = entries.slice(-500); } schedule(); }, clear() { entries = []; renderNow(); }, get entries() { return entries; } };
+  return { push(entry) { const at = entry.id !== undefined ? entries.findIndex((x) => x.id === entry.id && x.run === entry.run) : -1; if (at >= 0) entries[at] = { ...entries[at], ...entry }; else { entries.push(entry); if (entries.length > 500) entries = entries.slice(-500); } schedule(); }, clear() { entries = []; rowCache.clear(); renderNow(); }, get entries() { return entries; } };
 }
 
 // ------------------------------------------------------------------------------------------------------------------ diagnostics
@@ -234,7 +375,29 @@ export function createDiagnostics({ $ }) {
 }
 
 // ------------------------------------------------------------------------------------------------------------ code explorer & debugger
-export { parseBreakpointSpec, createCodeBrowser as createCodePanel } from './code-browser.mjs?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
+/** Parses a breakpoint expression: `0x<addr>`, `<image>+0x<offset>`, `Class.method`, or a symbol name. */
+export function parseBreakpointSpec(raw) {
+  const expr = String(raw ?? '').trim();
+  if (!expr) return null;
+  if (/^0x[0-9a-f]+$/i.test(expr)) {
+    const addr = parseInt(expr, 16);
+    if (!Number.isSafeInteger(addr) || addr <= 0) return null;
+    return { addr, label: `0x${addr.toString(16)}` };
+  }
+  const off = /^(.+?)\+0x([0-9a-f]+)$/i.exec(expr);
+  if (off) {
+    const offset = parseInt(off[2], 16);
+    if (!Number.isSafeInteger(offset) || offset < 0) return null;
+    return { imagePath: off[1].trim(), offset, label: `${off[1].trim()}+0x${offset.toString(16)}` };
+  }
+  if (!expr.startsWith('_') && !expr.startsWith('$') && expr.includes('.') && !expr.includes(' ')) {
+    const lastDot = expr.lastIndexOf('.');
+    const cls = expr.slice(0, lastDot).trim();
+    const meth = expr.slice(lastDot + 1).trim();
+    if (cls && meth) return { className: cls, method: meth, label: `${cls}.${meth}` };
+  }
+  return { symbol: expr, label: expr };
+}
 
 // ---------------------------------------------------------------------------------------------------------- the App summary
 /** The rows of the App summary, from the appInfo of the analysis (or of a source-built module). Each row: [label, value, state]. */
@@ -265,6 +428,12 @@ export function summaryRows(info) {
   add('Embedded frameworks', info.frameworks?.map((f) => f.name).join(', ') || 'none');
   add('Plug-ins', info.plugIns?.join(', ') || 'none'); add('Asset catalog', info.hasAssetsCar ? `Assets.car${info.assetsCar?.names ? ` (BOM store: ${info.assetsCar.names.map((n) => n.name).join(', ')})` : ''}` : 'none');
   add('Localizations', info.lprojs?.join(', ') || 'none'); add('Files', `${info.fileCount} · ${formatBytes(info.totalSize)} · ${info.container}`);
+  const compat = analyzeIpaCompatibility(info);
+  const compatLabel = { 'likely-supported': 'Likely supported', partial: 'Partial', 'likely-blocked': 'Likely blocked' }[compat.level] ?? compat.level;
+  const compatExtras = [];
+  if (compat.blockers.length) compatExtras.push(`${compat.blockers.length} blocker${compat.blockers.length === 1 ? '' : 's'}`);
+  if (compat.warnings.length) compatExtras.push(`${compat.warnings.length} warning${compat.warnings.length === 1 ? '' : 's'}`);
+  add('Compatibility', `${compatLabel} (${compat.score}/100)${compatExtras.length ? ` · ${compatExtras.join(', ')}` : ''}`, compat.level === 'likely-blocked' ? 'bad' : compat.level === 'partial' ? 'warn' : '');
   if (info.warnings?.length) add('Warnings', info.warnings.join(' | '), 'warn');
   return rows;
 }
@@ -296,13 +465,20 @@ export const EXAMPLE_NAMES = Object.freeze([
 export function createExamples({ $, base, onOpen, onRun }) {
   const list = $('scenario-list'), count = $('catalog-count');
   async function refresh({ published = true } = {}) {
-    const cards = []; let built = 0;
     // a site published without the example apps says so once instead of probing for each file
     if (!published) { list.replaceChildren(el('p', 'catalog-loading', 'This site carries no example apps. Open your own iOS developer build (an unencrypted arm64 .ipa or .app) in Open app: it stays in this browser.')); count.textContent = '0'; return 0; }   // site/tools/visit-dist.mjs waits for this '0'
-    for (const [id, title, description] of EXAMPLE_NAMES) {
-      const candidates = [`${id}.ipa`];
-      let url = null, found = null;
-      for (const c of candidates) { try { const r = await fetch(new URL(c, base), { method: 'HEAD', cache: 'no-store' }); if (r.ok && !/html/.test(r.headers.get('content-type') ?? '')) { url = new URL(c, base).href; found = c; break; } } catch { /* absent */ } }
+    // Probe all example archives in parallel instead of 25 serial HEAD round trips
+    const probed = await Promise.all(EXAMPLE_NAMES.map(async ([id, title, description]) => {
+      const candidate = `${id}.ipa`, candidateUrl = new URL(candidate, base).href;
+      let found = null, url = null;
+      try {
+        const r = await fetch(candidateUrl, { method: 'HEAD', cache: 'no-store' });
+        if (r.ok && !/html/.test(r.headers.get('content-type') ?? '')) { url = candidateUrl; found = candidate; }
+      } catch { /* absent */ }
+      return { id, title, description, candidate, url, found };
+    }));
+    const cards = []; let built = 0;
+    for (const { id, title, description, candidate, url, found } of probed) {
       if (found) built++;
       const card = el('article', 'scenario-card'); card.dataset.example = id; card.dataset.state = found ? 'built' : 'not-built';
       const top = el('div', 'scenario-card-top'), badge = el('span', `scenario-badge${found ? ' supported' : ''}`, found ? 'Built' : 'Not built');
@@ -313,10 +489,10 @@ export function createExamples({ $, base, onOpen, onRun }) {
       open.type = run.type = 'button'; open.disabled = run.disabled = !found; open.setAttribute('aria-label', `Open ${title}`); run.setAttribute('aria-label', `Run ${title}`);
       const ref = isCmd ? null : new URL(`${id}.png`, base).href;
       if (found) { open.addEventListener('click', () => onOpen(url, id, ref)); run.addEventListener('click', () => onRun(url, id, ref)); }
-      else open.title = run.title = `Not built: ${new URL(candidates[0], base).pathname.split('/').slice(-3).join('/')} does not exist yet (run tools/sync-examples.sh)`;
+      else open.title = run.title = `Not built: ${new URL(candidate, base).pathname.split('/').slice(-3).join('/')} does not exist yet (run tools/sync-examples.sh)`;
       actions.append(open);   // Open installs and launches it (no separate Run)
       if (found && !isCmd) { const img = el('img', 'scenario-ref'); img.src = new URL(`${id}.png`, base).href; img.alt = `iOS reference screenshot of ${title}`; img.width = 36; img.loading = 'lazy'; actions.prepend(img); }
-      card.append(top, el('h3', '', title), el('p', '', description), tags, el('div', 'scenario-filename', found ?? candidates[0]), actions);
+      card.append(top, el('h3', '', title), el('p', '', description), tags, el('div', 'scenario-filename', found ?? candidate), actions);
       cards.push(card);
     }
     list.replaceChildren(...cards); count.textContent = `${built}/${EXAMPLE_NAMES.length}`;

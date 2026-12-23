@@ -39,8 +39,8 @@
 //   path data d: 0 x y | 1 x y | 2 cx cy x y | 3 c1x c1y c2x c2y x y | 4 (move line quad cubic close)
 // What the painter cannot paint is returned by name (and the walker lists its own in
 // frame.unsupported).
-import { fontCSS } from './text-metrics.mjs?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
-import { paintImageCommand } from './image-painter.mjs?b=7e02abe75b6f0ce4480537a05eacd4971a24c159';
+import { fontCSS } from './text-metrics.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { paintImageCommand } from './image-painter.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
 
 const clamp8 = (v) => Math.round(Math.min(1, Math.max(0, v)) * 255);
 const css = ([r, g, b, a]) => `rgba(${clamp8(r)}, ${clamp8(g)}, ${clamp8(b)}, ${Math.min(1, Math.max(0, a))})`;
@@ -235,6 +235,7 @@ function fillRadial2(ctx, c, p) {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.drawImage(off, x0, y0);
   ctx.restore();
+  releaseCanvas(off);
 }
 
 // Run-time pixels by id (the `bitmap` op): the host's premultiplied BGRA rows, kept as a canvas.
@@ -267,10 +268,15 @@ export function setBitmapPixels(id, pixels) {
     }
   }
   const prev = bitmaps.get(id);
-  if (prev) releaseCanvas(prev);
-  const canvas = makeCanvas(width, height);
+  let canvas;
+  if (prev && prev.width === width && prev.height === height) {
+    canvas = prev;
+  } else {
+    if (prev) releaseCanvas(prev);
+    canvas = makeCanvas(width, height);
+    bitmaps.set(id, canvas);
+  }
   canvas.getContext('2d').putImageData(img, 0, 0);
-  bitmaps.set(id, canvas);
 }
 
 /** Releases all retained bitmap canvases and zeros their backing stores. */
@@ -439,7 +445,7 @@ function takeLayerCanvas(w, h) {
   ctx.clearRect(0, 0, w, h);
   return { canvas, ctx };
 }
-const LAYER_POOL_MAX = 6;
+const LAYER_POOL_MAX = 2;
 const giveBack = (canvas) => { if (pool.length < LAYER_POOL_MAX) pool.push(canvas); else releaseCanvas(canvas); };
 
 /** Releases all pooled offscreen layer canvases and zeros their backing stores. */
