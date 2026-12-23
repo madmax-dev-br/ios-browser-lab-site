@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en">
-<head><meta name="lab-build" content="0f63120adffa14b501b7c3ffd31acd2e36c701e3">
+<head><meta name="lab-build" content="62b807821defaf0b886e7c499cf960196387a647">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="dark light">
@@ -105,7 +105,7 @@
                 <p id="dev-hosts-note" class="cp-note">With "Allow all hosts" on (default) any name can be reached, still subject to CORS on the server (or to a proxy of your own). Off, only the hosts in the list are reachable and, with no hosts in the list, every name fails as on a phone in airplane mode.</p>
               </section>
               <section class="cp-sub" id="cp-sub-proxy" aria-labelledby="cp-sub-proxy-title"><h4 class="cp-subtitle" id="cp-sub-proxy-title">Proxy and relay</h4>
-                <div class="cp-item cp-stack" data-keywords="relay cors http"><label for="dev-proxy">Local relay address</label><input id="dev-proxy" type="text" spellcheck="false" autocomplete="off" placeholder="http://127.0.0.1:8787" aria-describedby="dev-proxy-note"><button id="dev-proxy-toggle" type="button">Connect relay</button><p id="dev-proxy-note" class="cp-note" role="status">Optional. Routes HTTP/HTTPS requests through APK Lab Relay without CORS. Connects automatically when the local relay is available (default 127.0.0.1:8787).</p></div>
+                <div class="cp-item cp-stack" data-keywords="relay cors http"><label for="dev-proxy">Local relay address</label><input id="dev-proxy" type="text" spellcheck="false" autocomplete="off" placeholder="empty: the APK Lab Relay, found by itself" aria-describedby="dev-proxy-note"><button id="dev-proxy-toggle" type="button">Connect relay</button><p id="dev-proxy-note" class="cp-note" role="status">Optional. Copy and run the command below in a terminal (no installation, Node.js 22+) and the lab connects automatically on 127.0.0.1:8787 to route HTTP/HTTPS requests without CORS.</p></div>
                 <div class="mcp-config relay-setup" id="relay-setup" data-keywords="relay cors curl terminal start copy command node simctl">
                   <div class="mcp-config-head"><span id="relay-cmd-title">Start the relay in a terminal (Node.js 22+)</span><button id="relay-copy" type="button" class="cp-button primary">Copy command</button></div>
                   <pre class="mcp-config-json" aria-labelledby="relay-cmd-title"><code id="relay-cmd-text"></code></pre>
@@ -661,6 +661,6 @@
       </form>
     </div>
   </div>
-  <script type="module" src="./app.bundle.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3"></script>
+  <script type="module" src="./app.bundle.mjs?b=62b807821defaf0b886e7c499cf960196387a647"></script>
 </body>
 </html>

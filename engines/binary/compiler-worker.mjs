@@ -6,7 +6,7 @@
 // so that the browser's lazy compilation of each function (Liftoff, on its first call) happens here; a module posted to another Worker shares its compiled code.
 let translateModPromise = null;
 function getTranslateMod() {
-  return translateModPromise ??= import('./runtime/engine/translate.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3');
+  return translateModPromise ??= import('./runtime/engine/translate.js?b=62b807821defaf0b886e7c499cf960196387a647');
 }
 
 let canTransferModule = true;

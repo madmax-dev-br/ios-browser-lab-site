@@ -543,7 +543,11 @@ figcaption strong{color:var(--ink)}
         <h3 id="cors-ways">What you can do</h3>
         <ol>
           <li><b>Rules in Controls › Network.</b> They can redirect a host, answer a request with a mock, or block it, so a request that the browser would refuse can be answered by the lab or sent elsewhere.</li>
-          <li><b>Local relay.</b> Start APK Lab Relay and the page detects it on <code>127.0.0.1:8787</code> (or connect manually under Controls › Network › Proxy and relay). It carries HTTP/HTTPS requests to remote and local servers without browser CORS restrictions, forwarding app headers and <code>Set-Cookie</code>. The Network panel marks each request sent through the relay.</li>
+          <li><b>Local relay (zero installation).</b> APK Lab Relay is bundled right in this site (<a href="./tools/apk-lab-relay.cjs" download><code>tools/apk-lab-relay.cjs</code></a>, zero dependencies, Node.js 22+). Copy the ready-to-run command in <b>Controls › Network › Proxy and relay</b>, or run it directly from a terminal with no installation and no files left behind:
+            <div class="code" data-name="APK Lab Relay (one command)" data-relay-cmd="./tools/apk-lab-relay.cjs"><pre><code># Node.js 22 or newer (no installation, no files left behind)
+curl -fsSL https://madmax-dev-br.github.io/ios-browser-lab-site/tools/apk-lab-relay.cjs | node
+# with options (pass "-" before flags): --platform ios · --port 8787 · --origin &lt;page origin&gt; · --ca &lt;file.pem&gt; · --no-open</code></pre></div>
+            On the default port (8787) the page detects it automatically (or connect manually under <b>Controls › Network › Proxy and relay</b>). It carries HTTP/HTTPS requests to remote and local servers without browser CORS restrictions, forwarding app headers, <code>Set-Cookie</code>, and client certificates (mTLS, in memory only), and with <code>--platform ios</code> also exposes the virtual device to <code>xcrun simctl</code>. The Network panel marks each request sent through the relay.</li>
         </ol>
       </section>
 
@@ -650,6 +654,44 @@ document.getElementById('theme-toggle')?.addEventListener('click', () => {
   try { localStorage.setItem('iosweb-theme', theme); } catch { /* the choice lasts for this page only */ }
 });
 for (const box of document.querySelectorAll('.table-scroll, .table-wrap, .diagram-box')) if (box.scrollWidth > box.clientWidth + 1) { box.tabIndex = 0; box.setAttribute('role', 'region'); box.setAttribute('aria-label', box.classList.contains('diagram-box') ? 'Diagram (scrollable)' : 'Table (scrollable)'); }
+
+// --- Code blocks: auto-rewrite relay curl command for the current host, plus copy button (mirrors apk-web site-pages.js) ---
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch { /* fallback */ }
+  const area = document.createElement('textarea'); area.value = text; area.setAttribute('readonly', ''); area.style.position = 'fixed'; area.style.opacity = '0'; document.body.append(area); area.select();
+  let done = false; try { done = document.execCommand('copy'); } catch { done = false; }
+  area.remove(); return done;
+}
+function isDefaultRelayOrigin(loc) {
+  return (loc.protocol === 'https:' && loc.hostname === 'madmax-dev-br.github.io' && !loc.port)
+    || (loc.protocol === 'http:' && (loc.hostname === '127.0.0.1' || loc.hostname === 'localhost') && loc.port === '8765');
+}
+function rewriteRelayCode(block, code) {
+  const rel = block.dataset.relayCmd;
+  if (!rel || (location.protocol !== 'http:' && location.protocol !== 'https:')) return;
+  try {
+    const scriptUrl = new URL(rel, document.baseURI || location.href).href;
+    const cmd = isDefaultRelayOrigin(location)
+      ? `curl -fsSL ${scriptUrl} | node`
+      : `curl -fsSL ${scriptUrl} | node - --origin ${location.origin}`;
+    code.textContent = code.textContent.replace(/^curl\s+-fsSL\s+\S+\s+\|\s+node(?:\s+[^\n]*)?$/m, cmd);
+  } catch { /* keep static fallback */ }
+}
+for (const block of document.querySelectorAll('.code')) {
+  const pre = block.querySelector('pre'), code = pre?.querySelector('code') ?? pre;
+  if (!pre) continue;
+  rewriteRelayCode(block, code);
+  const text = code.textContent.replace(/\n$/, ''), name = block.dataset.name ?? '';
+  const bar = document.createElement('div'), label = document.createElement('span'), copy = document.createElement('button');
+  bar.className = 'code-bar'; label.className = 'code-name'; label.textContent = name || 'Shell';
+  copy.type = 'button'; copy.className = 'copy'; copy.textContent = 'Copy'; copy.setAttribute('aria-label', `Copy code${name ? ': ' + name : ''}`);
+  copy.addEventListener('click', async () => {
+    const done = await copyText(text);
+    copy.textContent = done ? 'Copied' : 'Select and copy'; if (done) copy.dataset.done = '';
+    setTimeout(() => { copy.textContent = 'Copy'; delete copy.dataset.done; }, 1800);
+  });
+  bar.append(label, copy); block.prepend(bar); block.classList.add('has-bar');
+}
 
 // --- Diagrams ------------------------------------------------------------------------------------------------------------------------------------------------
 const figures = [...document.querySelectorAll('figure.diagram')];

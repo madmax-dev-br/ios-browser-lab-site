@@ -5,9 +5,9 @@
 // device view sends them. A tool the page cannot serve is not in the list; one that needs something missing at the time of the call (no app running, no frame yet, no
 // text field focused, a query the engine in use does not have) fails with that reason. Nothing is synthesized. Results are MCP content: text (JSON, compact) and images
 // (base64). DOM-free except Blob reading; no process.*.
-import { blockValue, outputsOf } from '../plugins/plugin-host.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
-import { createUiDiffTracker, matchesElementSelector } from './mcp-ui-diff.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
-import { harDocumentFromNetlog } from '../lib/har-replay.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { blockValue, outputsOf } from '../plugins/plugin-host.mjs?b=62b807821defaf0b886e7c499cf960196387a647';
+import { createUiDiffTracker, matchesElementSelector } from './mcp-ui-diff.mjs?b=62b807821defaf0b886e7c499cf960196387a647';
+import { harDocumentFromNetlog } from '../lib/har-replay.js?b=62b807821defaf0b886e7c499cf960196387a647';
 
 export const MAX_TEXT_CHARS = 400_000;
 /** The names the bridge must list, in the same order (tools/lab-mcp.mjs TOOLS). */

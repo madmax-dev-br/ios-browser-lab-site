@@ -1,7 +1,7 @@
 // An inflate Worker of the engine Worker (inflate-pool.mjs): expands one deflated entry of the app's archive with native
 // C++/SIMD deflate+CRC32 verification (inflateEntryGzipVerified), reading straight from the archive's File/Blob or bytes,
 // and hands the verified bytes back by transfer.
-import { crc32, inflateEntryGzipVerified, warmCrc32 } from '../../lib/zip-entry.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { crc32, inflateEntryGzipVerified, warmCrc32 } from '../../lib/zip-entry.js?b=62b807821defaf0b886e7c499cf960196387a647';
 
 let warmed = false;
 self.onmessage = async ({ data }) => {

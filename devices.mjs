@@ -5,9 +5,9 @@
 // Every other entry is marked `measured: false`: the size and scale are Apple's published logical resolutions, the insets and corner radius are estimates
 // until they are measured the same way. The page shows that mark next to the name.
 
-import { sanitizeHostMap, redirectsTextToHostMap } from './net-rules.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
-import { defaultAdsConfig, sanitizeAdsConfig } from './lib/google-ads-config.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
-import { DEFAULT_NETWORK_CONDITION, sanitizeNetworkCondition } from './lib/network-conditions.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { sanitizeHostMap, redirectsTextToHostMap } from './net-rules.mjs?b=62b807821defaf0b886e7c499cf960196387a647';
+import { defaultAdsConfig, sanitizeAdsConfig } from './lib/google-ads-config.js?b=62b807821defaf0b886e7c499cf960196387a647';
+import { DEFAULT_NETWORK_CONDITION, sanitizeNetworkCondition } from './lib/network-conditions.js?b=62b807821defaf0b886e7c499cf960196387a647';
 /** The enabled Redirect hosts rules as "from = to" lines (the engine's trace names them). */
 export const hostMapText = (rules) => (rules ?? []).filter((r) => r.enabled !== false && r.from && r.to).map((r) => `${r.from} = ${r.to}`).join('\n');
 

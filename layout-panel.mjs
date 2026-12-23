@@ -9,7 +9,7 @@
 //   - Split view: keyboard-navigable indented component tree on the left (highlighting the
 //     element on the device screen), and cropped screenshot preview + full properties &
 //     "Open in Code" jump on the right.
-import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { decodeFrameInPlace } from './engines/source-dev/host/frame-codec.mjs?b=62b807821defaf0b886e7c499cf960196387a647';
 
 const el = (tag, className, text) => {
   const n = document.createElement(tag);

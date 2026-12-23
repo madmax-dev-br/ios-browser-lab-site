@@ -1,13 +1,13 @@
 // The text of Controls › Execution › Diagnostics summary: what the last run did and where it stopped, in one text the visitor copies and sends.
 // It names nothing of the visitor's machine beyond the browser's name and version, and any host path that reaches it is cut (scrubPaths).
 
-import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
-import { stallSentence, stallLines, stallThreadLines } from './engine-api.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
-import { shortSymbol, shortSwiftNamesIn } from './swift-names.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
-import { thrownPriorityLine, thrownSectionLines } from './thrown-errors.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
-import { memorySectionLines } from './memory-section.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
-import { networkConditionSummaryLine } from './lib/network-conditions.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
-import { harReplaySummaryLines } from './lib/har-replay.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { swiftRuntimeOfImage, swiftRuntimeLine } from './swift-runtime.mjs?b=62b807821defaf0b886e7c499cf960196387a647';
+import { stallSentence, stallLines, stallThreadLines } from './engine-api.mjs?b=62b807821defaf0b886e7c499cf960196387a647';
+import { shortSymbol, shortSwiftNamesIn } from './swift-names.mjs?b=62b807821defaf0b886e7c499cf960196387a647';
+import { thrownPriorityLine, thrownSectionLines } from './thrown-errors.mjs?b=62b807821defaf0b886e7c499cf960196387a647';
+import { memorySectionLines } from './memory-section.mjs?b=62b807821defaf0b886e7c499cf960196387a647';
+import { networkConditionSummaryLine } from './lib/network-conditions.js?b=62b807821defaf0b886e7c499cf960196387a647';
+import { harReplaySummaryLines } from './lib/har-replay.js?b=62b807821defaf0b886e7c499cf960196387a647';
 
 /** What an end message adds to the stop it repeats (the last line the app wrote to stderr before abort(), as the Worker appends it):
  *  printed after 'as in "stopped at" above', so the reason of an uncaught exception is never hidden. */

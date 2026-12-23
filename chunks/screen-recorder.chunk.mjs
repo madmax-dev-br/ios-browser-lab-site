@@ -91,5 +91,5 @@ get finished(){return finished;},
 };
 }
 
-}, new URL("../lib/screen-recorder.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("../lib/screen-recorder.js?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 });

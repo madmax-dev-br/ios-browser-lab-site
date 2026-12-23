@@ -140,7 +140,7 @@ badge.textContent=cfg.preset&&cfg.preset!=='fill'?cfg.preset:'on';
 };
 const ensure=()=>{
 if(real)return Promise.resolve(real);
-return(loading??=__imp("./chunks/ads-panel.chunk.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", "ads-panel.mjs").then(({createAdsPanel})=>{
+return(loading??=__imp("./chunks/ads-panel.chunk.mjs?b=62b807821defaf0b886e7c499cf960196387a647", "ads-panel.mjs").then(({createAdsPanel})=>{
 real=createAdsPanel({
 $,
 getConfig:()=>state.settings.ads,
@@ -289,7 +289,7 @@ const appDataPanel=(()=>{
 let real=null,loading=null;
 const ensure=()=>{
 if(real)return Promise.resolve(real);
-return(loading??=__imp("./chunks/app-data-panel.chunk.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", "app-data-panel.mjs").then(({createAppDataPanel})=>{
+return(loading??=__imp("./chunks/app-data-panel.chunk.mjs?b=62b807821defaf0b886e7c499cf960196387a647", "app-data-panel.mjs").then(({createAppDataPanel})=>{
 real=createAppDataPanel({
 $,
 modals:modalHost,
@@ -352,7 +352,7 @@ else countEl.textContent=`${pending.info.images?.length??1} images`;
 };
 const ensure=()=>{
 if(real)return Promise.resolve(real);
-return(loading??=__imp("./chunks/code-browser.chunk.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", "code-browser.mjs").then(({createCodeBrowser})=>{
+return(loading??=__imp("./chunks/code-browser.chunk.mjs?b=62b807821defaf0b886e7c499cf960196387a647", "code-browser.mjs").then(({createCodeBrowser})=>{
 real=createCodeBrowser({
 root,
 getBundle:()=>state.bundle,
@@ -414,7 +414,7 @@ let real=null,loading=null;
 const pending={appSet:false,running:false};
 const ensure=()=>{
 if(real)return Promise.resolve(real);
-return(loading??=__imp("./chunks/layout-panel.chunk.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", "layout-panel.mjs").then(({createLayoutPanel})=>{
+return(loading??=__imp("./chunks/layout-panel.chunk.mjs?b=62b807821defaf0b886e7c499cf960196387a647", "layout-panel.mjs").then(({createLayoutPanel})=>{
 real=createLayoutPanel({
 root,
 getEngine:()=>state.engine,
@@ -589,7 +589,7 @@ layoutBoundsOverlay.setEnabled(on,state.lastFrame);if(on)lbGeomKey=lbKey();
 function applySettings({pushToEngine=true}={}){
 state.lastPaintedBinHash=null;
 saveSettings(state.settings);
-view.apply(state.settings,{headlessRender:headlessForLoad()});syncControls();syncLayoutBounds();
+view.apply(state.settings,{headlessRender:headlessForLoad()});syncControls();syncLayoutBounds();renderRelayCommand();
 const nextHeadless=headlessForLoad();
 const headlessChanged=nextHeadless!==lastHeadlessApplied;
 lastHeadlessApplied=nextHeadless;
@@ -766,7 +766,7 @@ return true;
 }catch(error){
 if(automatic)return false;
 input.disabled=false;
-note.textContent=`Local relay unavailable: ${error.message}`;
+note.textContent=`Local relay unavailable (${error.message}). Copy and run the command below in a terminal and try again.`;
 return false;
 }finally{if(!automatic)button.disabled=false;}
 }
@@ -787,7 +787,7 @@ const note=$('dev-proxy-note');if(relayOrigin||note.dataset.access===relayAccess
 note.dataset.access=relayAccess;
 note.textContent=relayAccess==='denied'
 ?'This browser blocks the page from reaching this computer (site settings › Local network access): the local relay cannot be reached.'
-:'"Connect relay" looks for the local relay (the browser asks once to let this page reach your computer); after that it connects by itself whenever the relay is running.';
+:'Start the relay with the command below, then click "Connect relay" once (the browser asks once to let this page reach your computer); after that it connects by itself whenever the relay is running.';
 }
 watchLocalNetworkAccess((access)=>{
 relayAccess=access;delete $('dev-proxy-note').dataset.access;
@@ -850,9 +850,12 @@ button.textContent=copied?'Copied':'Selected: Ctrl+C';
 relayCopyTimer=setTimeout(()=>{button.textContent='Copy command';},1800);
 });
 const checkAfterReturn=()=>{
-if(!relayCopyPending||relayOrigin||relayUserDisconnected)return;
+if((!relayCopyPending&&!$('cp-sec-network')?.open)||relayOrigin||relayUserDisconnected)return;
 tryAutoConnectRelay({force:true}).then((ok)=>{if(ok)relayCopyPending=false;}).catch(()=>{});
 };
+$('cp-sec-network')?.addEventListener('toggle',()=>{
+if($('cp-sec-network').open){renderRelayCommand();tryAutoConnectRelay({force:true});}
+});
 document.addEventListener?.('visibilitychange',()=>{if(document.visibilityState==='visible')checkAfterReturn();});
 window.addEventListener?.('focus',checkAfterReturn);
 }
@@ -2294,7 +2297,7 @@ try{
 if(coiEl.checked){
 store.set(COI_KEY,true);
 if(coiStatus)coiStatus.textContent='Enabling Cross-origin isolation (registering coi-sw.js)…';
-const swUrl=new URL('./coi-sw.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3',__m.url);
+const swUrl=new URL('./coi-sw.js?b=62b807821defaf0b886e7c499cf960196387a647',__m.url);
 const reg=await navigator.serviceWorker.register(swUrl.href,{scope:'./'});
 const worker=reg.installing||reg.waiting||reg.active;
 if(worker&&worker.state!=='activated'){
@@ -2329,7 +2332,7 @@ workerWarmStarted=true;
 engines.binary.warmSystem({config:state.settings.swiftuiConfig==='debug'?'debug':'release',tcache:state.settings.systemTranslationCache!==false,systemImageManifest:systemImageManifestName()});
 return;
 }
-__imp("./chunks/sysimage-warm.chunk.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", "engines/binary/sysimage-warm.mjs").then(({createSystemImageWarm})=>{
+__imp("./chunks/sysimage-warm.chunk.mjs?b=62b807821defaf0b886e7c499cf960196387a647", "engines/binary/sysimage-warm.mjs").then(({createSystemImageWarm})=>{
 if(sysWarm||!sysWarmOn()||state.running||state.busy||state.opening)return;
 sysWarm=createSystemImageWarm({base:new URL('./engines/binary/runtime/system-image/',__m.url).href,manifestName:systemImageManifestName(),onEvent:(line)=>trace.append(line),paused:()=>!!state.opening||state.busy});
 sysWarm.start({config:state.settings.swiftuiConfig==='debug'?'debug':'release',tcache:state.settings.systemTranslationCache!==false});
@@ -2381,7 +2384,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)tryAutoCon
 let rawScreenRecorder=null,recorderLoading=null;
 const ensureScreenRecorder=()=>{
 if(rawScreenRecorder)return Promise.resolve(rawScreenRecorder);
-return(recorderLoading??=__imp("./chunks/screen-recorder.chunk.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", "lib/screen-recorder.js").then(({createScreenRecorder})=>{
+return(recorderLoading??=__imp("./chunks/screen-recorder.chunk.mjs?b=62b807821defaf0b886e7c499cf960196387a647", "lib/screen-recorder.js").then(({createScreenRecorder})=>{
 rawScreenRecorder=createScreenRecorder({
 paint(canvas,{limit,fit}={}){
 if(!state.running||!state.lastFrame)throw Object.assign(new Error('No running app frame on screen to record.'),{code:'no-frame'});
@@ -2430,7 +2433,7 @@ if(fleet.instance){const keep=$('keep-app-data');keep.disabled=true;keep.closest
 window.lab=Object.assign(window.lab||{},{draggable:makeDraggable,dropTarget:installDropTarget});
 window.iosLab={fleet,fleetUI,netRules,harReplayPanel,adsPanel,appDataPanel,netRouteCtrl,sideTabs,overlays,debuggerCtrl,openLink,webViews,state,engines,view,imageBitmaps,toolDock,run,stop:stopEngine,openApp,launch,goHome,relaunch,geometryFor,SYSTEM_VERSION,consolePanel,trace,diagnostics,codePanel,network,installedApps,refreshInstalled,launchInstalled,removeInstalled,plugins:pluginHost,pluginsPanel,extensionStore,mcp:mcpPanel,ensureRenderedFrame,headlessActive:()=>headlessForLoad()};
 
-}, new URL("./app.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./app.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "lib/panel-sections.js": [(__e, __r, __m) => {
 __def(__e, { initCollapsibleSections: () => initCollapsibleSections });
 
@@ -2440,7 +2443,7 @@ for(const section of sections)section.open=false;
 return sections;
 }
 
-}, new URL("./lib/panel-sections.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./lib/panel-sections.js?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "lib/help-tips.js": [(__e, __r, __m) => {
 __def(__e, { initHelpTips: () => initHelpTips });
 
@@ -2596,11 +2599,11 @@ heading.after(wrap);
 return made;
 }
 
-}, new URL("./lib/help-tips.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./lib/help-tips.js?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "lib/control-panel-ui.js": [(__e, __r, __m) => {
 __def(__e, { matchesQuery: () => matchesQuery, networkSummary: () => networkSummary, sectionSummaries: () => sectionSummaries, initControlPanelUI: () => initControlPanelUI });
 
-const ITEM='.cp-item, fieldset.cp-core, label.cp-field, label.cp-check, .pl-power, .cp-microg-open';
+const ITEM='.cp-item, .relay-setup, fieldset.cp-core, label.cp-field, label.cp-check, .pl-power, .cp-microg-open';
 const fold=text=>String(text??'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase();
 const count=text=>{const match=/^(\d+)/.exec(String(text??'').trim());return match?Number(match[1]):0;};
 const plural=(n,one,many=`${one}s`)=>`${n} ${n===1?one:many}`;
@@ -2733,13 +2736,13 @@ control?.focus?.();
 return{filter,refresh};
 }
 
-}, new URL("./lib/control-panel-ui.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./lib/control-panel-ui.js?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "local-relay.mjs": [(__e, __r, __m) => {
 __def(__e, { RELAY_DEFAULT_PORT: () => RELAY_DEFAULT_PORT, RELAY_NAME: () => RELAY_NAME, RELAY_DEFAULT_ORIGINS: () => RELAY_DEFAULT_ORIGINS, RELAY_IOS_ORIGINS: () => RELAY_IOS_ORIGINS, RELAY_SCRIPT_PATH: () => RELAY_SCRIPT_PATH, DEFAULT_RELAY_ORIGIN: () => DEFAULT_RELAY_ORIGIN, relayScriptUrl: () => relayScriptUrl, relayPortFromProxy: () => relayPortFromProxy, relayStartCommand: () => relayStartCommand, localNetworkAccess: () => localNetworkAccess, watchLocalNetworkAccess: () => watchLocalNetworkAccess, loopbackOrigin: () => loopbackOrigin, probeLocalRelayInfo: () => probeLocalRelayInfo, probeLocalRelay: () => probeLocalRelay, localRelayUrl: () => localRelayUrl });
 const RELAY_DEFAULT_PORT=8787;
 const RELAY_NAME='apk-lab-relay';
 const RELAY_DEFAULT_ORIGINS=['https://madmax-dev-br.github.io','http://127.0.0.1:8765','http://localhost:8765'];
-const RELAY_IOS_ORIGINS=['http://127.0.0.1:8771','http://localhost:8771'];
+const RELAY_IOS_ORIGINS=['http://127.0.0.1:8771','http://localhost:8771','http://127.0.0.1:8080','http://localhost:8080'];
 const RELAY_SCRIPT_PATH='tools/apk-lab-relay.cjs';
 const DEFAULT_RELAY_ORIGIN=`http://127.0.0.1:${RELAY_DEFAULT_PORT}`;
 const LOOPBACK_HOSTS=new Set(['127.0.0.1','localhost','[::1]','::1']);
@@ -2831,7 +2834,7 @@ if(value!==undefined&&value!==null&&value!=='')url.searchParams.set(name,String(
 return url;
 }
 
-}, new URL("./local-relay.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./local-relay.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "client-identity.mjs": [(__e, __r, __m) => {
 __def(__e, { destination: () => destination, destinationOfUrl: () => destinationOfUrl, parseClientCertHosts: () => parseClientCertHosts, clientCertHostMatches: () => clientCertHostMatches, isPkcs8Der: () => isPkcs8Der, toPkcs8Der: () => toPkcs8Der, encodeBase64: () => encodeBase64, decodeBase64: () => decodeBase64, decodeGuestClientIdentity: () => decodeGuestClientIdentity, identityKey: () => identityKey, NO_IDENTITY_CODE: () => NO_IDENTITY_CODE, relayControlUrl: () => relayControlUrl, forgetClientIdentities: () => forgetClientIdentities, registerClientIdentity: () => registerClientIdentity, clientIdentityStatus: () => clientIdentityStatus });
 
@@ -3035,7 +3038,7 @@ if(seen.every((entry)=>entry.state==='none'))return{state:'warn',label:'On, no c
 return{state:'on',label:'On, connecting',text:`mTLS: ${text}.`};
 }
 
-}, new URL("./client-identity.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./client-identity.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "relay-simctl.mjs": [(__e, __r, __m) => {
 __def(__e, { createRelaySimctl: () => createRelaySimctl });
 
@@ -3203,7 +3206,7 @@ status:()=>state,
 };
 }
 
-}, new URL("./relay-simctl.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./relay-simctl.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "lib/tool-dock.js": [(__e, __r, __m) => {
 __def(__e, { createToolDock: () => createToolDock });
 
@@ -3277,7 +3280,7 @@ layout();
 return{open,close,get active(){return S.active;},setHeight(value){S.height=clamp(value);layout();},state:S};
 }
 
-}, new URL("./lib/tool-dock.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./lib/tool-dock.js?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "lib/device-zoom.js": [(__e, __r, __m) => {
 __def(__e, { ZOOM_STEPS: () => ZOOM_STEPS, nextZoom: () => nextZoom, readZoom: () => readZoom, writeZoom: () => writeZoom, createDeviceZoom: () => createDeviceZoom });
 
@@ -3327,7 +3330,7 @@ sync();
 return{sync};
 }
 
-}, new URL("./lib/device-zoom.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./lib/device-zoom.js?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "lib/device-fullscreen.js": [(__e, __r, __m) => {
 __def(__e, { FULLSCREEN_MAX_SCALE: () => FULLSCREEN_MAX_SCALE, createDeviceFullscreen: () => createDeviceFullscreen });
 
@@ -3363,7 +3366,7 @@ doc.addEventListener('keydown',event=>{if(isOpen()&&event.key==='Escape'&&!event
 return{open,close,isOpen};
 }
 
-}, new URL("./lib/device-fullscreen.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./lib/device-fullscreen.js?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "lib/lab-modal.js": [(__e, __r, __m) => {
 __def(__e, { MODAL_SIZES: () => MODAL_SIZES, MAX_MODAL_HTML: () => MAX_MODAL_HTML, createModalHost: () => createModalHost });
 
@@ -3435,7 +3438,7 @@ yes.focus?.();
 return{open:openModal,ask,closeAll:()=>{for(const modal of[...open.values()])modal.close('code');},get count(){return open.size;}};
 }
 
-}, new URL("./lib/lab-modal.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./lib/lab-modal.js?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "devices.mjs": [(__e, __r, __m) => {
 __def(__e, { hostMapText: () => hostMapText, SYSTEM_VERSION: () => SYSTEM_VERSION, DEVICES: () => DEVICES, DEFAULT_DEVICE: () => DEFAULT_DEVICE, DYNAMIC_TYPE: () => DYNAMIC_TYPE, LANGUAGES: () => LANGUAGES, REGIONS: () => REGIONS, TIME_ZONES: () => TIME_ZONES, DEFAULT_SETTINGS: () => DEFAULT_SETTINGS, deviceById: () => deviceById, geometryFor: () => geometryFor, parseArgs: () => parseArgs, deviceConfigFor: () => deviceConfigFor, sanitizeSettings: () => sanitizeSettings });
 
@@ -3534,7 +3537,7 @@ out.custom.scale=[1,2,3].includes(out.custom.scale)?out.custom.scale:3;
 return out;
 }
 
-}, new URL("./devices.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./devices.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "device-view.mjs": [(__e, __r, __m) => {
 __def(__e, { createDeviceView: () => createDeviceView });
 
@@ -3818,7 +3821,7 @@ resourcesChanged(){gpu?.invalidate();},
 apply,fitDevice,paintFrame,noteHeadlessFrame,setHeadlessBadge,showApp,clearCanvas,canvas,screen,device,get hasFrame(){return view.hasFrame;},get hasPainted(){return view.hasPainted;},get geometry(){return view.geometry;},get frames(){return view.frames;},state:view};
 }
 
-}, new URL("./device-view.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./device-view.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "engine-api.mjs": [(__e, __r, __m) => {
 __def(__e, { PROTOCOL: () => PROTOCOL, EngineUnavailable: () => EngineUnavailable, Emitter: () => Emitter, WorkerEngine: () => WorkerEngine, stallSentence: () => stallSentence, stallLines: () => stallLines, stallThreadLines: () => stallThreadLines, BINARY_ENGINE_MISSING: () => BINARY_ENGINE_MISSING, createEngines: () => createEngines });
 
@@ -4123,7 +4126,7 @@ const sourceDev=new WorkerEngine({id:'source-dev',label:'source-built module (de
 return{binary,'source-dev':sourceDev};
 }
 
-}, new URL("./engine-api.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./engine-api.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "ios/bundle.mjs": [(__e, __r, __m) => {
 __def(__e, { BundleError: () => BundleError, Bundle: () => Bundle, findAppRoot: () => findAppRoot, bundleFromZip: () => bundleFromZip, bundleFromZipFile: () => bundleFromZipFile, bundleFromFiles: () => bundleFromFiles, bundleFromMap: () => bundleFromMap, isMachO: () => isMachO, bundleFromExecutable: () => bundleFromExecutable, readFileBytes: () => readFileBytes, setRangeThreshold: () => setRangeThreshold, openInput: () => openInput, readBundleURLSchemes: () => readBundleURLSchemes, filesFromEntry: () => filesFromEntry });
 
@@ -4293,7 +4296,7 @@ for(const child of batch)out.push(...await filesFromEntry(child,`${base}${entry.
 return out;
 }
 
-}, new URL("./ios/bundle.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./ios/bundle.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "simctl.mjs": [(__e, __r, __m) => {
 __def(__e, { runSimctl: () => runSimctl, runSimctlArgs: () => runSimctlArgs });
 
@@ -4399,7 +4402,7 @@ return error('spawn supports only the app console snapshot: simctl spawn booted 
 }catch(e){return error(e.message);}
 }
 
-}, new URL("./simctl.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./simctl.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "terminal.mjs": [(__e, __r, __m) => {
 __def(__e, { createTerminal: () => createTerminal });
 function createTerminal(root,run){
@@ -4509,7 +4512,7 @@ input.value=history[index]??draft;
 root.addEventListener('toggle',()=>{if(root.open){scrollBottom();input.focus();}});
 }
 
-}, new URL("./terminal.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./terminal.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "analysis-client.mjs": [(__e, __r, __m) => {
 __def(__e, { createAnalysisClient: () => createAnalysisClient });
 
@@ -4532,7 +4535,7 @@ const spawn=()=>{
 clearIdle();
 if(worker||failed)return worker;
 try{
-const rt=new URLSearchParams(location.search).get('range-threshold'),url=new URL('./analysis-worker.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3',__m.url);if(rt!==null)url.searchParams.set('rt',rt);const b=document.querySelector('meta[name="lab-build"]')?.content;if(b)url.searchParams.set('b',b);
+const rt=new URLSearchParams(location.search).get('range-threshold'),url=new URL('./analysis-worker.mjs?b=62b807821defaf0b886e7c499cf960196387a647',__m.url);if(rt!==null)url.searchParams.set('rt',rt);const b=document.querySelector('meta[name="lab-build"]')?.content;if(b)url.searchParams.set('b',b);
 worker=new Worker(url,{type:'module',name:'analysis'});
 worker.onmessage=({data})=>{
 if(data?.event==='progress'){onProgress(data);return;}
@@ -4579,7 +4582,7 @@ bundle.archive=r.prefix?{prefix:r.prefix}:undefined;
 return{bundle,info:r.info,styles:r.styles,icon:r.iconBlob?{blob:r.iconBlob,from:r.iconFrom,dark:r.iconDark??null}:null,iconWhy:r.iconWhy??[],where:'helper Worker'};
 }catch(error){if(error?.message!=='no helper'&&!/analysis helper failed/.test(error?.message??''))throw error;}
 }
-const{analyzeBundle}=await Promise.resolve(__r("ios/analyze.mjs")),{readAppIcon}=await import(new URL("./ios/app-icon.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href),{launchStyles}=await import(new URL("./ios/launch-style.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href);
+const{analyzeBundle}=await Promise.resolve(__r("ios/analyze.mjs")),{readAppIcon}=await import(new URL("./ios/app-icon.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href),{launchStyles}=await import(new URL("./ios/launch-style.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href);
 const bundle=await openInput(input,{onProgress}),info=await analyzeBundle(bundle);
 const styles=skipVisuals?null:await launchStyles(bundle).catch(()=>null);
 const icon=skipVisuals?{blob:null,why:[]}:await readAppIcon(bundle).catch((e)=>({blob:null,why:[`the icon cannot be read (${e.message})`]}));
@@ -4588,7 +4591,7 @@ return{bundle,info,styles,icon:icon?.blob?{blob:icon.blob,from:icon.from,dark:ic
 };
 }
 
-}, new URL("./analysis-client.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./analysis-client.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "engines/source-dev/host/image-painter.mjs": [(__e, __r, __m) => {
 __def(__e, { clearTintedCache: () => clearTintedCache, setImageAssets: () => setImageAssets, planImage: () => planImage, paintImageCommand: () => paintImageCommand });
 
@@ -4726,7 +4729,7 @@ ctx.restore();
 }
 }
 
-}, new URL("./engines/source-dev/host/image-painter.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./engines/source-dev/host/image-painter.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "engines/source-dev/host/sf-symbols.mjs": [(__e, __r, __m) => {
 __def(__e, { resolveSymbol: () => resolveSymbol, describeSymbol: () => describeSymbol, paintSymbol: () => paintSymbol });
 
@@ -5462,7 +5465,7 @@ ctx.drawImage(off,0,0,pw,ph,c.x,c.y,w,h);
 ctx.restore();
 }
 
-}, new URL("./engines/source-dev/host/sf-symbols.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./engines/source-dev/host/sf-symbols.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "engines/source-dev/host/canvas-painter.mjs": [(__e, __r, __m) => {
 __def(__e, { BLEND: () => BLEND, setBitmapPixels: () => setBitmapPixels, clearBitmaps: () => clearBitmaps, clearLayerPool: () => clearLayerPool, paint: () => paint });
 
@@ -6056,7 +6059,7 @@ ctx.restore();
 return skipped;
 }
 
-}, new URL("./engines/source-dev/host/canvas-painter.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./engines/source-dev/host/canvas-painter.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "engines/source-dev/host/frame-codec.mjs": [(__e, __r, __m) => {
 __def(__e, { NAMES: () => NAMES, FRAME_MAGIC: () => FRAME_MAGIC, FRAGMENT_MAGIC: () => FRAGMENT_MAGIC, FRAME_FORMAT_BINARY: () => FRAME_FORMAT_BINARY, isBinaryFrame: () => isBinaryFrame, decodeFrame: () => decodeFrame, binaryFrameHash: () => binaryFrameHash, decodeFrameInPlace: () => decodeFrameInPlace, encodeFrame: () => encodeFrame, frameDifference: () => frameDifference });
 
@@ -6217,7 +6220,7 @@ for(const k of ka){const d=frameDifference(a[k],b[k],`${path}.${k}`);if(d)return
 return null;
 }
 
-}, new URL("./engines/source-dev/host/frame-codec.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./engines/source-dev/host/frame-codec.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "engines/source-dev/host/text-metrics.mjs": [(__e, __r, __m) => {
 __def(__e, { FONT_STACKS: () => FONT_STACKS, registerFontAlias: () => registerFontAlias, unregisterFontAlias: () => unregisterFontAlias, clearFontAliases: () => clearFontAliases, customFont: () => customFont, perEmMetrics: () => perEmMetrics, parseSpec: () => parseSpec, fontCSS: () => fontCSS, fakeTextMetrics: () => fakeTextMetrics, canvasTextMetrics: () => canvasTextMetrics, hostImports: () => hostImports });
 
@@ -6385,7 +6388,7 @@ const view=new DataView(getMemory().buffer,out,32);
 };
 }
 
-}, new URL("./engines/source-dev/host/text-metrics.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./engines/source-dev/host/text-metrics.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "engines/binary/container-store.mjs": [(__e, __r, __m) => {
 __def(__e, { FORMAT: () => FORMAT, storageStatus: () => storageStatus, normalizeSnapshot: () => normalizeSnapshot, preloadContainerDB: () => preloadContainerDB, loadAllForLaunch: () => loadAllForLaunch, loadContainerChecked: () => loadContainerChecked, loadContainer: () => loadContainer, saveContainer: () => saveContainer, deleteContainer: () => deleteContainer, loadKV: () => loadKV, saveKV: () => saveKV, emptySystem: () => emptySystem, normalizeSystem: () => normalizeSystem, loadSystemChecked: () => loadSystemChecked, loadSystem: () => loadSystem, saveSystem: () => saveSystem, kvNode: () => kvNode, persistable: () => persistable, treeOf: () => treeOf });
 
@@ -6513,7 +6516,7 @@ parent.children.push(node);
 return root.children;
 }
 
-}, new URL("./engines/binary/container-store.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./engines/binary/container-store.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "panels.mjs": [(__e, __r, __m) => {
 __def(__e, { download: () => download, createTrace: () => createTrace, createConsole: () => createConsole, detailEntryOf: () => detailEntryOf, createNetwork: () => createNetwork, buildDiagnosticsText: () => buildDiagnosticsText, createDiagnostics: () => createDiagnostics, parseBreakpointSpec: () => parseBreakpointSpec, summaryRows: () => summaryRows, renderSummary: () => renderSummary, EXAMPLE_NAMES: () => EXAMPLE_NAMES, createExamples: () => createExamples });
 
@@ -6985,7 +6988,7 @@ return built;
 return{refresh};
 }
 
-}, new URL("./panels.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./panels.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "diagnostics-summary.mjs": [(__e, __r, __m) => {
 __def(__e, { exitExtra: () => exitExtra, scrubPaths: () => scrubPaths, isDataStop: () => isDataStop, withoutIdentity: () => withoutIdentity, shortUrls: () => shortUrls, shortStack: () => shortStack, browserName: () => browserName, bundleImageNames: () => bundleImageNames, importAnalysisLines: () => importAnalysisLines, weakNullSummary: () => weakNullSummary, SECTIONS: () => SECTIONS, RESULT_MAX_LINES: () => RESULT_MAX_LINES, diagnosticsSections: () => diagnosticsSections, headlineLines: () => headlineLines, nilLookupLines: () => nilLookupLines, dominantApiCall: () => dominantApiCall, stoppedStack: () => stoppedStack, nextStopLines: () => nextStopLines, nextStopFullLines: () => nextStopFullLines, diagnosticsSummary: () => diagnosticsSummary, PRIORITY_MAX_LINES: () => PRIORITY_MAX_LINES, PRIORITY_WIDTH: () => PRIORITY_WIDTH, wrapLines: () => wrapLines, shortFrame: () => shortFrame, priorityLines: () => priorityLines });
 
@@ -7644,7 +7647,7 @@ const keep=traceTail.filter((l)=>!/^\S+\s+(report:|FAILED \(|diagnostics summary
 if(keep.length||traceTail.length)L.push(`execution log, last ${keep.length} lines${keep.length<traceTail.length?` (the ${traceTail.length-keep.length} lines that repeat this summary left out)`:''}:${keep.length?`\n${keep.map((l)=>`  ${l}`).join('\n')}`:''}`);
 }
 
-}, new URL("./diagnostics-summary.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./diagnostics-summary.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "installed-apps.mjs": [(__e, __r, __m) => {
 __def(__e, { InstallError: () => InstallError, installKey: () => installKey, install: () => install, normalizeRecord: () => normalizeRecord, list: () => list, get: () => get, setIcons: () => setIcons, remove: () => remove });
 
@@ -7752,7 +7755,7 @@ return tx('readwrite',async([s,ms])=>{const r=await req(s.get(bundleId));if(!r)r
 }
 async function remove(bundleId){await tx('readwrite',([s,ms])=>{s.delete(bundleId);ms.delete(bundleId);},[STORE,META_STORE]);}
 
-}, new URL("./installed-apps.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./installed-apps.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "home-screen.mjs": [(__e, __r, __m) => {
 __def(__e, { createHomeScreen: () => createHomeScreen });
 
@@ -7809,7 +7812,7 @@ document.addEventListener('keydown',(e)=>{if(e.key==='Escape')closeMenu();});
 return{set(next){apps=next;render();},sync,get apps(){return apps;}};
 }
 
-}, new URL("./home-screen.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./home-screen.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "net-rules-panel.mjs": [(__e, __r, __m) => {
 __def(__e, { LEGACY_KEY: () => LEGACY_KEY, migrateLegacyRules: () => migrateLegacyRules, createNetRulesPanel: () => createNetRulesPanel });
 
@@ -7889,7 +7892,7 @@ panels:{mocks,blocks,hostMap},
 };
 }
 
-}, new URL("./net-rules-panel.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./net-rules-panel.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "lib/har-replay-panel.js": [(__e, __r, __m) => {
 __def(__e, { createHarReplayPanel: () => createHarReplayPanel });
 
@@ -8053,7 +8056,7 @@ get state(){return S;},
 };
 }
 
-}, new URL("./lib/har-replay-panel.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./lib/har-replay-panel.js?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "web-views.mjs": [(__e, __r, __m) => {
 __def(__e, { SANDBOX: () => SANDBOX, clipPathFor: () => clipPathFor, createWebViews: () => createWebViews });
 
@@ -8160,7 +8163,7 @@ clear(){for(const v of views.values()){clearTimeout(v.timer);v.el.remove();}view
 };
 }
 
-}, new URL("./web-views.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./web-views.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "share-requests.mjs": [(__e, __r, __m) => {
 __def(__e, { createShareRequests: () => createShareRequests });
 
@@ -8198,7 +8201,7 @@ summaryLines(){return log.length?[`share requests (UIActivityViewController, sho
 };
 }
 
-}, new URL("./share-requests.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./share-requests.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "services-ui.mjs": [(__e, __r, __m) => {
 __def(__e, { CODES: () => CODES, promptFor: () => promptFor, createServicesUI: () => createServicesUI });
 
@@ -8274,7 +8277,7 @@ return lines;
 };
 }
 
-}, new URL("./services-ui.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./services-ui.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "web-auth-sheet.mjs": [(__e, __r, __m) => {
 __def(__e, { createWebAuthSheet: () => createWebAuthSheet });
 
@@ -8306,7 +8309,7 @@ summaryLines(){return log.length?[`web sign-ins (ASWebAuthenticationSession; a s
 };
 }
 
-}, new URL("./web-auth-sheet.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./web-auth-sheet.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "swift-runtime.mjs": [(__e, __r, __m) => {
 __def(__e, { swiftRuntimeOf: () => swiftRuntimeOf, swiftRuntimeOfImage: () => swiftRuntimeOfImage, swiftRuntimeLine: () => swiftRuntimeLine });
 
@@ -8328,7 +8331,7 @@ if(!rt)return null;
 return`Swift runtime: ${rt.name}; LC_UUID ${rt.uuid}${rt.source?`; ${rt.source}${rt.patches?`, patches ${rt.patches}`:''}`:''}; ${fromRun?`${rt.runtimes} libswiftCore image${rt.runtimes===1?'':'s'} mapped${rt.span?`, ${rt.span} libswiftCompatibilitySpan`:''}`:"from the served image's file, before a run"}${choice&&choice!=='image'?`; built with LAB_SWIFTCORE=${choice}`:''}${rt.problem?`; PROBLEM: ${rt.problem}`:''}`;
 }
 
-}, new URL("./swift-runtime.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./swift-runtime.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "layout-bounds.mjs": [(__e, __r, __m) => {
 __def(__e, { frameElements: () => frameElements, layoutBoundsOf: () => layoutBoundsOf, createLayoutBoundsOverlay: () => createLayoutBoundsOverlay });
 
@@ -8452,7 +8455,7 @@ get enabled(){return enabled;},
 };
 }
 
-}, new URL("./layout-bounds.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./layout-bounds.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "plugins/plugin-host.mjs": [(__e, __r, __m) => {
 __def(__e, { EVENT_MS: () => EVENT_MS, RENDER_MS: () => RENDER_MS, SCREENSHOT_MS: () => SCREENSHOT_MS, MAX_IMAGE_BYTES: () => MAX_IMAGE_BYTES, MAX_CONSOLE: () => MAX_CONSOLE, MAX_ERRORS: () => MAX_ERRORS, MAX_BLOCKS: () => MAX_BLOCKS, MAX_LOG_BATCH: () => MAX_LOG_BATCH, MAX_PENDING_CALLS: () => MAX_PENDING_CALLS, MAX_MESSAGES_PER_SECOND: () => MAX_MESSAGES_PER_SECOND, MAX_TEXT: () => MAX_TEXT, MAX_TABLE_ROWS: () => MAX_TABLE_ROWS, MAX_TABLE_COLUMNS: () => MAX_TABLE_COLUMNS, MAX_JSON_CHARS: () => MAX_JSON_CHARS, PLUGIN_EVENTS: () => PLUGIN_EVENTS, packageMatches: () => packageMatches, sanitizeBlock: () => sanitizeBlock, blockValue: () => blockValue, blockData: () => blockData, outputsOf: () => outputsOf, applyUiOps: () => applyUiOps, layoutBoundsFromFrame: () => layoutBoundsFromFrame, matchFrameTargets: () => matchFrameTargets, screenFromFrame: () => screenFromFrame, screenKey: () => screenKey, createPluginHost: () => createPluginHost });
 
@@ -9199,7 +9202,7 @@ vmTimer=null;
 };
 }
 
-}, new URL("./plugins/plugin-host.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./plugins/plugin-host.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "plugins/plugins-panel.mjs": [(__e, __r, __m) => {
 __def(__e, { editorKey: () => editorKey, renderBlock: () => renderBlock, releaseImages: () => releaseImages, powerStatsText: () => powerStatsText, createPluginsPanel: () => createPluginsPanel });
 
@@ -9958,7 +9961,7 @@ return true;
 };
 }
 
-}, new URL("./plugins/plugins-panel.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./plugins/plugins-panel.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "plugins/extension-store.mjs": [(__e, __r, __m) => {
 __def(__e, { CATALOG_URL: () => CATALOG_URL, CATEGORY_LABELS: () => CATEGORY_LABELS, htmlText: () => htmlText, parseCatalog: () => parseCatalog, filterCatalog: () => filterCatalog, createExtensionStore: () => createExtensionStore });
 
@@ -10061,7 +10064,7 @@ return modal;
 return{open,load};
 }
 
-}, new URL("./plugins/extension-store.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./plugins/extension-store.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "plugins/plugin-net-routes.mjs": [(__e, __r, __m) => {
 __def(__e, { ROUTE_LIMITS: () => ROUTE_LIMITS, compileRoutePattern: () => compileRoutePattern, validateRouteFulfill: () => validateRouteFulfill, NetRouteController: () => NetRouteController });
 
@@ -10242,7 +10245,7 @@ this.#syncFn?.(this.list());
 }
 }
 
-}, new URL("./plugins/plugin-net-routes.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./plugins/plugin-net-routes.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "plugins/lab-side-tabs.mjs": [(__e, __r, __m) => {
 __def(__e, { SIDE_TAB_LIMITS: () => SIDE_TAB_LIMITS, SideTabManager: () => SideTabManager });
 
@@ -10412,7 +10415,7 @@ else if(p.dataset?.panel)p.hidden=true;
 }
 }
 
-}, new URL("./plugins/lab-side-tabs.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./plugins/lab-side-tabs.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "plugins/lab-overlays.mjs": [(__e, __r, __m) => {
 __def(__e, { OVERLAY_LIMITS: () => OVERLAY_LIMITS, OverlayManager: () => OverlayManager });
 
@@ -10546,7 +10549,7 @@ this.#container.appendChild(wrap);
 }
 }
 
-}, new URL("./plugins/lab-overlays.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./plugins/lab-overlays.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "plugins/lab-scroll.mjs": [(__e, __r, __m) => {
 __def(__e, { readScrollInfo: () => readScrollInfo, scrollToTarget: () => scrollToTarget });
 
@@ -10597,7 +10600,7 @@ const after=await readScrollInfo(engine,{handle:info.handle,all:false});
 return after??info;
 }
 
-}, new URL("./plugins/lab-scroll.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./plugins/lab-scroll.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "plugins/debugger-controller.mjs": [(__e, __r, __m) => {
 __def(__e, { DebuggerController: () => DebuggerController });
 
@@ -10662,7 +10665,7 @@ return ids.length;
 }
 }
 
-}, new URL("./plugins/debugger-controller.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./plugins/debugger-controller.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "plugins/render-variant.mjs": [(__e, __r, __m) => {
 __def(__e, { renderVariant: () => renderVariant });
 
@@ -10709,7 +10712,7 @@ engine.setEnvironment(prevEnv);
 }
 }
 
-}, new URL("./plugins/render-variant.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./plugins/render-variant.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "plugins/lab-drag.mjs": [(__e, __r, __m) => {
 __def(__e, { makeDraggable: () => makeDraggable, installDropTarget: () => installDropTarget });
 
@@ -10795,7 +10798,7 @@ el.removeEventListener('pointerup',onUp);
 };
 }
 
-}, new URL("./plugins/lab-drag.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./plugins/lab-drag.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "mcp/mcp-panel.mjs": [(__e, __r, __m) => {
 __def(__e, { MCP_KEY: () => MCP_KEY, createPageAdapter: () => createPageAdapter, createMcpPanel: () => createMcpPanel });
 
@@ -10806,7 +10809,7 @@ const { DEVICES, DEFAULT_SETTINGS, DYNAMIC_TYPE, sanitizeSettings, geometryFor, 
 const { sanitizeHostMap } = __r("lib/host-map.js");
 const { installKey } = __r("installed-apps.mjs");
 let _layoutPanelMod=null;
-const loadLayoutPanelMod=()=>(_layoutPanelMod??=__imp("./chunks/layout-panel.chunk.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", "layout-panel.mjs"));
+const loadLayoutPanelMod=()=>(_layoutPanelMod??=__imp("./chunks/layout-panel.chunk.mjs?b=62b807821defaf0b886e7c499cf960196387a647", "layout-panel.mjs"));
 const MCP_KEY='iosweb-mcp-v1';
 const AT_LAUNCH=new Set(['clock','swiftuiConfig','launchArgs','translationCache','systemTranslationCache','arm64Translate','translateOnWorkers','cgRasterWasm','parallelThreads','tolerate','keepContainer','memoryMiB','locale','region','timeZone','engine']);
 const TRACED=new Set(['click_plugin_button','tap','type','swipe','scroll','scroll_to','steps','set_har_replay','record_screen','invoke_method','code_edit_file','code_revert_file','code_edit_method','apps','install_app','relaunch','reload','simctl']);
@@ -11089,7 +11092,7 @@ if(tool==='click_plugin_button')return`: ${String(args.plugin??'').slice(0,60)} 
 return'';
 }
 
-}, new URL("./mcp/mcp-panel.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./mcp/mcp-panel.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "fleet.mjs": [(__e, __r, __m) => {
 __def(__e, { connectFleet: () => connectFleet });
 
@@ -11309,7 +11312,7 @@ init:start,
 };
 }
 
-}, new URL("./fleet.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./fleet.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "lab-settings-reset.mjs": [(__e, __r, __m) => {
 __def(__e, { SETTINGS_KEYS: () => SETTINGS_KEYS, KEPT: () => KEPT, RESET_NOTE_KEY: () => RESET_NOTE_KEY, resetStoredSettings: () => resetStoredSettings, resetTraceLine: () => resetTraceLine });
 
@@ -11344,7 +11347,7 @@ const names=SETTINGS_KEYS.filter(([key])=>removed.includes(key)).map(([,what])=>
 return`Lab settings reset to the defaults by you: ${names.length?`removed the stored ${names.join('; ')}`:'nothing was stored, the defaults were already in effect'}${note?.coiUnregistered?'; the Cross-origin isolation Service Worker was unregistered':''}. Kept: installed apps, app containers, permission choices, endpoint mocks and blocked calls, extensions, caches.`;
 }
 
-}, new URL("./lab-settings-reset.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./lab-settings-reset.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "net-rules.mjs": [(__e, __r, __m) => {
 __def(__e, { METHODS: () => METHODS, MAX_RULES: () => MAX_RULES, defaultMock: () => defaultMock, defaultBlock: () => defaultBlock, MOCK_MODES: () => MOCK_MODES, applyJsonMergePatch: () => applyJsonMergePatch, normalizeMock: () => normalizeMock, normalizeBlock: () => normalizeBlock, sanitizeHostMap: () => sanitizeHostMap, validate: () => validate, label: () => label, compile: () => compile, matchBlock: () => matchBlock, matchMockRecord: () => matchMockRecord, matchMock: () => matchMock, redirectRules: () => redirectRules, redirectsTextToHostMap: () => redirectsTextToHostMap, redirectFor: () => redirectFor });
 
@@ -11398,7 +11401,7 @@ const target=new URL(mapped.url);
 return{url:target,origin:target.origin,key:mapped.key,rule:mapped.rule,shape:mapped.shape};
 }
 
-}, new URL("./net-rules.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./net-rules.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "lib/google-ads-config.js": [(__e, __r, __m) => {
 __def(__e, { AD_FORMATS: () => AD_FORMATS, AD_FORMAT_LABELS: () => AD_FORMAT_LABELS, AD_LOAD_ERRORS: () => AD_LOAD_ERRORS, AD_SHOW_ERRORS: () => AD_SHOW_ERRORS, AD_INSPECTOR_ERRORS: () => AD_INSPECTOR_ERRORS, AD_PRECISION_TYPES: () => AD_PRECISION_TYPES, ADS_DOMAIN: () => ADS_DOMAIN, DEFAULT_AD_ID: () => DEFAULT_AD_ID, MAX_AD_RULES: () => MAX_AD_RULES, MAX_AD_LATENCY_MS: () => MAX_AD_LATENCY_MS, MAX_AD_COUNTDOWN_SEC: () => MAX_AD_COUNTDOWN_SEC, newAdRuleId: () => newAdRuleId, defaultFormatConfig: () => defaultFormatConfig, defaultAdsConfig: () => defaultAdsConfig, defaultAdRule: () => defaultAdRule, sanitizeAdRule: () => sanitizeAdRule, sanitizeAdsConfig: () => sanitizeAdsConfig, ADS_PRESETS: () => ADS_PRESETS, applyAdsPreset: () => applyAdsPreset, matchesAdUnitPattern: () => matchesAdUnitPattern, resolveAdPlan: () => resolveAdPlan, adsBadgeSummary: () => adsBadgeSummary });
 
@@ -11873,7 +11876,7 @@ if(runtimeState?.counters?.loads)parts.push(`${runtimeState.counters.loads} req`
 return parts.join(' · ');
 }
 
-}, new URL("./lib/google-ads-config.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./lib/google-ads-config.js?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "lib/network-conditions.js": [(__e, __r, __m) => {
 __def(__e, { NETWORK_CONDITION_PROFILES: () => NETWORK_CONDITION_PROFILES, NETWORK_CONDITION_PROFILE_IDS: () => NETWORK_CONDITION_PROFILE_IDS, DEFAULT_NETWORK_CONDITION: () => DEFAULT_NETWORK_CONDITION, sanitizeNetworkCondition: () => sanitizeNetworkCondition, isConditionActive: () => isConditionActive, shouldDropPacket: () => shouldDropPacket, abortableDelay: () => abortableDelay, networkConditionSummaryLine: () => networkConditionSummaryLine });
 
@@ -11943,7 +11946,7 @@ const drops=Number(stats?.simulatedDrops)||0;
 return`Network condition ACTIVE (${cond.profile}): ${parts.join(', ')}${drops?` (${drops} request${drops===1?'':'s'} dropped)`:''}`;
 }
 
-}, new URL("./lib/network-conditions.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./lib/network-conditions.js?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "ios/status-bar.mjs": [(__e, __r, __m) => {
 __def(__e, { MEASURED_WIDTH: () => MEASURED_WIDTH, layoutStatusBar: () => layoutStatusBar, boltPoints: () => boltPoints, drawStatusBar: () => drawStatusBar, clockText: () => clockText });
 
@@ -12030,7 +12033,7 @@ const hh=hour24?String(h).padStart(2,'0'):String(h%12===0?12:h%12);
 return`${hh}:${String(mi).padStart(2,'0')}`;
 }
 
-}, new URL("./ios/status-bar.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./ios/status-bar.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "gpu-renderer.mjs": [(__e, __r, __m) => {
 __def(__e, { MAX_GPU_FILTER_SIGMA: () => MAX_GPU_FILTER_SIGMA, compile: () => compile, opsBounds: () => opsBounds, createGpuRenderer: () => createGpuRenderer });
 
@@ -13621,7 +13624,7 @@ get cacheEntries(){return cache.size;},
 return{ok:true,renderer};
 }
 
-}, new URL("./gpu-renderer.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./gpu-renderer.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "ios/plist.mjs": [(__e, __r, __m) => {
 __def(__e, { PlistError: () => PlistError, parsePlist: () => parsePlist, parseBinaryPlist: () => parseBinaryPlist, parseXmlPlist: () => parseXmlPlist, plistToJSON: () => plistToJSON, urlSchemesFromPlist: () => urlSchemesFromPlist });
 
@@ -13825,7 +13828,7 @@ return types.flatMap((type)=>Array.isArray(type?.CFBundleURLSchemes)?type.CFBund
 .filter((scheme)=>typeof scheme==='string');
 }
 
-}, new URL("./ios/plist.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./ios/plist.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "lib/zip-archive.js": [(__e, __r, __m) => {
 __def(__e, { APKArchive: () => APKArchive, ZipArchive: () => APKArchive });
 
@@ -13982,7 +13985,7 @@ return result.subarray(0,length);
 }
 
 
-}, new URL("./lib/zip-archive.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./lib/zip-archive.js?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "lib/zip-file.js": [(__e, __r, __m) => {
 __def(__e, { rangeReadingAvailable: () => rangeReadingAvailable, FileZipArchive: () => FileZipArchive });
 
@@ -14096,7 +14099,7 @@ return out;
 async extractPrefix(name,limit=64){return this.extractHead(name,limit);}
 }
 
-}, new URL("./lib/zip-file.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./lib/zip-file.js?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "ios/analyze.mjs": [(__e, __r, __m) => {
 __def(__e, { REFUSALS: () => REFUSALS, readProvisioning: () => readProvisioning, listBomBlocks: () => listBomBlocks, formatBytes: () => formatBytes, analyzeBundle: () => analyzeBundle, MachOError: () => MachOError, CPU: () => CPU, PLATFORMS: () => PLATFORMS });
 
@@ -14425,7 +14428,7 @@ return info;
 }
 
 
-}, new URL("./ios/analyze.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./ios/analyze.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "ios/ipa-compat.mjs": [(__e, __r, __m) => {
 __def(__e, { SUBSYSTEM_RULES: () => SUBSYSTEM_RULES, KNOWN_LAB_SYSTEM_LIBS: () => KNOWN_LAB_SYSTEM_LIBS, normalizeImageLibSet: () => normalizeImageLibSet, analyzeIpaCompatibility: () => analyzeIpaCompatibility, formatIpaCompatReport: () => formatIpaCompatReport });
 
@@ -14685,7 +14688,7 @@ lines.push(`Recommended options: ${recs.length?recs.join(', '):'defaults'}`);
 return lines.join('\n');
 }
 
-}, new URL("./ios/ipa-compat.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./ios/ipa-compat.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "lib/netlog-details.js": [(__e, __r, __m) => {
 __def(__e, { DETAIL_TABS: () => DETAIL_TABS, curlOf: () => curlOf, prettyJson: () => prettyJson, renderRequestDetails: () => renderRequestDetails });
 
@@ -14764,7 +14767,7 @@ binaryNote:entry.complete?'The body is not text (or arrived compressed in a form
 box.append(summary,toolbar,tabs,panel);
 }
 
-}, new URL("./lib/netlog-details.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./lib/netlog-details.js?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "lib/http-reasons.js": [(__e, __r, __m) => {
 __def(__e, { REASONS: () => REASONS });
 
@@ -14773,7 +14776,7 @@ const REASONS={200:'OK',201:'Created',202:'Accepted',203:'Non-Authoritative Info
 411:'Length Required',412:'Precondition Failed',413:'Payload Too Large',414:'URI Too Long',415:'Unsupported Media Type',416:'Range Not Satisfiable',418:"I'm a teapot",422:'Unprocessable Content',429:'Too Many Requests',500:'Internal Server Error',501:'Not Implemented',
 502:'Bad Gateway',503:'Service Unavailable',504:'Gateway Timeout'};
 
-}, new URL("./lib/http-reasons.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./lib/http-reasons.js?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "lib/reading-hold.js": [(__e, __r, __m) => {
 __def(__e, { createReadingHold: () => createReadingHold });
 
@@ -14791,7 +14794,7 @@ doc?.addEventListener?.('selectionchange',()=>{if(!pressed)release();});
 return{busy,onRelease(fn){waiting.add(fn);},release};
 }
 
-}, new URL("./lib/reading-hold.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./lib/reading-hold.js?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "lib/har-replay.js": [(__e, __r, __m) => {
 __def(__e, { MAX_HAR_ENTRIES: () => MAX_HAR_ENTRIES, UNMATCHED_POLICIES: () => UNMATCHED_POLICIES, TIMING_MODES: () => TIMING_MODES, SENSITIVE_HEADERS: () => SENSITIVE_HEADERS, redactHarHeaders: () => redactHarHeaders, canonicalUrlKey: () => canonicalUrlKey, parseHarReplay: () => parseHarReplay, harDocumentFromNetlog: () => harDocumentFromNetlog, applyHarReplay: () => applyHarReplay, matchHarReplay: () => matchHarReplay, harReplayServesHost: () => harReplayServesHost, describeHarReplay: () => describeHarReplay, harReplaySummaryLines: () => harReplaySummaryLines });
 
@@ -15121,7 +15124,7 @@ return[
 ];
 }
 
-}, new URL("./lib/har-replay.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./lib/har-replay.js?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "swift-names.mjs": [(__e, __r, __m) => {
 __def(__e, { shortSwiftName: () => shortSwiftName, shortSymbol: () => shortSymbol, shortSwiftNamesIn: () => shortSwiftNamesIn });
 
@@ -15258,7 +15261,7 @@ if(prefix.length)out=`${prefix.join(' ')} ${out}`;
 return out;
 }
 
-}, new URL("./swift-names.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./swift-names.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "thrown-errors.mjs": [(__e, __r, __m) => {
 __def(__e, { THROWN_GROUPS_SHOWN: () => THROWN_GROUPS_SHOWN, THROWN_RECENT_SHOWN: () => THROWN_RECENT_SHOWN, THROWN_APP_FRAMES_SHOWN: () => THROWN_APP_FRAMES_SHOWN, thrownFrame: () => thrownFrame, thrownPriorityLine: () => thrownPriorityLine, thrownSectionLines: () => thrownSectionLines });
 
@@ -15309,7 +15312,7 @@ for(const r of last){const app=r.frames?.find((f)=>f.app);L.push(`  #${r.n} ${se
 return L;
 }
 
-}, new URL("./thrown-errors.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./thrown-errors.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "memory-section.mjs": [(__e, __r, __m) => {
 __def(__e, { sizeText: () => sizeText, memorySectionLines: () => memorySectionLines });
 
@@ -15349,7 +15352,7 @@ L.push(`census made when the report was built, in ${Math.round(c.ms??0)} ms; aut
 return L;
 }
 
-}, new URL("./memory-section.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./memory-section.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "lib/endpoint-mocks-panel.js": [(__e, __r, __m) => {
 __def(__e, { bodyFromFile: () => bodyFromFile, headersToJson: () => headersToJson, headersFromJson: () => headersFromJson, createEndpointMocksPanel: () => createEndpointMocksPanel });
 
@@ -15691,7 +15694,7 @@ get state(){return S;},
 };
 }
 
-}, new URL("./lib/endpoint-mocks-panel.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./lib/endpoint-mocks-panel.js?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "lib/blocked-calls-panel.js": [(__e, __r, __m) => {
 __def(__e, { createBlockedCallsPanel: () => createBlockedCallsPanel });
 
@@ -15845,7 +15848,7 @@ get state(){return S;},
 };
 }
 
-}, new URL("./lib/blocked-calls-panel.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./lib/blocked-calls-panel.js?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "lib/host-map-panel.js": [(__e, __r, __m) => {
 __def(__e, { createHostMapPanel: () => createHostMapPanel });
 
@@ -15972,7 +15975,7 @@ activeLines(){return activeRules().map(rule=>`${describeRule(parseRule(rule))} (
 };
 }
 
-}, new URL("./lib/host-map-panel.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./lib/host-map-panel.js?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "lib/endpoint-mocks.js": [(__e, __r, __m) => {
 __def(__e, { MOCK_METHODS: () => MOCK_METHODS, MOCK_MODES: () => MOCK_MODES, MAX_MOCKS: () => MAX_MOCKS, MAX_BODY_BYTES: () => MAX_BODY_BYTES, MAX_DELAY_MS: () => MAX_DELAY_MS, MAX_HEADERS: () => MAX_HEADERS, STORAGE_PREFIX: () => STORAGE_PREFIX, EXPORT_FORMAT: () => EXPORT_FORMAT, HOST_PATTERN: () => HOST_PATTERN, IPV6: () => IPV6, newMockId: () => newMockId, applyJsonMergePatch: () => applyJsonMergePatch, defaultMock: () => defaultMock, normalizeMock: () => normalizeMock, parsePattern: () => parsePattern, sameQuery: () => sameQuery, gunzip: () => gunzip, bytesToBase64: () => bytesToBase64, validateMock: () => validateMock, mockMatches: () => mockMatches, matchEndpointMock: () => matchEndpointMock, mockServesHost: () => mockServesHost, mockLabel: () => mockLabel, applyEndpointMocks: () => applyEndpointMocks, noteMockHit: () => noteMockHit, describeEndpointMocks: () => describeEndpointMocks, endpointMockSummaryLines: () => endpointMockSummaryLines, loadMocks: () => loadMocks, saveMocks: () => saveMocks });
 
@@ -16208,7 +16211,7 @@ function saveMocks(pkg,mocks,storage=undefined){
 try{const store=storage===undefined?globalThis.localStorage:storage;if(!store)return false;store.setItem(STORAGE_PREFIX+pkg,JSON.stringify(mocks.map(normalizeMock)));return true;}catch{return false;}
 }
 
-}, new URL("./lib/endpoint-mocks.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./lib/endpoint-mocks.js?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "lib/blocked-calls.js": [(__e, __r, __m) => {
 __def(__e, { BLOCK_SCOPES: () => BLOCK_SCOPES, MAX_BLOCKS: () => MAX_BLOCKS, STORAGE_PREFIX: () => STORAGE_PREFIX, BLOCKED_OUTCOME: () => BLOCKED_OUTCOME, newBlockId: () => newBlockId, defaultBlock: () => defaultBlock, normalizeBlock: () => normalizeBlock, parseHostRule: () => parseHostRule, validateBlock: () => validateBlock, blockLabel: () => blockLabel, blockMatches: () => blockMatches, matchBlockedCall: () => matchBlockedCall, blockedHost: () => blockedHost, applyBlockedCalls: () => applyBlockedCalls, noteBlockHit: () => noteBlockHit, describeBlockedCalls: () => describeBlockedCalls, blockedCallSummaryLines: () => blockedCallSummaryLines, loadBlocks: () => loadBlocks, saveBlocks: () => saveBlocks, blockRuleOf: () => blockRuleOf, findBlock: () => findBlock });
 
@@ -16337,7 +16340,7 @@ const wanted=normalizeBlock(rule);
 return blocks.findIndex(block=>block.scope===wanted.scope&&(wanted.scope==='host'?block.host.toLowerCase()===wanted.host.toLowerCase():block.method===wanted.method&&block.url===wanted.url&&block.query===wanted.query));
 }
 
-}, new URL("./lib/blocked-calls.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./lib/blocked-calls.js?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "lib/host-map.js": [(__e, __r, __m) => {
 __def(__e, { isLoopbackHost: () => isLoopbackHost, ruleKey: () => ruleKey, parseRule: () => parseRule, describeRule: () => describeRule, sanitizeHostMap: () => sanitizeHostMap, mapUrl: () => mapUrl, hostMapServesHost: () => hostMapServesHost, noteRedirect: () => noteRedirect, describeRedirects: () => describeRedirects, hostMapSummaryLines: () => hostMapSummaryLines, hitText: () => hitText });
 
@@ -16454,7 +16457,7 @@ if(pending)parts.push(`${pending} in progress`);
 return parts.join(' · ');
 }
 
-}, new URL("./lib/host-map.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./lib/host-map.js?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "plugins/plugin-runtime.mjs": [(__e, __r, __m) => {
 __def(__e, { pluginWorkerMain: () => pluginWorkerMain, pluginWorkerSource: () => pluginWorkerSource });
 
@@ -17115,7 +17118,7 @@ post({t:'ready'});
 }
 const pluginWorkerSource=()=>`(${pluginWorkerMain.toString()})(self);\n`;
 
-}, new URL("./plugins/plugin-runtime.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./plugins/plugin-runtime.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "plugins/plugin-buttons.mjs": [(__e, __r, __m) => {
 __def(__e, { BUTTON_LIMITS: () => BUTTON_LIMITS, BUTTON_VARIANTS: () => BUTTON_VARIANTS, BUTTON_PLACEMENTS: () => BUTTON_PLACEMENTS, buttonText: () => buttonText, buttonId: () => buttonId, sanitizeButtonConfig: () => sanitizeButtonConfig, buttonOut: () => buttonOut, syncButtons: () => syncButtons, buttonItems: () => buttonItems });
 
@@ -17204,7 +17207,7 @@ return nodes.length>0;
 }
 const buttonItems=(plugin,live,placement)=>(live?.buttons??[]).filter((b)=>b.placement===placement).map((button)=>({key:`${plugin.id}:${button.id}`,pluginId:plugin.id,pluginName:plugin.name,button}));
 
-}, new URL("./plugins/plugin-buttons.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./plugins/plugin-buttons.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "plugins/plugin-power.mjs": [(__e, __r, __m) => {
 __def(__e, { POWER_LEVELS: () => POWER_LEVELS, DEFAULT_POWER: () => DEFAULT_POWER, POWER_STORAGE_KEY: () => POWER_STORAGE_KEY, POWER: () => POWER, POWER_NOTES: () => POWER_NOTES, sanitizePower: () => sanitizePower, powerParams: () => powerParams, loadPower: () => loadPower, savePower: () => savePower, planPluginServe: () => planPluginServe, withScanDefaults: () => withScanDefaults, BATCH_QUERIES: () => BATCH_QUERIES, BATCH_MAX: () => BATCH_MAX });
 
@@ -17262,7 +17265,7 @@ return out;
 const BATCH_QUERIES=Object.freeze(['activity','viewModels','fragments','viewTree','scrollState','inspect','field','statics','staticField','classes','instances','referrers','methods']);
 const BATCH_MAX=50;
 
-}, new URL("./plugins/plugin-power.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./plugins/plugin-power.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "plugins/plugin-store.mjs": [(__e, __r, __m) => {
 __def(__e, { STORAGE_KEY: () => STORAGE_KEY, MAX_PLUGINS: () => MAX_PLUGINS, MAX_CODE_CHARS: () => MAX_CODE_CHARS, MAX_NAME_CHARS: () => MAX_NAME_CHARS, newPluginId: () => newPluginId, blockHeight: () => blockHeight, normalizePlugin: () => normalizePlugin, validatePlugin: () => validatePlugin, loadPlugins: () => loadPlugins, savePlugins: () => savePlugins, BLANK_TEMPLATE: () => BLANK_TEMPLATE, PLUGIN_TEMPLATES: () => PLUGIN_TEMPLATES, blankPlugin: () => blankPlugin });
 
@@ -17428,7 +17431,7 @@ function blankPlugin(){
 return normalizePlugin({name:'New extension',code:BLANK_TEMPLATE.code,enabled:true});
 }
 
-}, new URL("./plugins/plugin-store.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./plugins/plugin-store.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "lib/code-editor.js": [(__e, __r, __m) => {
 __def(__e, { LARGE_CHARS: () => LARGE_CHARS, PREVIEW_CHARS: () => PREVIEW_CHARS, LONG_LINE: () => LONG_LINE, CHECK_DELAY_MS: () => CHECK_DELAY_MS, SLICE_CHARS: () => SLICE_CHARS, formatBytes: () => formatBytes, editKey: () => editKey, createCodeEditor: () => createCodeEditor });
 
@@ -17686,7 +17689,7 @@ area.closest?.('.ce')?.setAttribute?.('data-lang',language);
 return api;
 }
 
-}, new URL("./lib/code-editor.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./lib/code-editor.js?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "lib/list-rows.js": [(__e, __r, __m) => {
 __def(__e, { closeRowMenu: () => closeRowMenu, openRowMenu: () => openRowMenu, listRow: () => listRow, detailList: () => detailList });
 
@@ -17764,7 +17767,7 @@ dl.append(dt,dd);
 return dl;
 }
 
-}, new URL("./lib/list-rows.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./lib/list-rows.js?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "mcp/mcp-tools.mjs": [(__e, __r, __m) => {
 __def(__e, { MAX_TEXT_CHARS: () => MAX_TEXT_CHARS, MCP_TOOL_NAMES: () => MCP_TOOL_NAMES, CONFIG_PARTS: () => CONFIG_PARTS, blobToBase64: () => blobToBase64, consoleLevel: () => consoleLevel, createMcpTools: () => createMcpTools });
 
@@ -18512,7 +18515,7 @@ catch(error){return{isError:true,content:[text(`${error?.code?`[${error.code}] `
 };
 }
 
-}, new URL("./mcp/mcp-tools.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./mcp/mcp-tools.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "mcp/mcp-link.mjs": [(__e, __r, __m) => {
 __def(__e, { MCP_DEFAULT_ORIGINS: () => MCP_DEFAULT_ORIGINS, MCP_DEFAULT_PORT: () => MCP_DEFAULT_PORT, MCP_DEFAULT_URL: () => MCP_DEFAULT_URL, MCP_SERVER_NAME: () => MCP_SERVER_NAME, MCP_SCRIPT_PLACEHOLDER: () => MCP_SCRIPT_PLACEHOLDER, MCP_RETRY_STEPS: () => MCP_RETRY_STEPS, mcpBridgePort: () => mcpBridgePort, readMcpSettings: () => readMcpSettings, localNetworkAccess: () => localNetworkAccess, mcpClientConfig: () => mcpClientConfig, mcpServeCommand: () => mcpServeCommand, mcpHttpAddress: () => mcpHttpAddress, mcpAgentCommand: () => mcpAgentCommand, MCP_AGENTS: () => MCP_AGENTS, mcpAgentSetup: () => mcpAgentSetup, createMcpLink: () => createMcpLink });
 
@@ -18648,7 +18651,7 @@ get state(){return{state:S.state,message:S.message,server:S.server,calls:S.calls
 };
 }
 
-}, new URL("./mcp/mcp-link.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./mcp/mcp-link.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "lib/device-fleet.js": [(__e, __r, __m) => {
 __def(__e, { DEFAULT_PROFILE_ID: () => DEFAULT_PROFILE_ID, DEVICES_STORAGE_KEY: () => DEVICES_STORAGE_KEY, MAX_SAVED_PROFILES: () => MAX_SAVED_PROFILES, COMPACT_MEMORY_MIB: () => COMPACT_MEMORY_MIB, DYNAMIC_MEMORY_MIB: () => DYNAMIC_MEMORY_MIB, storageSuffixForInstance: () => storageSuffixForInstance, instanceLabel: () => instanceLabel, nextSlotIndex: () => nextSlotIndex, gridShape: () => gridShape, createFleetStore: () => createFleetStore });
 
@@ -18805,7 +18808,7 @@ return saveCustom();
 return{list,get,has,create,duplicate,rename,remove,saveSettings};
 }
 
-}, new URL("./lib/device-fleet.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./lib/device-fleet.js?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "lib/device-fleet-ui.js": [(__e, __r, __m) => {
 __def(__e, { createFleetUI: () => createFleetUI });
 
@@ -19113,7 +19116,7 @@ return li;
 return{render,switchTab,slotBoxes,get tab(){return currentTab;}};
 }
 
-}, new URL("./lib/device-fleet-ui.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./lib/device-fleet-ui.js?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "lib/apk-error.js": [(__e, __r, __m) => {
 __def(__e, { APKError: () => APKError });
 
@@ -19121,7 +19124,7 @@ class APKError extends Error{
 constructor(message,details=null){super(message);this.name='APKError';if(details)this.details=details;}
 }
 
-}, new URL("./lib/apk-error.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./lib/apk-error.js?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "lib/binary-reader.js": [(__e, __r, __m) => {
 __def(__e, { BinaryReader: () => BinaryReader });
 
@@ -19169,7 +19172,7 @@ return value|0;
 }
 }
 
-}, new URL("./lib/binary-reader.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./lib/binary-reader.js?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "lib/inflate.js": [(__e, __r, __m) => {
 __def(__e, { inflateRaw: () => inflateRaw });
 
@@ -19408,7 +19411,7 @@ if(outPosition!==expectedSize)throw new Error('Inflated size mismatch');
 return out;
 }
 
-}, new URL("./lib/inflate.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./lib/inflate.js?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "lib/zip-entry.js": [(__e, __r, __m) => {
 __def(__e, { crc32: () => crc32, crc32Combine: () => crc32Combine, warmCrc32: () => warmCrc32, ContentSum: () => ContentSum, contentSum: () => contentSum, inflateEntryGzipVerified: () => inflateEntryGzipVerified, inflateEntryWithCrc: () => inflateEntryWithCrc, inflateEntry: () => inflateEntry });
 
@@ -19565,7 +19568,7 @@ for(const chunk of chunks){data.set(chunk,p);p+=chunk.length;}
 return data;
 }
 
-}, new URL("./lib/zip-entry.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./lib/zip-entry.js?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "ios/macho.mjs": [(__e, __r, __m) => {
 __def(__e, { MachOError: () => MachOError, CPU: () => CPU, PLATFORMS: () => PLATFORMS, versionString: () => versionString, archName: () => archName, readContainer: () => readContainer, parseMachO: () => parseMachO, libraryShortName: () => libraryShortName, readImports: () => readImports, readSymbols: () => readSymbols, importsByLibrary: () => importsByLibrary, readCodeSignature: () => readCodeSignature, sectionBytes: () => sectionBytes });
 
@@ -19812,7 +19815,7 @@ if(sec.offset+size>bytes.length)fail(`Section ${segmentName},${sectionName} runs
 return bytes.subarray(sec.offset,sec.offset+size);
 }
 
-}, new URL("./ios/macho.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./ios/macho.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "lib/mock-body-store.js": [(__e, __r, __m) => {
 __def(__e, { INLINE_BODY_CHARS: () => INLINE_BODY_CHARS, DB_NAME: () => DB_NAME, STORE: () => STORE, splitForStorage: () => splitForStorage, createBodyStore: () => createBodyStore });
 
@@ -19847,7 +19850,7 @@ for(const key of keys)if(String(key).startsWith(`${pkg}\u0000`)&&!wanted.has(key
 };
 }
 
-}, new URL("./lib/mock-body-store.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./lib/mock-body-store.js?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "lib/json-tools.js": [(__e, __r, __m) => {
 __def(__e, { utf8Length: () => utf8Length, createJsonScanner: () => createJsonScanner, checkJson: () => checkJson, createJsonFormatter: () => createJsonFormatter, formatJson: () => formatJson, runSteps: () => runSteps, tokenizeJsonLine: () => tokenizeJsonLine, matchBracketJson: () => matchBracketJson, positionOf: () => positionOf });
 
@@ -20069,7 +20072,7 @@ for(let i=text.indexOf('\n');i>=0&&i<offset;i=text.indexOf('\n',i+1)){line++;sta
 return{line,col:offset-start+1};
 }
 
-}, new URL("./lib/json-tools.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./lib/json-tools.js?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "lib/js-tools.js": [(__e, __r, __m) => {
 __def(__e, { KEYWORDS: () => KEYWORDS, START_STATE: () => START_STATE, tokenizeJsLine: () => tokenizeJsLine, lineStates: () => lineStates, jsBrackets: () => jsBrackets, compileError: () => compileError, createJsCheck: () => createJsCheck, checkJs: () => checkJs });
 
@@ -20206,7 +20209,7 @@ return check;
 }
 function checkJs(code,options){const check=createJsCheck(code,options);while(!check.step().done){}return check.result;}
 
-}, new URL("./lib/js-tools.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./lib/js-tools.js?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "mcp/mcp-ui-diff.mjs": [(__e, __r, __m) => {
 __def(__e, { matchesElementSelector: () => matchesElementSelector, createUiDiffTracker: () => createUiDiffTracker });
 
@@ -20384,6 +20387,6 @@ return{hasBaseline:true,added:added.length,removed:removed.length,changed:change
 };
 }
 
-}, new URL("./mcp/mcp-ui-diff.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("./mcp/mcp-ui-diff.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 });
 __r("app.mjs");

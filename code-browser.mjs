@@ -7,11 +7,11 @@
 //   - Right pane: Debugger toolbar (Pause, Resume F8, Step Over F10, Step Into F11, Step Out
 //     Shift+F11, Run to cursor, Skip, Park, Stop), Call Stack, Variables/Watch/Registers,
 //     Threads, and Breakpoints list.
-import { readContainer, parseMachO, readSymbols, libraryShortName } from './ios/macho.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
-import { readClassMetadata, classRows } from './ios/objc-classes.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
-import { shortSwiftName, shortSwiftNamesIn } from './swift-names.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
-import { parsePlist } from './ios/plist.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
-import { createPlistViewer, plistToXml } from './plist-viewer.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { readContainer, parseMachO, readSymbols, libraryShortName } from './ios/macho.mjs?b=62b807821defaf0b886e7c499cf960196387a647';
+import { readClassMetadata, classRows } from './ios/objc-classes.mjs?b=62b807821defaf0b886e7c499cf960196387a647';
+import { shortSwiftName, shortSwiftNamesIn } from './swift-names.mjs?b=62b807821defaf0b886e7c499cf960196387a647';
+import { parsePlist } from './ios/plist.mjs?b=62b807821defaf0b886e7c499cf960196387a647';
+import { createPlistViewer, plistToXml } from './plist-viewer.mjs?b=62b807821defaf0b886e7c499cf960196387a647';
 
 const PANES_KEY = 'iosweb.codePanes.v1';
 const WATCH_KEY = 'iosweb.debugger.watch.v1';

@@ -1730,7 +1730,7 @@ openDebugger(){root.open=true;renderDebugger();},
 };
 }
 
-}, new URL("../code-browser.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("../code-browser.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "ios/objc-classes.mjs": [(__e, __r, __m) => {
 __def(__e, { objcClassDisplayName: () => objcClassDisplayName, readClassMetadata: () => readClassMetadata, classRows: () => classRows });
 
@@ -1924,7 +1924,7 @@ for(const c of meta.categories)rows.push({name:`${c.extends??'?'} (${c.name})`,k
 return rows;
 }
 
-}, new URL("../ios/objc-classes.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("../ios/objc-classes.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 "plist-viewer.mjs": [(__e, __r, __m) => {
 __def(__e, { XCODE_KEY_LABELS: () => XCODE_KEY_LABELS, PLIST_TYPES: () => PLIST_TYPES, friendlyPlistKey: () => friendlyPlistKey, plistTypeOf: () => plistTypeOf, plistToXml: () => plistToXml, createPlistViewer: () => createPlistViewer });
 
@@ -2475,5 +2475,5 @@ render,
 };
 }
 
-}, new URL("../plist-viewer.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3", __base).href],
+}, new URL("../plist-viewer.mjs?b=62b807821defaf0b886e7c499cf960196387a647", __base).href],
 });

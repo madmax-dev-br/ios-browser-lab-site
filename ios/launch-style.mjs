@@ -1,6 +1,6 @@
 // The colours of an app's launch screen (UILaunchScreen › UIColorName in its Assets.car), for the page's splash: { light, dark } where each is { bg, fg, from } or null.
-import { parsePlist } from './plist.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
-import { createCarAssets } from '../engines/binary/runtime/host/assets-car.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { parsePlist } from './plist.mjs?b=62b807821defaf0b886e7c499cf960196387a647';
+import { createCarAssets } from '../engines/binary/runtime/host/assets-car.mjs?b=62b807821defaf0b886e7c499cf960196387a647';
 export async function launchStyles(bundle) {
   const plist = parsePlist(await bundle.read('Info.plist')), name = plist?.UILaunchScreen?.UIColorName;
   if (typeof name !== 'string' || !bundle.has('Assets.car')) return null;

@@ -3,8 +3,8 @@
 // over pipes, sockets and files, EVFILT_TIMER (ms/s/us/ns/machtime, repeating and EV_ONESHOT),
 // and EVFILT_USER (NOTE_TRIGGER, NOTE_FFAND/OR/COPY, EV_CLEAR, EV_DISPATCH, EV_ONESHOT),
 // plus EV_RECEIPT, EV_ERROR, and cross-thread / timer / embedder-socket blocking waits.
-import { BLOCKED } from '../engine/cpu.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
-import { n, s32, u32, setErrno, E } from './libc.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { BLOCKED } from '../engine/cpu.js?b=62b807821defaf0b886e7c499cf960196387a647';
+import { n, s32, u32, setErrno, E } from './libc.js?b=62b807821defaf0b886e7c499cf960196387a647';
 
 export const EVFILT = {
   READ: -1,

@@ -19,11 +19,11 @@
 // change port and scheme; the app still sees its own URL (response.url is reported as the URL the app asked for, rewritten back); every redirected request
 // shows where it went. The transport adds no request of its own (no retry, no prefetch) and sends cookies or credentials of this page to nobody (credentials: 'omit').
 
-import { compile, matchBlock, matchMockRecord, label, redirectFor, applyJsonMergePatch } from '../../net-rules.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
-import { matchHarReplay } from '../../lib/har-replay.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
-import { sanitizeNetworkCondition, isConditionActive, shouldDropPacket, abortableDelay } from '../../lib/network-conditions.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
-import { localRelayUrl } from '../../local-relay.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
-import { createRelayMuxPool } from './relay-mux.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { compile, matchBlock, matchMockRecord, label, redirectFor, applyJsonMergePatch } from '../../net-rules.mjs?b=62b807821defaf0b886e7c499cf960196387a647';
+import { matchHarReplay } from '../../lib/har-replay.js?b=62b807821defaf0b886e7c499cf960196387a647';
+import { sanitizeNetworkCondition, isConditionActive, shouldDropPacket, abortableDelay } from '../../lib/network-conditions.js?b=62b807821defaf0b886e7c499cf960196387a647';
+import { localRelayUrl } from '../../local-relay.mjs?b=62b807821defaf0b886e7c499cf960196387a647';
+import { createRelayMuxPool } from './relay-mux.mjs?b=62b807821defaf0b886e7c499cf960196387a647';
 import {
   NO_IDENTITY_CODE,
   clientCertHostMatches,
@@ -33,7 +33,7 @@ import {
   identityKey,
   parseClientCertHosts,
   registerClientIdentity,
-} from '../../client-identity.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+} from '../../client-identity.mjs?b=62b807821defaf0b886e7c499cf960196387a647';
 
 // header names fetch refuses to send from a page (Fetch standard, forbidden request-header names) and the prefixes it refuses
 const FORBIDDEN = new Set(['accept-charset', 'accept-encoding', 'access-control-request-headers', 'access-control-request-method', 'connection', 'content-length', 'cookie', 'cookie2', 'date', 'dnt', 'expect', 'host', 'keep-alive', 'origin', 'referer', 'set-cookie', 'te', 'trailer', 'transfer-encoding', 'upgrade', 'via']);

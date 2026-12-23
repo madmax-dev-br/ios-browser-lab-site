@@ -5,15 +5,15 @@
 // computer, or a browser without that permission); where it would ask (a public page, Local Network Access), only once the user opens "Connect an agent" or presses
 // Connect, so a visitor who never uses MCP is never asked. A hidden tab looks again when it is shown. `autoWatch: false` (the page as an extra virtual device inside
 // another lab page): the link never looks or connects by itself, only the user's Connect does.
-import { createMcpTools, CONFIG_PARTS } from './mcp-tools.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
-import { createMcpLink, readMcpSettings, mcpServeCommand, mcpAgentSetup, MCP_AGENTS, MCP_DEFAULT_ORIGINS, MCP_DEFAULT_PORT, mcpBridgePort, localNetworkAccess } from './mcp-link.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
-import { runSimctl } from '../simctl.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
-import { DEVICES, DEFAULT_SETTINGS, DYNAMIC_TYPE, sanitizeSettings, geometryFor, SYSTEM_VERSION } from '../devices.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
-import { sanitizeHostMap } from '../lib/host-map.js?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
-import { installKey } from '../installed-apps.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3';
+import { createMcpTools, CONFIG_PARTS } from './mcp-tools.mjs?b=62b807821defaf0b886e7c499cf960196387a647';
+import { createMcpLink, readMcpSettings, mcpServeCommand, mcpAgentSetup, MCP_AGENTS, MCP_DEFAULT_ORIGINS, MCP_DEFAULT_PORT, mcpBridgePort, localNetworkAccess } from './mcp-link.mjs?b=62b807821defaf0b886e7c499cf960196387a647';
+import { runSimctl } from '../simctl.mjs?b=62b807821defaf0b886e7c499cf960196387a647';
+import { DEVICES, DEFAULT_SETTINGS, DYNAMIC_TYPE, sanitizeSettings, geometryFor, SYSTEM_VERSION } from '../devices.mjs?b=62b807821defaf0b886e7c499cf960196387a647';
+import { sanitizeHostMap } from '../lib/host-map.js?b=62b807821defaf0b886e7c499cf960196387a647';
+import { installKey } from '../installed-apps.mjs?b=62b807821defaf0b886e7c499cf960196387a647';
 
 let _layoutPanelMod = null;
-const loadLayoutPanelMod = () => (_layoutPanelMod ??= import('../layout-panel.mjs?b=0f63120adffa14b501b7c3ffd31acd2e36c701e3'));
+const loadLayoutPanelMod = () => (_layoutPanelMod ??= import('../layout-panel.mjs?b=62b807821defaf0b886e7c499cf960196387a647'));
 
 export const MCP_KEY = 'iosweb-mcp-v1';
 /** Device settings the app reads when it starts (app.mjs LAUNCH_SETTINGS, by setting name): changed while it runs, they apply at the next launch. */

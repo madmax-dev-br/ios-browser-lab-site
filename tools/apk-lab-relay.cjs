@@ -1069,7 +1069,7 @@ const MAX_BODY = 32 * 1024 * 1024;
 const NO_IDENTITY_CODE = 'APKWEB_RELAY_NO_CLIENT_IDENTITY', FEATURES = 'client-identity';
 const DEFAULT_PORT = 8787, RELAY_NAME = 'apk-lab-relay';
 const PLATFORMS = ['android', 'ios', 'both', 'none'], DEFAULT_PLATFORM = 'none';
-const IOS_ORIGINS = ['http://127.0.0.1:8771', 'http://localhost:8771'];   // a local copy of iOS Browser Lab (its tools/serve.mjs port); the published one shares the Android lab's origin
+const IOS_ORIGINS = ['http://127.0.0.1:8771', 'http://localhost:8771', 'http://127.0.0.1:8080', 'http://localhost:8080'];   // a local copy of iOS Browser Lab (serve.mjs 8771 or serve-local.mjs 8080); the published one shares the Android lab's origin
 /** The platforms a --platform choice serves: 'both' -> ['android', 'ios'], 'none' -> []. */
 const platformsOf = choice => choice === 'both' ? ['android', 'ios'] : choice === 'android' || choice === 'ios' ? [choice] : [];
 const ENDPOINTS = new Set(['hello', 'mux', 'webview', 'tcp', 'adb', 'simctl']), SEGMENT = /^[A-Za-z0-9_-]{1,128}$/;
